@@ -188,7 +188,7 @@
 
 - プロジェクト全体の zip：`minecraft-121-hard-problems-20261119.zip`
   - 置き場所：GitHub `rhgrive3/arena` ブランチ `ccr-c9c87eed-h8xtvb` の `mc/hard-problems-20261119/`（コミット `3e25ef5`）
-  - **エントリ数 487**（ベース 443 ＋ 新規 44：`src/world/multiface.ts`、`src/systems/sculkCatalyst.ts`、`scripts/spot-849281.ts`、`scripts/hard-problems-20261119/` 18、`reports/hard-problems-20261119/` 23）。`node_modules`・`dist` は含まない（ベースと同じ）。
+  - **エントリ数 487**（ベース 443 ＋ 新規 44：`src/world/multiface.ts`、`src/systems/sculkCatalyst.ts`、`scripts/spot-849281.ts`、`scripts/hard-problems-20261119/` 17、`reports/hard-problems-20261119/` 24）。`node_modules`・`dist` は含まない（ベースと同じ）。
   - ローカル SHA-256：`0c05da9a3af34421b0340a10a1d437c21dae5edf50d61a7aa646383d8c40c30b`
   - **ダウンロードバック SHA-256**（push 後に GitHub から別ディレクトリへ clone し直して計測）：**`0c05da9a3af34421b0340a10a1d437c21dae5edf50d61a7aa646383d8c40c30b`**（一致、487 エントリを再確認）
   - zip を展開した単体ツリーでも `tsc --noEmit` は既知の 6 件のみ、`src/` は作業ツリーとバイト一致。
