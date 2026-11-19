@@ -4,7 +4,8 @@
 - バニラ根拠：公式 `client-1.21.1.jar`（piston-data から取得、**sha1 `30c73b1c5da787909b2f73340419fdf13b9def88` 一致**）の `data/minecraft/loot_table`・`tags`・`assets/minecraft/textures` と、1.21.1 のクラス仕様（JigsawPlacement / SculkSpreader / SculkCatalystBlockEntity / MultifaceBlock / SnowLayerBlock / ExplorationMapFunction / MapItem）。
 - 実測はすべて **実ゲーム**：`npx vite build` した `dist/index.html` をヘッドレス Chromium で起動し、`window.__game`（本物の `Engine`）を Engine の通常経路（`mining()`→`breakTarget`→`SV.drops`、`use()`、`command()`、`MobManager.kill`、`lootFor` …）で駆動。修正前は同じプローブを **ベースそのもの**（git worktree）でビルドして計測。プローブは `scripts/hard-problems-20261119/`、生データは本フォルダの `*.json`。
 - `npx tsc --noEmit`：**既知の6件のみ**（engine.ts TS2683 ×4〔行番号は 8976/8978/9063/9065 に移動〕、survival.ts TS2304 ×2〔2364/2366〕）。新規エラー 0。
-- 既存テスト 26 スイート（`run-tests.sh` の 21 本＋監査系 5 本）：**修正前後で合否・失敗内容が完全一致**（両方とも test-redstone2 / test-tricky-trials / test-vanilla-plus / test-item-audit がベース時点から失敗、今回の変更による回帰なし）。`suites-orig.txt` / `suites-base.txt`。
+- 既存テスト 26 スイート（`run-tests.sh` の 21 本＋監査系 5 本）：**修正前後で合否・失敗内容が完全一致**（両方とも test-redstone2 / test-tricky-trials / test-vanilla-plus / test-item-audit がベース時点から失敗、今回の変更による回帰なし）。`suites-orig.txt`（修正前）/ `suites-final.txt`（最終）。
+- 追補：初回報告で「既知の制限」とした6点も本版ですべて対応済み（末尾「残件の対応」）。各項目の表は最終ビルドで取り直した値（`*-final-rerun.json`）を含む。
 
 ---
 
@@ -16,7 +17,7 @@
 
 **修正**
 - `src/world/struct/vanillaJigsaw.ts`：worldgen 用 `assembleVanillaJigsawStructure` の本体を `assembleJigsawPieces(params)`（開始プール・開始ジグソー名・max_depth・原点・乱数・最大距離・拡張ハック・投影の有無を引数化）に分離。worldgen は同じ乱数消費順で委譲（村49チャンク・古代都市のハッシュ不変を確認）。開始ジグソー名が必須のモード（/place 用）を追加。
-- `src/game/engine.ts`：`generateJigsaw` を上記コア＋`placeVanillaJigsawAssembly`（テンプレート配置・プロセッサ・final_state 置換・チェストのルートタグ）で書き直し。地形追従ピースは実ワールドの地表、子ピースの高さ判定は生成器の WORLD_SURFACE_WG（バニラと同じ）。石レンガのフォールバックとジグソー位置の上書きを削除。未知プールは `Invalid template pool`、開始ジグソー無しは `Failed to generate jigsaw at position …`。
+- `src/game/engine.ts`：`generateJigsaw` を上記コア＋`placeVanillaJigsawAssembly`（テンプレート配置・プロセッサ・final_state 置換・チェストのルートタグ）で書き直し。地物ピース（FeaturePoolElement：村の木・花・干し草など）は、読み込み済みチャンクから組んだ装飾 Region 上で `placePlacedFeature` を実行し、その書き込みを世界へ反映（`placeFeatureLive`）。開始要素が地物のプール（例 `village/plains/trees`）も扱う。地形追従ピースは実ワールドの地表、子ピースの高さ判定は生成器の WORLD_SURFACE_WG（バニラと同じ）。石レンガのフォールバックとジグソー位置の上書きを削除。未知プールは `Invalid template pool`、開始ジグソー無しは `Failed to generate jigsaw at position …`。
 
 **実測（Engine、`/place jigsaw … <x> 70 <z>` 前後で周囲 177×177×80 のセル差分）**
 
@@ -30,6 +31,8 @@
 | town_centers / `minecraft:bottom` / depth 4 | — | **64 ピース・1,213 ブロック** |
 | `minecraft:my_custom/pool` / depth 3 | 石レンガ 25 ブロック | `Invalid template pool`（0） |
 | 配置後に残ったジグソーブロック | 0 | 0（全て final_state へ置換） |
+| 最終ビルドでの再計測（乱数はレベル乱数なので毎回変わる） | — | street d1: 14ピース・地物0 / d3: 45・地物3 / d5: **99ピース・1,954ブロック・地物7**、bottom d4: 71・地物6 |
+| `village/plains/trees` / `bottom` / depth 1（地表） | — | 1ピース、**地物1（オークの木、59ブロック）** |
 
 ※ plains の town_centers 8 テンプレートのジグソー名は `bottom` と `street` のみで、`minecraft:empty` という名前のジグソーは存在しない（`getTemplateJigsawBlocks` で確認）。バニラでもこのコマンドは失敗するため、監査コマンドそのものは「失敗」が正しい挙動。
 - 乱数固定（seed 12345）での depth とピース数（Node、`item1-node-depth.json`）：street 基点 d1=23 → d2=39 → d3=52 → d4=66 → d5=90 → d6=112 → d10=235（最大ピース深さ = max_depth+1：max_depth の位置ではフォールバックプールの終端ピースのみ接続されるバニラ仕様どおり）。
@@ -60,6 +63,8 @@
 | 7.5m 地点で討伐（カタリスト中心から 7.5） | **プレイヤーへ 5**（吸収されず） | 0（吸収） |
 | 8.6m 地点で討伐 | プレイヤーへ 5 | プレイヤーへ 5（範囲外） |
 | 炎で死亡（プレイヤー以外）3m | 吸収・即時置換 | 吸収 5、スカルク 5・ヴェイン 10 |
+| 最終ビルド再計測（15体、2m） | — | 消費 75、t0 スカルク48/ヴェイン32 → 1s 72/40 → 5s 74/42 |
+| カタリストの bloom 状態（SculkCatalystBlock.bloom：BLOOM=true を 8tick） | なし（常に state 0） | 死亡直後 bloom=1、約4tick後 1、約14tick後 0。テクスチャは公式 `sculk_catalyst_top_bloom` / `_side_bloom` |
 
 （監査と同じ「進捗付与なし」条件の生ログ：修正前 +101〔進捗100＋窓外の別モブ1〕、修正後 +103〔進捗100＋窓外の別モブ3〕、カタリスト消費 75。`item2-before.json` / `item2-after.json`）
 
@@ -68,7 +73,8 @@
 **バニラ根拠**：`SculkVeinBlock`（MultifaceBlock、SimpleWaterloggedBlock）strength 0.2・`#mineable/hoe`・当たり判定なし。設置は BlockPlaceContext（クリック面の反対＝クリックしたブロック側の面を優先、既存ヴェインには空き面を追加）。`loot_table/blocks/sculk_vein.json`：シルクタッチ時のみ、面ごとに +1（down/up/north/south/west/east）。
 
 **修正**
-- `src/world/multiface.ts`（新規）：6面の保持。セルの 4bit state に符号化（単面6種＋床/天井＋壁1面の8種は厳密、それ以外は「接着可能な全面」から導出）。MultifaceBlock 形状、`Direction.orderedByNearest` の移植。
+- `src/world/multiface.ts`（新規）：6面の保持。セルの 4bit state に、単面6種＋床/天井＋壁1面の8種を厳密に符号化。それ以外の組合せは state=15 とし、**正確な面を別に保持**：プレイヤー・拡散・地物で置かれたものは Engine の `multifaceMasks`（セーブに保存）、ワールド生成のものはチャンク生成結果の付随データ（`multiface`：[データ index, 面|水没]）。描画（ワーカー→メッシャー）・選択枠（レイキャスト）・ドロップ・面の追加/脱落・拡散はすべてこの正確な値を使う。MultifaceBlock 形状、`Direction.orderedByNearest` の移植。
+- ワールド生成で水中に生えたヴェイン（装飾の面マップの waterlogged ビット）は、チャンク読込時に水没状態になり、描画でも水として描く（メッシャーの流体パス）。
 - `src/game/content.ts`・`data.ts`：sculk_vein を `shape:'multiface'`・硬度 0.2・`tool:'hoe'` に。
 - `src/world/shapes.ts`：選択箱＝各面 1px。`src/world/mesher.ts`：各面に両面の板を描画。
 - `src/game/engine.ts`：6面設置・面の追加・水中設置で水没・支えのブロックを壊すと面が外れ、面が無くなれば消滅（水没なら水が残る）。
@@ -90,6 +96,9 @@
 | シルクなしで破壊 | `{}` | `{}` |
 | 水没ヴェインをシルクで破壊 | — | sculk_vein×1、跡は水 |
 | 支えの柱を破壊（north 面のみ） | — | ヴェイン消滅 |
+| 角（床＋北・西・東の壁）で床・北・西の3面だけ（4bit で表せない組合せ） | — | state 15＋正確な面 down+north+west（隣接から推定すると +east で誤り）、シルクで **sculk_vein×3** |
+| 同ヴェインの北の壁を壊す | — | **down+west が残る**（state 8） |
+| ワールド生成のヴェイン（古代都市付近 37 チャンク、Engine） | 面は state 0 のみ・水没なし | ヴェイン 5,307 個。4bit で表せない 340 個は正確な面と **340/340 一致**（隣接推定なら 227 個が誤り）。生成時に水中だった 4,303 個は **4,303/4,303 が水没状態**（元の地形で水だったセル 1,803/1,803 を Node でも確認） |
 
 ## 項目4 [50-1] 雪層の当たり判定とドロップ
 
@@ -118,7 +127,7 @@
 **バニラ根拠**：`chests/shipwreck_map.json`：プール1 = 宝の地図（`exploration_map`, red_x, zoom 1）×1（100%）、プール2 = コンパス/地図/時計/紙/羽根/本 ×3、プール3 = 空5:海岸の鍛冶型1（×2）。`chests/underwater_ruin_big.json`：第2プールに宝の地図 10/23、`underwater_ruin_small.json`：5/12。`OceanRuinPieces` は大きい遺跡に big、小さい遺跡に small を使う。`ExplorationMapFunction`：チェスト位置から `#on_treasure_maps` を半径50で探索 → `MapItem.create(x,z,zoom)` → `MapItem.renderBiomePreviewMap`（`#water_on_map_outlines` の水域判定で COLOR_ORANGE / COLOR_BROWN を塗る）→ `addTargetDecoration(red_x)`。見つからなければ空の地図のまま。
 
 **修正**
-- `src/world/struct/loot.ts`：追加の重み付きプール（空エントリ付き）に対応し、shipwreck_map・underwater_ruin_big/small をバニラ JSON どおりに定義（旧 ocean_ruin_warm/cold タグは小遺跡テーブルへ）。
+- `src/world/struct/loot.ts`：追加の重み付きプール（空エントリ付き）に対応し、shipwreck_map・underwater_ruin_big/small をバニラ JSON どおりに定義（旧 ocean_ruin_warm/cold タグは小遺跡テーブルへ）。本・釣竿の `enchant_randomly`（`#on_random_loot`、対応アイテムのみ、レベルは一様）を `src/systems/magic.ts` の `enchantRandomly` で実装。
 - `src/world/terrain.ts`：海底遺跡のチェストを big/small でタグ付け（ブロック出力は不変）。
 - `src/game/survival.ts`：`rollRoom` で宝の地図を探索して目標を設定（`resolveTreasureMap`）、探検家の地図・宝の地図の地図データ生成（`explorationMapOf`：中心を目標に合わせ、バイオームプレビュー＋装飾）、手持ち地図として表示。
 - `src/systems/maps.ts`：`renderBiomePreview`（MapItem の手順・`Mth.sin` 表、明度）、目標デコレーション（公式 `textures/map/decorations/*.png` の 8×8 スプライト）、保存・複製・縮小での保持。
@@ -140,6 +149,9 @@
 | 結果 | トースト「buried treasure map: target 56 blocks SE」 | 地図画面（`cartography`）を表示、トーストなし |
 | 地図データ | なし | 縮尺 1、中心 (4928, 7232)、描画済み 5,240 px（橙・茶）、red_x 装飾 (4841, 7177) |
 | 手持ち表示 | 簡易ポインタ | 地図を HUD に描画（`item5-after-held.png`） |
+
+| enchant_randomly（各200チェスト） | 釣竿は無エンチャント | 大遺跡：釣竿 47 本すべてエンチャント付き（入れ食い17・宝釣り10・消滅の呪い8・耐久力8・修繕4＝バニラで釣竿に付く5種のみ）、本 45 冊（23種）／小遺跡：釣竿 82 本すべて付き（同じ5種） |
+| 宝の地図の探索順序 | — | バニラ `ChunkGenerator.findNearestMapStructure` を独立に再実装して既存 `ringSearch` と比較：埋もれた宝 60 / 海底神殿 15 / 森の洋館 6 地点で **81/81 一致**（修正不要と実測で確認） |
 
 スクリーンショット：`item5-before.png`（トースト）、`item5-after.png`（地図画面）、`item5-after-held.png`（手持ち）。1,600 チェストの生成（探索込み）合計 1,020 ms。
 
@@ -173,23 +185,27 @@
 ## 変更ファイル
 
 新規：`src/world/multiface.ts`、`src/systems/sculkCatalyst.ts`、`scripts/spot-849281.ts`、`scripts/hard-problems-20261119/*`（計測プローブ）、`reports/hard-problems-20261119/*`（本レポートと計測データ）。
-変更：`src/world/vanillaDecoration.ts`、`src/world/struct/vanillaJigsaw.ts`、`src/world/struct/nbtStructure.ts`、`src/world/struct/loot.ts`、`src/world/terrain.ts`、`src/world/shapes.ts`、`src/world/mesher.ts`、`src/game/engine.ts`、`src/game/survival.ts`、`src/game/world121.ts`、`src/game/content.ts`、`src/game/data.ts`、`src/game/types.ts`、`src/entities/mobs.ts`、`src/entities/mobdata.ts`、`src/systems/mining.ts`、`src/systems/gameplay.ts`、`src/systems/maps.ts`、`src/render/enderDragonTextures.ts`、`src/ui/Stations.tsx`、`docs/world-generation.sha256`（21/21 OK で再生成、変更 4 ファイル分）。
+変更：`src/world/chunk.worker.ts`、`src/world/raycast.ts`、`src/systems/magic.ts`、`src/textures/atlas.ts`、`src/world/vanillaDecoration.ts`、`src/world/struct/vanillaJigsaw.ts`、`src/world/struct/nbtStructure.ts`、`src/world/struct/loot.ts`、`src/world/terrain.ts`、`src/world/shapes.ts`、`src/world/mesher.ts`、`src/game/engine.ts`、`src/game/survival.ts`、`src/game/world121.ts`、`src/game/content.ts`、`src/game/data.ts`、`src/game/types.ts`、`src/entities/mobs.ts`、`src/entities/mobdata.ts`、`src/systems/mining.ts`、`src/systems/gameplay.ts`、`src/systems/maps.ts`、`src/render/enderDragonTextures.ts`、`src/ui/Stations.tsx`、`docs/world-generation.sha256`（21/21 OK で再生成、変更 4 ファイル分）。
 
-## 既知の制限（正直に）
+## 残件の対応（初回報告の「既知の制限」6点）
 
-- `/place jigsaw` は feature_pool_element（村の木などの地物ピース）を置かない（ピースとしては連結・計数されるが地物生成は未接続）。
-- 海底遺跡の本・釣竿の `enchant_randomly`：本は既存の仕組みでエンチャント本になるが、釣竿は無エンチャント。
-- 宝の地図の探索は既存の `ringSearch`（リング順で最初に見つかったもの）を使用。バニラはリング内で最も近いものを選ぶ。
-- ヴェインの面は 4bit state に符号化しているため、3面以上で「接着可能な面の一部だけ」を覆う組合せは、隣接面からの導出（接着可能な全面）になる。
-- worldgen 由来のヴェインの水没（装飾の面マップの bit 64）はチャンクに載らない（他の水没ブロックと同じ既存仕様）。
-- カタリストの開花（bloom）は粒子と音のみで、ブロック状態のパルスは未実装。
+| 初回の制限 | 対応 | 実測（Engine / Node） |
+|---|---|---|
+| `/place jigsaw` が地物ピースを置かない | ライブ世界の装飾 Region で `placePlacedFeature` を実行（`Engine.placeFeatureLive`）、地物の開始要素にも対応 | 村の通り d5：地物 7、`village/plains/trees`：オークの木 1 本（59 ブロック）。`remaining-after.json` / `remaining-feature-oak.json` |
+| 海底遺跡の釣竿が無エンチャント | `enchant_randomly`（`#on_random_loot`）の一般実装、テーブル側で対象アイテムを指定 | 釣竿 129/129 本がエンチャント付き、付与は対応する 5 種のみ。`remaining-after.json` |
+| 宝の地図の探索がリング内最近でない | 調査の結果、バニラも「リングごとに x 外側・z 内側の順で最初に見つかったもの」を返す（リング内の最近点ではない）ため既存実装が正しかった | 独立実装との比較 81/81 一致。`remaining-ringcheck.json` |
+| 3面以上の一部を覆うヴェインが隣接推定になる | 正確な面を Engine 表（保存対象）とチャンク付随データで保持し、描画・選択枠・ドロップ・脱落・拡散で使用 | 3面ヴェインで正確な面・シルク 3 個・壁を壊すと 2 面が残る。生成ヴェイン 340/340 一致。`remaining-after.json` / `remaining-deepdark-engine.json` |
+| worldgen ヴェインの水没がチャンクに載らない | チャンク付随データで水没を運び、読込時に水没状態へ。メッシャーは水として描く | 4,303/4,303 が水没。`remaining-deepdark-engine.json` / `remaining-wlcheck.json` |
+| カタリストの bloom が粒子と音のみ | BLOOM=true を 8tick（scheduleTick）→ false、公式 bloom テクスチャで描画（併せて上・側面・底のテクスチャをバニラのモデルどおりに分離） | bloom 1 → 約14tick後に 0。`remaining-after.json` |
+
+最終ビルドでの回帰確認：項目1〜6のプローブ再実行（`*-final-rerun.json`、項目4・6 は初回と同値）、シード 849281 スポット 2 回（`spot-final.txt`：OW 8,353,771 `c95493e9…`／Nether 389,038 `fd8e8639…`）、深層暗域 ID ハッシュ `8c869680…`・セルハッシュ `28c7284a…`（`deepdark-final-rerun.txt`、初回版と同一＝付随データはチャンクのセルを変えない）、村 49 チャンク `5e398bd8…`（`village-final.txt`）、tsc 既知 6 件のみ、26 スイートはベースと合否・失敗内容とも同一（`suites-final.txt`）。
 
 ## 成果物
 
-- プロジェクト全体の zip：`minecraft-121-hard-problems-20261119.zip`
-  - 置き場所：GitHub `rhgrive3/arena` ブランチ `ccr-c9c87eed-h8xtvb` の `mc/hard-problems-20261119/`（コミット `3e25ef5`）
-  - **エントリ数 487**（ベース 443 ＋ 新規 44：`src/world/multiface.ts`、`src/systems/sculkCatalyst.ts`、`scripts/spot-849281.ts`、`scripts/hard-problems-20261119/` 17、`reports/hard-problems-20261119/` 24）。`node_modules`・`dist` は含まない（ベースと同じ）。
-  - ローカル SHA-256：`0c05da9a3af34421b0340a10a1d437c21dae5edf50d61a7aa646383d8c40c30b`
-  - **ダウンロードバック SHA-256**（push 後に GitHub から別ディレクトリへ clone し直して計測）：**`0c05da9a3af34421b0340a10a1d437c21dae5edf50d61a7aa646383d8c40c30b`**（一致、487 エントリを再確認）
+- プロジェクト全体の zip：`minecraft-121-hard-problems-20261119-r2.zip`（残件対応を含む最終版。初回版 `…-20261119.zip` は置き換え済み、履歴はコミット `3e25ef5`）
+  - 置き場所：GitHub `rhgrive3/arena` ブランチ `ccr-c9c87eed-h8xtvb` の `mc/hard-problems-20261119/`（コミット `db521d0`）
+  - **エントリ数 506**（ベース 443 ＋ 新規 63：`src/world/multiface.ts`、`src/systems/sculkCatalyst.ts`、`scripts/spot-849281.ts`、`scripts/hard-problems-20261119/` 22、`reports/hard-problems-20261119/` 38）。`node_modules`・`dist` は含まない（ベースと同じ）。
+  - ローカル SHA-256：`4faa46aeda3f52f9e2a7b28d05bef876a580d9242ea89bb034f7a71e5cbb002b`
+  - **ダウンロードバック SHA-256**（push 後に GitHub から別ディレクトリへ clone し直して計測）：**`4faa46aeda3f52f9e2a7b28d05bef876a580d9242ea89bb034f7a71e5cbb002b`**（一致、506 エントリを再確認）
   - zip を展開した単体ツリーでも `tsc --noEmit` は既知の 6 件のみ、`src/` は作業ツリーとバイト一致。
-- Google Drive へは zip を送れていない：コネクタの 1 回あたり上限（4.2MB）を zip（4,487,574 バイト）が超えるため。zip 内の `reports/hard-problems-20261119/REPORT-claude-hard-problems-20261119.md` は本レポートからこの節を除いたもの。
+- Google Drive へは zip を送れていない：コネクタの 1 回あたり上限（4.2MB）を zip が超えるため。zip 内の `reports/hard-problems-20261119/REPORT-claude-hard-problems-20261119.md` は本レポートからこの節を除いたもの。
