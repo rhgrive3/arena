@@ -1,0 +1,129 @@
+diff -ruN a/src/world/terrain.ts b/src/world/terrain.ts
+--- a/src/world/terrain.ts	2026-11-20 10:07:38.000000000 +0000
++++ b/src/world/terrain.ts	2026-11-20 16:48:24.142373667 +0000
+@@ -2811,8 +2811,10 @@
+   private _cornerZ?: Int32Array;
+   private _cornerVal?: Uint8Array;
+   /**
+-   * Global chunk decoration order used to approximate vanilla's sequential decoration: chunks nearer the world origin
+-   * first (the vanilla server generates outward from spawn; this order matched server worlds best), ties by z then x.
++   * Global chunk decoration order used to approximate vanilla's sequential decoration: near the spawn, chunks nearer the
++   * spawn first (the server prepares the spawn area outward), otherwise x-major then z (ForceLoadCommand.changeForceLoad
++   * adds the chunk tickets of a range with x in the outer loop and z in the inner loop, and the server decorates them in
++   * that order). The Nether keeps its z-major row order (`row`).
+    */
+   static DECORATION_ORDER: "distance" | "row" = "distance";
+   static ORDER_SPEC: string | undefined = typeof process !== "undefined" ? process.env?.DECO_ORDER : undefined;
+@@ -2832,9 +2834,12 @@
+       if (o[0] === 'z') return az !== bz ? (az - bz) * sz < 0 : (ax - bx) * sx < 0;
+       return ax !== bx ? (ax - bx) * sx < 0 : (az - bz) * sz < 0; }
+     if (row === 'xz') return ax !== bx ? ax < bx : az < bz;
+-    if (row || Terrain.DECORATION_ORDER === "row" || ((Math.abs(ax) > Terrain.DIST_LIMIT || Math.abs(az) > Terrain.DIST_LIMIT || Math.abs(bx) > Terrain.DIST_LIMIT || Math.abs(bz) > Terrain.DIST_LIMIT))) {
++    if (row || Terrain.DECORATION_ORDER === "row") {
+       return az !== bz ? az < bz : ax < bx;
+     }
++    if (Math.abs(ax) > Terrain.DIST_LIMIT || Math.abs(az) > Terrain.DIST_LIMIT || Math.abs(bx) > Terrain.DIST_LIMIT || Math.abs(bz) > Terrain.DIST_LIMIT) {
++      return ax !== bx ? ax < bx : az < bz;
++    }
+     const da = Math.max(Math.abs(ax - scx), Math.abs(az - scz));
+     const db = Math.max(Math.abs(bx - scx), Math.abs(bz - scz));
+     if (da <= 4 || db <= 4) {
+@@ -2905,13 +2910,17 @@
+     let lvl = Terrain.DECORATION_LEVEL;
+     outer: for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+       const wx = (cx + dx) * 16 + 8, wz = (cz + dz) * 16 + 8;
++      const sb = this.vanillaBiomeAt(wx, 64, wz);
++      // Mangrove swamps: dense trees whose placement fails on neighbours' trees (long cross-chunk chains, like lush caves).
++      if (sb === "mangrove_swamp") { lvl = 4; break outer; }
+       if (lvl < 2) {
+-        const sb = this.vanillaBiomeAt(wx, 64, wz);
+         if (sb === "dark_forest" || sb === "forest" || sb === "birch_forest" || sb === "old_growth_birch_forest" || sb === "flower_forest" || sb === "taiga" || sb === "old_growth_pine_taiga" || sb === "old_growth_spruce_taiga" || sb === "snowy_taiga" || sb === "jungle" || sb === "sparse_jungle" || sb === "bamboo_jungle") lvl = 2;
+       }
+       for (const wy of [-48, -32, 0, 24, 48]) {
+         const b = this.vanillaBiomeAt(wx, wy, wz);
+-        if (b === "lush_caves" || b === "deep_dark") { lvl = 4; break outer; }
++        // Dripstone caves: each dripstone_cluster's placement random also drives the next cluster's position (lazy
++        // placement stream), so one changed neighbour block shifts every later cluster of the chunk.
++        if (b === "lush_caves" || b === "deep_dark" || b === "dripstone_caves") { lvl = 4; break outer; }
+       }
+     }
+     if (lvl < 2) {
+diff -ruN a/src/world/vanillaDecoration.ts b/src/world/vanillaDecoration.ts
+--- a/src/world/vanillaDecoration.ts	2026-11-20 10:07:02.000000000 +0000
++++ b/src/world/vanillaDecoration.ts	2026-11-20 16:14:53.812683859 +0000
+@@ -4143,7 +4143,8 @@
+   if (!inside(reg.get(x, y, z))) return undefined;
+   const scan = (dir: number): number | undefined => {
+     let py = y;
+-    for (let k = 0; k < range && inside(reg.get(x, py, z)); k++) py += dir;
++    // Column.scanDirection: for (int i = 1; i < range && inside(pos); i++) pos.move(dir) -> at most range - 1 steps.
++    for (let k = 1; k < range && inside(reg.get(x, py, z)); k++) py += dir;
+     return edge(reg.get(x, py, z)) ? py : undefined;
+   };
+   const ceiling = scan(1), floor = scan(-1);
+@@ -4221,25 +4222,27 @@
+     const ceil = col.ceiling; let floor = col.floor;
+     const wet = r.nextFloat() < wetness;
+     if (wet && floor !== undefined && canPlacePool(px, floor, pz)) { reg.set(px, floor, pz, WATER); floor = floor - 1; }
++    // DripstoneClusterFeature.placeColumn: both column-chance doubles are always drawn; the stalagmite height is tied to
++    // the stalactite whenever a ceiling exists (whether or not its dripstone was placed).
+     let st: number;
+-    const hasCeil = ceil !== undefined && r.nextDouble() < chance && reg.get(px, ceil, pz) !== LAVA;
+-    if (hasCeil) {
++    const ceilRoll = r.nextDouble() < chance;
++    if (ceil !== undefined && ceilRoll && reg.get(px, ceil, pz) !== LAVA) {
+       replaceWithDripstone(px, ceil, pz, sampleInt(cfg.dripstone_block_layer_thickness, r), 1);
+       st = dripHeight(a, b, floor !== undefined ? Math.min(height, ceil - floor) : height);
+     } else st = 0;
+     let sm: number;
+-    if (floor !== undefined && r.nextDouble() < chance && reg.get(px, floor, pz) !== LAVA) {
++    const floorRoll = r.nextDouble() < chance;
++    if (floor !== undefined && floorRoll && reg.get(px, floor, pz) !== LAVA) {
+       replaceWithDripstone(px, floor, pz, sampleInt(cfg.dripstone_block_layer_thickness, r), -1);
+-      sm = hasCeil ? Math.max(0, st + (r.nextInt(2 * cfg.max_stalagmite_stalactite_height_diff + 1) - cfg.max_stalagmite_stalactite_height_diff)) : dripHeight(a, b, height);
++      sm = ceil !== undefined ? Math.max(0, st + (r.nextInt(2 * cfg.max_stalagmite_stalactite_height_diff + 1) - cfg.max_stalagmite_stalactite_height_diff)) : dripHeight(a, b, height);
+     } else sm = 0;
+     let down: number, upLen: number;
+-    if (ceil !== undefined && floor !== undefined && st > 0 && sm > 0 && ceil - st <= floor + sm) {
++    if (ceil !== undefined && floor !== undefined && ceil - st <= floor + sm) {
+       const lo = Math.max(ceil - st, floor + 1), hi = Math.min(floor + sm, ceil - 1);
+-      const m = r.nextInt(hi - lo + 1) + lo;
++      const m = r.nextInt(hi + 1 - lo + 1) + lo;  // Mth.randomBetweenInclusive(random, lo, hi + 1)
+       down = ceil - m; upLen = m - 1 - floor;
+     } else {
+-      const maxD = ceil !== undefined && floor !== undefined ? Math.max(0, ceil - floor - 1) : Number.MAX_SAFE_INTEGER;
+-      down = Math.min(st, maxD); upLen = Math.min(sm, maxD);
++      down = st; upLen = sm;
+     }
+     const colHeight = ceil !== undefined && floor !== undefined ? ceil - floor - 1 : undefined;
+     r.nextBoolean() && down > 0 && upLen > 0 && colHeight !== undefined && down + upLen === colHeight;
+@@ -4279,7 +4282,7 @@
+   const off = (px: number, py: number, pz: number): [number, number, number] => {
+     if (!wind) return [px, py, pz];
+     const k = y - py;
+-    return [px + Math.floor(f32(wind[0] * k)), py, pz + Math.floor(f32(wind[1] * k))];
++    return [px + Math.floor(wind[0] * k), py, pz + Math.floor(wind[1] * k)];  // Vec3.scale in double
+   };
+   const embedded = (px: number, py: number, pz: number, rr: number) => {
+     if (emptyOrWaterOrLava(reg.get(px, py, pz))) return false;
+@@ -4310,7 +4313,7 @@
+       if (dist > d.radius) continue;
+       let hh = heightAt(d, dist);
+       if (hh <= 0) continue;
+-      if (r.nextFloat() < 0.2) hh = Math.trunc(f32(hh * f32(f32(r.nextFloat() * f32(0.2)) + f32(0.8))));
++      if (r.nextFloat() < 0.2) hh = Math.trunc(f32(hh * f32(f32(r.nextFloat() * f32(1.0 - f32(0.8))) + f32(0.8))));  // Mth.randomBetween(r, 0.8F, 1.0F)
+       let py = d.y; const px = d.x + a, pz = d.z + b;
+       let started = false;
+       const limit = d.up ? reg.height('WORLD_SURFACE_WG', px, pz) : Number.MAX_SAFE_INTEGER;
+diff -ruN a/docs/world-generation.sha256 b/docs/world-generation.sha256
+--- a/docs/world-generation.sha256	2026-11-20 10:47:52.000000000 +0000
++++ b/docs/world-generation.sha256	2026-11-20 16:50:36.344184029 +0000
+@@ -1,6 +1,6 @@
+-26ecf4bdb3398dd8b041f137c9bf7d46cef8637c01704f37404d3404a31c98ad  src/world/terrain.ts
++eee88a38e21e446c50c17e2b33ecb981ce71338ec84e269b0764c94d419671d1  src/world/terrain.ts
+ 0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
+-aad8e16c3f8049dc70a6a5b7ae4c15bdae8b48e069cc1571410e6c5c7d123225  src/world/vanillaDecoration.ts
++7dba94d8b0c4e43a3dccc101359a2f0045c2193245602faee74d29829a8fbd9b  src/world/vanillaDecoration.ts
+ 8a45c0476affeb94caec7445ba05e5124f7a1709e7c338bd3b07c894bb987462  src/world/deepslate/worldgen/Carvers.ts
+ 0c75a0aeb23e0533f5c838dc8233c23ea7cc829a1d9efbc956889ccbd24c8f75  src/world/struct/nbtStructure.ts
+ bccfe0e5afaf2ebe501ec6074e1f64d7f7d07f04a495973a44dc9be4d51b7136  src/world/struct/vanillaJigsaw.ts
