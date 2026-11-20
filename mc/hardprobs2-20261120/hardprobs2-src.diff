@@ -1,0 +1,441 @@
+diff --git a/docs/world-generation.sha256 b/docs/world-generation.sha256
+index bdb06af..6336595 100644
+--- a/docs/world-generation.sha256
++++ b/docs/world-generation.sha256
+@@ -1,4 +1,4 @@
+-7411cdb565da718e2a1c367e13d44077f0f13b1c149714a48216426424656dcf  src/world/terrain.ts
++26ecf4bdb3398dd8b041f137c9bf7d46cef8637c01704f37404d3404a31c98ad  src/world/terrain.ts
+ 0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
+ aad8e16c3f8049dc70a6a5b7ae4c15bdae8b48e069cc1571410e6c5c7d123225  src/world/vanillaDecoration.ts
+ 8a45c0476affeb94caec7445ba05e5124f7a1709e7c338bd3b07c894bb987462  src/world/deepslate/worldgen/Carvers.ts
+@@ -18,4 +18,4 @@ da2e77fe306bb02860368c95810d0b35343c8e9516e2b38ebfa67ae29517ec90  src/world/stru
+ e8129fb827dcd0681b89a74a0c51e02b0372d69ff0b4fed99c1853900aac26f6  src/world/struct/vanillaEndCity.ts
+ 1aa3e8c00d779095ae36f8f1392badf685f277ddb2f1246a2a25fa9d54735509  src/world/struct/vanillaPieces.ts
+ 312b1d76cb511986d2cc30ad8de549ed2502312187639158d65556c1ce1654a0  src/world/struct/vanillaScattered.ts
+-4340d5812c4871233b0d4c48d1c023821fe19b21c458f725d11285aa3c4108a2  src/world/deepslate/worldgen/NoiseChunkGenerator.ts
++bc8502180cb45770d9925655e0a5fed19e6501f7943cc823ad4f491828d7db89  src/world/deepslate/worldgen/NoiseChunkGenerator.ts
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 04fad08..088ef64 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -16,7 +16,7 @@ import { BLOCKS, ID, resolve } from '../game/data';
+ import { random } from '../input/math';
+ import { Raid, RAID, asDifficulty, canStartRaid, type RaidEvent, type RaidSave, type RaidWorld } from '../systems/raid';
+ import {
+-  NaturalSpawner, PhantomSpawner, PatrolSpawner, CELL, categoryOf, despawnTick, removesWhenFar, skyDarkenOf, spawnBox,
++  NaturalSpawner, PhantomSpawner, PatrolSpawner, CELL, categoryOf, despawnTick, removesWhenFar, skyDarkenOf, spawnBox, DESPAWN_DISTANCE,
+   resolveMobVariant, breedMobVariant, isValidMobVariant, wolfTextureKey,
+   type DespawnState, type MobCategory, type SpawnWorld,
+ } from './spawning';
+@@ -338,6 +338,14 @@ export interface MobHost {
+   isJukeboxPlaying?(x: number, y: number, z: number): boolean;
+   /** Java spawning rules (mob caps, 24-128 block sphere, light level 0). Hosts without it keep the simple ring spawner. */
+   spawnEnv?(): SpawnEnv;
++  /**
++   * ServerLevel only ticks entities in entity-ticking chunks (ChunkMap / EntityTickingChunk): a mob standing in a chunk that is
++   * not loaded is kept but neither moves, despawns nor runs its goals until its chunk loads again. Optional: without it every
++   * mob is ticked (tests, previews).
++   */
++  isEntityTicking?(x: number, z: number): boolean;
++  /** Whether the chunk holding (x, z) is loaded at all (ticking or border ring): its entities count for the mob caps. */
++  isEntityLoaded?(x: number, z: number): boolean;
+   /** Block light (0-15) from torches, lava, glowstone … at a block position. */
+   blockLight?(x: number, y: number, z: number): number;
+   /** Sky light (0-15) at a block position (optional). */
+@@ -6338,7 +6346,9 @@ export class MobManager {
+     const darken = dim === 'overworld' ? skyDarkenOf(daylight, env.raining, env.thundering) : 0;
+     const day = env.day !== undefined ? Math.floor(env.day) : Math.floor(this.timeline / 240);
+     const known = MobManager.SPAWNABLE;
++    const ticking = this.host.isEntityTicking;
+     return {
++      chunkTicking: ticking ? (cx: number, cz: number) => ticking.call(this.host, cx * 16 + 8, cz * 16 + 8) : undefined,
+       dimension: dim, seaLevel: SEA_LEVEL, minY: -64, seed: env.seed,
+       rnd: () => this.rnd(),
+       cell: (x, y, z) => this.cellFlags(x, y, z),
+@@ -6420,7 +6430,10 @@ export class MobManager {
+   /** Non-persistent mobs per spawn category — what Java compares against the mob caps (F3 "E:" line). */
+   categoryCounts(): Record<MobCategory, number> {
+     const c: Record<MobCategory, number> = { monster: 0, creature: 0, ambient: 0, axolotls: 0, underground_water_creature: 0, water_creature: 0, water_ambient: 0, misc: 0 };
+-    for (const m of this.mobs) if (!this.isPersistent(m)) c[categoryOf(m.species)]++;
++    // NaturalSpawner.createState counts the level's loaded entities (ticking or not); mobs left in chunks that are not loaded
++    // are stored with those chunks in Java and do not count (see MobHost.isEntityLoaded).
++    const loaded = this.host.isEntityLoaded;
++    for (const m of this.mobs) if (!this.isPersistent(m) && (!loaded || loaded.call(this.host, m.group.position.x, m.group.position.z))) c[categoryOf(m.species)]++;
+     return c;
+   }
+   isPersistent(m: Mob): boolean {
+@@ -7123,9 +7136,21 @@ export class MobManager {
+         }
+       }
+     }
++    const entityTicking = this.host.isEntityTicking;
+     for (let idx = this.mobs.length - 1; idx >= 0; idx--) {
+       const m = this.mobs[idx];
+       if (!m) continue;
++      if (entityTicking && m !== this.riding && m.species !== 'dragon' && m.species !== 'ender_dragon' && m.species !== 'wither'
++        && !entityTicking.call(this.host, m.group.position.x, m.group.position.z)) {
++        // Not ticked. A mob that is removed when far away (Mob.removeWhenFarAway) and is beyond its despawn distance would be
++        // discarded by Mob.checkDespawn on its very next tick, so it is dropped now instead of being kept frozen forever.
++        const cat = categoryOf(m.species), far = DESPAWN_DISTANCE[cat];
++        if (!this.isPersistent(m) && removesWhenFar(cat) && m.group.position.distanceToSquared(this.host.position) > far * far) {
++          this.scene.remove(m.group);
++          this.mobs.splice(idx, 1);
++        }
++        continue;
++      }
+       if (m.dragonDeath) { this.tickDragonDeath(m, dt); continue; }
+       if (m.vehicleId != null) { m.noActionTime = 0; continue; }   // boat passenger: the vehicle carries it
+       const mh = m as Mob & { _hostile?: boolean };
+diff --git a/src/entities/spawning.ts b/src/entities/spawning.ts
+index 0c7109e..1462429 100644
+--- a/src/entities/spawning.ts
++++ b/src/entities/spawning.ts
+@@ -291,6 +291,8 @@ export interface SpawnWorld {
+   supports?(species: string): boolean;
+   /** Structure overrides (witch hut, monument, fortress, outpost): return a list to replace the biome list. */
+   structureSpawns?(category: MobCategory, x: number, y: number, z: number): SpawnEntry[] | null;
++  /** NaturalSpawner only visits chunks that are ticking (ServerChunkCache.tickChunks); undefined = every chunk in range. */
++  chunkTicking?(cx: number, cz: number): boolean;
+   /** Creates the mob. Return false when it could not be placed. */
+   spawn(species: string, x: number, y: number, z: number, category: MobCategory, group?: SpawnGroupData): boolean;
+ }
+@@ -493,6 +495,7 @@ export class NaturalSpawner {
+       // Only chunks whose centre is within 128 blocks (horizontally) of the player are eligible.
+       const ddx = cx * 16 + 8 - ctx.px, ddz = cz * 16 + 8 - ctx.pz;
+       if (ddx * ddx + ddz * ddz >= 128 * 128) continue;
++      if (w.chunkTicking && !w.chunkTicking(cx, cz)) continue;
+       let x = 0, z = 0, top = NaN;
+       for (let ci = 0; ci < cats.length; ci++) {
+         const c = cats[ci];
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 643ea72..7cf2fa4 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -1376,6 +1376,8 @@ export class Engine {
+       isCreative: () => this.meta.mode === 'creative',
+       isSpectator: () => this.meta.mode === 'spectator',
+       spawnEnv: () => this.spawnEnv(),
++      isEntityTicking: (x: number, z: number) => this.chunks.has(Math.floor(x / 16) + ',' + Math.floor(z / 16)),
++      isEntityLoaded: (x: number, z: number) => { const k = Math.floor(x / 16) + ',' + Math.floor(z / 16); return this.chunks.has(k) || this.sideChunks.has(k); },
+       blockLight: (x, y, z) => this.blockLightAt(x, y, z),
+       raining: () => this.weather !== 'clear',
+       thundering: () => this.weather === 'storm',
+@@ -1532,6 +1534,8 @@ export class Engine {
+     Object.defineProperty(this.mobs.host, 'time', { get: () => this.time });
+     Object.defineProperty(this.mobs.host, 'armor', { get: () => this.armor, configurable: true });
+     Object.defineProperty(this.mobs.host, 'gamerules', { get: () => this.gamerules, configurable: true });
++    // MobHost.dead: mobs drop / never pick the player as a target while the death screen is open (Mob.canAttack: isAlive()).
++    Object.defineProperty(this.mobs.host, 'dead', { get: () => this.dead, configurable: true });
+     Object.defineProperty(this.farming.host, 'seed', { get: () => this.terrain.seed | 0 });
+     this.fishing = this.createFishing();
+     this.installEngineHooks();
+@@ -3013,6 +3017,13 @@ export class Engine {
+         const [ex, ey, ez] = ek.split(',').map(Number);
+         multiface.push([ex, ey, ez, this.multifaceFaces(ex, ey, ez, (ecell >>> 12) & 15) | (this.gameplay?.isWaterlogged(ex, ey, ez) ? 64 : 0)]);
+       }
++      let cacheSizes: { base: number; deco: number } | undefined;
++      if (slot.cacheDistance !== this.settings.distance) {
++        cacheSizes = workerCacheSizes(this.settings.distance);
++        // The main thread's Terrain (biome / height queries, loot-table lookups that generate a chunk) uses the same bounds.
++        Terrain.BASE_CHUNK_CACHE = cacheSizes.base;
++        Terrain.DECO_CACHE = cacheSizes.deco;
++      }
+       slot.worker.postMessage({
+         key, cx, cz, version, epoch: this.worldEpoch, multiface,
+         sideOnly: !this.chunks.has(key) && dataOnlyChunk(cx, cz,
+@@ -3021,7 +3032,7 @@ export class Engine {
+           this.settings.distance),
+         seed: this.meta.seed, dimension: this.dimension, edits,
+         structures: this.meta.structures, tiles: slot.tilesSent ? undefined : this.tiles,
+-        cache: slot.cacheDistance === this.settings.distance ? undefined : workerCacheSizes(this.settings.distance),
++        cache: cacheSizes,
+       });
+       slot.tilesSent = true;
+       slot.cacheDistance = this.settings.distance;
+@@ -12533,6 +12544,44 @@ const tdef = BLOCKS[t.id];
+ 
+   save() { if (this.meta.id) { this.onSave(this.snapshot()); this.pushEnderChest(); } }
+ 
++  /**
++   * The level while the death screen is open. Java's DeathScreen is not a pause screen (Screen.isPauseScreen() is false), so
++   * the integrated server keeps ticking the level until the player respawns: time and weather advance, mobs move, spawn and
++   * despawn, blocks and redstone tick. Only the player's own systems (input, movement, hunger, mining) stop. The world used
++   * to freeze completely here (Engine.pause), so a long run stopped advancing for good at the first death (A-2).
++   */
++  private tickLevelWhileDead(dt: number) {
++    const frozen = Boolean(this.tickFrozen) && (this.tickStepRemaining ?? 0) <= 0;
++    if ((this.tickStepRemaining ?? 0) > 0) this.tickStepRemaining--;
++    if ((this.tickSprintRemaining ?? 0) > 0) this.tickSprintRemaining--;
++    const simDt = frozen ? 0 : dt * ((this.tickRate ?? 20) / 20);
++    const clock = WC.clockOf(this);
++    const clockTicks = WC.clockTicks(clock, simDt);
++    if (this.gamerules.doDaylightCycle !== false) {
++      const timeBefore = this.time;
++      this.time = (this.time + simDt / 1200) % 1;
++      if (this.time < timeBefore) WC.setDay(this.meta, WC.dayOf(this.meta) + 1);
++    }
++    if (clock.applied === null) { clock.applied = this.weather; if (this.weather !== 'clear') clock.weather.set(this.weather); }
++    else if (this.weather !== clock.applied) clock.weather.set(this.weather);
++    if (this.gamerules.doWeatherCycle !== false) for (let i = 0; i < clockTicks; i++) clock.weather.tick();
++    this.weather = clock.weather.state;
++    clock.applied = this.weather;
++    this.weatherTimer = clock.weather.secondsLeft();
++    if (simDt <= 0) return;
++    this.simulation.update(simDt, (x, y, z) => this._simVec.set(x, y, z));
++    this.catalystAcc = Math.min(this.catalystAcc + simDt, 0.25);
++    while (this.catalystAcc >= 0.05) { this.catalystAcc -= 0.05; this.catalysts.tick(); }
++    this.mobs.update(simDt, this.environment.daylight, this.meta.difficulty === 'peaceful');
++    this.farming.tick(simDt);
++    this.w121.update(simDt);
++    this.tickTechnicalBlocks(simDt);
++    while (this.explosionQueue.length) {
++      const [x, y, z] = this.explosionQueue.shift()!, id = this.getBlock(x, y, z);
++      if (EX.explodable(id)) this.setBlock(x, y, z, 0);
++    }
++  }
++
+   private frame = (now: number) => {
+     if (this.disposed || document.hidden) return;
+     this.raf = requestAnimationFrame(this.frame);
+@@ -12780,6 +12829,8 @@ const tdef = BLOCKS[t.id];
+         if (ric) ric(() => { if (!this.disposed) this.save(); }, { timeout: 2000 });
+         else setTimeout(() => { if (!this.disposed) this.save(); }, 0);
+       }
++    } else if (this.ready && this.dead && !this.pendingPlay) {
++      this.tickLevelWhileDead(dt);
+     } else if (!this.input.active && !this.active && this.meta.id === 'greenwood' && !this.dead) {
+       this.panoramaCamera();
+     }
+@@ -12856,7 +12907,7 @@ const tdef = BLOCKS[t.id];
+     const heldLight = this.active && (HELD_LIGHT_ITEMS.has(heldName) || HELD_LIGHT_ITEMS.has(this.offhand?.name ?? '')) ? (heldName === 'lava_bucket' ? 0.95 : 0.85) : 0;
+     const underwater = this.eyeInWater();
+     const moonPhase = WC.moonPhase(WC.dayOf(this.meta));   // Java: day number % 8 (Level.getMoonPhase)
+-    if ((this.active || this.stationsInMenu) && (this.redstone.active.size > 0 || Object.keys(this.jukeboxTicks).length > 0)) {
++    if ((this.active || this.stationsInMenu || (this.dead && this.ready)) && (this.redstone.active.size > 0 || Object.keys(this.jukeboxTicks).length > 0)) {
+       this.redstoneTimer += dt;
+       while (this.redstoneTimer >= 0.05) {
+         this.redstoneTimer -= 0.05;
+diff --git a/src/game/performance.ts b/src/game/performance.ts
+index e25ee9b..cf28688 100644
+--- a/src/game/performance.ts
++++ b/src/game/performance.ts
+@@ -13,7 +13,10 @@ export function workerCacheSizes(distance: number): { base: number; deco: number
+   const d = Math.max(2, Math.min(16, Math.round(distance)));
+   return {
+     base: Math.max(121, Math.min(512, (2 * d + 7) ** 2)),
+-    deco: Math.max(100, Math.min(1024, (2 * d + 5) ** 2)),
++    // Decoration levels go up to 4 (lush caves / deep dark, Terrain.overworldDefaultLevel) and level k of a chunk reads
++    // level k-1 of its neighbours, so the level-0 working set reaches distance + 1 (data ring) + 4 chunks out. Smaller caches
++    // only recompute (the blocks are identical) but thrash badly near those biomes.
++    deco: Math.max(256, Math.min(1024, (2 * d + 11) ** 2)),
+   };
+ }
+ 
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index 9ed7298..37e0698 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -586,7 +586,12 @@ export class World121 {
+ 
+   // ===== per-frame ========================================================================================================
+   clearRigs() { this.netherRigs?.clear(); }
+-  unloadChunk(cx: number, cz: number) { this.netherRigs?.unloadChunk(cx, cz); }
++  unloadChunk(cx: number, cz: number) {
++    this.netherRigs?.unloadChunk(cx, cz);
++    // Monster spawners are re-registered by scanChunk when the chunk is loaded again (their delay is not saved either);
++    // without this every spawner ever seen stayed in the map and was walked each tick.
++    if (this.monsterSpawners.size) for (const [key, ms] of this.monsterSpawners) if (Math.floor(ms.x / 16) === cx && Math.floor(ms.z / 16) === cz) this.monsterSpawners.delete(key);
++  }
+ 
+   /** Tramples one egg from a turtle_egg cluster at (x, y, z); turtles and bats never trample eggs. */
+   trampleTurtleEgg(x: number, y: number, z: number, entityKind = 'player'): boolean {
+diff --git a/src/world/chunk.worker.ts b/src/world/chunk.worker.ts
+index fc5667a..ddb9162 100644
+--- a/src/world/chunk.worker.ts
++++ b/src/world/chunk.worker.ts
+@@ -21,7 +21,7 @@ self.onmessage = (event: MessageEvent) => {
+   const m = event.data;
+   try {
+     if (m.tiles) tiles = m.tiles;
+-    if (m.cache) { Terrain.BASE_CHUNK_CACHE = m.cache.base; if ("DECO_CACHE" in Terrain) (Terrain as any).DECO_CACHE = m.cache.deco; }
++    if (m.cache) { Terrain.BASE_CHUNK_CACHE = m.cache.base; Terrain.DECO_CACHE = m.cache.deco; }
+     if (!tiles) throw new Error("tile table missing");
+     if (!terrain || seed !== m.seed || dimension !== m.dimension) {
+       terrain = new Terrain(m.seed, m.dimension, { vanilla: true });
+@@ -29,6 +29,9 @@ self.onmessage = (event: MessageEvent) => {
+       dimension = m.dimension;
+     }
+     const generated = terrain.generate(m.cx, m.cz, m.edits, m.structures);
++    // Loot-table tags are only read on the main thread (world/struct/loot.ts lootTagAt regenerates the chunk there on a
++    // miss); here they were written by every structure builder and never read, growing with every chunk ever generated.
++    terrain.structTags.clear();
+     const bx = m.cx * 16, bz = m.cz * 16, t = terrain;
+     const maxTop = MIN_Y + HEIGHT - 1;
+     const mapTop = new Int16Array(256);
+diff --git a/src/world/deepslate/math/Util.ts b/src/world/deepslate/math/Util.ts
+index a6e0404..1e58d05 100644
+--- a/src/world/deepslate/math/Util.ts
++++ b/src/world/deepslate/math/Util.ts
+@@ -96,14 +96,19 @@ export function binarySearch(n: number, n2: number, predicate: (value: number) =
+ 	return n
+ }
+ 
+-const SEED_C1 = 3129871n
+ const SEED_C2 = 116129781n
+ const SEED_C3 = 42317861n
+ const SEED_C4 = 11n
+ const SEED_S16 = 16n
+ 
++/**
++ * Mth.getSeed (1.21.1): `(long)(x * 3129871) ^ (long)z * 116129781L ^ (long)y` — the x product is an int multiplication
++ * that overflows before widening (server.jar bytecode: iload_0, ldc 3129871, imul, i2l), the z product is a long one.
++ * Computing the x product in 64 bits changed every positional random (bedrock floor, deepslate gradient, aquifer cells...)
++ * wherever |x * 3129871| exceeds 2^31, i.e. |x| > 686.
++ */
+ export function getSeed(x: number, y: number, z: number) {
+-	let seed = BigInt.asIntN(64, BigInt(x) * SEED_C1 ^ BigInt(z) * SEED_C2 ^ BigInt(y))
++	let seed = BigInt.asIntN(64, BigInt(Math.imul(x, 3129871)) ^ BigInt(z) * SEED_C2 ^ BigInt(y))
+ 	seed = BigInt.asIntN(64, BigInt.asIntN(64, seed * seed * SEED_C3) + BigInt.asIntN(64, seed * SEED_C4))
+ 	return seed >> SEED_S16
+ }
+@@ -118,10 +123,10 @@ function mul64(ah: number, al: number, bh: number, bl: number, out: Uint32Array)
+ const SEED_T1 = new Uint32Array(2)
+ const SEED_T2 = new Uint32Array(2)
+ export function getSeedU32(x: number, y: number, z: number, out: Uint32Array) {
+-	const xh = x < 0 ? 0xffffffff : 0, xl = x >>> 0
++	const xp = Math.imul(x, 3129871)   // int product, then sign-extended (see getSeed)
+ 	const zh = z < 0 ? 0xffffffff : 0, zl = z >>> 0
+ 	const yh = y < 0 ? 0xffffffff : 0, yl = y >>> 0
+-	mul64(xh, xl, 0, 3129871, SEED_T1)
++	SEED_T1[0] = xp < 0 ? 0xffffffff : 0; SEED_T1[1] = xp >>> 0
+ 	mul64(zh, zl, 0, 116129781, SEED_T2)
+ 	const sh = (SEED_T1[0] ^ SEED_T2[0] ^ yh) >>> 0
+ 	const sl = (SEED_T1[1] ^ SEED_T2[1] ^ yl) >>> 0
+diff --git a/src/world/deepslate/worldgen/NoiseChunkGenerator.ts b/src/world/deepslate/worldgen/NoiseChunkGenerator.ts
+index 331b345..14f5361 100644
+--- a/src/world/deepslate/worldgen/NoiseChunkGenerator.ts
++++ b/src/world/deepslate/worldgen/NoiseChunkGenerator.ts
+@@ -221,7 +221,10 @@ export class NoiseChunkGenerator {
+ 		const defBlock = this.settings.defaultBlock
+ 		const defBlockAir = defBlock._isAir
+ 		const aq = noiseChunk.aquifer
+-		const aqEnabled = Boolean((this.settings as NoiseGeneratorSettings & { aquifersEnabled?: boolean }).aquifersEnabled)
++		// NoiseGeneratorSettings carries the parsed AquiferConfig in `aquifers` (undefined when aquifers_enabled is false, e.g.
++		// the Nether); NoiseChunk then builds a NoiseAquifer. There is no `aquifersEnabled` field: reading it disabled the
++		// aquifer for every Overworld chunk (caves below y=63 all filled with water, no barriers, no dry or lava aquifers).
++		const aqEnabled = this.settings.aquifers !== undefined
+ 		const wgHeights = new Int16Array(256).fill(chunk.minY)
+ 		const minBX = volume.minBlockX, minBY = volume.minBlockY, minBZ = volume.minBlockZ
+ 		const sX = volume.sizeX, sY = volume.sizeY, sZ = volume.sizeZ
+diff --git a/src/world/terrain.ts b/src/world/terrain.ts
+index 4de8583..dffd9c3 100644
+--- a/src/world/terrain.ts
++++ b/src/world/terrain.ts
+@@ -1934,7 +1934,25 @@ export class Terrain {
+   private _lastVbaKey = NaN;
+   private _lastVbaArr?: Int16Array;
+ 
+-  private _nonUniqueQuarts = new Set<number>();
++  /**
++   * Per-chunk bit set (one bit per quart of the `_biomeChunks` entry with the same key) marking quarts whose biome came
++   * from a search that did not report a unique result. Evicted together with the chunk's quart storage; it used to be a
++   * Set of every quart ever sampled in the Overworld, which grew without bound while exploring (A-1).
++   */
++  private _nonUniqueQuarts = new Map<number, Uint8Array>();
++  private _biomeChunkFor(ck: number): Int16Array {
++    let arr = this._biomeChunks.get(ck);
++    if (arr === undefined) {
++      arr = new Int16Array(16 * 128).fill(-1);
++      if (this._biomeChunks.size >= 4096) {
++        const first = this._biomeChunks.keys().next().value;
++        if (first !== undefined) { this._biomeChunks.delete(first); this._nonUniqueQuarts.delete(first); }
++      }
++      this._biomeChunks.set(ck, arr);
++      this._nonUniqueQuarts.delete(ck);
++    }
++    return arr;
++  }
+   private static BIOME_IDENTS: any[] = [];
+   private static BIOME_IDENT_TO_ID = new Map<any, number>();
+ 
+@@ -1952,7 +1970,8 @@ export class Terrain {
+     if (v < 0) return undefined;
+     const ident = Terrain.BIOME_IDENTS[v];
+     if (ident === undefined) return undefined;
+-    if (this._nonUniqueQuarts.size > 0 && this._nonUniqueQuarts.has(((qx + 524288) * 1048576 + (qz + 524288)) * 128 + (qy + 64))) return undefined;
++    const nu = this._nonUniqueQuarts.size > 0 ? this._nonUniqueQuarts.get(ck) : undefined;
++    if (nu !== undefined) { const qi = (qy + 64) * 16 + ((qz & 3) << 2) + (qx & 3); if (nu[qi >> 3] & (1 << (qi & 7))) return undefined; }
+     return ident;
+   }
+ 
+@@ -1961,12 +1980,7 @@ export class Terrain {
+     const ck = (qx >> 2) * 65536 + (qz >> 2);
+     let arr = ck === this._lastVbaKey ? this._lastVbaArr : undefined;
+     if (arr === undefined) {
+-      arr = this._biomeChunks.get(ck);
+-      if (arr === undefined) {
+-        arr = new Int16Array(16 * 128).fill(-1);
+-        if (this._biomeChunks.size >= 4096) { const first = this._biomeChunks.keys().next().value; if (first !== undefined) this._biomeChunks.delete(first); }
+-        this._biomeChunks.set(ck, arr);
+-      }
++      arr = this._biomeChunkFor(ck);
+       this._lastVbaKey = ck;
+       this._lastVbaArr = arr;
+     }
+@@ -1992,12 +2006,7 @@ export class Terrain {
+     const ck = (qx >> 2) * 65536 + (qz >> 2);
+     let arr = ck === this._lastVbaKey ? this._lastVbaArr : undefined;
+     if (arr === undefined) {
+-      arr = this._biomeChunks.get(ck);
+-      if (arr === undefined) {
+-        arr = new Int16Array(16 * 128).fill(-1);
+-        if (this._biomeChunks.size >= 4096) { const first = this._biomeChunks.keys().next().value; if (first !== undefined) this._biomeChunks.delete(first); }
+-        this._biomeChunks.set(ck, arr);
+-      }
++      arr = this._biomeChunkFor(ck);
+       this._lastVbaKey = ck;
+       this._lastVbaArr = arr;
+     }
+@@ -2007,7 +2016,11 @@ export class Terrain {
+       const ctx = this.vanillaContext();
+       const ident = ctx.biomeSource.getBiome(qx, qy, qz, ctx.randomState.sampler);
+       const rtree = (ctx.biomeSource as any).parameters?.index as { lastUnique?: boolean } | undefined;
+-      if (this.dimension === 'overworld' && rtree !== undefined && !rtree.lastUnique) this._nonUniqueQuarts.add(((qx + 524288) * 1048576 + (qz + 524288)) * 128 + (qy + 64));
++      if (this.dimension === 'overworld' && rtree !== undefined && !rtree.lastUnique) {
++        let nu = this._nonUniqueQuarts.get(ck);
++        if (nu === undefined) this._nonUniqueQuarts.set(ck, nu = new Uint8Array(16 * 128 / 8));
++        nu[i >> 3] |= 1 << (i & 7);
++      }
+       let id = Terrain.BIOME_IDENT_TO_ID.get(ident);
+       if (id === undefined) {
+         const b = ident.path;
+@@ -2843,6 +2856,11 @@ export class Terrain {
+   private _decoSharedCache?: SharedBiomeCache;
+   static NETHER_DECORATION_LEVEL = typeof process !== "undefined" && process.env?.NDECO_LEVEL ? +process.env.NDECO_LEVEL : 4;
+   static DECORATION_LEVEL = typeof process !== "undefined" && process.env?.DECO_LEVEL ? +process.env.DECO_LEVEL : 1;
++  /**
++   * Decoration results kept per level (FIFO). The chunk worker sets this from the view distance (game/performance.ts
++   * workerCacheSizes); the generated blocks do not depend on it, only how often neighbour decorations are recomputed.
++   */
++  static DECO_CACHE = typeof process !== "undefined" && process.env?.DECO_CACHE ? +process.env.DECO_CACHE : 4096;
+   private netherHasBasaltDeltas(cx: number, cz: number): boolean {
+     if (this.dimension !== 'nether') return false;
+     const cache = (this._netherBdCache ??= new Map());
+@@ -2950,7 +2968,7 @@ export class Terrain {
+         }
+         if (allSame) {
+           w = this.vanillaDecorationWrites(cx, cz, level - 1);
+-          if (cache.size >= 4096) { const first = cache.keys().next().value; if (first !== undefined) cache.delete(first); }
++          while (cache.size >= Terrain.DECO_CACHE) { const first = cache.keys().next().value; if (first === undefined) break; cache.delete(first); }
+           cache.set(k, w);
+           return w;
+         }
+@@ -3000,7 +3018,7 @@ export class Terrain {
+       const lower = this._decoLevels[level - 1]?.get(k);
+       if (lower && Terrain.sameDecoWrites(lower, w)) { w = lower; (this.decoStats as any)['same' + level] = ((this.decoStats as any)['same' + level] ?? 0) + 1; }
+     }
+-    if (cache.size >= 4096) { const first = cache.keys().next().value; if (first !== undefined) cache.delete(first); }
++    while (cache.size >= Terrain.DECO_CACHE) { const first = cache.keys().next().value; if (first === undefined) break; cache.delete(first); }
+     cache.set(k, w);
+     return w;
+   }
