@@ -1,0 +1,1077 @@
+diff --git a/docs/world-generation.sha256 b/docs/world-generation.sha256
+index ee87548..d4046bb 100644
+--- a/docs/world-generation.sha256
++++ b/docs/world-generation.sha256
+@@ -1,4 +1,4 @@
+-4479b9dc71a5bcf0f17b45254f0f838ccdbb9c7504816a22b4f456272318cbe6  src/world/terrain.ts
++089b13e5d98078a5b2dbc82bb3d5d1356f3a5e72b4f91e6d575fc8764b50e16c  src/world/terrain.ts
+ 0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
+ aad8e16c3f8049dc70a6a5b7ae4c15bdae8b48e069cc1571410e6c5c7d123225  src/world/vanillaDecoration.ts
+ 8a45c0476affeb94caec7445ba05e5124f7a1709e7c338bd3b07c894bb987462  src/world/deepslate/worldgen/Carvers.ts
+diff --git a/scripts/bench-chunk-pipeline.ts b/scripts/bench-chunk-pipeline.ts
+index 410a412..8d239b9 100644
+--- a/scripts/bench-chunk-pipeline.ts
++++ b/scripts/bench-chunk-pipeline.ts
+@@ -21,7 +21,8 @@ for (let r = 0; r <= R; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r;
+   const g = t.generate(cx, cz);
+   const b = performance.now();
+   const extras: MeshExtras = {};
+-  const tf = t as unknown as { fillFluidBorder?: (cx: number, cz: number, p: Uint16Array, e: [string, number][], o: number[]) => number };
++  const tf = t as unknown as { fillFluidBorder?: (cx: number, cz: number, p: Uint16Array, e: [string, number][], o: number[]) => number; fillSolidBorder?: (cx: number, cz: number, p: Uint16Array, e: [string, number][]) => number };
++  if (tf.fillSolidBorder && !process.env.NO_SOLID_BORDER) tf.fillSolidBorder(cx, cz, g.padded, []);
+   if (tf.fillFluidBorder) { const fb: number[] = []; tf.fillFluidBorder(cx, cz, g.padded, [], fb); if (fb.length) extras.fluidBorder = fb; }
+   const c = performance.now();
+   const m = meshChunk(g.padded, g.maxY, tiles, g.tint, (lx, lz) => waterColorOf(String(t.biome(cx * 16 + lx, cz * 16 + lz))), extras);
+diff --git a/scripts/chunk-border-solid-check.ts b/scripts/chunk-border-solid-check.ts
+new file mode 100644
+index 0000000..0d5cc6e
+--- /dev/null
++++ b/scripts/chunk-border-solid-check.ts
+@@ -0,0 +1,92 @@
++// Solid faces and light on chunk borders (caves crossing a chunk edge).
++// For each centre chunk: mesh it (a) the way the worker does (generate + fillFluidBorder [+ the solid border, when available])
++// and (b) against the truth — the 1-block border filled from the neighbours' fully generated chunks, which is what Java
++// meshes a section against. Compares faces (missing / extra) and the per-vertex light of the faces both have.
++// Usage: npx tsx scripts/chunk-border-solid-check.ts [cx0 cz0 n] [mode]   mode: worker (default: solid + fluid border) | fluid (fluid border only, the previous worker) | air (empty border)
++import '../src/game/content';
++import '../src/game/content121';
++import { Terrain, MIN_Y, HEIGHT } from '../src/world/terrain';
++import { meshChunk, type MeshExtras } from '../src/world/mesher';
++
++const cx0 = Number(process.argv[2] ?? -2), cz0 = Number(process.argv[3] ?? -2), n = Number(process.argv[4] ?? 3);
++const mode = process.argv[5] ?? 'worker';
++const dim = (process.env.DIM ?? 'overworld') as 'overworld' | 'nether';
++const t = new Terrain('849281', dim, { vanilla: true });
++const tiles: number[][] = Array.from({ length: 4096 }, () => [0, 0, 0, 0, 0, 0, 0, 0]);
++const finalData = new Map<string, Uint16Array>();
++const fin = (cx: number, cz: number) => {
++  const k = cx + ',' + cz; let d = finalData.get(k);
++  if (!d) { d = t.generate(cx, cz).data.slice() as Uint16Array; finalData.set(k, d); }
++  return d;
++};
++type F = Map<string, number[]>;
++/** Unit faces (1×1 squares of the block grid, keyed by centre and normal) of a mesh, with the light (sky, block) bilinearly
++ *  interpolated at the square's centre. Greedy merging differs with the light, so quads are not compared directly. */
++function faces(m: any): F {
++  const out: F = new Map(); const idx = m.index as ArrayLike<number>;
++  const ls = m.light instanceof Uint8Array ? 1 / 255 : m.light instanceof Uint16Array ? 1 / 65535 : 1;
++  for (let k = 0; k < idx.length; k += 6) {
++    const vs = [...new Set([idx[k], idx[k + 1], idx[k + 2], idx[k + 3], idx[k + 4], idx[k + 5]])];
++    if (vs.length !== 4) continue;
++    const P = vs.map(v => [m.position[v * 3], m.position[v * 3 + 1], m.position[v * 3 + 2]]);
++    const lo = [0, 1, 2].map(a => Math.min(...P.map(p => p[a]))), hi = [0, 1, 2].map(a => Math.max(...P.map(p => p[a])));
++    const flat = [0, 1, 2].find(a => hi[a] - lo[a] < 1e-3);
++    if (flat === undefined) continue;   // not an axis-aligned quad
++    const [ua, va] = [0, 1, 2].filter(a => a !== flat);
++    // only whole-block faces on integer planes are compared (sub-block models are the same in both meshes)
++    if (Math.abs(lo[flat] - Math.round(lo[flat])) > 0.02) continue;
++    const L = vs.map(v => [m.light[v * 2] * ls, m.light[v * 2 + 1] * ls]);
++    const u0 = Math.round(lo[ua]), u1 = Math.round(hi[ua]), v0 = Math.round(lo[va]), v1 = Math.round(hi[va]);
++    for (let u = u0; u < u1; u++) for (let v = v0; v < v1; v++) {
++      const cu = (u + 0.5 - lo[ua]) / Math.max(1e-6, hi[ua] - lo[ua]), cv = (v + 0.5 - lo[va]) / Math.max(1e-6, hi[va] - lo[va]);
++      const w = P.map(p => (Math.abs(p[ua] - lo[ua]) < 1e-3 ? 1 - cu : cu) * (Math.abs(p[va] - lo[va]) < 1e-3 ? 1 - cv : cv));
++      const li = [0, 1].map(c => L.reduce((s, l, i) => s + l[c] * w[i], 0));
++      const key = `${flat}:${Math.round(lo[flat])}:${u}:${v}:${m.tile[vs[0]]}`;
++      out.set(key, li);
++    }
++  }
++  return out;
++}
++const onEdge = (key: string) => { const [a, pl, u, v] = key.split(':').map(Number); const c = [0, 0, 0]; c[a] = pl; const others = [0, 1, 2].filter(x => x !== a); c[others[0]] = u; c[others[1]] = v; return (a === 0 && (pl === 0 || pl === 16)) || (a === 2 && (pl === 0 || pl === 16)) || ((a !== 0) && (c[0] === 0 || c[0] === 15)) || ((a !== 2) && (c[2] === 0 || c[2] === 15)); };
++let tot = { missing: 0, extra: 0, both: 0, lightDiff: 0, lightMax: 0, borderPhantom: 0, borderUnknown: 0, borderCells: 0, edgeMissing: 0, edgeExtra: 0, solidVerts: 0, truthVerts: 0 };
++for (let cx = cx0; cx < cx0 + n; cx++) for (let cz = cz0; cz < cz0 + n; cz++) {
++  const g = t.generate(cx, cz);
++  const padded = g.padded.slice();
++  const extras: MeshExtras = {};
++  if (mode !== 'air') {
++    // same order as world/chunk.worker.ts: the solid border first (mode "fluid" = the old worker: fluid border only)
++    const tf = t as unknown as { fillSolidBorder?: (cx: number, cz: number, p: Uint16Array, e: [string, number][]) => number };
++    if (mode !== 'fluid' && tf.fillSolidBorder) tf.fillSolidBorder(cx, cz, padded, []);
++    const fb: number[] = []; t.fillFluidBorder(cx, cz, padded, [], fb); if (fb.length) extras.fluidBorder = fb;
++  }
++  const truth = g.padded.slice();
++  const rows = HEIGHT;
++  for (let bz = -1; bz <= 16; bz++) for (let bx = -1; bx <= 16; bx++) {
++    if (bx >= 0 && bx < 16 && bz >= 0 && bz < 16) continue;
++    const d = fin(cx + (bx < 0 ? -1 : bx > 15 ? 1 : 0), cz + (bz < 0 ? -1 : bz > 15 ? 1 : 0));
++    const nx = bx & 15, nz = bz & 15, border = (bz + 1) * 18 + bx + 1;
++    for (let r = 0; r < rows; r++) {
++      const di = r * 256 + (nz << 4) + nx; const v = di < d.length ? d[di] : 0;
++      const pi = r * 324 + border;
++      truth[pi] = v;
++      if (v !== 0 || padded[pi] !== 0) {
++        tot.borderCells++;
++        if (padded[pi] !== 0 && padded[pi] !== v) tot.borderPhantom++;
++        if (padded[pi] === 0 && v !== 0) tot.borderUnknown++;
++      }
++    }
++  }
++  const mA = meshChunk(padded, g.maxY, tiles, g.tint, undefined, extras).solid;
++  const mT = meshChunk(truth, g.maxY, tiles, g.tint).solid;
++  tot.solidVerts += mA.position.length / 3; tot.truthVerts += mT.position.length / 3;
++  const A = faces(mA), T = faces(mT);
++  for (const [k, l] of T) {
++    const a = A.get(k);
++    if (!a) { tot.missing++; if (onEdge(k)) tot.edgeMissing++; continue; }
++    tot.both++;
++    let md = 0; for (let i = 0; i < l.length; i++) md = Math.max(md, Math.abs(l[i] - a[i]));
++    if (md > 1 / 30) tot.lightDiff++; tot.lightMax = Math.max(tot.lightMax, md);
++  }
++  for (const k of A.keys()) if (!T.has(k)) { tot.extra++; if (onEdge(k)) tot.edgeExtra++; }
++}
++console.log(JSON.stringify({ dim, mode, chunks: n * n, ...tot, lightMax: +tot.lightMax.toFixed(3) }));
+diff --git a/scripts/cloud-pattern-check.ts b/scripts/cloud-pattern-check.ts
+new file mode 100644
+index 0000000..b668aea
+--- /dev/null
++++ b/scripts/cloud-pattern-check.ts
+@@ -0,0 +1,97 @@
++// Statistics of the generated cloud map (src/render/environment.ts cloudMap) and, if a path to the vanilla 1.21.1
++// textures/environment/clouds.png is given (not bundled; take it from the official client.jar), the same statistics for it.
++// Usage: npx tsx scripts/cloud-pattern-check.ts [path/to/clouds.png]
++import { readFileSync } from 'node:fs';
++import { inflateSync } from 'node:zlib';
++import { cloudMap, CLOUD_MAP_TEXELS } from '../src/render/environment';
++
++const N = 256;
++function stats(m: Uint8Array) {
++  const at = (x: number, y: number) => m[((y + N) % N) * N + ((x + N) % N)];
++  const lab = new Int32Array(N * N).fill(-1); const sizes: number[] = [];
++  for (let i = 0; i < N * N; i++) if (m[i] && lab[i] < 0) {
++    const id = sizes.length; let n = 0; const st = [i]; lab[i] = id;
++    while (st.length) {
++      const j = st.pop()!; n++; const x = j % N, y = (j / N) | 0;
++      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
++        const k = ((y + dy + N) % N) * N + ((x + dx + N) % N);
++        if (m[k] && lab[k] < 0) { lab[k] = id; st.push(k); }
++      }
++    }
++    sizes.push(n);
++  }
++  let cells = 0, edges = 0; const runs: number[] = [];
++  for (let y = 0; y < N; y++) {
++    let run = 0;
++    for (let x = 0; x < N; x++) {
++      const v = at(x, y); cells += v;
++      if (v !== at(x + 1, y)) edges++;
++      if (v !== at(x, y + 1)) edges++;
++      if (v) run++; else if (run) { runs.push(run); run = 0; }
++    }
++    if (run) runs.push(run);
++  }
++  const p = cells / (N * N);
++  const acf = [1, 2, 4, 8, 16].map(k => {
++    let s = 0;
++    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) s += (at(x, y) - p) * ((at(x + k, y) - p) + (at(x, y + k) - p)) / 2;
++    return +(s / (N * N) / (p * (1 - p))).toFixed(3);
++  });
++  sizes.sort((a, b) => b - a);
++  return {
++    texels: cells, coverage: +p.toFixed(4), components: sizes.length, singletons: sizes.filter(s => s === 1).length,
++    largest: sizes[0], edgePerTexel: +(edges / cells).toFixed(3), runMean: +(runs.reduce((a, b) => a + b, 0) / runs.length).toFixed(2),
++    acf_1_2_4_8_16: acf,
++  };
++}
++/** Minimal PNG reader for the palette / RGBA clouds.png: returns alpha > 127 as 1. */
++function readPngMask(path: string): Uint8Array {
++  const b = readFileSync(path); let o = 8; let w = 0, h = 0, ct = 0, bd = 0; const idat: Buffer[] = []; let trns: Buffer | null = null;
++  while (o < b.length) {
++    const len = b.readUInt32BE(o), type = b.toString('ascii', o + 4, o + 8), d = b.subarray(o + 8, o + 8 + len);
++    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); bd = d[8]; ct = d[9]; }
++    else if (type === 'IDAT') idat.push(d); else if (type === 'tRNS') trns = d;
++    o += 12 + len;
++  }
++  const raw = inflateSync(Buffer.concat(idat));
++  const ch = ct === 6 ? 4 : ct === 2 ? 3 : ct === 4 ? 2 : 1, bpp = Math.max(1, (ch * bd) >> 3), stride = (w * ch * bd + 7) >> 3;
++  const px = Buffer.alloc(h * stride); let prev = Buffer.alloc(stride);
++  for (let y = 0; y < h; y++) {
++    const f = raw[y * (stride + 1)], line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)), out = px.subarray(y * stride, (y + 1) * stride);
++    for (let i = 0; i < stride; i++) {
++      const a = i >= bpp ? out[i - bpp] : 0, up = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
++      const pa = Math.abs(up - c), pb = Math.abs(a - c), pc = Math.abs(a + up - 2 * c);
++      out[i] = (line[i] + (f === 1 ? a : f === 2 ? up : f === 3 ? (a + up) >> 1 : f === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? up : c) : 0)) & 255;
++    }
++    prev = out;
++  }
++  const m = new Uint8Array(w * h);
++  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
++    let alpha: number;
++    if (ct === 6) alpha = px[y * stride + x * 4 + 3];
++    else if (ct === 3) { const bit = x * bd, v = (px[y * stride + (bit >> 3)] >> (8 - bd - (bit & 7))) & ((1 << bd) - 1); alpha = trns && v < trns.length ? trns[v] : 255; }
++    else if (ct === 4) alpha = px[y * stride + x * 2 + 1];
++    else alpha = 255;
++    m[y * w + x] = alpha > 127 ? 1 : 0;
++  }
++  return m;
++}
++const gen = stats(cloudMap());
++console.log('generated', JSON.stringify(gen));
++let ok = gen.texels === CLOUD_MAP_TEXELS;
++if (process.argv[2]) {
++  const v = stats(readPngMask(process.argv[2]));
++  console.log('vanilla  ', JSON.stringify(v));
++  const rel = (a: number, b: number) => Math.abs(a - b) / b;
++  const checks: [string, boolean][] = [
++    ['texel count equal', gen.texels === v.texels],
++    ['components within 10%', rel(gen.components, v.components) < 0.1],
++    ['single-texel specks within 15%', rel(gen.singletons, v.singletons) < 0.15],
++    ['edge per texel within 5%', rel(gen.edgePerTexel, v.edgePerTexel) < 0.05],
++    ['mean run within 5%', rel(gen.runMean, v.runMean) < 0.05],
++    ['acf within 0.03', gen.acf_1_2_4_8_16.every((a, i) => Math.abs(a - v.acf_1_2_4_8_16[i]) < 0.03)],
++  ];
++  for (const [n, p] of checks) { console.log(`${p ? 'PASS' : 'FAIL'}  ${n}`); ok &&= p; }
++}
++console.log(ok ? 'cloud pattern OK' : 'cloud pattern FAIL');
++process.exit(ok ? 0 : 1);
+diff --git a/scripts/grass-side-overlay-check.ts b/scripts/grass-side-overlay-check.ts
+new file mode 100644
+index 0000000..b088b4a
+--- /dev/null
++++ b/scripts/grass-side-overlay-check.ts
+@@ -0,0 +1,89 @@
++// Grass block side overlay: the side face is grass_block_side plus a coplanar grass_block_side_overlay face tinted with the
++// same biome grass colour as the top (Java models/block/grass_block.json, tintindex 0); snowy grass uses grass_block_snow.
++// Usage: npx tsx scripts/grass-side-overlay-check.ts
++import '../src/game/content';
++import '../src/game/content121';
++import { ID } from '../src/game/data';
++import { meshChunk } from '../src/world/mesher';
++import { tilesFor, tileOf } from '../src/textures/atlas';
++import { Terrain } from '../src/world/terrain';
++
++const MIN_Y = -64, H = 384;
++const tiles: number[][] = Array.from({ length: 4096 }, (_, i) => { try { return tilesFor(i); } catch { return [0, 0, 0, 0, 0, 0]; } });
++const T_SIDE = tileOf('grass_side'), T_OVER = tileOf('grass_block_side_overlay'), T_SNOW = tileOf('grass_block_snow'), T_STONE = tileOf('stone');
++const num = (a: ArrayLike<number>) => { const s = a instanceof Uint8Array ? 1 / 255 : a instanceof Uint16Array ? 1 / 65535 : 1; return (i: number) => a[i] * s; };
++type Q = { tile: number; pos: number[]; col: number[]; n: number[] };
++function quads(m: any): Q[] {
++  const out: Q[] = []; const col = num(m.color), nrm = num(m.normal);
++  const idx = m.index as ArrayLike<number>;
++  for (let k = 0; k < idx.length; k += 6) {
++    const vs = [...new Set([idx[k], idx[k + 1], idx[k + 2], idx[k + 3], idx[k + 4], idx[k + 5]])].sort((a, b) => a - b);
++    const v0 = vs[0];
++    out.push({ tile: m.tile[v0], pos: vs.flatMap(v => [m.position[v * 3], m.position[v * 3 + 1], m.position[v * 3 + 2]]),
++      col: vs.flatMap(v => [col(v * 3), col(v * 3 + 1), col(v * 3 + 2)]), n: [nrm(v0 * 3), nrm(v0 * 3 + 1), nrm(v0 * 3 + 2)] });
++  }
++  return out;
++}
++let ok = T_OVER !== T_STONE && T_SNOW !== T_STONE && T_SIDE !== T_STONE;
++console.log(`tiles: grass_side ${T_SIDE}, overlay ${T_OVER}, snow side ${T_SNOW} (stone fallback ${T_STONE}) → ${ok ? 'PASS' : 'FAIL'}`);
++
++// 1. Synthetic chunk: two isolated grass blocks in columns with different grass colours, a third with snow on top.
++{
++  const padded = new Uint16Array(18 * H * 18);
++  const set = (lx: number, wy: number, lz: number, id: number) => { padded[((wy - MIN_Y) * 18 + lz + 1) * 18 + lx + 1] = id; };
++  set(3, 70, 3, ID.grass_block); set(9, 70, 9, ID.grass_block); set(12, 70, 4, ID.grass_block); set(12, 71, 4, ID.snow);
++  const tint = new Float32Array(1536).fill(0.5);
++  const put = (x: number, z: number, c: [number, number, number]) => tint.set(c, (z * 16 + x) * 3);
++  put(3, 3, [0.07, 0.18, 0.05]); put(9, 9, [0.14, 0.16, 0.04]); put(12, 4, [0.3, 0.6, 0.1]);
++  const q = quads(meshChunk(padded, MIN_Y + H - 1, tiles, tint).solid);
++  const sides = q.filter(a => a.n[1] === 0);
++  const base = sides.filter(a => a.tile === T_SIDE), over = sides.filter(a => a.tile === T_OVER), snow = sides.filter(a => a.tile === T_SNOW);
++  const top = q.filter(a => a.n[1] > 0.5 && a.tile === tiles[ID.grass_block][2]);
++  let pairOk = true, colourOk = true;
++  for (const o of over) {
++    const b = base.find(a => a.pos.every((v, i) => v === o.pos[i]));
++    if (!b) { pairOk = false; continue; }
++    const bx = Math.floor((Math.min(o.pos[0], o.pos[3], o.pos[6], o.pos[9]) + Math.max(o.pos[0], o.pos[3], o.pos[6], o.pos[9])) / 2 - o.n[0] * 0.5);
++    const bz = Math.floor((Math.min(o.pos[2], o.pos[5], o.pos[8], o.pos[11]) + Math.max(o.pos[2], o.pos[5], o.pos[8], o.pos[11])) / 2 - o.n[2] * 0.5);
++    const t = tint.subarray((bz * 16 + bx) * 3, (bz * 16 + bx) * 3 + 3);
++    for (let v = 0; v < 4; v++) for (let c = 0; c < 3; c++) {
++      const ao = b.col[v * 3];   // base is untinted: colour = AO
++      if (Math.abs(o.col[v * 3 + c] - ao * t[c]) > 2 / 255) colourOk = false;
++    }
++  }
++  const r1 = base.length === 8 + 0 && over.length === 8 && snow.length === 4 && pairOk && colourOk;
++  console.log(`synthetic: side faces ${base.length} (grass_side) + ${over.length} overlay + ${snow.length} snowy; overlay over identical vertices ${pairOk}; overlay colour = AO × own-column tint ${colourOk}; tops ${top.length} → ${r1 ? 'PASS' : 'FAIL'}`);
++  ok &&= r1;
++}
++
++// 2. Real terrain (seed 849281, 6×6 chunks): every exposed grass side has an overlay whose colour / AO equals the column's grass
++// tint, which is also the colour of that block's top (the top uses the same tint entry).
++{
++  const t = new Terrain('849281', 'overworld', { vanilla: true });
++  let overlays = 0, bad = 0, missing = 0, sideV = 0, totalV = 0, swampVariants = new Set<string>();
++  for (let cx = -3; cx < 3; cx++) for (let cz = -3; cz < 3; cz++) {
++    const g = t.generate(cx, cz);
++    const m = meshChunk(g.padded, g.maxY, tiles, g.tint).solid;
++    totalV += m.position.length / 3;
++    const q = quads(m);
++    const base = q.filter(a => a.tile === T_SIDE && a.n[1] === 0);
++    const over = q.filter(a => a.tile === T_OVER);
++    sideV += over.length * 4;
++    if (base.length !== over.length) missing += Math.abs(base.length - over.length);
++    for (const o of over) {
++      overlays++;
++      const xs = [o.pos[0], o.pos[3], o.pos[6], o.pos[9]], zs = [o.pos[2], o.pos[5], o.pos[8], o.pos[11]];
++      const bx = Math.floor((Math.min(...xs) + Math.max(...xs)) / 2 - o.n[0] * 0.5), bz = Math.floor((Math.min(...zs) + Math.max(...zs)) / 2 - o.n[2] * 0.5);
++      const ti = (bz * 16 + bx) * 3;
++      const b = base.find(a => a.pos.every((v, i) => v === o.pos[i]));
++      if (!b) { bad++; continue; }
++      for (let v = 0; v < 4; v++) for (let c = 0; c < 3; c++) if (Math.abs(o.col[v * 3 + c] - b.col[v * 3] * g.tint![ti + c]) > 2 / 255) { bad++; v = 4; break; }
++      swampVariants.add(`${g.tint![ti].toFixed(3)}`);
++    }
++  }
++  const r2 = overlays > 0 && bad === 0 && missing === 0;
++  console.log(`terrain 6×6: overlay quads ${overlays}, colour mismatches ${bad}, sides without overlay ${missing}, distinct overlay tints ${swampVariants.size}, overlay vertices ${sideV} of ${totalV} solid (+${(sideV / (totalV - sideV) * 100).toFixed(1)}%) → ${r2 ? 'PASS' : 'FAIL'}`);
++  ok &&= r2;
++}
++console.log(ok ? 'grass side overlay OK' : 'grass side overlay FAIL');
++process.exit(ok ? 0 : 1);
+diff --git a/scripts/mob-variant-texture-check.ts b/scripts/mob-variant-texture-check.ts
+new file mode 100644
+index 0000000..d450b31
+--- /dev/null
++++ b/scripts/mob-variant-texture-check.ts
+@@ -0,0 +1,83 @@
++// Mob variant textures as the game paints them (vanillaTextures.getEntityTextureRgba with the key mobs.ts uses,
++// `${species}:${variant}`) compared pixel by pixel with the vanilla 1.21.1 textures.
++// Usage: npx tsx scripts/mob-variant-texture-check.ts <dir of textures/entity from the 1.21.1 client.jar> [--json]
++// Without the directory only the "generated / bundled / palette" source of every variant is listed.
++import { readFileSync, existsSync } from 'node:fs';
++import { inflateSync } from 'node:zlib';
++import '../src/game/content';
++import '../src/game/content121';
++import { getEntityTextureRgba } from '../src/render/vanillaTextures';
++import { SPECIES_TO_MODEL_ID } from '../src/render/vanillaMobBuilder';
++
++/** species, variant, vanilla texture path, and whether the variant is expected to be reproduced (bundled or generated). */
++const CASES: [string, string, string, boolean][] = [
++  ['llama', 'creamy', 'llama/creamy', true], ['llama', 'white', 'llama/white', true], ['llama', 'gray', 'llama/gray', true], ['llama', 'brown', 'llama/brown', false],
++  ['rabbit', 'brown', 'rabbit/brown', true], ['rabbit', 'white', 'rabbit/white', true], ['rabbit', 'black', 'rabbit/black', true], ['rabbit', 'gold', 'rabbit/gold', true],
++  ['rabbit', 'evil', 'rabbit/caerbannog', true], ['rabbit', 'salt', 'rabbit/salt', false], ['rabbit', 'white_splotched', 'rabbit/white_splotched', false],
++  ['panda', 'normal', 'panda/panda', true], ['panda', 'lazy', 'panda/lazy_panda', true], ['panda', 'worried', 'panda/worried_panda', true], ['panda', 'playful', 'panda/playful_panda', true],
++  ['panda', 'aggressive', 'panda/aggressive_panda', true], ['panda', 'weak', 'panda/weak_panda', true], ['panda', 'brown', 'panda/brown_panda', true],
++  ['parrot', 'red_blue', 'parrot/parrot_red_blue', true], ['parrot', 'blue', 'parrot/parrot_blue', true], ['parrot', 'green', 'parrot/parrot_green', true],
++  ['parrot', 'gray', 'parrot/parrot_grey', true], ['parrot', 'yellow_blue', 'parrot/parrot_yellow_blue', false],
++  ['fox', 'red', 'fox/fox', true], ['fox', 'snow', 'fox/snow_fox', false],
++  ['axolotl', 'lucy', 'axolotl/axolotl_lucy', true], ['axolotl', 'wild', 'axolotl/axolotl_wild', true], ['axolotl', 'gold', 'axolotl/axolotl_gold', true],
++  ['axolotl', 'cyan', 'axolotl/axolotl_cyan', false], ['axolotl', 'blue', 'axolotl/axolotl_blue', false],
++  ['mooshroom', 'red', 'cow/red_mooshroom', true], ['mooshroom', 'brown', 'cow/brown_mooshroom', true],
++];
++
++function readPng(path: string): { data: Uint8Array; width: number; height: number } {
++  const b = readFileSync(path); let o = 8; let w = 0, h = 0, ct = 0, bd = 0; const idat: Buffer[] = []; let plte: Buffer | null = null, trns: Buffer | null = null;
++  while (o < b.length) {
++    const len = b.readUInt32BE(o), type = b.toString('ascii', o + 4, o + 8), d = b.subarray(o + 8, o + 8 + len);
++    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); bd = d[8]; ct = d[9]; }
++    else if (type === 'IDAT') idat.push(d); else if (type === 'PLTE') plte = d; else if (type === 'tRNS') trns = d;
++    o += 12 + len;
++  }
++  const raw = inflateSync(Buffer.concat(idat));
++  const ch = ct === 6 ? 4 : ct === 2 ? 3 : ct === 4 ? 2 : 1, bpp = Math.max(1, (ch * bd) >> 3), stride = (w * ch * bd + 7) >> 3;
++  const px = Buffer.alloc(h * stride); let prev = Buffer.alloc(stride);
++  for (let y = 0; y < h; y++) {
++    const f = raw[y * (stride + 1)], line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)), out = px.subarray(y * stride, (y + 1) * stride);
++    for (let i = 0; i < stride; i++) {
++      const a = i >= bpp ? out[i - bpp] : 0, up = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
++      const pa = Math.abs(up - c), pb = Math.abs(a - c), pc = Math.abs(a + up - 2 * c);
++      out[i] = (line[i] + (f === 1 ? a : f === 2 ? up : f === 3 ? (a + up) >> 1 : f === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? up : c) : 0)) & 255;
++    }
++    prev = out;
++  }
++  const data = new Uint8Array(w * h * 4);
++  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
++    const o4 = (y * w + x) * 4;
++    if (bd !== 8 && ct !== 3) throw new Error('only 8-bit PNG (or palette)');
++    if (ct === 6) for (let k = 0; k < 4; k++) data[o4 + k] = px[y * stride + x * 4 + k];
++    else if (ct === 2) { for (let k = 0; k < 3; k++) data[o4 + k] = px[y * stride + x * 3 + k]; data[o4 + 3] = 255; }
++    else if (ct === 3) { const bit = x * bd, v = (px[y * stride + (bit >> 3)] >> (8 - bd - (bit & 7))) & ((1 << bd) - 1); data[o4] = plte![v * 3]; data[o4 + 1] = plte![v * 3 + 1]; data[o4 + 2] = plte![v * 3 + 2]; data[o4 + 3] = trns && v < trns.length ? trns[v] : 255; }
++    else if (ct === 4) { const g = px[y * stride + x * 2]; data[o4] = data[o4 + 1] = data[o4 + 2] = g; data[o4 + 3] = px[y * stride + x * 2 + 1]; }
++    else { const g = px[y * stride + x]; data[o4] = data[o4 + 1] = data[o4 + 2] = g; data[o4 + 3] = 255; }
++  }
++  return { data, width: w, height: h };
++}
++
++const dir = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : undefined;
++const rows: { key: string; vanilla: string; expected: boolean; mae?: number; alphaMismatch?: number }[] = [];
++let ok = true;
++for (const [species, variant, path, expected] of CASES) {
++  const modelId = SPECIES_TO_MODEL_ID[species];
++  const got = getEntityTextureRgba(modelId, `${species}:${variant}`);
++  const row: (typeof rows)[number] = { key: `${species}:${variant}`, vanilla: path, expected };
++  if (dir && existsSync(`${dir}/${path}.png`)) {
++    const v = readPng(`${dir}/${path}.png`);
++    if (v.width * v.height * 4 !== got.length) throw new Error(`${path}: size ${v.width}x${v.height} vs ${got.length / 4} px`);
++    let sum = 0, n = 0, am = 0;
++    for (let i = 0; i < got.length; i += 4) {
++      if ((v.data[i + 3] > 0) !== (got[i + 3] > 0)) am++;
++      if (v.data[i + 3] === 0) continue;
++      sum += Math.abs(v.data[i] - got[i]) + Math.abs(v.data[i + 1] - got[i + 1]) + Math.abs(v.data[i + 2] - got[i + 2]); n += 3;
++    }
++    row.mae = +(sum / n).toFixed(2); row.alphaMismatch = am;
++    if (expected && row.mae > 10) ok = false;
++  }
++  rows.push(row);
++}
++if (process.argv.includes('--json')) console.log(JSON.stringify(rows));
++else for (const r of rows) console.log(`${r.key.padEnd(22)} ${r.vanilla.padEnd(26)} ${r.mae === undefined ? '' : `mean |Δ| ${String(r.mae).padStart(6)} /255  alpha mismatch ${r.alphaMismatch}`}${r.expected ? '' : '  (not reproduced: palette)'}`);
++if (dir) { console.log(ok ? 'mob variant textures OK' : 'mob variant textures FAIL'); process.exit(ok ? 0 : 1); }
+diff --git a/scripts/swamp-grass-check.ts b/scripts/swamp-grass-check.ts
+new file mode 100644
+index 0000000..8c07e18
+--- /dev/null
++++ b/scripts/swamp-grass-check.ts
+@@ -0,0 +1,48 @@
++// Swamp grass colour noise (biomeColors.swampGrass) checks.
++// Usage: npx tsx scripts/swamp-grass-check.ts [vanilla-values.txt]
++//   Without an argument: prints "x z" sample points (pipe them through the Java probe that calls the real 1.21.1
++//   Biome.BIOME_INFO_NOISE — PerlinSimplexNoise(WorldgenRandom(LegacyRandomSource(2345)), [0]) — at x·0.0225, z·0.0225).
++//   With the probe's output file: compares value by value and the resulting colour choice, then checks the chunk tint path.
++import { readFileSync } from 'node:fs';
++import { biomeInfoNoise, chunkTints, linearRgb, swampGrass, SWAMP_GRASS_HIGH, SWAMP_GRASS_LOW } from '../src/world/biomeColors';
++
++const pts: [number, number][] = [];
++let s = 12345;
++const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) | 0) >>> 0) / 4294967296;
++for (let i = 0; i < 20000; i++) pts.push([Math.floor((rnd() - 0.5) * 60000), Math.floor((rnd() - 0.5) * 60000)]);
++for (let z = -64; z < 64; z++) for (let x = -64; x < 64; x++) pts.push([x * 4, z * 4]);
++if (!process.argv[2]) { process.stdout.write(pts.map(p => `${p[0]} ${p[1]}`).join('\n') + '\n'); process.exit(0); }
++
++const ref = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(Number);
++if (ref.length !== pts.length) throw new Error(`expected ${pts.length} values, got ${ref.length}`);
++let maxErr = 0, colourMismatch = 0, low = 0;
++for (let i = 0; i < pts.length; i++) {
++  const [x, z] = pts[i];
++  const v = biomeInfoNoise(x * 0.0225, z * 0.0225);
++  maxErr = Math.max(maxErr, Math.abs(v - ref[i]));
++  const want = ref[i] < -0.1 ? SWAMP_GRASS_LOW : SWAMP_GRASS_HIGH;
++  if (swampGrass(x, z) !== want) colourMismatch++;
++  if (want === SWAMP_GRASS_LOW) low++;
++}
++console.log(`points ${pts.length}, max |noise − vanilla| ${maxErr.toExponential(2)}, colour mismatches ${colourMismatch}, 0x4C763C share ${(low / pts.length * 100).toFixed(1)}%`);
++
++// Chunk tint path: an all-swamp area must vary with position and equal the 5×5 sRGB integer mean of swampGrass per column.
++let varied = 0, tintErr = 0;
++for (const [cx, cz] of [[0, 0], [3, -7], [-20, 11], [40, 40]]) {
++  const ox = cx * 16, oz = cz * 16;
++  const t = chunkTints(() => 'swamp', ox, oz);
++  const seen = new Set<string>();
++  for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
++    let r = 0, g = 0, b = 0;
++    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) { const c = swampGrass(ox + x + dx, oz + z + dz); r += c >> 16 & 255; g += c >> 8 & 255; b += c & 255; }
++    const want = linearRgb((((r / 25) | 0) << 16) | (((g / 25) | 0) << 8) | ((b / 25) | 0));
++    const i = (z * 16 + x) * 3;
++    for (let k = 0; k < 3; k++) tintErr = Math.max(tintErr, Math.abs(t[i + k] - want[k]));
++    seen.add(`${t[i].toFixed(4)},${t[i + 1].toFixed(4)}`);
++  }
++  if (seen.size > 1) varied++;
++}
++console.log(`chunk tint: max error ${tintErr.toExponential(2)}, chunks with position-dependent swamp grass ${varied}/4`);
++const ok = maxErr < 1e-12 && colourMismatch === 0 && tintErr < 1e-6 && varied >= 1;
++console.log(ok ? 'swamp grass OK' : 'swamp grass FAIL');
++process.exit(ok ? 0 : 1);
+diff --git a/src/render/entityVariantGen.ts b/src/render/entityVariantGen.ts
+new file mode 100644
+index 0000000..a325597
+--- /dev/null
++++ b/src/render/entityVariantGen.ts
+@@ -0,0 +1,83 @@
++// Mob variant textures that are not bundled, generated from a bundled vanilla texture of the same mob by a colour rule.
++//
++// Many vanilla variant textures share the base texture's pixel layout and shading and differ only in colour (a white or gold
++// rabbit, a gray llama, a green parrot, a brown mooshroom …). The rule used here, in the spirit of the palette painting in
++// vanillaTextures.ts: every opaque pixel of the base texture inside the variant's region keeps its luminance (0.299 R +
++// 0.587 G + 0.114 B) as the position on a short colour ramp (a few stops, piecewise linear in sRGB, clamped at the ends);
++// pixels outside the region (eyes, beak, feet, markings) keep the base colour. The ramps were fitted once against the vanilla
++// 1.21.1 textures (scripts/mob-variant-texture-check.ts measures every generated texture against the original when the client
++// textures are given); only variants the rule reproduces within a mean error of 10/255 are listed — the others (brown llama,
++// salt / white-splotched rabbit, snow fox, yellow-blue parrot, cyan / blue axolotl) have their own patterns and keep the
++// palette painting.
++import { builtinEntityTexture } from './entityTextures';
++
++type Region = 'all' | 'notdark' | 'warm' | 'blue' | 'nonwhite';
++interface Rule { base: string; region: Region; stops: [number, number][] }
++
++/** Keyed by the vanilla texture path (textures/entity/…) the variant uses, so a resource pack texture still takes precedence. */
++export const GENERATED_VARIANT_RULES: Record<string, Rule> = {
++  'llama/white': { base: 'llama/creamy', region: 'notdark', stops: [[48.7, 0x4e2e00], [203.4, 0xcdc8c0], [212.1, 0xcfcfcf], [221.1, 0xececec], [226.9, 0xf4f4eb], [235.9, 0xfbfbf4]] },   // llama:white: mean error 4.21/255 vs vanilla (the base texture as is: 20.71)
++  'llama/gray': { base: 'llama/creamy', region: 'notdark', stops: [[48.7, 0x563607], [203.4, 0xb2ac9f], [218.1, 0xc7c9be], [226.9, 0xe7e7d5], [235.9, 0xeeeede]] },   // llama:gray: mean error 4.43/255 vs vanilla (the base texture as is: 18.95)
++  'rabbit/white': { base: 'rabbit/brown', region: 'all', stops: [[73.3, 0xbebbbb], [91.3, 0xd7d3d3], [120.5, 0xe5e5e5], [128.8, 0xf2f2f2], [227.2, 0xfbd7ea]] },   // rabbit:white: mean error 1.7/255 vs vanilla (the base texture as is: 116.86)
++  'rabbit/black': { base: 'rabbit/brown', region: 'all', stops: [[73.3, 0x010101], [91.3, 0x161616], [106.8, 0x191818], [120.5, 0x202020], [128.8, 0x272828], [227.2, 0xddc5d6]] },   // rabbit:black: mean error 1.42/255 vs vanilla (the base texture as is: 77.55)
++  'rabbit/gold': { base: 'rabbit/brown', region: 'all', stops: [[73.3, 0xe8d89c], [106.8, 0xf3e3a7], [128.8, 0xfef0b3], [227.2, 0xf4def1]] },   // rabbit:gold: mean error 1.67/255 vs vanilla (the base texture as is: 108.61)
++  'rabbit/caerbannog': { base: 'rabbit/brown', region: 'warm', stops: [[73.3, 0xbcbbbb], [91.3, 0xd5d3d3], [106.8, 0xe0dede], [120.5, 0xe5e5e5], [128.8, 0xf1f0f0], [144.9, 0xeeeaea]] },   // rabbit:evil: mean error 2.27/255 vs vanilla (the base texture as is: 116.06)
++  'panda/brown_panda': { base: 'panda/panda', region: 'nonwhite', stops: [[0.0, 0x28231c], [19.7, 0x574434], [27.8, 0x705342], [146.0, 0x929292], [171.0, 0xababab]] },   // panda:brown: mean error 0.29/255 vs vanilla (the base texture as is: 15.83)
++  'parrot/parrot_green': { base: 'parrot/parrot_blue', region: 'blue', stops: [[35.2, 0x638300], [44.2, 0x79a600], [47.5, 0x8bcb06], [49.6, 0x8bc900], [100.8, 0xfaffce]] },   // parrot:green: mean error 2.34/255 vs vanilla (the base texture as is: 39.35)
++  'parrot/parrot_grey': { base: 'parrot/parrot_blue', region: 'blue', stops: [[35.2, 0xaeaca3], [47.5, 0xb9b496], [100.8, 0xeeeffd]] },   // parrot:gray: mean error 8.77/255 vs vanilla (the base texture as is: 31.68)
++  'axolotl/axolotl_wild': { base: 'axolotl/axolotl_lucy', region: 'all', stops: [[29.7, 0x140f11], [166.8, 0x765d47], [219.1, 0xa47c58]] },   // axolotl:wild: mean error 4.71/255 vs vanilla (the base texture as is: 86.59)
++  'axolotl/axolotl_gold': { base: 'axolotl/axolotl_lucy', region: 'notdark', stops: [[89.3, 0x98580a], [135.3, 0xd89116], [166.8, 0xeaaa3d], [214.2, 0xffd01d], [219.1, 0xedda32]] },   // axolotl:gold: mean error 5.33/255 vs vanilla (the base texture as is: 64.59)
++  'cow/brown_mooshroom': { base: 'cow/red_mooshroom', region: 'notdark', stops: [[51.0, 0x7a5843], [58.5, 0x8f664a], [61.7, 0x957151], [161.0, 0xb88668], [220.0, 0xffccc7]] },   // mooshroom:brown: mean error 2.93/255 vs vanilla (the base texture as is: 45.25)
++};
++
++const lumOf = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
++function hueSat(r: number, g: number, b: number): [number, number] {
++  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
++  const sat = d / Math.max(mx, 1);
++  if (d === 0) return [-1, sat];
++  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
++  if (h < 0) h += 6;
++  return [h * 60, sat];
++}
++function inRegion(region: Region, r: number, g: number, b: number): boolean {
++  if (region === 'all') return true;
++  const l = lumOf(r, g, b);
++  if (region === 'notdark') return l >= 45;
++  const [h, s] = hueSat(r, g, b);
++  if (region === 'warm') return h >= 0 && h < 60 && s > 0.2;
++  if (region === 'blue') return h >= 180 && h < 260 && s > 0.25;
++  return s > 0.15 || l < 200;   // nonwhite
++}
++function ramp(stops: [number, number][], l: number, ch: number): number {
++  const c = (i: number) => (stops[i][1] >> (16 - ch * 8)) & 255;
++  if (l <= stops[0][0]) return c(0);
++  const n = stops.length - 1;
++  if (l >= stops[n][0]) return c(n);
++  let i = 0;
++  while (l > stops[i + 1][0]) i++;
++  const t = (l - stops[i][0]) / (stops[i + 1][0] - stops[i][0]);
++  return c(i) + (c(i + 1) - c(i)) * t;
++}
++
++const generated = new Map<string, { data: Uint8ClampedArray; width: number; height: number }>();
++/** The generated texture for a vanilla variant path (e.g. "rabbit/gold"), or undefined when there is no rule for it. */
++export function generatedEntityTexture(path: string): { data: Uint8ClampedArray; width: number; height: number } | undefined {
++  const hit = generated.get(path);
++  if (hit) return hit;
++  const rule = GENERATED_VARIANT_RULES[path];
++  if (!rule) return undefined;
++  const base = builtinEntityTexture(rule.base);
++  if (!base) return undefined;
++  const src = base.data, data = new Uint8ClampedArray(src.length);
++  for (let i = 0; i < src.length; i += 4) {
++    const r = src[i], g = src[i + 1], b = src[i + 2], a = src[i + 3];
++    data[i + 3] = a;
++    if (a > 0 && inRegion(rule.region, r, g, b)) {
++      const l = lumOf(r, g, b);
++      data[i] = Math.round(ramp(rule.stops, l, 0)); data[i + 1] = Math.round(ramp(rule.stops, l, 1)); data[i + 2] = Math.round(ramp(rule.stops, l, 2));
++    } else { data[i] = r; data[i + 1] = g; data[i + 2] = b; }
++  }
++  const tex = { data, width: base.width, height: base.height };
++  generated.set(path, tex);
++  return tex;
++}
+diff --git a/src/render/environment.ts b/src/render/environment.ts
+index 681be66..7ccc6c8 100644
+--- a/src/render/environment.ts
++++ b/src/render/environment.ts
+@@ -601,10 +601,10 @@ export class Environment {
+ 
+     // Fluids (water + lava). Two modes:
+     //  • Refraction (High / Ultra, WebGL 2 — render/waterPass.ts): the terrain is drawn first into a texture with its depth, and
+-    //    every water pixel then knows exactly how much water lies behind it. Shader-pack style: refraction of the floor through
+-    //    animated waves, Beer–Lambert absorption tinted by the biome water colour (clear shallows → deep blue), in-scattering,
+-    //    Fresnel reflection of the sky and clouds, sun glints, depth-based shoreline foam, Snell's window from below.
+-    //  • Fallback (Low / Medium): the same waves / reflection / colours with per-vertex depth and alpha blending — no extra pass.
++    //    every water pixel then knows how much water lies behind it. The base colour is Java's translucent water layer (gray
++    //    texture × biome water colour × light × face shade, alpha 180/255, blended in sRGB) over the scene refracted through
++    //    animated waves; on top: Fresnel reflection of the sky and clouds, sun glints, depth-based shoreline foam.
++    //  • Fallback (Low / Medium): the same layer, waves and reflection with GPU alpha blending — no extra pass.
+     //  The mesher gives per-vertex flow (FlowingFluid.getFlow), depth, smooth light and the biome water colour (uv.x).
+     this.water = new THREE.ShaderMaterial({
+       uniforms: this.waterUniforms,
+@@ -639,6 +639,8 @@ export class Environment {
+              + vnoise(p * 2.70 + vec2(-t * 0.43, t * 0.35)) * 0.14 + vnoise(p * 6.30 + vec2(t * 0.71, t * 0.57)) * 0.06;
+       }
+       float linZ(float d){ return uCamNF.x * uCamNF.y / (uCamNF.y - d * (uCamNF.y - uCamNF.x)); }
++      vec3 s2l(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
++      vec3 l2s(vec3 c){ c = max(c, vec3(0.0)); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+       // Sky seen in a reflected direction: gradient, soft drifting clouds, the sun.
+       vec3 skyRefl(vec3 r){
+         vec3 s = mix(uSkyHorizon, uSkyTop, pow(clamp(r.y, 0.0, 1.0), 0.32));
+@@ -687,7 +689,12 @@ export class Environment {
+           bool below = !gl_FrontFacing;
+           if (below) n = -n;
+           float ndv = max(dot(view, n), 0.0);
+-          vec3 wc = vWaterCol * vWaterCol;                                   // biome water colour, linear
++          vec3 wc = vWaterCol * vWaterCol;                                   // biome water colour, linear (foam / streak tint)
++          // Java's translucent water: water_still / water_flow are gray (mean 177/255) with alpha 180/255, multiplied by the
++          // biome water colour, the lightmap and the face shade, and alpha-blended over what is behind — in sRGB (the
++          // framebuffer is not linear). WATER_A / layer below are that rule; reflection, glints, foam and streaks are extras.
++          const float WATER_A = 180.0 / 255.0;
++          vec3 layer = s2l(177.1 / 255.0 * vWaterCol) * lightCol;
+           // ---- reflection: sky + clouds, Fresnel (water F0 = 0.02), only where the sky can be seen
+           vec3 r = reflect(-view, n); r.y = abs(r.y);
+           vec3 refl = skyRefl(r) * mix(0.25, 1.0, skyB);
+@@ -706,28 +713,24 @@ export class Environment {
+             vec2 ruv = clamp(suv + off, vec2(0.001), vec2(0.999));
+             float rz = linZ(texture2D(uDepthTex, ruv).r);
+             if (rz < waterZ + 0.02) { ruv = suv; rz = sceneZ; }        // never refract something in front of the water
+-            float path = max(rz - waterZ, 0.0) * rayK;
+             vec3 behind = texture2D(uScene, ruv).rgb;
+-            vec3 sigma = (vec3(1.0) - wc) * 0.62 + vec3(0.03);          // red goes first, the biome colour survives longest
+-            vec3 trans = exp(-sigma * path);
+-            vec3 scatter = wc * 0.42 * lightCol;                         // light scattered back by deep water
+-            // The surface itself is tinted (like the vanilla water texture), then the water column absorbs and scatters.
+-            vec3 under = mix(behind, behind * (wc * 1.1 + 0.18) * faceShade, 0.72) * trans + scatter * (vec3(1.0) - trans) + wc * 0.05 * lightCol;
+-            if (below) {
+-              // Looking up from under water: Snell's window, total internal reflection outside it.
+-              col = mix(scatter * 0.8, behind * vec3(0.8, 0.92, 1.0), smoothstep(0.55, 0.72, ndv));
+-            } else col = mix(under, refl, fres) + spec;
++            // The water layer over the (wave-refracted) scene behind it, blended in sRGB as Java does. Deep water reads dark
++            // blue the vanilla way: the floor behind it gets less sky light (water dampens it by 1 per block, see the mesher),
++            // not from an extra absorption term (the old Beer–Lambert term took 46 % of the red after one block and the old
++            // multiplicative tint never added the water's own colour: shallows came out grey-white, 30/255 off vanilla).
++            vec3 under = s2l(mix(l2s(behind), l2s(layer), WATER_A));
++            // From below the surface is the same quad seen from the back (LiquidBlockRenderer's backward up face), same colour.
++            col = below ? under : mix(under, refl, fres) + spec;
+             // Shoreline / intersection foam where only a little water separates the surface from the ground.
+             // A soft, broken fringe only (no solid line where the water meets the ground: that read as white lines in shallows).
+             if (vTop > 0.5 && !below) foam = (1.0 - smoothstep(0.0, 0.16, thick0)) * smoothstep(0.55, 0.85, vnoise(wp * 4.0 + vec2(t * 0.3, -t * 0.2))) * 0.45;
+           } else {
+-            // ---- fallback: per-vertex depth, alpha blended
+-            float dk = smoothstep(0.05, 0.9, vDepth);
+-            vec3 body = mix(wc * 0.55, wc * 0.16 + vec3(0.0, 0.006, 0.02), dk) * lightCol;
+-            col = mix(body, refl, min(fres * 1.4, 0.8)) + spec;
+-            alpha = mix(mix(0.66, 0.93, dk), 1.0, max(fres, (1.0 - ndv) * 0.35));
++            // ---- fallback: the water layer alpha-blended by the GPU (alpha 180/255 as Java; no depth-dependent opacity or
++            // darkening — the floor behind is already darker under deep water through its light), Fresnel reflection on top.
++            col = mix(layer, refl, fres) + spec;
++            alpha = mix(WATER_A, 1.0, fres);
+             foam = smoothstep(0.82, 0.99, vShore) * smoothstep(0.6, 0.88, vnoise(wp * 3.4 + vec2(t * 0.22, -t * 0.16))) * 0.3 * vTop;
+-            if (below) { col = mix(wc * 0.2 * lightCol, refl * skyB, 0.35); alpha = 0.75; }
++            if (below) { col = layer; alpha = WATER_A; }
+           }
+           // Light streaks down falls and along currents, in the water's own (lighter) colour like Java's water_flow texture,
+           // not white: white streaks made flowing water look chalky.
+@@ -1312,28 +1315,40 @@ const CLOUD_CELL = 12, CLOUD_Y = 192.33, CLOUD_THICK = 4, CLOUD_RANGE = 24, CLOU
+ let cloudMapCache: Uint8Array | null = null;
+ /**
+  * The 256×256 cloud map (Java: textures/environment/clouds.png, a white/transparent mask). The texture file is not bundled, so a
+- * fixed, seamlessly tiling mask with the same character (blobs of a few cells, about a third of the sky covered) is made once.
++ * fixed, seamlessly tiling mask is made once with a rule tuned to the measured character of the 1.21.1 clouds.png:
++ *  - exactly 13,356 cloud texels (20.38 % of the map, the vanilla count),
++ *  - blocky clumps with ragged edges and loose specks around them: four octaves of tileable value noise on 16/8/4/2-texel
++ *    lattices, bilinear (not smoothstep) so outlines stay axis-aligned, plus 0.20 per-texel white noise,
++ *  - the cut-off is the rank of the 13,356th highest value (not a fixed threshold), so the coverage is exact.
++ * Measured against the vanilla mask (scripts/cloud-pattern-check.ts): components 1,249 (vanilla 1,195), single-texel specks
++ * 534 (498), edge length per cloud texel 1.34 (1.37), mean horizontal run 2.95 (2.99), autocorrelation at 1/2/4/8/16 texels
++ * 0.58/0.39/0.24/0.11/0.02 (0.57/0.36/0.23/0.11/0.02). The old mask (fixed threshold 0.56) covered 33.8 % with 502 blobs.
+  */
+-function cloudMap(): Uint8Array {
++export const CLOUD_MAP_TEXELS = 13356;
++export function cloudMap(): Uint8Array {
+   if (cloudMapCache) return cloudMapCache;
+-  const N = CLOUD_MAP, m = new Uint8Array(N * N);
++  const N = CLOUD_MAP, m = new Uint8Array(N * N), v = new Float64Array(N * N);
+   const h = (x: number, y: number, o: number) => {
+-    let v = (((x & (N - 1)) * 374761393) ^ ((y & (N - 1)) * 668265263) ^ (o * 2246822519)) >>> 0;
+-    v = Math.imul(v ^ (v >>> 13), 1274126177) >>> 0;
+-    return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
++    let r = (((x & (N - 1)) * 374761393) ^ ((y & (N - 1)) * 668265263) ^ Math.imul(o, 2246822519)) >>> 0;
++    r = Math.imul(r ^ (r >>> 13), 1274126177) >>> 0;
++    return ((r ^ (r >>> 16)) >>> 0) / 4294967296;
+   };
+-  // Tileable value noise: lattice coordinates wrap at the map size.
++  // Tileable value noise with `period` lattice cells across the map (lattice coordinates wrap), bilinear.
+   const vn = (x: number, y: number, period: number, o: number) => {
+     const s = N / period, fx = x / s, fy = y / s, ix = Math.floor(fx), iy = Math.floor(fy);
+-    const tx = fx - ix, ty = fy - iy, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
++    const tx = fx - ix, ty = fy - iy;
+     const w = (i: number) => ((i % period) + period) % period;
+     const a = h(w(ix), w(iy), o), b = h(w(ix + 1), w(iy), o), c = h(w(ix), w(iy + 1), o), d = h(w(ix + 1), w(iy + 1), o);
+-    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
++    return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
+   };
++  const OCT: [number, number][] = [[16, 0.54], [32, 0.68], [64, 0.59], [128, 0.71]];
+   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+-    const n = vn(x, y, 32, 1) * 0.3 + vn(x, y, 64, 2) * 0.45 + vn(x, y, 128, 3) * 0.25;
+-    m[y * N + x] = n > 0.56 ? 1 : 0;
++    let n = h(x, y, 99) * 0.2;
++    for (let k = 0; k < OCT.length; k++) n += vn(x, y, OCT[k][0], k + 1) * OCT[k][1];
++    v[y * N + x] = n;
+   }
++  const thr = Float64Array.from(v).sort()[N * N - CLOUD_MAP_TEXELS];
++  for (let i = 0; i < N * N; i++) m[i] = v[i] >= thr ? 1 : 0;
+   return (cloudMapCache = m);
+ }
+ /** Cloud boxes for the cells within CLOUD_RANGE of (gx, gz), relative to that cell's corner; faces between two cloud cells are skipped. */
+diff --git a/src/render/vanillaTextures.ts b/src/render/vanillaTextures.ts
+index 9cbb3eb..9179c6a 100644
+--- a/src/render/vanillaTextures.ts
++++ b/src/render/vanillaTextures.ts
+@@ -3,6 +3,7 @@ import { canvas as makeCanvas, type Context2D } from '../textures/canvas';
+ import { VANILLA_MODEL_DEFS, type VanillaPartSpec } from './vanillaModelDefs';
+ import { builtinWolfTexture } from './wolfTextures';
+ import { builtinEntityTexture } from './entityTextures';
++import { generatedEntityTexture } from './entityVariantGen';
+ 
+ export interface EntityPalette {
+   skin: string;
+@@ -247,6 +248,27 @@ const VARIANT_ENTITY_PATHS: Record<string, string[]> = {
+   end_crystal: ['end_crystal/end_crystal'],
+ };
+ 
++// Variant keys as the mob code sets them (`${species}:${variant}`, mobs.ts setMobVariant / getMobVariantMaterial). The bundled
++// defaults used to have no entry here, so even a red fox or a creamy llama fell back to the palette painting. Variants that are
++// not bundled resolve to their vanilla path: a resource pack texture, else the generated one (entityVariantGen.ts), else —
++// for a path without a rule — the palette painting as before (a variant never borrows another variant's texture).
++const MOB_VARIANT_PATHS: Record<string, string[]> = {
++  'llama:creamy': ['llama/creamy'], 'llama:white': ['llama/white'], 'llama:gray': ['llama/gray'],
++  'trader_llama:creamy': ['llama/creamy'], 'trader_llama:white': ['llama/white'], 'trader_llama:gray': ['llama/gray'],
++  'rabbit:brown': ['rabbit/brown'], 'rabbit:white': ['rabbit/white'], 'rabbit:black': ['rabbit/black'], 'rabbit:gold': ['rabbit/gold'],
++  'rabbit:evil': ['rabbit/caerbannog'],
++  // Panda.Gene personalities: their textures differ from panda.png in a handful of eye / mouth pixels (mean 0.1–0.7/255).
++  'panda:normal': ['panda/panda'], 'panda:lazy': ['panda/lazy_panda', 'panda/panda'], 'panda:worried': ['panda/worried_panda', 'panda/panda'],
++  'panda:playful': ['panda/playful_panda', 'panda/panda'], 'panda:aggressive': ['panda/aggressive_panda', 'panda/panda'],
++  'panda:weak': ['panda/weak_panda', 'panda/panda'], 'panda:brown': ['panda/brown_panda'],
++  'parrot:red_blue': ['parrot/parrot_red_blue'], 'parrot:blue': ['parrot/parrot_blue'], 'parrot:green': ['parrot/parrot_green'],
++  'parrot:gray': ['parrot/parrot_grey'],
++  'fox:red': ['fox/fox'],
++  'axolotl:lucy': ['axolotl/axolotl_lucy'], 'axolotl:wild': ['axolotl/axolotl_wild'], 'axolotl:gold': ['axolotl/axolotl_gold'],
++  'mooshroom:red': ['cow/red_mooshroom'], 'mooshroom:brown': ['cow/brown_mooshroom'],
++};
++Object.assign(VARIANT_ENTITY_PATHS, MOB_VARIANT_PATHS);
++
+ const MODEL_ENTITY_PATHS: Record<string, string[]> = {
+   humanoid: ['zombie/zombie'],
+   slime_outer: ['slime/slime'],
+@@ -308,7 +330,7 @@ function findEntityOverride(modelId: string, variant: string): EntityTextureSour
+     const pack = entityTextureOverrides.get(path);
+     if (pack) return pack;
+     if (!explicitVariant && path !== variant) continue;
+-    const hit = builtinWolfTexture(path) ?? builtinEntityTexture(path);
++    const hit = builtinWolfTexture(path) ?? builtinEntityTexture(path) ?? generatedEntityTexture(path);
+     if (hit) return hit;
+   }
+   return undefined;
+diff --git a/src/textures/atlas.ts b/src/textures/atlas.ts
+index 5ca136d..4c5408f 100644
+--- a/src/textures/atlas.ts
++++ b/src/textures/atlas.ts
+@@ -3568,6 +3568,9 @@ export function tilesFor(id: number) {
+     base.push(tileOf('turtle_egg_side'), tileOf('turtle_egg_crack1'), tileOf('turtle_egg_crack2'), tileOf('turtle_egg_top'));
+   } else if (b.name === 'kelp') {
+     base.push(tileOf('kelp_top'), tileOf('kelp_stem'));
++  } else if (b.name === 'grass_block') {
++    // 6: the tinted side overlay (drawn over the side by the mesher), 7: the snowy side (grass_block_snow.json).
++    base.push(tileOf('grass_block_side_overlay'), tileOf('grass_block_snow'));
+   }
+   tilesForCache[id] = base;
+   return base;
+diff --git a/src/world/biomeColors.ts b/src/world/biomeColors.ts
+index 8733f9b..84a80f5 100644
+--- a/src/world/biomeColors.ts
++++ b/src/world/biomeColors.ts
+@@ -8,6 +8,8 @@
+ // a hair for the sRGB curve). The old table held sRGB values / 150 used as linear factors, i.e. 1.5–2.3× too bright and washed
+ // out.
+ 
++import { LegacyRandom, SimplexNoise } from './deepslate/index';
++
+ /** [grass, foliage] as 0xRRGGBB. */
+ const T: Record<string, [number, number]> = {};
+ const set = (grass: number, foliage: number, ...names: string[]) => { for (const n of names) T[n] = [grass, foliage]; };
+@@ -28,7 +30,7 @@ set(0xb6db61, 0xb6db61, 'cherry_grove');
+ set(0xbfb755, 0xaea42a, 'desert', 'savanna', 'savanna_plateau', 'windswept_savanna', 'nether_wastes', 'crimson_forest', 'warped_forest', 'soul_sand_valley', 'basalt_deltas');
+ set(0x59c93c, 0x30bb0b, 'jungle', 'bamboo_jungle');
+ set(0x64c73f, 0x3eb80f, 'sparse_jungle');
+-// swamp grass: BIOME_INFO_NOISE < -0.1 ? 0x4C763C : 0x6A7039 — the common (≥ -0.1) value is used for every column here.
++// swamp / mangrove swamp grass: grass_color_modifier "swamp" (see swampGrass below); the table holds the ≥ −0.1 colour.
+ set(0x6a7039, 0x6a7039, 'swamp');
+ set(0x6a7039, 0x8db127, 'mangrove_swamp');
+ set(0x90814d, 0x9e814d, 'badlands', 'eroded_badlands', 'wooded_badlands');
+@@ -43,8 +45,28 @@ export const BIRCH_FOLIAGE = 0x80a755;
+ export const LILY_PAD_COLOR = 0x208030;
+ const DEFAULT: [number, number] = [0x8eb971, 0x71a74d];
+ 
+-export function biomeGrassFoliage(biome: string): [number, number] {
+-  return T[biome] ?? DEFAULT;
++/** Biomes whose grass_color_modifier is "swamp" (data/minecraft/worldgen/biome/{swamp,mangrove_swamp}.json). */
++const SWAMP_MODIFIER = new Set(['swamp', 'mangrove_swamp']);
++export const SWAMP_GRASS_LOW = 0x4c763c, SWAMP_GRASS_HIGH = 0x6a7039;
++let infoNoise: SimplexNoise | null = null;
++/**
++ * Biome.BIOME_INFO_NOISE = new PerlinSimplexNoise(new WorldgenRandom(new LegacyRandomSource(2345L)), ImmutableList.of(0)): one
++ * octave, input and value factors 1, getValue(…, false) adds no offset — i.e. the bare SimplexNoise built from that random
++ * (the noise offsets are drawn but not used). The same noise drives noise_based_count in vanillaDecoration.ts.
++ */
++export function biomeInfoNoise(x: number, z: number): number {
++  return (infoNoise ??= new SimplexNoise(new LegacyRandom(BigInt(2345)), true)).get2D(x, z);
++}
++/** BiomeSpecialEffects.GrassColorModifier.SWAMP.modifyColor(x, z, _): BIOME_INFO_NOISE(x · 0.0225, z · 0.0225) < −0.1 ? 0x4C763C : 0x6A7039. */
++export function swampGrass(x: number, z: number): number {
++  return biomeInfoNoise(x * 0.0225, z * 0.0225) < -0.1 ? SWAMP_GRASS_LOW : SWAMP_GRASS_HIGH;
++}
++
++/** [grass, foliage] for a biome; with a world column (x, z) the position-dependent grass modifier (swamp) is applied. */
++export function biomeGrassFoliage(biome: string, x?: number, z?: number): [number, number] {
++  const c = T[biome] ?? DEFAULT;
++  if (x !== undefined && z !== undefined && SWAMP_MODIFIER.has(biome)) return [swampGrass(x, z), c[1]];
++  return c;
+ }
+ 
+ const LIN = new Float32Array(256);
+@@ -60,11 +82,13 @@ export function writeLinear(out: Float32Array, i: number, hex: number) {
+ /**
+  * Per-column tints for a chunk, Java's biome blend (radius 2: the average of the 5×5 columns around, in sRGB integers, integer division as in BiomeColors' resolver):
+  * grass at [0, 768), foliage at [768, 1536), linear RGB per column (z·16 + x). `biomeAt(lx, lz)` is called for lx, lz ∈ −2‥17.
++ * (ox, oz) is the chunk's world origin: as in ClientLevel.calculateBlockTint each sample of the blend is resolved at its own
++ * world column, so the swamp grass noise is evaluated per sample (x = ox + lx, z = oz + lz).
+  */
+-export function chunkTints(biomeAt: (lx: number, lz: number) => string): Float32Array {
++export function chunkTints(biomeAt: (lx: number, lz: number) => string, ox = 0, oz = 0): Float32Array {
+   const g = new Int32Array(20 * 20), f = new Int32Array(20 * 20);
+   for (let z = -2; z < 18; z++) for (let x = -2; x < 18; x++) {
+-    const [a, b] = biomeGrassFoliage(biomeAt(x, z));
++    const [a, b] = biomeGrassFoliage(biomeAt(x, z), ox + x, oz + z);
+     g[(z + 2) * 20 + x + 2] = a; f[(z + 2) * 20 + x + 2] = b;
+   }
+   const out = new Float32Array(1536);
+diff --git a/src/world/chunk.worker.ts b/src/world/chunk.worker.ts
+index fa878b1..c826b50 100644
+--- a/src/world/chunk.worker.ts
++++ b/src/world/chunk.worker.ts
+@@ -3,7 +3,7 @@ import { Terrain, HEIGHT, MIN_Y } from "./terrain";
+ import { meshChunk, type MeshData, type MeshExtras } from "./mesher";
+ import { MF_DERIVED } from "./multiface";
+ import { packMesh, emptyPackedMesh, packedTransfers } from "./meshPack";
+-import { waterColorOf } from "./waterColor";
++import { blendedWaterColors } from "./waterColor";
+ 
+ let terrain: Terrain | undefined, seed = "", dimension = "";
+ let tiles: number[][] | undefined;
+@@ -75,17 +75,17 @@ self.onmessage = (event: MessageEvent) => {
+       self.postMessage(response, [generated.data.buffer, mapTop.buffer] as any);
+       return;
+     }
++    // The neighbours' blocks in the 1-block border (render only, see Terrain.fillSolidBorder): no hidden walls on chunk edges,
++    // no sky light leaking into caves along them. Then neighbouring fluid (Terrain.fillFluidBorder) for what is still empty.
++    t.fillSolidBorder(m.cx, m.cz, generated.padded, m.edits ?? []);
+     // Neighbouring fluid in the 1-block border so sea / lava surfaces continue across chunk edges (see Terrain.fillFluidBorder).
+     const fluidBorder: number[] = [];
+     t.fillFluidBorder(m.cx, m.cz, generated.padded, m.edits ?? [], fluidBorder);
+     if (fluidBorder.length) extras.fluidBorder = fluidBorder;
+-    // Biome water colours (Java table, world/waterColor.ts) for the columns of this chunk and its 1-block border.
+-    let lastBiome = "", lastWaterCol = 0x3f76e4;
+-    const solidMesh = meshChunk(generated.padded, generated.maxY, tiles, generated.tint, (lx, lz) => {
+-      const b = String(t.biome(bx + lx, bz + lz));
+-      if (b !== lastBiome) { lastBiome = b; lastWaterCol = waterColorOf(b); }
+-      return lastWaterCol;
+-    }, extras);
++    // Biome water colours (Java table, world/waterColor.ts) with Java's 5×5 biome blend, for the columns of this chunk and
++    // its 1-block border.
++    const solidMesh = meshChunk(generated.padded, generated.maxY, tiles, generated.tint,
++      blendedWaterColors((lx, lz) => String(t.biome(bx + lx, bz + lz))), extras);
+     const range: [number, number] = [Infinity, -Infinity];
+     extendY(solidMesh.solid, range);
+     extendY(solidMesh.water, range);
+diff --git a/src/world/mesher.ts b/src/world/mesher.ts
+index e32817b..dcda48a 100644
+--- a/src/world/mesher.ts
++++ b/src/world/mesher.ts
+@@ -74,6 +74,8 @@ function tintOf(id: number, tint: Float32Array | undefined, x: number, z: number
+   const ti = (kind === 2 && tint.length >= 1536 ? 768 : 0) + (z * 16 + x) * 3;
+   TINT_OUT[0] = tint[ti]; TINT_OUT[1] = tint[ti + 1]; TINT_OUT[2] = tint[ti + 2];
+ }
++/** Blocks that make a grass block below them snowy (Java BlockTags.SNOW: snow, snow_block, powder_snow). */
++const LUT_SNOWY_ABOVE = new Uint8Array(MAX_IDS);
+ const LUT_CROP = new Uint8Array(MAX_IDS);
+ const LUT_WIND = new Uint8Array(MAX_IDS);
+ /** Java LiquidBlockRenderer: a water side face next to a HalfTransparentBlock (glass, ice, slime, honey) or leaves uses the static water_overlay sprite. */
+@@ -176,6 +178,7 @@ function ensureLuts() {
+     LUT_OPAQUE[i] = isOpq;
+     LUT_LIGHT[i] = def.light ? Math.min(15, def.light) : 0;
+     LUT_TINT_TOP[i] = nm === 'grass_block' ? 1 : 0;
++    LUT_SNOWY_ABOVE[i] = nm === 'snow' || nm === 'snow_block' || nm === 'powder_snow' ? 1 : 0;
+     // Java BlockColors: oak / jungle / acacia / dark oak / mangrove leaves and vines take the biome foliage colour, birch and
+     // spruce leaves fixed colours (their textures are grayscale too — they used to be drawn grey).
+     LUT_TINT_ALL[i] = (nm === 'oak_leaves' || nm === 'jungle_leaves' || nm === 'acacia_leaves' || nm === 'dark_oak_leaves' || nm === 'mangrove_leaves' ||
+@@ -1250,15 +1253,32 @@ function emitGreedySlice(
+       }
+ 
+       const worldFace = d * 2 + (sign > 0 ? 0 : 1);
+-      const tile = tiles[id][LUT_LOCAL_FACE[(state * MAX_IDS + id) * 6 + worldFace]];
++      let tile = tiles[id][LUT_LOCAL_FACE[(state * MAX_IDS + id) * 6 + worldFace]];
++      // Grass block sides (Java models/block/grass_block.json): the grass_block_side face plus a second, coplanar
++      // grass_block_side_overlay face with tintindex 0, i.e. the same biome grass colour as the top. With snow, snow_block or
++      // powder snow above (SnowyDirtBlock snowy=true → grass_block_snow.json) the side is grass_block_snow without the overlay.
++      let overlayTile = -1, or = 1, og = 1, ob = 1;
++      if (LUT_TINT_TOP[id] === 1 && d !== 1) {
++        const bD = sign > 0 ? slice : slice + 1;
++        const by = d === 0 ? i : j;
++        const above = by + 1 < dimsY ? padded[19 + bD * dStride + i * uStride + j * vStride + STRIDE_Y] & 4095 : 0;
++        const ts = tiles[id];
++        if (above !== 0 && LUT_SNOWY_ABOVE[above] === 1) { if (ts[7] !== undefined) tile = ts[7]; }
++        else if (ts[6] !== undefined) {
++          overlayTile = ts[6];
++          const bx = d === 0 ? bD : i, bz = d === 0 ? j : bD;
++          tintOf(id, tint, bx < 0 ? 0 : bx > 15 ? 15 : bx, bz < 0 ? 0 : bz > 15 ? 15 : bz);
++          or = TINT_OUT[0]; og = TINT_OUT[1]; ob = TINT_OUT[2];
++        }
++      }
+       const nx = d === 0 ? sign : 0, ny = d === 1 ? sign : 0, nz = d === 2 ? sign : 0;
+       const wind = LUT_WIND[id] === 1 ? 0.13 : LUT_LIGHT[id] >= 10 ? 1 : (aoKey & SUBMERGED) !== 0 ? 0.5 : 0;
+       const logAxis = LUT_BARK[id] === 1 ? (state & 3) : 0;
+       const rotUv = logAxis === 1 ? (d === 0 || d === 2) : logAxis === 2 ? (d === 1) : (d === 0);
+ 
+       if (tinted && (r > 1 || g > 1 || b > 1)) out.cOver = true;
+-      if (out.vCount + 4 > out.capV) out.ensureV(4);
+-      if (out.iCount + 6 > out.capI) out.ensureI(6);
++      if (out.vCount + 8 > out.capV) out.ensureV(8);
++      if (out.iCount + 12 > out.capI) out.ensureI(12);
+       const start = out.vCount;
+       const pOff = start * 3, uvOff = start * 2;
+       const op = out.p, on = out.n, ouv = out.uv, oc = out.c, ot = out.t, ow = out.w, ol = out.l, oidx = out.i;
+@@ -1324,6 +1344,23 @@ function emitGreedySlice(
+       }
+       out.vCount = start + 4;
+       out.iCount = ii + 6;
++      if (overlayTile >= 0) {
++        // The overlay quad: the same four vertices (same positions, light, AO and diagonal → the same depth, so it wins the
++        // LEQUAL depth test after the base quad), the overlay tile (alpha-tested), the biome grass colour × AO.
++        const s2 = start + 4, p2 = s2 * 3, uv2 = s2 * 2;
++        op.copyWithin(p2, pOff, pOff + 12); on.copyWithin(p2, pOff, pOff + 12);
++        ouv.copyWithin(uv2, uvOff, uvOff + 8); ol.copyWithin(uv2, uvOff, uvOff + 8);
++        ot[s2] = overlayTile; ot[s2 + 1] = overlayTile; ot[s2 + 2] = overlayTile; ot[s2 + 3] = overlayTile;
++        ow[s2] = ow[start]; ow[s2 + 1] = ow[start + 1]; ow[s2 + 2] = ow[start + 2]; ow[s2 + 3] = ow[start + 3];
++        oc[p2] = l0 * or; oc[p2 + 1] = l0 * og; oc[p2 + 2] = l0 * ob;
++        oc[p2 + 3] = l1 * or; oc[p2 + 4] = l1 * og; oc[p2 + 5] = l1 * ob;
++        oc[p2 + 6] = l2 * or; oc[p2 + 7] = l2 * og; oc[p2 + 8] = l2 * ob;
++        oc[p2 + 9] = l3 * or; oc[p2 + 10] = l3 * og; oc[p2 + 11] = l3 * ob;
++        if (or > 1 || og > 1 || ob > 1) out.cOver = true;
++        for (let k = 0; k < 6; k++) oidx[ii + 6 + k] = oidx[ii + k] + 4;
++        out.vCount = s2 + 4;
++        out.iCount = ii + 12;
++      }
+ 
+       for (let dy = 0; dy < h; dy++) {
+         const row = (j + dy) * duLen + i;
+diff --git a/src/world/terrain.ts b/src/world/terrain.ts
+index 3b64835..2af94e0 100644
+--- a/src/world/terrain.ts
++++ b/src/world/terrain.ts
+@@ -3856,7 +3856,7 @@ export class Terrain {
+           outerQ.set(k, b);
+         }
+         return b;
+-      });
++      }, ox, oz);
+     }
+     const getH = (lx: number, lz: number) => {
+       if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) return colH[(lz << 4) | lx];
+@@ -4735,6 +4735,91 @@ export class Terrain {
+     return filled;
+   }
+ 
++  /**
++   * Solid border for the mesher (render only — the chunk's own data and every generated value are untouched; call it after
++   * `generate`). The general rule behind fillFluidBorder, applied to every block: Java meshes and lights a section against
++   * its real neighbours, but `generate` leaves the 1-block border of `padded` empty, so on every chunk edge
++   *  - the faces of the edge blocks towards the neighbour were always drawn (hidden walls, about two per visible face), and
++   *  - each border column was an open shaft of sky light 15 down to the bottom of the world, which leaked into caves next to
++   *    the edge (bright patches that end at the chunk line) and gave edge faces no ambient occlusion.
++   * Each unedited border cell gets the neighbour's block as far as this job already knows it: the neighbour's base
++   * chunk (noise + surface + carvers, already cached for the decoration) plus the decoration / structure writes of the
++   * chunks of this chunk's 3×3 (computed and cached by this `generate`) that land in the border, in the same decoration order.
++   * Writes from chunks two away (not computed here) are not included. Edited border cells keep the edit (`generate` wrote it).
++   * Returns the number of border cells changed.
++   */
++  fillSolidBorder(cx: number, cz: number, padded: Uint16Array, edits: [string, number][] = []): number {
++    if (!this.useVanillaWorldgen || this.dimension === 'end') return 0;
++    const ox = cx * 16, oz = cz * 16;
++    let edited: Set<number> | undefined;
++    for (const [k] of edits) {
++      const [ex, ey, ez] = k.split(',').map(Number);
++      const lx = ex - ox, lz = ez - oz;
++      if (lx < -1 || lx > 16 || lz < -1 || lz > 16 || (lx >= 0 && lx < 16 && lz >= 0 && lz < 16)) continue;
++      (edited ??= new Set()).add((ey - MIN_Y) * 324 + (lz + 1) * 18 + lx + 1);
++    }
++    const rows = Math.min(HEIGHT, this._lastMaxLocalY + 2);
++    // Border view of the neighbour cells: base chunk first, then the known decoration writes on top (in decoration order).
++    const ring = new Map<number, number>();   // padded index → cell
++    for (let bz = -1; bz <= 16; bz++) for (let bx = -1; bx <= 16; bx++) {
++      if (bx >= 0 && bx < 16 && bz >= 0 && bz < 16) continue;
++      const ncx = cx + (bx < 0 ? -1 : bx > 15 ? 1 : 0), ncz = cz + (bz < 0 ? -1 : bz > 15 ? 1 : 0);
++      const base = this.getVanillaBaseChunk(ncx, ncz);
++      const d = base.data, col = ((bz & 15) << 4) | (bx & 15), border = (bz + 1) * 18 + bx + 1;
++      const r1 = Math.min(rows, base.maxRow + 1, (d.length / 256) | 0);
++      for (let r = Math.max(0, base.minRow); r < r1; r++) { const v = d[r * 256 + col]; if (v !== 0) ring.set(r * 324 + border, v); }
++    }
++    if (this.dimension === 'overworld' || (this.dimension === 'nether' && VANILLA_DECO)) {
++      const [scx, scz] = this.vanillaSpawnChunk();
++      const order: [number, number][] = [];
++      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) order.push([cx + dx, cz + dz]);
++      const nRow: boolean | 'xz' = this.netherHasBasaltDeltas(cx, cz) ? 'xz' : this.dimension === 'nether';
++      order.sort((a, b) => (a[0] === b[0] && a[1] === b[1]) ? 0 : Terrain.decoratedBefore(a[0], a[1], b[0], b[1], scx, scz, nRow) ? -1 : 1);
++      for (const [sx, sz] of order) {
++        const w = this.vanillaDecorationWrites(sx, sz);
++        const pPos = w._packedPos, pId = w._packedId, cOffs = w._chunkOffs;
++        if (pPos.length === 0) continue;
++        if (cOffs !== undefined) {
++          for (let tz = -1; tz <= 1; tz++) for (let tx = -1; tx <= 1; tx++) {
++            const ncx = sx + tx, ncz = sz + tz;   // target chunk of these writes
++            const offX = (ncx - cx) * 16, offZ = (ncz - cz) * 16;
++            if (offX < -16 || offX > 16 || offZ < -16 || offZ > 16 || (offX === 0 && offZ === 0)) continue;
++            const srcCi = (tz + 1) * 3 + (tx + 1);
++            for (let p = cOffs[srcCi], end = cOffs[srcCi + 1]; p < end; p++) {
++              const v = pPos[p];
++              const bx = ((v >> 15) & 15) + offX, bz = ((v >> 9) & 15) + offZ;
++              if (bx < -1 || bx > 16 || bz < -1 || bz > 16) continue;
++              ring.set((v & 511) * 324 + (bz + 1) * 18 + bx + 1, pId[p]);
++            }
++          }
++        } else {
++          const offX = ((sx - 1) << 4) - ox, offZ = ((sz - 1) << 4) - oz;
++          for (let p = 0; p < pPos.length; p++) {
++            const v = pPos[p];
++            const bx = (v >> 15) + offX, bz = ((v >> 9) & 63) + offZ;
++            if (bx < -1 || bx > 16 || bz < -1 || bz > 16 || (bx >= 0 && bx < 16 && bz >= 0 && bz < 16)) continue;
++            ring.set((v & 511) * 324 + (bz + 1) * 18 + bx + 1, pId[p]);
++          }
++        }
++      }
++    }
++    // Every unedited border cell takes the neighbour's value — also cells `generate` itself wrote during generation (the
++    // Nether lava-flow seeding copies the neighbours' pre-decoration blocks into the border; a feature of this chunk may
++    // reach over the edge — both already part of `ring` when they survive in the neighbour).
++    let filled = 0;
++    for (let bz = -1; bz <= 16; bz++) for (let bx = -1; bx <= 16; bx++) {
++      if (bx >= 0 && bx < 16 && bz >= 0 && bz < 16) continue;
++      const border = (bz + 1) * 18 + bx + 1;
++      for (let r = 0; r < rows; r++) {
++        const pi = r * 324 + border;
++        if (pi >= padded.length || edited?.has(pi)) continue;
++        const v = ring.get(pi) ?? 0;
++        if (padded[pi] !== v) { padded[pi] = v; filled++; }
++      }
++    }
++    return filled;
++  }
++
+   generate(cx: number, cz: number, edits: [string, number][] = [], structures = true) {
+     if (this.useVanillaWorldgen) {
+       return this.generateVanillaChunk(cx, cz, edits, structures);
+diff --git a/src/world/waterColor.ts b/src/world/waterColor.ts
+index df27cab..aeb72df 100644
+--- a/src/world/waterColor.ts
++++ b/src/world/waterColor.ts
+@@ -22,3 +22,29 @@ export const waterColorOf = (biome: string) => entry(biome)[0];
+ /** 0xRRGGBB underwater fog colour in this biome. */
+ export const waterFogColorOf = (biome: string) => entry(biome)[1];
+ export const DEFAULT_WATER_COLOR = DEFAULT[0];
++
++/**
++ * Java's water colour blend (ClientLevel.calculateBlockTint with BiomeColors.WATER_COLOR_RESOLVER, biome blend radius 2): the
++ * integer average of the 5×5 columns around, the same blend as grass and foliage (world/biomeColors.ts chunkTints).
++ * `biomeAt(lx, lz)` gives the biome of a column relative to the chunk; the result is cached per column.
++ */
++export function blendedWaterColors(biomeAt: (lx: number, lz: number) => string): (lx: number, lz: number) => number {
++  const raw = new Map<number, number>(), blended = new Map<number, number>();
++  const at = (lx: number, lz: number) => {
++    const k = (lx + 64) * 256 + lz + 64;
++    let c = raw.get(k);
++    if (c === undefined) { c = waterColorOf(biomeAt(lx, lz)); raw.set(k, c); }
++    return c;
++  };
++  return (lx: number, lz: number) => {
++    const k = (lx + 64) * 256 + lz + 64;
++    let c = blended.get(k);
++    if (c === undefined) {
++      let r = 0, g = 0, b = 0;
++      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) { const v = at(lx + dx, lz + dz); r += (v >> 16) & 255; g += (v >> 8) & 255; b += v & 255; }
++      c = (((r / 25) | 0) << 16) | (((g / 25) | 0) << 8) | ((b / 25) | 0);
++      blended.set(k, c);
++    }
++    return c;
++  };
++}
