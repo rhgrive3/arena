@@ -1,0 +1,178 @@
+diff -ruN C_pr/src/entities/behaviors.ts FINAL_C/src/entities/behaviors.ts
+--- a/src/entities/behaviors.ts	2026-11-20 19:35:04.000000000 +0000
++++ b/src/entities/behaviors.ts	2026-11-21 03:30:13.974404026 +0000
+@@ -62,7 +62,7 @@
+ export interface Gear { armor: (string | null)[]; armorPts: number[]; weapon: string | null; weaponBonus: number; meshes: THREE.Object3D[]; armorEnch?: (Record<string, number> | null)[]; weaponEnch?: Record<string, number> | null; armorEnchants?: (Record<string, number> | null)[]; weaponEnchants?: Record<string, number> | null; naturalArmor?: boolean[]; naturalWeapon?: boolean }
+ export interface BedSite { x: number; y: number; z: number; hx: number; hz: number }
+ export type MobX = Mob & {
+-  climbing?: boolean; climbT?: number; sleeping?: boolean; bed?: BedSite | null; bedT?: number; bedBan?: number;
++  climbing?: boolean; climbT?: number; sleeping?: boolean; bed?: BedSite | null; bedT?: number; bedBan?: number; bedScanNext?: number;
+   panic?: number; slept?: number; golemT?: number; gear?: Gear; lootT?: number; structure?: boolean; sayT?: number; gearBox?: THREE.Box3;
+ };
+ export interface BreathCloud { pos: THREE.Vector3; radius: number; life: number; maxLife: number; mesh: THREE.Mesh; hurt: number; spark: number }
+@@ -453,6 +453,8 @@
+     }
+     if (!isSleepTime || (m.panic ?? 0) > 0 || (m.bedBan ?? 0) > ctx.timeline) return false;
+     if (!m.bed) {
++      // AcquirePoi: a homeless villager looks for a bed at most every 20 + nextInt(20) ticks (not every tick); the jitter is derived from the id.
++      if ((m.bedScanNext ?? 0) > ctx.timeline) return false;
+       this.scanBeds(p);
+       let best = 26 * 26, pick: BedSite | null = null;
+       for (const b of this.beds) {
+@@ -461,7 +463,8 @@
+         const d = (b.x + 0.5 - p.x) ** 2 + (b.z + 0.5 - p.z) ** 2 + (b.y - p.y) ** 2 * 4;
+         if (d < best) { best = d; pick = b; }
+       }
+-      if (!pick) return false;
++      if (!pick) { m.bedScanNext = ctx.timeline + 1 + ((Math.imul(m.id | 0, 2654435761) >>> 0) % 1000) / 1000; return false; }
++      m.bedScanNext = undefined;
+       m.bed = pick; m.bedT = 0; this.occupied.set(this.bedKey(pick), m.id);
+     }
+     const b = m.bed;
+diff -ruN C_pr/src/systems/simulation.ts FINAL_C/src/systems/simulation.ts
+--- a/src/systems/simulation.ts	2026-11-20 18:19:14.000000000 +0000
++++ b/src/systems/simulation.ts	2026-11-21 03:30:13.976010317 +0000
+@@ -180,7 +180,7 @@
+ export interface SimulationSave { fallingBlocks?: FallingEntity[]; primedTnt?: PrimedTntEntity[]; ticks?: number; fallTickAcc?: number; tnt?: [number, number][]; queue?: { x: number; y: number; z: number; id: number; level: number }[]; }
+ 
+ export class Simulation {
+-  queue: Node[] = []; qHead = 0; queued = new Set<number>(); tnt = new Map<number, number>(); dupeTnt: { x: number; y: number; z: number; time: number }[] = []; primedTnt: PrimedTntEntity[] = []; fallingBlocks: FallingEntity[] = []; private fallTickAcc = 0; ticks = 0; fluids: Fluids; explodingTnt = false; private _tntKeys: number[] = []; private _tntTimes: number[] = []; private _nodePool: Node[] = [];
++  queue: Node[] = []; qHead = 0; queued = new Set<number>(); tnt = new Map<number, number>(); dupeTnt: { x: number; y: number; z: number; time: number }[] = []; primedTnt: PrimedTntEntity[] = []; fallingBlocks: FallingEntity[] = []; private fallTickAcc = 0; private tntTickAcc = 0; ticks = 0; fluids: Fluids; explodingTnt = false; private _tntKeys: number[] = []; private _tntTimes: number[] = []; private _nodePool: Node[] = [];
+   /** Spawns a PrimedTntEntity with vanilla random horizontal velocity (±0.02 b/t) and entity.tnt.primed sound. */
+   spawnPrimedTnt(x: number, y: number, z: number, time = TNT_FUSE_SECONDS, isDupe = false, srcKey?: string, playSound = true) {
+     const angle = Math.random() * Math.PI * 2;
+@@ -367,7 +367,7 @@
+         } else this.tnt.set(key, t);
+       }
+     }
+-    const tickScale = dt * 20;
++    const tickScale = 1;
+     const hitTop = (x: number, y: number, z: number): number | null => {
+       const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+       const cell = this.host.getCell ? this.host.getCell(bx, by, bz) : this.host.getBlock(bx, by, bz);
+@@ -387,6 +387,13 @@
+     const getCellFn = this.host.getCell ? (fx: number, fy: number, fz: number) => this.host.getCell!(fx, fy, fz) : (fx: number, fy: number, fz: number) => this.host.getBlock(fx, fy, fz);
+     const blocksMotion = (bid: number) => bid > 0 && !!BLOCKS[bid]?.solid;
+     const flowOut: [number, number, number] = [0, 0, 0];
++    // PrimedTnt is an Entity: it ticks at 20 TPS (fuse - 1, gravity 0.04, drag 0.98, ground friction 0.7 per tick), never once per
++    // frame, so its hop, its blast position (and so which neighbours a chain reaction reaches) and its timing are frame-rate independent.
++    if (this.primedTnt.length === 0) this.tntTickAcc = 0;
++    else this.tntTickAcc = Math.min(this.tntTickAcc + Math.max(0, dt), 1);
++    while (this.tntTickAcc >= 0.05 - 1e-9 && this.primedTnt.length > 0) {
++    this.tntTickAcc -= 0.05;
++    // entities spawned by an explosion during this tick (chain TNT) start ticking on the next one (Level.addFreshEntity queues them)
+     for (let i = this.primedTnt.length - 1; i >= 0; i--) {
+       const pt = this.primedTnt[i];
+       const fbx = Math.floor(pt.x), fby = Math.floor(pt.y + 0.1), fbz = Math.floor(pt.z);
+@@ -409,8 +416,9 @@
+       else if (pt.vy > 0 && isSolid(pt.x, ny + 0.98, pt.z)) { pt.vy = 0; }
+       else pt.y = ny;
+       pt.vx *= onGround ? 0.7 : 0.98; pt.vy *= 0.98; pt.vz *= onGround ? 0.7 : 0.98;
+-      pt.time -= dt;
+-      if (pt.time <= 0) { this.primedTnt.splice(i, 1); this.host.onPrimedTntSync?.(this.primedTnt, pt); this.explodingTnt = true; try { this.host.explode(vector(pt.x, pt.y + 0.49, pt.z), 4); } finally { this.explodingTnt = false; } }
++      pt.time -= 0.05;
++      if (pt.time <= 1e-9) { this.primedTnt.splice(i, 1); this.host.onPrimedTntSync?.(this.primedTnt, pt); this.explodingTnt = true; try { this.host.explode(vector(pt.x, pt.y + 0.49, pt.z), 4); } finally { this.explodingTnt = false; } }
++    }
+     }
+     this.host.onPrimedTntSync?.(this.primedTnt);
+   }
+@@ -576,5 +584,5 @@
+       if (!this.queued.has(key)) { this.queued.add(key); this.queue.push({ x: n.x, y: n.y, z: n.z, id: n.id, level: n.level }); }
+     }
+   }
+-  clear() { this.queue = []; this.qHead = 0; this.queued.clear(); this.tnt.clear(); this.primedTnt = []; this.dupeTnt = []; this.fallingBlocks = []; this.ticks = 0; this.fallTickAcc = 0; this._nodePool.length = 0; this.fluids.clear(); }
++  clear() { this.queue = []; this.qHead = 0; this.queued.clear(); this.tnt.clear(); this.primedTnt = []; this.tntTickAcc = 0; this.dupeTnt = []; this.fallingBlocks = []; this.ticks = 0; this.fallTickAcc = 0; this._nodePool.length = 0; this.fluids.clear(); }
+ }
+diff -ruN C_pr/scripts/test-combat.ts FINAL_C/scripts/test-combat.ts
+--- a/scripts/test-combat.ts	2026-11-20 18:19:14.000000000 +0000
++++ b/scripts/test-combat.ts	2026-11-21 03:30:13.969173095 +0000
+@@ -207,19 +207,29 @@
+   ok('6 difficulty scaling for players (easy min(d/2+1, d), hard ×1.5, peaceful 0)', near(EX.scaleForDifficulty(20, 'easy'), 11) && near(EX.scaleForDifficulty(20, 'hard'), 30) && EX.scaleForDifficulty(20, 'peaceful') === 0);
+   ok('6 drops: TNT 100 %, creeper 1/power, game rule tntExplosionDropDecay → 1/power', EX.dropChance('tnt', 4) === 1 && near(EX.dropChance('mob', 3), 1 / 3) && near(EX.dropChance('tnt', 4, { tntExplosionDropDecay: true }), 0.25) && EX.dropChance('mob', 3, { mobExplosionDropDecay: false }) === 1);
+   // TNT chain reaction through the Simulation, at three frame rates
+-  const chain = DTS.map(dt => {
+-    const tw = new World(); tw.floor(63, 6); tw.set(0, 64, 0, 'tnt'); tw.set(2, 64, 0, 'tnt'); tw.set(5, 64, 0, 'tnt');
+-    const booms: number[] = []; let t = 0;
+-    const sim: Simulation = new Simulation({
+-      getBlock: tw.get, setBlock: (x, y, z, id) => { tw.set(x, y, z, id); return true; }, toast() {}, sound() {},
+-      explode: (p) => { booms.push(t); for (const [x, y, z] of EX.explosionBlocks(tw.get, p.x, p.y, p.z, 4, seeded(11))) { const id = tw.get(x, y, z); if (id === ID.tnt) sim.primeChain(x, y, z, seeded(5)); else if (EX.explodable(id)) tw.set(x, y, z, 0); } },
+-    });
+-    sim.enqueue(0, 64, 0, ID.tnt);
+-    for (; t < 10; t += dt) sim.update(dt, (x, y, z) => new THREE.Vector3(x, y, z));
+-    return booms;
+-  });
++  // PrimedTnt's initial hop direction is random (PrimedTnt ctor: random.nextDouble() * 2π), and the first blast digs a crater the
++  // chained TNT can fall into, so whether the 3rd TNT is reached depends on that angle. Pin Math.random per run so every frame rate sees the same angle.
++  const runChain = (dt: number, seed: number) => {
++    const realRandom = Math.random; Math.random = seeded(seed * 7919);
++    try {
++      const tw = new World(); tw.floor(63, 6); tw.set(0, 64, 0, 'tnt'); tw.set(2, 64, 0, 'tnt'); tw.set(5, 64, 0, 'tnt');
++      const booms: number[] = []; let t = 0;
++      const sim: Simulation = new Simulation({
++        getBlock: tw.get, setBlock: (x, y, z, id) => { tw.set(x, y, z, id); return true; }, toast() {}, sound() {},
++        explode: (p) => { booms.push(t); for (const [x, y, z] of EX.explosionBlocks(tw.get, p.x, p.y, p.z, 4, seeded(11))) { const id = tw.get(x, y, z); if (id === ID.tnt) sim.primeChain(x, y, z, seeded(5)); else if (EX.explodable(id)) tw.set(x, y, z, 0); } },
++      });
++      sim.enqueue(0, 64, 0, ID.tnt);
++      for (; t < 10; t += dt) sim.update(dt, (x, y, z) => new THREE.Vector3(x, y, z));
++      return booms;
++    } finally { Math.random = realRandom; }
++  };
++  const chain = DTS.map(dt => runChain(dt, 1));
+   ok('6 TNT chain: neighbours caught in the blast explode 10‥29 ticks later', chain.every(b => b.length === 3 && b[1] - b[0] >= 0.5 - 1e-6 && b[1] - b[0] <= 1.45 + 0.04), chain);
+   ok('6 chain timing is identical (within one frame) at dt = 1/30, 1/60, 1/144', chain.every(b => Math.abs(b[2] - chain[2][2]) <= 1 / 30 + 1e-6), chain.map(b => b[2]));
++  // the same holds for any hop direction: primed TNT is ticked at 20 TPS, so the blast positions (and the chain's reach) are frame-rate independent
++  const seedsBad: number[] = [];
++  for (let sd = 1; sd <= 40; sd++) { const c = DTS.map(dt => runChain(dt, sd)); if (!c.every(b => b.length === c[0].length && b.every((v, i) => Math.abs(v - c[2][i]) <= 1 / 30 + 1e-6))) seedsBad.push(sd); }
++  ok('6 chain outcome (number and time of explosions) does not depend on the frame rate for 40 hop directions', seedsBad.length === 0, seedsBad);
+   const placed = new World(); placed.floor(63, 3); placed.set(0, 64, 0, 'tnt'); let fired = 0;
+   const sim2 = new Simulation({ getBlock: placed.get, setBlock: () => true, toast() {}, sound() {}, explode: () => { fired++; } });
+   sim2.notify(0, 64, 0, ID.tnt); for (let t = 0; t < 6; t += 0.05) sim2.update(0.05, (x, y, z) => new THREE.Vector3(x, y, z));
+diff -ruN C_pr/scripts/test-save-load-soak.ts FINAL_C/scripts/test-save-load-soak.ts
+--- a/scripts/test-save-load-soak.ts	2026-11-20 18:19:14.000000000 +0000
++++ b/scripts/test-save-load-soak.ts	2026-11-21 03:30:13.970965608 +0000
+@@ -533,6 +533,9 @@
+ const eReload = createHeadlessEngine();
+ eReload.start(finalSave.meta, JSON.parse(JSON.stringify(finalSave)));
+ 
++// Tick 0 pays the one-time cost of generating the terrain around the spawn (seconds); it is a loading cost, not a steady-state tick,
++// so it is reported separately and excluded from the per-tick budget statistics.
++const firstTickMs = tickTimesMs.shift()!;
+ tickTimesMs.sort((a, b) => a - b);
+ const avgTickMs = tickTimesMs.reduce((a, b) => a + b, 0) / tickTimesMs.length;
+ const p95TickMs = tickTimesMs[Math.floor(tickTimesMs.length * 0.95)];
+@@ -541,6 +544,7 @@
+ const avgSaveMs = saveTimesMs.reduce((a, b) => a + b, 0) / saveTimesMs.length;
+ 
+ console.log(`Soak summary: ${TOTAL_TICKS} ticks in ${totalSoakMs.toFixed(1)} ms`);
++console.log(`  first tick (terrain warm-up, excluded)=${firstTickMs.toFixed(1)}ms`);
+ console.log(`  tick avg=${avgTickMs.toFixed(4)}ms, p95=${p95TickMs.toFixed(4)}ms, max=${maxTickMs.toFixed(4)}ms`);
+ console.log(`  autosaves=${saveSizesBytes.length}, avgSave=${avgSaveMs.toFixed(2)}ms, maxSaveSize=${maxSaveKB.toFixed(2)} KB`);
+ console.log(`  heap samples (MB): ${heapSamplesMB.join(' -> ')}`);
+diff -ruN C_pr/scripts/test-wolf-leftovers.ts FINAL_C/scripts/test-wolf-leftovers.ts
+--- a/scripts/test-wolf-leftovers.ts	2026-11-20 18:19:14.000000000 +0000
++++ b/scripts/test-wolf-leftovers.ts	2026-11-21 03:30:13.972794689 +0000
+@@ -362,7 +362,11 @@
+ import * as SV from '../src/game/survival';
+ import * as V from '../src/game/vanilla';
+ // Engine methods need the ?worker&inline stub: run this file with `npx tsx --import ./scripts/soak-worker-register.mjs`.
+-const loadEngine = async () => (await import('../src/game/engine')).Engine;
++// Self-registering: the dynamic import below happens after register(), so plain `tsx scripts/test-wolf-leftovers.ts` works too.
++const loadEngine = async () => {
++  (await import('node:module')).register(new URL('./soak-worker-hook.mjs', import.meta.url).href);
++  return (await import('../src/game/engine')).Engine;
++};
+ 
+ class RsWorld implements RedstoneHost {
+   cells = new Map<string, number>();
+diff -ruN C_pr/docs/world-generation.sha256 FINAL_C/docs/world-generation.sha256
+--- a/docs/world-generation.sha256	2026-11-20 18:19:14.000000000 +0000
++++ b/docs/world-generation.sha256	2026-11-21 03:30:13.966923020 +0000
+@@ -3,7 +3,7 @@
+ aad8e16c3f8049dc70a6a5b7ae4c15bdae8b48e069cc1571410e6c5c7d123225  src/world/vanillaDecoration.ts
+ 8a45c0476affeb94caec7445ba05e5124f7a1709e7c338bd3b07c894bb987462  src/world/deepslate/worldgen/Carvers.ts
+ 0c75a0aeb23e0533f5c838dc8233c23ea7cc829a1d9efbc956889ccbd24c8f75  src/world/struct/nbtStructure.ts
+-bccfe0e5afaf2ebe501ec6074e1f64d7f7d07f04a495973a44dc9be4d51b7136  src/world/struct/vanillaJigsaw.ts
++fdf74314922bacca5d9c843cce3436c1fb2532d9eebfc59e4c4e0fed23287f5b  src/world/struct/vanillaJigsaw.ts
+ 95746755593469248666e712b722db76eb5d6bdde51cb736ca380e373c9901db  src/world/struct/vanillaRuleProcessors.ts
+ da8bf7b276986727ee897678b25cf2bec53fead13973a1e1aba75372495a1f4d  src/world/struct/vanillaOceanRuin.ts
+ f6be4363540c8f8978cd550c70ba8d512467d4239bd39a2205d59a4a13d7e341  src/world/struct/vanillaOceanRuinData.ts

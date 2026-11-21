@@ -1,0 +1,149 @@
+diff -ruN A_pr/src/world/terrain.ts FINAL_AB/src/world/terrain.ts
+--- a/src/world/terrain.ts	2026-11-20 10:07:38.000000000 +0000
++++ b/src/world/terrain.ts	2026-11-21 03:29:36.659048954 +0000
+@@ -2817,6 +2817,8 @@
+    * that order). The Nether keeps its z-major row order (`row`).
+    */
+   static DECORATION_ORDER: "distance" | "row" = "distance";
++  /** Measurement hook (see vanillaDecorationWrites): rank of a chunk in a recorded decoration order; undefined = never decorated. */
++  static SEQ_RANK: ((cx: number, cz: number) => number | undefined) | undefined = undefined;
+   static ORDER_SPEC: string | undefined = typeof process !== "undefined" ? process.env?.DECO_ORDER : undefined;
+   /** Debug / parity: decorate with only these placed features (env DECO_ONLY=a,b,...). */
+   static DECO_ONLY: Set<string> | undefined = typeof process !== "undefined" && process.env?.DECO_ONLY ? new Set(process.env.DECO_ONLY.split(",")) : undefined;
+@@ -2939,12 +2941,27 @@
+     return lvl;
+   }
+   private vanillaDecorationWrites(cx: number, cz: number, level = this.dimension === "nether" ? this.netherDefaultLevel(cx, cz) : this.dimension === "overworld" ? this.overworldDefaultLevel(cx, cz) : Terrain.DECORATION_LEVEL): { _packedPos: Int32Array; _packedId: Uint16Array; _secIds?: Uint8Array; _secOffs?: Int32Array; _chunkOffs?: Int32Array; _packedExtra?: Map<number, number>; faces?: Map<number, number>; entities?: StructureEntity[] } {
++    // Measurement only (scripts/parity/hardprobs4, DECO_SEQ_FILE): replay a recorded vanilla decoration order with
++    // ChunkGenerator.applyBiomeDecoration's exact sequential semantics -- one decoration per chunk, seeing the writes
++    // of every earlier chunk within distance 2 (their 3x3 regions overlap). Unset in the game: output unchanged.
++    const seqRank = this.dimension === 'overworld' ? Terrain.SEQ_RANK : undefined;
++    if (seqRank) level = 99;
+     const cache = (this._decoLevels[level] ??= new Map());
+     const k = (cx + 1048576) * 2097152 + (cz + 1048576);
+     let w = cache.get(k);
+     if (w) return w;
+     let preds: [number, number][] | undefined;
+-    if (level > 0) {
++    if (seqRank) {
++      const r0 = seqRank(cx, cz);
++      const found: [number, number, number][] = [];
++      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
++        if (!dx && !dz) continue;
++        const r = seqRank(cx + dx, cz + dz);
++        if (r !== undefined && r0 !== undefined && r < r0) found.push([cx + dx, cz + dz, r]);
++      }
++      found.sort((a, b) => a[2] - b[2]);
++      preds = found.map(([x, z]) => [x, z] as [number, number]);
++    } else if (level > 0) {
+       const [scx, scz] = this.vanillaSpawnChunk();
+       const bd = this.netherHasBasaltDeltas(cx, cz);
+       const nRow: boolean | 'xz' = bd ? 'xz' : this.dimension === 'nether';
+@@ -2989,7 +3006,7 @@
+     if (preds !== undefined) {
+       for (let i = 0; i < preds.length; i++) {
+         const [px, pz] = preds[i];
+-        const prev = this.vanillaDecorationWrites(px, pz, level - 1);
++        const prev = this.vanillaDecorationWrites(px, pz, seqRank ? 99 : level - 1);
+         if (prev._packedPos.length > 0) {
+           reg.preWritePacked(prev._packedPos, prev._packedId, px - cx, pz - cz, prev._secIds, prev._secOffs);
+         }
+@@ -3023,7 +3040,7 @@
+       }
+     }
+     if (entities.length) w.entities = entities;
+-    if (level >= 1) {
++    if (level >= 1 && !seqRank) {
+       const lower = this._decoLevels[level - 1]?.get(k);
+       if (lower && Terrain.sameDecoWrites(lower, w)) { w = lower; (this.decoStats as any)['same' + level] = ((this.decoStats as any)['same' + level] ?? 0) + 1; }
+     }
+@@ -3728,7 +3745,11 @@
+     const order: [number, number][] = [];
+     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) order.push([cx + dx, cz + dz]);
+     const nRow: boolean | 'xz' = this.netherHasBasaltDeltas(cx, cz) ? 'xz' : this.dimension === 'nether';
+-    order.sort((a, b) => (a[0] === b[0] && a[1] === b[1]) ? 0 : Terrain.decoratedBefore(a[0], a[1], b[0], b[1], scx, scz, nRow) ? -1 : 1);
++    const seqRank = this.dimension === 'overworld' ? Terrain.SEQ_RANK : undefined;
++    if (seqRank) {
++      for (let i = order.length - 1; i >= 0; i--) if (seqRank(order[i][0], order[i][1]) === undefined) order.splice(i, 1);
++      order.sort((a, b) => seqRank(a[0], a[1])! - seqRank(b[0], b[1])!);
++    } else order.sort((a, b) => (a[0] === b[0] && a[1] === b[1]) ? 0 : Terrain.decoratedBefore(a[0], a[1], b[0], b[1], scx, scz, nRow) ? -1 : 1);
+     for (const [nx, nz] of order) {
+       const w = this.vanillaDecorationWrites(nx, nz);
+       const pPos = w._packedPos;
+diff -ruN A_pr/src/world/vanillaDecoration.ts FINAL_AB/src/world/vanillaDecoration.ts
+--- a/src/world/vanillaDecoration.ts	2026-11-20 10:07:02.000000000 +0000
++++ b/src/world/vanillaDecoration.ts	2026-11-21 03:29:36.679036049 +0000
+@@ -1219,7 +1219,6 @@
+   throw new Error('int provider ' + p.type);
+ }
+ // MarsagliaPolarGaussian on top of the BitRandomSource nextDouble
+-function clearGaussian(r: R): void { (r as any)._gauss = undefined; }
+ function nextGaussian(r: R): number {
+   const saved = (r as any)._gauss;
+   if (saved !== undefined) { (r as any)._gauss = undefined; return saved; }
+@@ -2691,11 +2690,13 @@
+         for (let k = 0; k < depth; k++) {
+           const g = provideState(cfg.ground_state, r, reg, px, cy, pz);
+           const cur = reg.get(px, cy, pz);
+-          if (g !== cur) {
++          // VegetationPatchFeature.placeGround: a cell that already holds the ground block (BlockState.is(Block)) is
++          // neither replaced nor stepped over -- the position only moves on after a replacement.
++          if ((g & 4095) !== (cur & 4095)) {
+             if (!replaceable(cur)) { ok = k !== 0; break; }
+             reg.set(px, cy, pz, g);
++            cy += dir;
+           }
+-          cy += dir;
+         }
+         if (ok) { const key = packPos(px, gy, pz); if (!seen.has(key)) { seen.add(key); out.push([px, gy, pz]); } }
+       }
+@@ -2839,6 +2840,15 @@
+   const safeSet = (x: number, y: number, z: number, id: number) => { if (canReplace(reg.get(x, y, z))) reg.set(x, y, z, id); };
+   const rx = r.nextInt(2) + 2, x0 = -rx - 1, x1 = rx + 1;
+   const rz = r.nextInt(2) + 2, z0 = -rz - 1, z1 = rz + 1;
++  // MonsterRoomFeature's validity scan has no side effects and draws no randoms, and every failure returns false, so
++  // the outcome does not depend on the scan order. Count the openings of the wall ring first (cheap, and zero for
++  // most origins inside solid rock), then run the full floor/ceiling scan only for candidates.
++  let ring = 0;
++  for (let dx = x0; dx <= x1; dx++) for (let dz = z0; dz <= z1; dz++) {
++    if (dx !== x0 && dx !== x1 && dz !== z0 && dz !== z1) continue;
++    if (isAir(reg.get(ox + dx, oy, oz + dz)) && isAir(reg.get(ox + dx, oy + 1, oz + dz))) { if (++ring > 5) return false; }
++  }
++  if (ring < 1) return false;
+   let openings = 0;
+   for (let dx = x0; dx <= x1; dx++) for (let dy = -1; dy <= 4; dy++) for (let dz = z0; dz <= z1; dz++) {
+     const x = ox + dx, y = oy + dy, z = oz + dz;
+@@ -5443,7 +5453,11 @@
+   }
+   let featBit = 0;
+   for (let step = 0; step < steps.length; step++) {
+-    if (opts.structures) opts.structures(step, (index) => { r.setFeatureSeed(deco, index, step); clearGaussian(r); return r; }, reg);
++    if (opts.structures) // WorldgenRandom.setSeed only reseeds the wrapped XoroshiroRandomSource; the MarsagliaPolarGaussian cache of the
++    // WorldgenRandom itself (LegacyRandomSource.gaussianSource) is reset only by LegacyRandomSource.setSeed, which it
++    // overrides without calling. A pending second gaussian therefore carries from one structure / feature to the next
++    // within the chunk's decoration (a fresh WorldgenRandom per ChunkGenerator.applyBiomeDecoration call).
++    opts.structures(step, (index) => { r.setFeatureSeed(deco, index, step); return r; }, reg);
+     const list = steps[step];
+     for (let index = 0; index < list.length; index++) {
+       const bit = featBit++;
+@@ -5461,7 +5475,7 @@
+       if (!hasBiomeFilter && !featureInRegion(reg, name)) continue;
+       const canSkipDead = hasBiomeFilter && isPureBeforeBiome(name, pf);
+       if (canSkipDead && (deadBits[bit >> 5] & (1 << (bit & 31))) !== 0) continue;
+-      r.setFeatureSeed(deco, index, step); clearGaussian(r);
++      r.setFeatureSeed(deco, index, step); // no gaussian reset: see the structures call above
+       _biomePassed = false;
+       const resolved = resolveConfigured(pf.feature);
+       if (resolved !== null) {
+diff -ruN A_pr/docs/world-generation.sha256 FINAL_AB/docs/world-generation.sha256
+--- a/docs/world-generation.sha256	2026-11-20 10:47:52.000000000 +0000
++++ b/docs/world-generation.sha256	2026-11-21 03:29:36.700115420 +0000
+@@ -1,6 +1,6 @@
+-eee88a38e21e446c50c17e2b33ecb981ce71338ec84e269b0764c94d419671d1  src/world/terrain.ts
++555848f7d71dbcc6c1e84d892742a160b46a62118c65b14c66b278c5ab0046ac  src/world/terrain.ts
+ 0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
+-7dba94d8b0c4e43a3dccc101359a2f0045c2193245602faee74d29829a8fbd9b  src/world/vanillaDecoration.ts
++fd6ddb0ce9ce574ce9659f14857adec2edc41b5eb76e123678efce50e9f70908  src/world/vanillaDecoration.ts
+ 8a45c0476affeb94caec7445ba05e5124f7a1709e7c338bd3b07c894bb987462  src/world/deepslate/worldgen/Carvers.ts
+ 0c75a0aeb23e0533f5c838dc8233c23ea7cc829a1d9efbc956889ccbd24c8f75  src/world/struct/nbtStructure.ts
+ bccfe0e5afaf2ebe501ec6074e1f64d7f7d07f04a495973a44dc9be4d51b7136  src/world/struct/vanillaJigsaw.ts
