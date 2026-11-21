@@ -3,6 +3,8 @@
 ベース：`base-round49.zip`（480エントリ、SHA-256 `b9e32d82…b735` を照合済み）
 成果物：`minecraft-realplay-20261121.zip`（484エントリ＝480＋新規4ファイル、SHA-256 `fc8bf72cd957dcc0261917d15440b008c7c145802fcf8b1caa333455eb6481a5`）、`realplay-20261121.diff`（src / scripts / docs の差分）
 
+> zip は Drive コネクタの1回あたりの送信上限（約3.1MB）を超えるため **GitHub のみ**に置いた：rhgrive3/arena ブランチ `ccr-realplay-20261121` の `mc/realplay-20261121/minecraft-realplay-20261121.zip`（SHA-256 上記）。REPORT.md と diff は Drive と GitHub の両方。
+
 > 最終版。途中経過の版（ユーザー依頼で一旦プッシュ）から、①B2 の修正がモブ処理まで届いていなかった不具合、②チェスト上面（蓋の裏側を貼っていた）、③ケーキ側面の UV を追加で修正し、全テストと性能計測をやり直した。
 
 ## 制約の確認
