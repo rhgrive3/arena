@@ -1,0 +1,2281 @@
+diff --git a/docs/world-generation.sha256 b/docs/world-generation.sha256
+index a0e6bf7..ee87548 100644
+--- a/docs/world-generation.sha256
++++ b/docs/world-generation.sha256
+@@ -1,4 +1,4 @@
+-26ecf4bdb3398dd8b041f137c9bf7d46cef8637c01704f37404d3404a31c98ad  src/world/terrain.ts
++4479b9dc71a5bcf0f17b45254f0f838ccdbb9c7504816a22b4f456272318cbe6  src/world/terrain.ts
+ 0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
+ aad8e16c3f8049dc70a6a5b7ae4c15bdae8b48e069cc1571410e6c5c7d123225  src/world/vanillaDecoration.ts
+ 8a45c0476affeb94caec7445ba05e5124f7a1709e7c338bd3b07c894bb987462  src/world/deepslate/worldgen/Carvers.ts
+diff --git a/scripts/bench-chunk-pipeline.ts b/scripts/bench-chunk-pipeline.ts
+new file mode 100644
+index 0000000..410a412
+--- /dev/null
++++ b/scripts/bench-chunk-pipeline.ts
+@@ -0,0 +1,38 @@
++// Chunk worker pipeline benchmark (B1): generate → (fluid border) → mesh → pack, per chunk, like world/chunk.worker.ts,
++// in the game's spiral order around a point. Usage: npx tsx scripts/bench-chunk-pipeline.ts [cx cz radius]
++// Prints per-stage medians and the mesh sizes (vertices / bytes) that the main thread uploads.
++import { performance } from 'node:perf_hooks';
++import '../src/game/content';
++import '../src/game/content121';
++import { Terrain } from '../src/world/terrain';
++import { meshChunk, type MeshExtras } from '../src/world/mesher';
++import { packMesh } from '../src/world/meshPack';
++import { waterColorOf } from '../src/world/waterColor';
++
++const [cx0, cz0, R] = [Number(process.argv[2] ?? -6), Number(process.argv[3] ?? 0), Number(process.argv[4] ?? 4)];
++const t = new Terrain('849281', 'overworld', { vanilla: true });
++const tiles: number[][] = Array.from({ length: 4096 }, () => [0, 0, 0, 0, 0, 0]);   // tile indices do not change the work
++const st = { gen: [] as number[], fill: [] as number[], mesh: [] as number[], pack: [] as number[], total: [] as number[] };
++let solidV = 0, waterV = 0, bytes = 0;
++for (let r = 0; r <= R; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
++  if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
++  const cx = cx0 + dx, cz = cz0 + dz;
++  const a = performance.now();
++  const g = t.generate(cx, cz);
++  const b = performance.now();
++  const extras: MeshExtras = {};
++  const tf = t as unknown as { fillFluidBorder?: (cx: number, cz: number, p: Uint16Array, e: [string, number][], o: number[]) => number };
++  if (tf.fillFluidBorder) { const fb: number[] = []; tf.fillFluidBorder(cx, cz, g.padded, [], fb); if (fb.length) extras.fluidBorder = fb; }
++  const c = performance.now();
++  const m = meshChunk(g.padded, g.maxY, tiles, g.tint, (lx, lz) => waterColorOf(String(t.biome(cx * 16 + lx, cz * 16 + lz))), extras);
++  const d = performance.now();
++  const ps = packMesh(m.solid), pw = packMesh(m.water);
++  const e = performance.now();
++  st.gen.push(b - a); st.fill.push(c - b); st.mesh.push(d - c); st.pack.push(e - d); st.total.push(e - a);
++  solidV += m.solid.position.length / 3; waterV += m.water.position.length / 3;
++  for (const p of [ps, pw]) for (const v of Object.values(p)) if (ArrayBuffer.isView(v)) bytes += (v as ArrayBufferView).byteLength;
++}
++const med = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return +s[Math.floor(s.length / 2)].toFixed(2); };
++const sum = (a: number[]) => +a.reduce((x, y) => x + y, 0).toFixed(0);
++console.log(JSON.stringify({ center: [cx0, cz0], chunks: st.total.length, medianMs: { gen: med(st.gen), fill: med(st.fill), mesh: med(st.mesh), pack: med(st.pack), total: med(st.total) },
++  sumMs: { gen: sum(st.gen), fill: sum(st.fill), mesh: sum(st.mesh), pack: sum(st.pack), total: sum(st.total) }, solidVerts: solidV, waterVerts: waterV, uploadMB: +(bytes / 1048576).toFixed(2) }));
+diff --git a/scripts/perf-tick-freeze.ts b/scripts/perf-tick-freeze.ts
+new file mode 100644
+index 0000000..1a0136d
+--- /dev/null
++++ b/scripts/perf-tick-freeze.ts
+@@ -0,0 +1,383 @@
++import assert from 'node:assert/strict';
++import { spawnSync } from 'node:child_process';
++import { register } from 'node:module';
++
++const workerHookUrl = new URL('./soak-worker-hook.mjs', import.meta.url).href;
++const workerRegisterUrl = new URL('./soak-worker-register.mjs', import.meta.url).href;
++
++// Register a standard Node ESM resolve+load hook to stub ?worker&inline imports without hardcoded paths
++if (typeof register === 'function') {
++  register(workerHookUrl);
++}
++
++// Verify the worker stub hook intercepts ?worker&inline before importing engine.ts.
++// If a loader (such as tsx) bypassed in-process register(), re-exec once with the hook preloaded.
++let workerHookActive = false;
++try {
++  const probe: { default?: unknown } = await import(/* @vite-ignore */ '../src/world/chunk.worker?worker&inline' as string);
++  workerHookActive = typeof probe?.default === 'function';
++} catch {
++  workerHookActive = false;
++}
++
++if (!workerHookActive) {
++  if (process.env.SOAK_WORKER_HOOKED === '1') {
++    throw new Error('Failed to stub ?worker&inline imports via soak-worker-hook.mjs');
++  }
++  const extraArgs = typeof register === 'function'
++    ? ['--import', workerRegisterUrl]
++    : ['--no-warnings', '--experimental-loader', workerHookUrl];
++  const res = spawnSync(
++    process.execPath,
++    [...process.execArgv, ...extraArgs, ...process.argv.slice(1)],
++    {
++      stdio: 'inherit',
++      env: { ...process.env, SOAK_WORKER_HOOKED: '1' },
++    },
++  );
++  process.exit(res.status ?? 1);
++}
++
++// Minimal browser/DOM shims for headless Node execution of Engine & storage
++const memStorage = new Map<string, string>();
++if (typeof (globalThis as any).localStorage === 'undefined') {
++  (globalThis as any).localStorage = {
++    getItem: (k: string) => memStorage.get(k) ?? null,
++    setItem: (k: string, v: string) => { memStorage.set(k, String(v)); },
++    removeItem: (k: string) => { memStorage.delete(k); },
++    clear: () => { memStorage.clear(); },
++    get length() { return memStorage.size; },
++    key: (i: number) => [...memStorage.keys()][i] ?? null,
++  };
++}
++
++const THREE = await import('three');
++await import('../src/game/content');
++await import('../src/game/content121');
++const { Engine, DEFAULT_WORLD } = await import('../src/game/engine');
++const { ID } = await import('../src/game/data');
++const SV = await import('../src/game/survival');
++const WC = await import('../src/game/worldClock');
++const Storage = await import('../src/game/storage');
++const { MobManager } = await import('../src/entities/mobs');
++const { VehicleManager } = await import('../src/entities/vehicles');
++const { World121 } = await import('../src/game/world121');
++const { Simulation } = await import('../src/systems/simulation');
++const { Redstone } = await import('../src/systems/redstone');
++const { Farming } = await import('../src/systems/farming');
++const { BannerMeshes } = await import('../src/render/banners3d');
++const { Terrain } = await import('../src/world/terrain');
++
++function createHeadlessEngine() {
++  const e: any = Object.create(Engine.prototype);
++  const scene = new THREE.Scene();
++  e.scene = scene;
++  e.camera = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 500);
++  e.settings = { fov: 75, renderDistance: 6, particleQuality: 'medium', shadows: false, sound: false, language: 'ja' };
++  e.meta = { ...DEFAULT_WORLD, id: 'soak-test-world', name: 'Soak Test', created: 1000, updated: 1000 };
++  e.dimension = 'overworld';
++  e.dimensionStores = {};
++  e.edits = new Map<string, number>();
++  e.editBuckets = new Map();
++  e.containers = {};
++  e.furnaces = {};
++  e.entityStores = {};
++  e.chunks = new Map();
++  e.pending = new Map();
++  e.worldEpoch = 1;
++  e.position = new THREE.Vector3(0, 65, 0);
++  e.velocity = new THREE.Vector3(0, 0, 0);
++  e.input = { yaw: 0, pitch: 0, crouch: false, move: { x: 0, z: 0 }, setActive() {}, keys: new Set() };
++  e.selected = 0;
++  e.hotbar = new Array(9).fill(null);
++  e.inventory = new Array(27).fill(null);
++  e.armor = [null, null, null, null];
++  e.offhand = null;
++  e.enderItems = new Array(27).fill(null);
++  e.health = 20;
++  e.maxHealth = 20;
++  e.hunger = 20;
++  e.saturation = 5;
++  e.exhaustion = 0;
++  e.xp = 0;
++  e.lastLevel = 0;
++  e.effects = {};
++  e.absorption = 0;
++  e.statistics = {};
++  e.achievements = [];
++  e.elapsed = 0;
++  e.time = 0.25;
++  e.weather = 'clear';
++  e.weatherCycle = new WC.WeatherCycle();
++  e.lastSleepAt = 0;
++  e.respawnPoint = null;
++  e.dragonDefeated = false;
++  e.elytraEquipped = false;
++  e.crafterDisabled = {};
++  e.commandBlocks = new Map();
++  e.savedStructures = new Map();
++  e.banners = new Map();
++  e.signs = new Map();
++  e.beacons = new Map();
++  e.pots = new Map();
++  e.maps = new Map();
++  e.nextMapId = 1;
++  e.lecternPages = {};
++  e.scoreboardObjectives = new Map();
++  e.teams = new Map();
++  e.customBossbars = new Map();
++  e.playerTags = new Set<string>();
++  e.tickRate = 20;
++  e.tickFrozen = false;
++  e.titleState = { title: '', subtitle: '', actionbar: '', until: 0 };
++  e.gamerules = {
++    keepInventory: false, doDaylightCycle: true, doMobSpawning: true,
++    mobGriefing: true, naturalRegeneration: true, doFireTick: true, pvp: true,
++    showCoordinates: true, doWardenSpawning: true, doInsomnia: true,
++  };
++  e.redstoneWrites = 0;
++  e.shriekerWarnings = 0;
++  e.onScreen = () => {};
++  e.onToast = () => {};
++  e.onSnapshot = () => {};
++  e.onSave = (save: any) => Storage.saveWorld(save);
++  e.audio = { play: () => {} };
++  e.particles = {
++    clear() {},
++    burst() {},
++    drop() {},
++    happyVillager() {},
++    fx: { spawn() {} },
++  };
++  e.environment = {
++    daylight: 1,
++    markShadow() {},
++    setWeather() {},
++  };
++  e.hand = { visible: true };
++  e.playerModel = { visible: false };
++  e.outline = { visible: false };
++  e.pause = () => {};
++  e.refreshHud = () => {};
++  e.achievement = (id: string) => { if (!e.achievements.includes(id)) e.achievements.push(id); };
++  e.damage = (amt: number, src = 'generic') => SV.hurt(e, amt, src);
++  e.terrain = new Terrain(e.meta.seed, e.dimension, { vanilla: true });
++  e.getCell = (x: number, y: number, z: number) => {
++    const k = `${x},${y},${z}`;
++    const v = e.edits.get(k);
++    if (v !== undefined) return v;
++    return 0;
++  };
++  e.getBlock = (x: number, y: number, z: number) => e.getCell(x, y, z) & 0xffff;
++  e.setBlock = (x: number, y: number, z: number, id: number, st = 0) => {
++    e.edits.set(`${x},${y},${z}`, (id & 0xffff) | ((st & 0xffff) << 16));
++    return true;
++  };
++  e._simVec = new THREE.Vector3(); e.clearChunks = () => { e.chunks.clear(); };
++  e.rebuildEditBuckets = () => {};
++  e.defaultInventory = () => {
++    e.hotbar = new Array(9).fill(null);
++    e.inventory = new Array(27).fill(null);
++  };
++  e.syncEnderChest = () => {};
++  e.pushEnderChest = () => {};
++
++  e.simulation = new Simulation({
++    getBlock: (x: number, y: number, z: number) => e.getBlock(x, y, z),
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    dimension: () => e.dimension,
++    setBlock: (x: number, y: number, z: number, id: number, state = 0) => e.setBlock(x, y, z, id, state),
++    explode: () => {},
++    toast: () => {},
++    sound: () => {},
++    toggleDoor: () => {},
++  });
++  e.redstone = new Redstone({
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    setBlock: (x: number, y: number, z: number, id: number, state = 0) => e.setBlock(x, y, z, id, state),
++    containerSignal: () => 0,
++    analogSignal: () => 0,
++    comparatorOverride: () => 0,
++    sensorBack: () => 0,
++    eject: () => {},
++    transfer: () => {},
++    door: () => {},
++    ignite: () => {},
++    daylight: () => 1,
++    craft: () => {},
++    onCommandBlock: () => {},
++    moveBlocks: () => {},
++    pushEntities: () => {},
++    crushed: () => {},
++    sound: () => {},
++  });
++  e.farming = new Farming({
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    setBlock: (x: number, y: number, z: number, id: number, state = 0) => e.setBlock(x, y, z, id, state),
++    drop: () => {},
++    particles: () => {},
++    cropGrew: () => {},
++    get seed() { return 0; },
++    daylight: () => 1,
++    raining: () => false,
++  });
++  e.mobs = new MobManager(scene, {
++    terrain: e.terrain,
++    position: e.position,
++    camera: e.camera,
++    get time() { return e.time; },
++    dimension: e.dimension,
++    dragonDefeated: false,
++    getBlock: (x: number, y: number, z: number) => e.getBlock(x, y, z),
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    damage: () => false,
++    visibility: () => 1,
++    addItem: () => true,
++    addXp: () => {},
++    toast: () => {},
++    sound: () => {},
++    explode: () => {},
++    teleport: () => {},
++    openTrade: () => {},
++    onDragonDefeated: () => {},
++    achievement: () => {},
++    onEnterGateway: () => {},
++    levitate: () => {},
++    goldArmor: () => false,
++    effect: () => {},
++    insomnia: () => 0,
++    difficulty: () => 'normal',
++    isCreative: () => false,
++    spawnEnv: () => ({}),
++    blockLight: () => 0,
++    consume: () => true,
++    playerMoving: () => false,
++    sneaking: () => false,
++    wearingGold: () => false,
++    heldItem: () => '',
++    onVibration: () => {},
++    onProjectileHit: () => {},
++    spawnStructureEntity: () => {},
++    particles: e.particles,
++  });
++  e.vehicles = new VehicleManager(scene, {
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    getBlock: (x: number, y: number, z: number) => e.getBlock(x, y, z),
++    setBlock: (x: number, y: number, z: number, id: number, state = 0) => e.setBlock(x, y, z, id, state),
++    drop: () => {},
++    dropStack: () => {},
++    containerAt: () => null,
++    takeDrop: () => null,
++    explode: () => {},
++    emit: () => {},
++    mobs: () => [],
++    setRider: () => {},
++    placeRider: () => {},
++    sound: () => {},
++    command: () => '',
++  });
++  e.w121 = new World121(e);
++  e.gameplay = e.createGameplay();
++  return e;
++}
++
++let passed = 0;
++let failed = 0;
++const findings: string[] = [];
++
++function check(name: string, cond: boolean, detail?: unknown) {
++  if (cond) {
++    passed++;
++  } else {
++    failed++;
++    const msg = `FAIL: ${name} ${detail !== undefined ? JSON.stringify(detail) : ''}`;
++    console.error(msg);
++    findings.push(msg);
++  }
++}
++
++// =========================================================================
++// PART 1: Save/Load Round-Trip Verification
++// =========================================================================
++// Tick-time distribution of the soak loop (B2 periodic freeze). Env: TICKS (default 12000), MOVE (blocks/s along +X, default 0),
++// WORKER=1 (structure entities supplied as by the chunk worker), SPIKE (ms threshold for the per-system breakdown, default 60).
++console.log('=== tick distribution: TICKS=' + (process.env.TICKS ?? 12000) + ' MOVE=' + (process.env.MOVE ?? 0) + ' WORKER=' + (process.env.WORKER ?? 0) + ' ===');
++const eSoak = createHeadlessEngine();
++eSoak.start({ ...DEFAULT_WORLD, id: 'soak-1', name: 'Soak', seed: '849281', mode: 'survival' });
++
++eSoak.setBlock(0, 65, 0, ID.redstone_wire, 15);
++eSoak.setBlock(1, 65, 0, ID.redstone_wire, 14);
++eSoak.setBlock(2, 65, 0, ID.farmland, 7);
++eSoak.setBlock(2, 66, 0, ID.wheat, 0);
++for (let i = 0; i < 6; i++) eSoak.mobs.spawn(i % 2 === 0 ? 'zombie' : 'cow', i * 3, 5, false, 65);
++eSoak.vehicles.spawn('boat', 5, 65, -5, 0);
++
++const TOTAL_TICKS = Number(process.env.TICKS ?? 12000);
++const workerEnts = new Map<string, unknown[]>();
++const workerTerrain = process.env.WORKER ? new Terrain('849281', 'overworld', { vanilla: true }) : null;
++if (workerTerrain) eSoak.structureEntitiesOf = (cx: number, cz: number) => workerEnts.get(cx + ',' + cz);
++const AUTOSAVE_INTERVAL = 600;
++const tickTimesMs: number[] = [];
++const saveSizesBytes: number[] = [];
++const saveTimesMs: number[] = [];
++const heapSamplesMB: number[] = [];
++let nanDetected = false;
++
++const soakStart = performance.now();
++for (let t = 0; t < TOTAL_TICKS; t++) {
++  if (process.env.MOVE) eSoak.position.x += Number(process.env.MOVE) * 0.05;
++  if (workerTerrain) {
++    // Chunk-worker emulation (outside the timed tick): the entities of chunks around the player are ready, as they are when
++    // the worker's chunk message has been mounted. Code without Engine.structureEntitiesOf ignores this.
++    const scx = Math.floor(eSoak.position.x) >> 4, scz = Math.floor(eSoak.position.z) >> 4;
++    for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
++      const k = (scx + dx) + ',' + (scz + dz);
++      if (!workerEnts.has(k)) workerEnts.set(k, workerTerrain.getStructureEntities(scx + dx, scz + dz));
++    }
++  }
++  const t0 = performance.now();
++  const dt = 0.05;
++  eSoak.elapsed += dt;
++  if (eSoak.gamerules.doDaylightCycle) eSoak.time = (eSoak.time + dt / 1200) % 1;
++  const T: number[] = []; let tp = performance.now(); const mark = () => { const n = performance.now(); T.push(n - tp); tp = n; };
++  eSoak.weatherCycle.tick(); mark();
++  eSoak.simulation.update(dt, (x, y, z) => eSoak._simVec.set(x, y, z)); mark();
++  eSoak.redstone.tick(); mark();
++  eSoak.farming.tick(dt); mark();
++  eSoak.mobs.update(dt, 1, false); mark();
++  eSoak.vehicles.update(dt, null); mark(); SV.tick(eSoak, dt); mark(); eSoak.gameplay.update(dt); mark();
++  eSoak.w121.update(dt); mark();
++
++  if (t % 200 === 0) {
++    const bx = (t / 200) % 32;
++    eSoak.setBlock(bx, 64, 10, t % 400 === 0 ? ID.stone : ID.air, 0);
++  }
++
++  if (!Number.isFinite(eSoak.position.x) || !Number.isFinite(eSoak.position.y) || !Number.isFinite(eSoak.health) || !Number.isFinite(eSoak.time)) {
++    nanDetected = true;
++  }
++  for (const m of eSoak.mobs.mobs) {
++    if (!Number.isFinite(m.group.position.x) || !Number.isFinite(m.group.position.y) || !Number.isFinite(m.hp)) {
++      nanDetected = true;
++    }
++  }
++
++  const tt = performance.now() - t0;
++  tickTimesMs.push(tt);
++  if (tt > Number(process.env.SPIKE ?? 60)) console.log('SPIKE t=' + t + ' ' + tt.toFixed(0) + 'ms', ['weather','sim','redstone','farming','mobs','vehicles','survival','gameplay','w121'].map((n, k) => n + '=' + T[k].toFixed(0)).join(' '), 'mobs=' + eSoak.mobs.mobs.length);
++
++  if ((t + 1) % AUTOSAVE_INTERVAL === 0) {
++    const s0 = performance.now();
++    eSoak.save();
++    const s1 = performance.now();
++    const saved = Storage.loadSave('soak-1');
++    const bytes = saved ? Buffer.byteLength(JSON.stringify(saved), 'utf8') : 0;
++    saveTimesMs.push(s1 - s0);
++    saveSizesBytes.push(bytes);
++    heapSamplesMB.push(Math.round((process.memoryUsage().heapUsed / (1024 * 1024)) * 100) / 100);
++  }
++}
++
++tickTimesMs.sort((a, b) => a - b);
++const avg = tickTimesMs.reduce((a, b) => a + b, 0) / tickTimesMs.length;
++console.log(JSON.stringify({ avg: +avg.toFixed(3), p95: +tickTimesMs[Math.floor(tickTimesMs.length * 0.95)].toFixed(3), p99: +tickTimesMs[Math.floor(tickTimesMs.length * 0.99)].toFixed(3), max: +tickTimesMs[tickTimesMs.length - 1].toFixed(1), heap: heapSamplesMB }));
+diff --git a/scripts/test-graphics-ui.ts b/scripts/test-graphics-ui.ts
+index ba203b1..fd121c2 100644
+--- a/scripts/test-graphics-ui.ts
++++ b/scripts/test-graphics-ui.ts
+@@ -684,7 +684,12 @@ function check(name: string, cond: unknown) {
+   })();
+   check("Chest renders 2-part 3D base + recessed dark seam + hinged lid + 3D lock latch (> 18 quads)", singleChestQuads >= 18);
+   check("Double chest merges 3D geometry across shared seam & omits inner faces (fewer quads than 2 single chests; ender_chest stays separate)", doubleChestQuads === singleChestQuads * 2 - 4 && enderPairQuads === quadCountFor(ID.ender_chest, 0) * 2);
+-  check("Corner stairs automatically join perpendicular neighbor stairs into 3D L-step", quadCountFor(ID.oak_stairs, 0, [[0, 0, -1, ID.oak_stairs, 1]]) === 30 && quadCountFor(ID.oak_stairs, 0) === 12);
++  // Java StairBlock.getStairsShape: a perpendicular stair on the FACING side (behind the raised step, here north for facing 0)
++  // makes an OUTER corner (slab + one quarter step = 12 quads) and the neighbour stays straight (12) → 24; one on the opposite
++  // (front) side makes an INNER corner (slab + three quarters = 18) → 30. (Round 49 expected 30 for the back neighbour, i.e.
++  // the inner shape — the mesher had the two cases swapped.)
++  check("Corner stairs automatically join perpendicular neighbor stairs into 3D L-step",
++    quadCountFor(ID.oak_stairs, 0, [[0, 0, -1, ID.oak_stairs, 1]]) === 24 && quadCountFor(ID.oak_stairs, 0, [[0, 0, 1, ID.oak_stairs, 1]]) === 30 && quadCountFor(ID.oak_stairs, 0) === 12);
+   check("Beacon, Conduit, and Sculk Shrieker render multi-part 3D inner cores & frames", quadCountFor(ID.beacon) >= 18 && quadCountFor(ID.conduit) >= 18 && quadCountFor(ID.conduit, 1) >= 24 && quadCountFor(ID.sculk_shrieker) >= 50);
+   check("All 6 mob skulls and heads render 3D facial relief features (> 24 quads each)", [ID.skeleton_skull, ID.wither_skeleton_skull, ID.zombie_head, ID.creeper_head, ID.piglin_head, ID.dragon_head].every(hid => quadCountFor(hid) >= 24));
+ }
+diff --git a/scripts/test-mobs.ts b/scripts/test-mobs.ts
+index bb9da85..5b7b9f1 100644
+--- a/scripts/test-mobs.ts
++++ b/scripts/test-mobs.ts
+@@ -92,8 +92,14 @@ test('spider: eight legs with the resting splay kept', () => {
+   const l = limbs(m);
+   assert.equal(l.length, 8);
+   assert.ok(l.every(x => x.kind === 'spider' && x.node.rotation.z !== 0));
+-  const left = l.slice(0, 4), right = l.slice(4);
+-  assert.ok(Math.sign(left[0].node.rotation.y) !== Math.sign(right[0].node.rotation.y));
++  // Java SpiderModel.setupAnim rest pose: mirrored legs splay to opposite sides (rightFrontLeg.yRot = −π/4, leftFrontLeg.yRot = +π/4).
++  // (Round 49 compared limbs[0] with limbs[4], which are right_front_leg and right_middle_front_leg — both right legs, both
++  // negative in Java — and only differed because the old model had no rest pose and the two swing in opposite phase.)
++  const byName = (n: string) => l.find(x => x.node.name === n)!;
++  for (const [r, lf] of [['right_front_leg', 'left_front_leg'], ['right_hind_leg', 'left_hind_leg'], ['right_middle_front_leg', 'left_middle_front_leg'], ['right_middle_hind_leg', 'left_middle_hind_leg']]) {
++    assert.ok(Math.sign(byName(r).node.rotation.y) !== Math.sign(byName(lf).node.rotation.y), r + ' / ' + lf);
++    assert.ok(Math.sign(byName(r).node.rotation.z) !== Math.sign(byName(lf).node.rotation.z), r + ' / ' + lf + ' z');
++  }
+ });
+ test('wings flap for flying mobs', () => {
+   const m = walk('bee', 10, 0);
+diff --git a/src/entities/behaviors.ts b/src/entities/behaviors.ts
+index 4687b41..e216f97 100644
+--- a/src/entities/behaviors.ts
++++ b/src/entities/behaviors.ts
+@@ -130,6 +130,8 @@ export class MobBehaviors {
+   populated = new Set<string>();
+   private structT = 0;
+   private outpostRespawnT = 0; // [80-12]
++  /** populateStructures left chunks for later (main-thread regeneration budget); run it again on the next tick. */
++  private structMore = false;
+   private lastStructCx = NaN;
+   private lastStructCz = NaN;
+   private lastStructDim = '';
+@@ -997,13 +999,24 @@ export class MobBehaviors {
+     const useVanilla = !!(host.terrain as any)?.useVanillaWorldgen && typeof (host.terrain as any)?.getStructureEntities === 'function';
+     if (useVanilla && (host.dimension === 'overworld' || host.dimension === 'nether' || host.dimension === 'end')) {
+       const scx = Math.floor(px) >> 4, scz = Math.floor(pz) >> 4;
+-      for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) {
++      // Periodic-freeze fix: the entities normally arrive with the chunk from its worker (Engine.structureEntitiesOf). Only
++      // without them is the decoration regenerated here, on the main thread, and then at most one chunk per call (~50-100 ms
++      // each) — the rest is left for the next call, which update() schedules on the next tick. Nearest chunks go first.
++      let regenBudget = 1;
++      for (let ring = 0; ring <= 5; ring++) for (let dz = -ring; dz <= ring; dz++) for (let dx = -ring; dx <= ring; dx++) {
++        if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+         const cx = scx + dx, cz = scz + dz;
+         const chunkKey = 'vsent:' + host.dimension + ':' + cx + ',' + cz;
+         if (this.populated.has(chunkKey)) continue;
+         if (host.getBlock((cx << 4) + 8, 64, (cz << 4) + 8) < 0) { pendingLoad = true; continue; }
++        let ents = (host as any).structureEntitiesOf?.(cx, cz) as Array<{ kind: string; x: number; y: number; z: number; yaw?: number; loot?: string; armor?: (string | null)[]; profession?: string; variant?: string }> | undefined;
++        if (!ents) {
++          if (regenBudget <= 0) { pendingLoad = true; this.structMore = true; continue; }
++          regenBudget--;
++          ents = (host.terrain as any).getStructureEntities(cx, cz);
++        }
+         this.populated.add(chunkKey);
+-        const ents = (host.terrain as any).getStructureEntities(cx, cz) as Array<{ kind: string; x: number; y: number; z: number; yaw?: number; loot?: string; armor?: (string | null)[]; profession?: string; variant?: string }>;
++        if (!ents) continue;
+         for (const e of ents) {
+           if (e.kind === 'chest_minecart' || e.kind === 'armor_stand') {
+             host.spawnStructureEntity?.(e);
+@@ -1262,6 +1275,7 @@ export class MobBehaviors {
+           this.lastStructCz = scz;
+           this.lastStructDim = sdim;
+         }
++        if (this.structMore) { this.structMore = false; this.structT = 0; }   // regeneration left for the next tick
+       }
+     }
+     // [80-12] Continuous pillager & raid captain respawning inside pillager_outpost bounds (72x54x72, +/-36 XZ)
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index d7c2658..915860a 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -39,7 +39,7 @@ import { findPath, floorLike, groundAt, type PathPoint } from './pathfinding';
+ import { rollMobLoot } from './mobLoot';
+ import { ringSearch } from '../systems/explorerMap';
+ import { SHEEP_COLORS, sheepBiomeGroup, rollSheepColor, lambColor, isDyeId, jebColor, type DyeId } from './sheep';
+-import { collisionBoxes, intersectsBox, isThinFloorBlock } from '../world/shapes';
++import { collisionBoxesAt, intersectsBox, isThinFloorBlock } from '../world/shapes';
+ import { snowLayerCollisionBoxes } from '../game/playerPhysics';
+ import { precipitationAt } from '../render/visuals';
+ import {
+@@ -3074,7 +3074,9 @@ export class MobManager {
+       resolvedVariant = axolotlVariants[Math.floor(this.rnd() * axolotlVariants.length) % axolotlVariants.length];
+     }
+     const { g, legs, head, woolCoat, collar, limbs, saddle, lid, jaw, tail, ears, core, extras, outfit, baseLegY } = this.model(species, resolvedVariant);
+-    g.position.set(x, y, z);
++    // Natural spawns (no exact height) are put on the real blocks; an exact height (/summon, spawn egg, structure entity,
++    // spawner) is used as given, as in Java.
++    g.position.set(x, exactY !== undefined || species === 'dragon' || species === 'ender_dragon' || swimmers.has(species) ? y : this.settleSpawnY(x, y, z, !flyers.has(species)), z);
+     if (baby) g.scale.multiplyScalar(0.5);
+     if (baby) setVanillaAgeModel(g, true);
+     const info = NEW_SPECIES[species];
+@@ -3488,7 +3490,7 @@ export class MobManager {
+     const isSnowLayer = def?.name === 'snow_layer' || def?.name === 'snow';
+     if (!def || !def.solid || (isThinFloorBlock(def) && !isSnowLayer)) return false;
+     const state = (cell >>> 12) & 15;
+-    const boxes = (def.name === 'mud' || def.name === 'soul_sand') ? ([[0, 0, 0, 1, 0.875, 1]] as const) : isSnowLayer ? snowLayerCollisionBoxes(state) : collisionBoxes(def, state); // [117-11]
++    const boxes = (def.name === 'mud' || def.name === 'soul_sand') ? ([[0, 0, 0, 1, 0.875, 1]] as const) : isSnowLayer ? snowLayerCollisionBoxes(state) : collisionBoxesAt(def, state, (qx, qy, qz) => (this.host.getCell ? this.host.getCell(qx, qy, qz) : this.host.getBlock(qx, qy, qz)), bx, by, bz); // [117-11]
+     for (const box of boxes) {
+       if (intersectsBox(bx, by, bz, wx - r, wy - r, wz - r, wx + r, wy + r, wz + r, box)) return true;
+     }
+@@ -7017,6 +7019,49 @@ export class MobManager {
+     return this._podiumY.y;
+   }
+ 
++  /**
++   * Feet height for a new mob on the real blocks (the half-buried-mob fix). terrain.height is the world-generation surface: it
++   * knows nothing of structures, trees, paths, snow layers or player edits, so a mob put at height + 1 could start inside a
++   * block. Java spawns on the loaded chunk's heightmap at the bottom of a free cell and the mob then rests on the collision
++   * shape below it. Here: out of a full-height collision (up to 48 cells), then — for natural spawns (`drop`) — down onto the
++   * first block with collision, standing on its collision top (slabs, snow layers, fences …). Unloaded cells leave y as is,
++   * and so does a column with nothing to stand on within 48 blocks.
++   */
++  private settleSpawnY(x: number, y: number, z: number, drop: boolean): number {
++    const bx = Math.floor(x), bz = Math.floor(z);
++    const cellAt = (qx: number, qy: number, qz: number) => (this.host.getCell ? this.host.getCell(qx, qy, qz) : this.host.getBlock(qx, qy, qz));
++    const top = (yy: number): number => {
++      const cell = cellAt(bx, yy, bz);
++      if (cell < 0) return -2;
++      const def = BLOCKS[cell & 4095];
++      if (!def?.solid) return -1;
++      const st = (cell >>> 12) & 15;
++      const boxes = (def.name === 'snow_layer' || def.name === 'snow') ? snowLayerCollisionBoxes(st) : collisionBoxesAt(def, st, cellAt, bx, yy, bz);
++      let t = -1;
++      for (const b of boxes) if (b[4] > t) t = b[4];
++      return t;
++    };
++    let by = Math.floor(y + 1e-6);
++    if (top(by) === -2) return y;
++    for (let k = 0; k < 48 && top(by) >= 1; k++) by++;
++    if (drop) {
++      const start = by;
++      let k = 0;
++      for (; k < 48; k++) {
++        const t = top(by - 1);
++        if (t !== -1) break;                                     // collision (or unloaded) below
++        if (((cellAt(bx, by - 1, bz) & 4095) === ID.water)) break;
++        by--;
++      }
++      if (k === 48) by = start;                                  // nothing to stand on within reach: keep the height
++    }
++    const here = top(by), below = top(by - 1);
++    let fy = by;
++    if (here > 0) fy = by + here;                                // standing on a partial block in the feet cell
++    if (below > 1) fy = Math.max(fy, by - 1 + below);            // fences / walls are 1.5 high
++    return drop ? fy : Math.max(y, fy);
++  }
++
+   private cachedTerrainH(x: number, z: number): number {
+     const dim = this.host.dimension + ':' + (this.host.terrain.seed ?? 0);
+     if (this.heightCacheDim !== dim) { this.heightCache.clear(); this.heightCacheDim = dim; }
+@@ -10285,7 +10330,7 @@ export class MobManager {
+         const st = this.host.getState ? this.host.getState(nBx, by, nBz) : 0;
+         const bdef = BLOCKS[bid];
+         if (!bdef) continue;
+-        const boxes = (bdef.name === 'mud' || bdef.name === 'soul_sand') ? ([[0, 0, 0, 1, 0.875, 1]] as const) : (bdef.name === 'snow_layer' || bdef.name === 'snow') ? snowLayerCollisionBoxes(st) : collisionBoxes(bdef, st); // [117-11]
++        const boxes = (bdef.name === 'mud' || bdef.name === 'soul_sand') ? ([[0, 0, 0, 1, 0.875, 1]] as const) : (bdef.name === 'snow_layer' || bdef.name === 'snow') ? snowLayerCollisionBoxes(st) : collisionBoxesAt(bdef, st, (qx, qy, qz) => get(qx, qy, qz), nBx, by, nBz); // [117-11]
+         for (const bxBox of boxes) {
+           const top = by + bxBox[4];
+           if (top <= p.y + 1.55 && top > topSurface) topSurface = top;
+diff --git a/src/game/blockState.ts b/src/game/blockState.ts
+index b87255e..c3e01bd 100644
+--- a/src/game/blockState.ts
++++ b/src/game/blockState.ts
+@@ -246,9 +246,15 @@ export function isUpperPlacement(normal: { y:number }, hitY: number): boolean {
+ export function stateForPlacement(def: BlockDef, yaw: number, normal: { x: number; y: number; z: number }, hitY = 0, pitch = 0): number {
+   if (isDirectional(def.name)) {
+     if (def.name === 'hopper') return normal.y !== 0 ? 5 : normal.x > 0 ? 2 : normal.x < 0 ? 0 : normal.z > 0 ? 3 : 1;
+-    const f = facingForYaw(yaw);
+-    if (def.name === 'observer') return pitch < -0.87 ? 5 : pitch > 0.87 ? 4 : (f + 3) % 4;
+-    return pitch < -0.87 ? 4 : pitch > 0.87 ? 5 : (f + 1) % 4;
++    // Java BlockPlaceContext.getNearestLookingDirection: the axis direction closest to the look vector (the largest component,
++    // so a vertical facing already from ~35°–45° pitch depending on yaw — not a fixed 50° threshold). Pistons, dispensers,
++    // droppers, crafters and barrels face its opposite (towards the player); an observer's face looks along it.
++    // Directional codes: 0 +X, 1 +Z, 2 −X, 3 −Z, 4 +Y, 5 −Y; the look vector is (−sin yaw · cos pitch, sin pitch, −cos yaw · cos pitch).
++    const cp = Math.cos(pitch), lx = -Math.sin(yaw) * cp, ly = Math.sin(pitch), lz = -Math.cos(yaw) * cp;
++    const ax = Math.abs(lx), ay = Math.abs(ly), az = Math.abs(lz);
++    const look = ay > ax && ay > az ? (ly > 0 ? 4 : 5) : ax >= az ? (lx > 0 ? 0 : 2) : (lz > 0 ? 1 : 3);
++    const opposite = look === 4 ? 5 : look === 5 ? 4 : (look + 2) % 4;
++    return def.name === 'observer' ? look : opposite;
+   }
+   if (def.shape === 'end_rod') {
+     if (normal.y > 0) return 0;
+diff --git a/src/game/data.ts b/src/game/data.ts
+index 9d37729..8b72edb 100644
+--- a/src/game/data.ts
++++ b/src/game/data.ts
+@@ -230,7 +230,22 @@ function computeFaceTile(b: BlockDef, face: number): string {
+   if (n.endsWith('_coral_wall_fan')) return n.replace('_coral_wall_fan', '_coral_fan');
+   if (n === 'water_cauldron' || n === 'lava_cauldron' || n === 'powder_snow_cauldron') return face === 2 ? n + '_top' : 'cauldron';
+   if (n === 'anvil' || n === 'chipped_anvil' || n === 'damaged_anvil') return face === 2 ? n + '_top' : 'anvil';
+-  if (n === 'cake' || n.endsWith('candle_cake')) return face === 2 ? 'cake_top' : face === 3 ? 'cake_bottom' : 'cake_side';
++  // Face indices: 0 east (+X), 1 west (−X), 2 up, 3 down, 4 south (+Z), 5 north (−Z). Cake: face 1 holds cake_inner, which the
++  // mesher puts on the cut (west) face once a slice is eaten (Java cake_slice1‥6 models); the uneaten west face is cake_side.
++  if (n === 'cake') return face === 2 ? 'cake_top' : face === 3 ? 'cake_bottom' : face === 1 ? 'cake_inner' : 'cake_side';
++  if (n.endsWith('candle_cake')) return face === 2 ? 'cake_top' : face === 3 ? 'cake_bottom' : 'cake_side';
++  // Chests: per-face tiles cut from the vanilla entity texture (chest/normal|trapped|ender.png, atlas.ts chestTileRgba) — the
++  // old single 'chest' tile (a front with lid gap and lock) was drawn on every face, the top included.
++  if (n === 'chest' || n === 'trapped_chest' || n === 'ender_chest') return n + (face === 2 ? '_top' : face === 3 ? '_bottom' : face === 4 ? '_front' : '_side');
++  // Java crafting_table.json: up crafting_table_top, down oak_planks, north + west crafting_table_front, south + east crafting_table_side.
++  if (n === 'crafting_table') return face === 2 ? 'crafting_table_top' : face === 3 ? 'oak_planks' : face === 1 || face === 5 ? 'crafting_table_front' : 'crafting_table_side';
++  // Rails: face 1 holds the second sprite the mesher needs — rail_corner for curves, <rail>_on for powered / active rails.
++  if (n === 'rail') return face === 1 ? 'rail_corner' : 'rail';
++  if (n === 'powered_rail' || n === 'detector_rail' || n === 'activator_rail') return face === 1 ? n + '_on' : n;
++  // Java tnt.json (cube_bottom_top): tnt_top / tnt_bottom / tnt_side.
++  if (n === 'tnt') return face === 2 ? 'tnt_top' : face === 3 ? 'tnt_bottom' : 'tnt_side';
++  // Java hopper.json textures: hopper_top (rim tops), hopper_inside (bowl inside), hopper_outside (everything else). The item icon stays 'hopper'.
++  if (n === 'hopper') return face === 2 ? 'hopper_top' : face === 1 ? 'hopper_inside' : 'hopper_outside';
+   if (n === 'flower_pot' || n.startsWith('potted_')) return 'flower_pot';
+   if (n === 'jack_o_lantern') return face === 2 || face === 3 ? 'pumpkin_top' : face === 4 ? 'jack_o_lantern' : 'pumpkin';
+   if (n === 'ochre_froglight' || n === 'verdant_froglight' || n === 'pearlescent_froglight') return face === 2 || face === 3 ? n + '_top' : n + '_side';
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 9a05056..4e17191 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -16,7 +16,7 @@ import { ALL_BLOCKS, BLOCKS, ID, resolve } from './data';
+ import { ElytraFlight, ELYTRA_GRAVITY, SLOW_FALLING_GRAVITY, flyIntoWallDamage, rocketLifetime } from '../entities/physics';
+ import { NaturalSpawner, SPAWN_CATEGORIES, mobCap, categoryOf } from '../entities/spawning';
+ import { blockId, blockState, doubleChestPartner, facingForYaw, isAttachable, isAxisBlock, isDirectional, isHorizontalFacing, isSlabBlock, canWaterlog, isWaterloggedAt, makeCell, setWaterloggedAt, stateForPlacement } from './blockState';
+-import { collisionBoxes, intersectsBox, selectionBoxes, isThinFloorBlock } from '../world/shapes';
++import { collisionBoxes, collisionBoxesAt, intersectsBox, selectionBoxes, isThinFloorBlock } from '../world/shapes';
+ import { traceVoxelRay } from '../world/raycast';
+ import { tilesFor, atlasTiles, handTileCanvas, blockFaceCanvases, setNeedleItemState, needleFrame, needleCanvas, needleFramesFor } from '../textures/atlas'; // [S126-9]
+ import { needleAngle } from '../textures/pixelArt';
+@@ -73,6 +73,7 @@ import { VANILLA_MODEL_DEFS, buildVanillaModel } from '../render/vanillaModelDef
+ import { getVanillaEntityMaterial } from '../render/vanillaTextures';
+ import { BannerMeshes, RepeaterLockMeshes } from '../render/banners3d';
+ import { BlockEntityMeshes } from '../render/blockEntities3d';
++import { ARM_RIGHT, FIRST_PERSON_BLOCK, FIRST_PERSON_GENERATED, applyDisplayTransform, extrudedItemGeometry } from '../render/heldItem';
+ import { buildPlayerRig, syncPlayerRig, ArmorStandManager, ARMOR_STAND_POSES, ItemFrameMeshes, PaintingManager, type ArmorStandInstance, type PlayerRig } from '../render/entities3d';
+ import { bannerShieldCanvas, bannerColorOf, DYE_HEX, type BannerLayer, OMINOUS_BANNER_LAYERS, isOminousBannerStack, makeOminousBannerStack, normalizeBannerPatternId } from '../systems/banners';
+ import { SignMeshes, newSignData, applySignItem, signSideForPlayer, type SignData } from '../systems/signs';
+@@ -104,6 +105,8 @@ interface Chunk {
+   dataOnly?: boolean;
+   /** World-generated multiface cells whose faces the cell state cannot hold, or that are waterlogged: data index → faces | 64·waterlogged. */
+   mfGen?: Map<number, number>;
++  /** Structure entities of this chunk, computed by the chunk worker from the decoration it generated (see behaviors.populateStructures). */
++  structEnts?: unknown[];
+ }
+ interface Target {
+   x: number;
+@@ -993,6 +996,12 @@ export class Engine {
+   crack: THREE.Mesh;
+   crackMaterials: THREE.MeshBasicMaterial[] = [];
+   hand: THREE.Mesh;
++  /** Extruded flat item in the hand (render/heldItem.ts), used instead of `hand` for item/generated models. */
++  private handItem: THREE.Mesh | null = null;
++  private handItemMat: THREE.MeshLambertMaterial | null = null;
++  private handItemGeo = new Map<string, THREE.BufferGeometry>();
++  /** What the hand shows: a block (item/block transform), an extruded item (item/generated) or anything else (old poses). */
++  private handKind: 'block' | 'item' | 'other' = 'other';
+   handMaterial: THREE.MeshLambertMaterial;
+   handFaceMaterials: THREE.MeshLambertMaterial[] = [];
+   handTextures = new Map<string, THREE.Texture>();
+@@ -1619,6 +1628,8 @@ export class Engine {
+ 
+     this.farming = new Farming({
+       getCell: (x, y, z) => this.getCell(x, y, z),
++      skyLight: (x, y, z) => this.skyLightAt(x, y, z),
++      skyDarken: () => skyDarkenOf(this.daylightAt(this.time), this.weather !== 'clear', this.weather === 'storm'),
+       setBlock: (x, y, z, id, state = 0) => this.setBlock(x, y, z, id, state),
+       drop: (x, y, z, name, count) => this.particles.drop(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), name, count, resolve(name)?.color ?? '#8a8'),
+       // Bone meal / sapling growth: Java's green `happy_villager` glints (15 inside the block) instead of coloured cubes.
+@@ -2584,6 +2595,50 @@ export class Engine {
+ 
+   getBlock(x: number, y: number, z: number) { return blockId(this.getCell(x, y, z)); }
+ 
++  /**
++   * Java RailState.place for a rail just placed at (x, y, z): its shape from the neighbouring rails (computeRailState;
++   * powered / detector / activator rails cannot curve, so a corner becomes north–south), then every neighbouring rail that
++   * still has a free end turns towards it. Plain rails store the RailShape (0‥9); the others store shape << 1 | powered.
++   */
++  private placeRailShape(x: number, y: number, z: number) {
++    const isRailId = (rid: number) => rid === ID.rail || rid === ID.powered_rail || rid === ID.detector_rail || rid === ID.activator_rail;
++    const isR = (rx: number, ry: number, rz: number) => isRailId(this.getBlock(rx, ry, rz));
++    const shapeFor = (rid: number, rx: number, ry: number, rz: number) => {
++      const sh = computeRailState(isR, rx, ry, rz, false);
++      return rid === ID.rail ? sh : sh >= 6 ? 0 : sh;
++    };
++    const write = (rid: number, rx: number, ry: number, rz: number, sh: number) => {
++      const st = blockState(this.getCell(rx, ry, rz));
++      this.setBlock(rx, ry, rz, rid, rid === ID.rail ? sh : ((sh << 1) | (st & 1)));
++    };
++    const shapeOf = (rid: number, st: number) => rid === ID.rail ? st & 15 : (st >> 1) & 7;
++    // The two horizontal ends of a RailShape.
++    const ENDS: [number, number][][] = [[[0, -1], [0, 1]], [[-1, 0], [1, 0]], [[1, 0], [-1, 0]], [[-1, 0], [1, 0]], [[0, -1], [0, 1]], [[0, 1], [0, -1]],
++      [[0, 1], [1, 0]], [[0, 1], [-1, 0]], [[0, -1], [-1, 0]], [[0, -1], [1, 0]]];
++    const linked = (rx: number, ry: number, rz: number, dx: number, dz: number) => isR(rx + dx, ry, rz + dz) || isR(rx + dx, ry + 1, rz + dz) || isR(rx + dx, ry - 1, rz + dz);
++    const id = this.getBlock(x, y, z);
++    write(id, x, y, z, shapeFor(id, x, y, z));
++    for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
++      for (const dy of [0, -1, 1]) {
++        const nx = x + dx, ny = y + dy, nz = z + dz;
++        const nid = this.getBlock(nx, ny, nz);
++        if (!isRailId(nid)) continue;
++        const ends = ENDS[shapeOf(nid, blockState(this.getCell(nx, ny, nz)))] ?? ENDS[0];
++        // Already pointing at the new rail, or both ends taken by other rails: leave it.
++        if (ends.some(([ex, ez]) => nx + ex === x && nz + ez === z)) break;
++        const free = ends.filter(([ex, ez]) => !linked(nx, ny, nz, ex, ez)).length;
++        if (free > 0) write(nid, nx, ny, nz, shapeFor(nid, nx, ny, nz));
++        break;
++      }
++    }
++  }
++
++  /** Structure entities the chunk worker found in a loaded chunk, or undefined when the chunk (or that data) is not there. */
++  structureEntitiesOf(cx: number, cz: number): unknown[] | undefined {
++    const key = cx + ',' + cz;
++    return (this.chunks?.get(key) ?? this.sideChunks?.get(key))?.structEnts;
++  }
++
+   private readCellOrEdit(x: number, y: number, z: number): number {
+     const cell = this.getCell(x, y, z);
+     if (cell !== -1) return cell;
+@@ -3627,6 +3682,7 @@ export class Engine {
+     if (hasSolid) this.scene.add(solid);
+     if (hasWater) this.scene.add(water);
+     const chunk: Chunk = { cx: m.cx, cz: m.cz, data: chunkData, solid, water, version: m.version, minY, maxY, hasSolid, hasWater, dataOnly: !!m.sideOnly };
++    if (Array.isArray(m.structEnts)) chunk.structEnts = m.structEnts;
+     if (Array.isArray(m.multiface) && m.multiface.length) {
+       const mf = chunk.mfGen = new Map<number, number>();
+       for (let i = 0; i < m.multiface.length; i += 2) mf.set(m.multiface[i], m.multiface[i + 1]);
+@@ -3800,7 +3856,7 @@ export class Engine {
+           const cellSt = blockState(cell);
+           const isSnowLayer = def.name === 'snow_layer' || def.name === 'snow';
+           const thin = isThinFloorBlock(def) && !isSnowLayer;
+-          const boxes = id === ID.honey_block ? ([[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const) : (id === ID.mud || id === ID.soul_sand) ? ([[0, 0, 0, 1, 0.875, 1]] as const) : isSnowLayer ? PP.snowLayerCollisionBoxes(cellSt) : collisionBoxes(def, cellSt); // [117-11]
++          const boxes = id === ID.honey_block ? ([[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const) : (id === ID.mud || id === ID.soul_sand) ? ([[0, 0, 0, 1, 0.875, 1]] as const) : isSnowLayer ? PP.snowLayerCollisionBoxes(cellSt) : collisionBoxesAt(def, cellSt, (qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z); // [117-11]
+           for (const box of boxes) {
+             if (thin) {
+               const topY = y + box[4];
+@@ -3840,7 +3896,7 @@ export class Engine {
+           }
+           if (!def?.solid) continue;
+           const cellSt = blockState(cell);
+-          const boxes = id === ID.honey_block ? ([[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const) : (id === ID.mud || id === ID.soul_sand) ? ([[0, 0, 0, 1, 0.875, 1]] as const) : (def.name === 'snow_layer' || def.name === 'snow') ? PP.snowLayerCollisionBoxes(cellSt) : collisionBoxes(def, cellSt); // [117-11]
++          const boxes = id === ID.honey_block ? ([[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const) : (id === ID.mud || id === ID.soul_sand) ? ([[0, 0, 0, 1, 0.875, 1]] as const) : (def.name === 'snow_layer' || def.name === 'snow') ? PP.snowLayerCollisionBoxes(cellSt) : collisionBoxesAt(def, cellSt, (qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z); // [117-11]
+           for (const box of boxes) {
+             if (intersectsBox(x, y, z, ominX, ominY, ominZ, omaxX, omaxY, omaxZ, box)) continue;
+             if (intersectsBox(x, y, z, minX, minY, minZ, maxX, maxY, maxZ, box)) return true;
+@@ -6841,13 +6897,7 @@ const tdef = BLOCKS[t.id];
+         const beKey = `${this.dimension}:${x},${y},${z}`;
+         this.blockEntityData.set(beKey, { ...(this.blockEntityData.get(beKey) ?? {}), customName: held.label });
+       }
+-      if (id === ID.rail) {
+-        const isR = (rx: number, ry: number, rz: number) => {
+-          const rid = this.getBlock(rx, ry, rz);
+-          return rid === ID.rail || rid === ID.powered_rail || rid === ID.detector_rail || rid === ID.activator_rail;
+-        };
+-        this.setBlock(x, y, z, ID.rail, computeRailState(isR, x, y, z, false));
+-      }
++      if (id === ID.rail || id === ID.powered_rail || id === ID.detector_rail || id === ID.activator_rail) this.placeRailShape(x, y, z);
+       const isWitherSkullPlaced = placeId === ID.wither_skeleton_skull || (ID.wither_skeleton_wall_skull !== undefined && placeId === ID.wither_skeleton_wall_skull);
+       const summoned = isWitherSkullPlaced
+         ? this.trySummonWither(x, y, z)
+@@ -14542,7 +14592,7 @@ const tdef = BLOCKS[t.id];
+       }
+     }
+ 
+-    if (this.elapsed - this.streamAt > 0.65) {
++    if (this.elapsed - this.streamAt > 0.2) {   // stream() returns at once unless the player changed chunk: react sooner (was 0.65 s)
+       this.streamAt = this.elapsed;
+       this.stream();
+     }
+@@ -15166,6 +15216,7 @@ const tdef = BLOCKS[t.id];
+     const handKey = `${name}|${patSig}|${needleFrame(name, held) ?? ''}|${mapSig}`;
+     if (handKey !== this.lastHand) {
+       this.lastHand = handKey;
++      this.handKind = 'other';
+       if (held) {
+         const isShield = name === 'shield';
+         const isBannerItem = name.endsWith('_banner');
+@@ -15254,10 +15305,14 @@ const tdef = BLOCKS[t.id];
+             mat.needsUpdate = true;
+           }
+           const isSlab = BLOCKS[ID[name]]?.shape === 'slab' || BLOCKS[ID[name]]?.shape === 'bed';
+-          this.hand.scale.set(1, isSlab ? 0.55 : 1, 1);
++          // item/block firstperson_righthand scale 0.40 of a 1-block cube (the hand box is 0.28 wide).
++          const bs = FIRST_PERSON_BLOCK.scale / 0.28;
++          this.hand.scale.set(bs, isSlab ? bs * 0.55 : bs, bs);
++          this.handKind = 'block';
+         } else {
+           const nf = needleFrame(name, held);
+-          const tex = nf === null ? this.getCanvasTex(`${name}:item`, handTileCanvas(name)) : this.getCanvasTex(`${name}:needle${nf}`, needleCanvas(name, nf) as HTMLCanvasElement | undefined);
++          const spriteCv = nf === null ? handTileCanvas(name) : (needleCanvas(name, nf) as HTMLCanvasElement | undefined);
++          const tex = nf === null ? this.getCanvasTex(`${name}:item`, spriteCv) : this.getCanvasTex(`${name}:needle${nf}`, spriteCv);
+           for (const mat of this.handFaceMaterials) {
+             mat.map = tex;
+             mat.color.set('#ffffff');
+@@ -15266,6 +15321,18 @@ const tdef = BLOCKS[t.id];
+             mat.needsUpdate = true;
+           }
+           this.hand.scale.set(0.95, 0.95, 0.14);
++          // Java item/generated: an extruded sprite with the firstperson_righthand display transform (render/heldItem.ts).
++          const geoKey = nf === null ? name : `${name}:needle${nf}`;
++          let geo = this.handItemGeo.get(geoKey) ?? null;
++          if (!geo && spriteCv) { geo = extrudedItemGeometry(spriteCv); if (geo) this.handItemGeo.set(geoKey, geo); }
++          if (geo && tex) {
++            if (!this.handItemMat) this.handItemMat = new THREE.MeshLambertMaterial({ alphaTest: 0.1 });
++            this.handItemMat.map = tex;
++            this.handItemMat.needsUpdate = true;
++            if (!this.handItem) { this.handItem = new THREE.Mesh(geo, this.handItemMat); this.handItem.name = 'hand_item_1p'; this.camera.add(this.handItem); }
++            else this.handItem.geometry = geo;
++            this.handKind = 'item';
++          }
+         }
+       } else {
+         if (this.handTrident3D) this.handTrident3D.visible = false;
+@@ -15315,7 +15382,27 @@ const tdef = BLOCKS[t.id];
+     this.hand.position.y = -0.34 + swing + walkBob + eatBob - this.handDip * 0.5 + (tooting ? 0.14 : 0);
+     this.hand.rotation.x = 0.2 + swing * 1.5 - this.handDip * 1.1 + (tooting ? 0.45 : eating ? 0.35 + Math.sin(this.elapsed * 28) * 0.18 : 0);
+     this.hand.rotation.z = -swing * 0.65 + (tooting ? 0.45 : eating ? 0.32 : 0);
+-    this.hand.visible = !this.thirdPerson && name !== 'trident';
++    this.hand.visible = !this.thirdPerson && name !== 'trident' && this.handKind !== 'item';
++    // Java poses: applyItemArmTransform (0.56, −0.52, −0.72) + the model's firstperson_righthand transform, with this
++    // engine's swing / bob / eat offsets on top.
++    const dy = swing + walkBob + eatBob - this.handDip * 0.5 + (tooting ? 0.14 : 0);
++    const rx = swing * 1.5 - this.handDip * 1.1 + (tooting ? 0.45 : eating ? 0.35 + Math.sin(this.elapsed * 28) * 0.18 : 0);
++    const rz = -swing * 0.65 + (tooting ? 0.45 : eating ? 0.32 : 0);
++    const ex = tooting ? -0.28 : eating ? -0.2 : 0;
++    if (this.handKind === 'block') {
++      this.hand.position.set(ARM_RIGHT.x + ex, ARM_RIGHT.y + dy, ARM_RIGHT.z);
++      this.hand.rotation.set(rx, FIRST_PERSON_BLOCK.rotation[1] * Math.PI / 180, rz, 'XYZ');
++    }
++    if (this.handItem) {
++      this.handItem.visible = !this.thirdPerson && this.handKind === 'item' && name !== 'trident';
++      if (this.handKind === 'item') {
++        applyDisplayTransform(this.handItem, FIRST_PERSON_GENERATED);
++        this.handItem.position.x += ex;
++        this.handItem.position.y += dy;
++        this.handItem.rotation.x += rx;
++        this.handItem.rotation.z += rz;
++      }
++    }
+     if (this.handTrident3D) {
+       const charging = this.useItemName === 'trident';
+       const chargeT = charging ? Math.min(1, this.useTime / 0.5) : 0;
+@@ -15348,6 +15435,8 @@ const tdef = BLOCKS[t.id];
+     this.handMaterial.dispose();
+     this.handTextures.forEach(t => t.dispose());
+     this.handFaceMaterials.forEach(m => m.dispose());
++    this.handItemGeo.forEach(g => g.dispose());
++    this.handItemMat?.dispose();
+     this.particles.dispose();
+     this.mobs.dispose();
+     this.pistonAnimations.dispose();
+diff --git a/src/render/environment.ts b/src/render/environment.ts
+index 7d57efb..681be66 100644
+--- a/src/render/environment.ts
++++ b/src/render/environment.ts
+@@ -345,8 +345,10 @@ export class Environment {
+   moonMat: THREE.MeshBasicMaterial;
+   glow: THREE.Sprite;
+   stars: THREE.Points;
+-  clouds: THREE.InstancedMesh;
+-  cloudMat: THREE.MeshLambertMaterial;
++  clouds: THREE.Mesh;
++  cloudMat: THREE.MeshBasicMaterial;
++  private cloudCellX = NaN;
++  private cloudCellZ = NaN;
+   rays: THREE.Group;
+   rain: THREE.Points;
+   rainMat: THREE.ShaderMaterial;
+@@ -652,7 +654,9 @@ export class Environment {
+         float t = uTime;
+         bool side = vTop < 0.5 && abs(vNormal.y) < 0.5;
+         vec2 along = side ? vec2(dot(vWorld.xz, vec2(-vNormal.z, vNormal.x)), vWorld.y) : vWorld.xz;
+-        float flowAmt = side ? 1.0 : clamp(length(vFlow) * 1.4, 0.0, 1.0);
++        // Side faces: the mesher stores how much the face streams in vFlow.y (1 = flowing / falling water, a little for a
++        // still source, 0 = Java's static water_overlay next to glass, ice, slime, honey and leaves).
++        float flowAmt = side ? clamp(vFlow.y, 0.0, 1.0) : clamp(length(vFlow) * 1.4, 0.0, 1.0);
+         vec2 flowDir = side ? vec2(0.0, -1.0) : (length(vFlow) > 0.01 ? normalize(vFlow) : vec2(0.0));
+         if (vFluid > 0.5) {
+           // ---- lava: 16 px grid, slow convection crawling along the flow, self-lit
+@@ -668,7 +672,9 @@ export class Environment {
+           // ---- light reaching the water: Java lightmap curve for sky + warm block light
+           float skyB = mcBrightness(clamp(vLight.x, 0.0, 1.0));
+           float blockB = mcBrightness(clamp(vLight.y, 0.0, 1.0));
+-          vec3 lightCol = max(vec3(skyB * mix(0.12, 1.0, uDay)) + blockLightColor(blockB) * (1.0 - 0.55 * skyB * uDay), vec3(0.035));
++          // Java LiquidBlockRenderer shades the faces like blocks: top 1.0, north/south 0.8, east/west 0.6, bottom 0.5.
++          float faceShade = vNormal.y > 0.5 ? 1.0 : vNormal.y < -0.5 ? 0.5 : abs(vNormal.z) > 0.5 ? 0.8 : 0.6;
++          vec3 lightCol = max(vec3(skyB * mix(0.12, 1.0, uDay)) + blockLightColor(blockB) * (1.0 - 0.55 * skyB * uDay), vec3(0.035)) * faceShade;
+           // ---- surface normal from the wave field (advected along the current), calmer in the distance
+           vec2 wp = along - flowDir * t * (side ? 2.6 : 1.5) * flowAmt;
+           float e = 0.07, h0 = waveH(wp, t);
+@@ -706,28 +712,31 @@ export class Environment {
+             vec3 trans = exp(-sigma * path);
+             vec3 scatter = wc * 0.42 * lightCol;                         // light scattered back by deep water
+             // The surface itself is tinted (like the vanilla water texture), then the water column absorbs and scatters.
+-            vec3 under = mix(behind, behind * (wc * 1.1 + 0.18), 0.72) * trans + scatter * (vec3(1.0) - trans) + wc * 0.05 * lightCol;
++            vec3 under = mix(behind, behind * (wc * 1.1 + 0.18) * faceShade, 0.72) * trans + scatter * (vec3(1.0) - trans) + wc * 0.05 * lightCol;
+             if (below) {
+               // Looking up from under water: Snell's window, total internal reflection outside it.
+               col = mix(scatter * 0.8, behind * vec3(0.8, 0.92, 1.0), smoothstep(0.55, 0.72, ndv));
+             } else col = mix(under, refl, fres) + spec;
+             // Shoreline / intersection foam where only a little water separates the surface from the ground.
+-            if (vTop > 0.5 && !below) foam = (1.0 - smoothstep(0.0, 0.28, thick0)) * smoothstep(0.35, 0.75, vnoise(wp * 4.0 + vec2(t * 0.3, -t * 0.2)) + 0.25 * (1.0 - smoothstep(0.0, 0.08, thick0)));
++            // A soft, broken fringe only (no solid line where the water meets the ground: that read as white lines in shallows).
++            if (vTop > 0.5 && !below) foam = (1.0 - smoothstep(0.0, 0.16, thick0)) * smoothstep(0.55, 0.85, vnoise(wp * 4.0 + vec2(t * 0.3, -t * 0.2))) * 0.45;
+           } else {
+             // ---- fallback: per-vertex depth, alpha blended
+             float dk = smoothstep(0.05, 0.9, vDepth);
+             vec3 body = mix(wc * 0.55, wc * 0.16 + vec3(0.0, 0.006, 0.02), dk) * lightCol;
+             col = mix(body, refl, min(fres * 1.4, 0.8)) + spec;
+             alpha = mix(mix(0.66, 0.93, dk), 1.0, max(fres, (1.0 - ndv) * 0.35));
+-            foam = smoothstep(0.72, 0.98, vShore) * smoothstep(0.45, 0.8, vnoise(wp * 3.4 + vec2(t * 0.22, -t * 0.16))) * 0.6 * vTop;
++            foam = smoothstep(0.82, 0.99, vShore) * smoothstep(0.6, 0.88, vnoise(wp * 3.4 + vec2(t * 0.22, -t * 0.16))) * 0.3 * vTop;
+             if (below) { col = mix(wc * 0.2 * lightCol, refl * skyB, 0.35); alpha = 0.75; }
+           }
+-          // White water running down falls and along fast currents.
++          // Light streaks down falls and along currents, in the water's own (lighter) colour like Java's water_flow texture,
++          // not white: white streaks made flowing water look chalky.
+           vec2 fr = side ? vec2(along.x, wp.y) : vec2(dot(vWorld.xz, vec2(-flowDir.y, flowDir.x)), dot(wp, flowDir));
+-          float streak = flowAmt * smoothstep(0.64, 0.92, vnoise(vec2(fr.x * 9.0, fr.y * 0.6))) * (side ? 0.32 : 0.06);
+-          foam = clamp(max(foam * 0.55, streak), 0.0, 1.0);
+-          col = mix(col, vec3(0.92, 0.96, 1.0) * lightCol, foam);
+-          alpha = max(alpha, foam);
++          float streak = flowAmt * smoothstep(0.66, 0.94, vnoise(vec2(fr.x * 9.0, fr.y * 0.6))) * (side ? 0.16 : 0.05);
++          vec3 foamCol = mix(sqrt(wc), vec3(0.92, 0.96, 1.0), 0.55) * lightCol;
++          col = mix(col, foamCol, clamp(foam * 0.55, 0.0, 1.0));
++          col = mix(col, mix(sqrt(wc), vec3(1.0), 0.3) * lightCol, clamp(streak, 0.0, 1.0));
++          alpha = max(alpha, max(foam * 0.55, streak));
+           if (uUnderwater > 0.5) fog = min(1.0, fog * 1.6 + 0.15);
+           gl_FragColor = vec4(mix(col, uFog, fog), alpha);
+         }
+@@ -875,21 +884,13 @@ export class Environment {
+     );
+     scene.add(this.stars);
+ 
+-    this.cloudMat = new THREE.MeshLambertMaterial({ color: '#fffef5', transparent: true, opacity: 0.9 });
+-    this.clouds = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.cloudMat, 70);
+-    const dummy = new THREE.Object3D();
+-    for (let i = 0; i < 70; i++) {
+-      const group = Math.floor(i / 5);
+-      dummy.position.set(
+-        (group % 5) * 62 - 140 + rand(rnd, 16),
+-        192 + Math.floor(group / 5) * 3.5 + rand(rnd, 1.5),
+-        Math.floor(group / 5) * 76 - 150 + rand(rnd, 14),
+-      );
+-      dummy.scale.set(10 + rnd() * 14, 1.8 + rnd() * 2, 8 + rnd() * 11);
+-      dummy.updateMatrix();
+-      this.clouds.setMatrixAt(i, dummy.matrix);
+-    }
+-    this.clouds.instanceMatrix.needsUpdate = true;
++    // Clouds as in Java 1.21.1 LevelRenderer.renderClouds / buildClouds (fancy): a 256×256 cloud map tiled over the sky, each
++    // texel a 12×12-block cell, 4 blocks thick, bottom at cloudHeight 192 + 0.33, drifting +X by 0.03 blocks per tick and
++    // following the camera (the map wraps). Faces are shaded like Java (top 1.0, bottom 0.7, x sides 0.9, z sides 0.8), alpha 0.8.
++    this.cloudMat = new THREE.MeshBasicMaterial({ color: '#fffef5', vertexColors: true, transparent: true, opacity: 0.8, side: THREE.FrontSide, fog: false });
++    this.clouds = new THREE.Mesh(new THREE.BufferGeometry(), this.cloudMat);
++    this.clouds.frustumCulled = false;
++    this.clouds.renderOrder = -1;
+     scene.add(this.clouds);
+ 
+     this.rays = new THREE.Group();
+@@ -1194,8 +1195,19 @@ export class Environment {
+     this.waterUniforms.uSkyHorizon.value.copy(this._horizon);
+     this.waterUniforms.uUnderwater.value = underwater ? 1 : 0;
+ 
+-    this.clouds.position.x = Math.sin(elapsed * 0.006) * 20;
+     this.clouds.visible = dimension === 'overworld';
++    if (this.clouds.visible) {
++      // Java: d1 = ticks · 0.03; the cloud map is sampled at (camX + d1) / 12, so the clouds move +X relative to the world.
++      const drift = elapsed * 20 * 0.03;
++      const gx = Math.floor((p.x + drift) / CLOUD_CELL), gz = Math.floor(p.z / CLOUD_CELL);
++      if (gx !== this.cloudCellX || gz !== this.cloudCellZ) {
++        this.cloudCellX = gx; this.cloudCellZ = gz;
++        const old = this.clouds.geometry;
++        this.clouds.geometry = buildCloudGeometry(gx, gz);
++        old.dispose();
++      }
++      this.clouds.position.set(gx * CLOUD_CELL - drift, CLOUD_Y, gz * CLOUD_CELL);
++    }
+     this.cloudMat.color.copy(this._cCloudNight).lerp(this._cCloudDay, day);
+     if (twilight > 0.05) this.cloudMat.color.lerp(this._cCloudTwil, twilight * 0.65);
+     if (weather !== 'clear') this.cloudMat.color.lerp(this._cCloudStorm, 0.55);
+@@ -1296,10 +1308,69 @@ export class Environment {
+   }
+ }
+ 
+-function rand(r: () => number, n: number) {
+-  return (r() - 0.5) * n;
++const CLOUD_CELL = 12, CLOUD_Y = 192.33, CLOUD_THICK = 4, CLOUD_RANGE = 24, CLOUD_MAP = 256;
++let cloudMapCache: Uint8Array | null = null;
++/**
++ * The 256×256 cloud map (Java: textures/environment/clouds.png, a white/transparent mask). The texture file is not bundled, so a
++ * fixed, seamlessly tiling mask with the same character (blobs of a few cells, about a third of the sky covered) is made once.
++ */
++function cloudMap(): Uint8Array {
++  if (cloudMapCache) return cloudMapCache;
++  const N = CLOUD_MAP, m = new Uint8Array(N * N);
++  const h = (x: number, y: number, o: number) => {
++    let v = (((x & (N - 1)) * 374761393) ^ ((y & (N - 1)) * 668265263) ^ (o * 2246822519)) >>> 0;
++    v = Math.imul(v ^ (v >>> 13), 1274126177) >>> 0;
++    return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
++  };
++  // Tileable value noise: lattice coordinates wrap at the map size.
++  const vn = (x: number, y: number, period: number, o: number) => {
++    const s = N / period, fx = x / s, fy = y / s, ix = Math.floor(fx), iy = Math.floor(fy);
++    const tx = fx - ix, ty = fy - iy, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
++    const w = (i: number) => ((i % period) + period) % period;
++    const a = h(w(ix), w(iy), o), b = h(w(ix + 1), w(iy), o), c = h(w(ix), w(iy + 1), o), d = h(w(ix + 1), w(iy + 1), o);
++    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
++  };
++  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
++    const n = vn(x, y, 32, 1) * 0.3 + vn(x, y, 64, 2) * 0.45 + vn(x, y, 128, 3) * 0.25;
++    m[y * N + x] = n > 0.56 ? 1 : 0;
++  }
++  return (cloudMapCache = m);
++}
++/** Cloud boxes for the cells within CLOUD_RANGE of (gx, gz), relative to that cell's corner; faces between two cloud cells are skipped. */
++function buildCloudGeometry(gx: number, gz: number): THREE.BufferGeometry {
++  const map = cloudMap(), N = CLOUD_MAP, R = CLOUD_RANGE, C = CLOUD_CELL, H = CLOUD_THICK;
++  const at = (x: number, z: number) => map[(((z % N) + N) % N) * N + (((x % N) + N) % N)] === 1;
++  const pos: number[] = [], col: number[] = [], idx: number[] = [];
++  let fade = 1;
++  const quad = (v: number[], shade: number) => {
++    const b = pos.length / 3;
++    pos.push(...v);
++    for (let k = 0; k < 4; k++) col.push(shade, shade, shade, fade);
++    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
++  };
++  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
++    if (dx * dx + dz * dz > R * R) continue;
++    const cx = gx + dx, cz = gz + dz;
++    if (!at(cx, cz)) continue;
++    // Fade the outer ring out (Java hides the cloud edge in the fog) instead of a hard circle.
++    const r = Math.sqrt(dx * dx + dz * dz) / R;
++    fade = r < 0.7 ? 1 : Math.max(0, 1 - (r - 0.7) / 0.3);
++    const x0 = dx * C, x1 = x0 + C, z0 = dz * C, z1 = z0 + C;
++    quad([x0, H, z0, x0, H, z1, x1, H, z1, x1, H, z0], 1.0);
++    quad([x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1], 0.7);
++    if (!at(cx - 1, cz)) quad([x0, 0, z0, x0, 0, z1, x0, H, z1, x0, H, z0], 0.9);
++    if (!at(cx + 1, cz)) quad([x1, 0, z1, x1, 0, z0, x1, H, z0, x1, H, z1], 0.9);
++    if (!at(cx, cz - 1)) quad([x1, 0, z0, x0, 0, z0, x0, H, z0, x1, H, z0], 0.8);
++    if (!at(cx, cz + 1)) quad([x0, 0, z1, x1, 0, z1, x1, H, z1, x0, H, z1], 0.8);
++  }
++  const g = new THREE.BufferGeometry();
++  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
++  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
++  g.setIndex(idx);
++  return g;
+ }
+ 
++
+ /**
+  * three.js r18x `shadowmap_pars_fragment` with the PCF kernel of the directional `getShadow( sampler2DShadow … )` replaced.
+  * Only the first (directional / spot) PCF kernel is touched; if a future three.js changes the chunk text the regex simply
+diff --git a/src/render/heldItem.ts b/src/render/heldItem.ts
+new file mode 100644
+index 0000000..0bd0ed5
+--- /dev/null
++++ b/src/render/heldItem.ts
+@@ -0,0 +1,79 @@
++// First-person held items as in Java 1.21.1.
++//
++// • Flat items (item/generated, item/handheld: buckets, torches, tools, plants, doors …) are extruded like
++//   ItemModelGenerator: the 16×16 sprite on a front and a back face 1/16 apart, plus a 1-pixel side face along every edge
++//   between an opaque and a transparent pixel (coloured by that pixel) — not a box with the whole sprite squashed onto its
++//   sides.
++// • Placement: ItemInHandRenderer.applyItemArmTransform (right hand: translate 0.56, −0.52, −0.72) and then the model's
++//   firstperson_righthand display transform (ItemTransform.apply: translate t/16, rotate XYZ in degrees, scale), with the
++//   model centred (translate −0.5).
++//     item/generated, item/handheld: rotation [0, −90, 25], translation [1.13, 3.2, 1.13], scale 0.68
++//     item/block:                    rotation [0, 45, 0],   translation [0, 0, 0],        scale 0.40
++import * as THREE from 'three';
++
++export const ARM_RIGHT = new THREE.Vector3(0.56, -0.52, -0.72);
++
++export interface DisplayTransform { rotation: [number, number, number]; translation: [number, number, number]; scale: number }
++export const FIRST_PERSON_GENERATED: DisplayTransform = { rotation: [0, -90, 25], translation: [1.13, 3.2, 1.13], scale: 0.68 };
++export const FIRST_PERSON_BLOCK: DisplayTransform = { rotation: [0, 45, 0], translation: [0, 0, 0], scale: 0.4 };
++
++const DEG = Math.PI / 180;
++/** Puts `obj` (whose geometry is centred on its origin, 1 unit = 1 block) at the hand with a Java display transform. */
++export function applyDisplayTransform(obj: THREE.Object3D, d: DisplayTransform, offset = ARM_RIGHT) {
++  obj.position.set(offset.x + d.translation[0] / 16, offset.y + d.translation[1] / 16, offset.z + d.translation[2] / 16);
++  obj.rotation.set(d.rotation[0] * DEG, d.rotation[1] * DEG, d.rotation[2] * DEG, 'XYZ');
++  obj.scale.setScalar(d.scale);
++}
++
++/** RGBA pixels of a 16×16 (or n×n) sprite canvas, or null when the canvas cannot be read (headless / tainted). */
++function spritePixels(cv: HTMLCanvasElement | OffscreenCanvas): { data: Uint8ClampedArray; w: number; h: number } | null {
++  try {
++    const ctx = (cv as HTMLCanvasElement).getContext('2d') as CanvasRenderingContext2D | null;
++    if (!ctx || typeof ctx.getImageData !== 'function') return null;
++    const img = ctx.getImageData(0, 0, cv.width, cv.height);
++    return { data: img.data, w: cv.width, h: cv.height };
++  } catch {
++    return null;
++  }
++}
++
++/**
++ * ItemModelGenerator-style extruded geometry for a sprite, centred on the origin, 1 unit = 1 block (16 px), 1 px thick.
++ * Returns null when the sprite's pixels cannot be read.
++ */
++export function extrudedItemGeometry(cv: HTMLCanvasElement | OffscreenCanvas): THREE.BufferGeometry | null {
++  const px = spritePixels(cv);
++  if (!px) return null;
++  const { data, w, h } = px;
++  const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && data[(y * w + x) * 4 + 3] > 0;
++  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], idx: number[] = [];
++  const zf = 0.5 / 16, zb = -0.5 / 16;
++  const quad = (p: number[], n: [number, number, number], u: number[]) => {
++    const b = pos.length / 3;
++    pos.push(...p);
++    for (let k = 0; k < 4; k++) nrm.push(n[0], n[1], n[2]);
++    uv.push(...u);
++    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
++  };
++  // Front (+Z) and back (−Z): the whole sprite.
++  quad([-0.5, -0.5, zf, 0.5, -0.5, zf, 0.5, 0.5, zf, -0.5, 0.5, zf], [0, 0, 1], [0, 0, 1, 0, 1, 1, 0, 1]);
++  quad([0.5, -0.5, zb, -0.5, -0.5, zb, -0.5, 0.5, zb, 0.5, 0.5, zb], [0, 0, -1], [1, 0, 0, 0, 0, 1, 1, 1]);
++  // Side faces along opaque/transparent pixel edges, textured with the pixel itself (its centre).
++  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
++    if (!opaque(x, y)) continue;
++    const x0 = x / w - 0.5, x1 = (x + 1) / w - 0.5;
++    const y1 = 0.5 - y / h, y0 = 0.5 - (y + 1) / h;          // image row 0 is the top
++    const u = (x + 0.5) / w, v = 1 - (y + 0.5) / h;
++    const U = [u, v, u, v, u, v, u, v];
++    if (!opaque(x - 1, y)) quad([x0, y0, zb, x0, y0, zf, x0, y1, zf, x0, y1, zb], [-1, 0, 0], U);
++    if (!opaque(x + 1, y)) quad([x1, y0, zf, x1, y0, zb, x1, y1, zb, x1, y1, zf], [1, 0, 0], U);
++    if (!opaque(x, y - 1)) quad([x0, y1, zf, x1, y1, zf, x1, y1, zb, x0, y1, zb], [0, 1, 0], U);
++    if (!opaque(x, y + 1)) quad([x0, y0, zb, x1, y0, zb, x1, y0, zf, x0, y0, zf], [0, -1, 0], U);
++  }
++  const g = new THREE.BufferGeometry();
++  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
++  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
++  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
++  g.setIndex(idx);
++  return g;
++}
+diff --git a/src/render/vanillaModelDefs.ts b/src/render/vanillaModelDefs.ts
+index 78ee5ba..e5b8d5c 100644
+--- a/src/render/vanillaModelDefs.ts
++++ b/src/render/vanillaModelDefs.ts
+@@ -458,10 +458,12 @@ export const VANILLA_MODEL_DEFS: Record<string, VanillaModelDef> = {
+           part('left_gills', -4, 0, -1, [box(0, 40, -3, -5, 0, 3, 7, 0, 0.001)]),
+           part('right_gills', 4, 0, -1, [box(11, 40, 0, -5, 0, 3, 7, 0, 0.001)]),
+         ]),
+-        part('right_hind_leg', -3.5, 1, -1, [box(2, 13, -2, 0, 0, 3, 5, 0, 0.001)]),
+-        part('left_hind_leg', 3.5, 1, -1, [box(2, 13, -1, 0, 0, 3, 5, 0, 0.001)]),
+-        part('right_front_leg', -3.5, 1, -8, [box(2, 13, -2, 0, 0, 3, 5, 0, 0.001)]),
+-        part('left_front_leg', 3.5, 1, -8, [box(2, 13, -1, 0, 0, 3, 5, 0, 0.001)]),
++        // AxolotlModel.setupLayStillOnGroundAnimation: hind legs (1.1, ±1.0, 0), front legs (0.8, ±2.3, ∓0.5) — splayed
++        // on the ground instead of hanging 2 px into it.
++        part('right_hind_leg', -3.5, 1, -1, [box(2, 13, -2, 0, 0, 3, 5, 0, 0.001)], undefined, 1.1, -1.0, 0),
++        part('left_hind_leg', 3.5, 1, -1, [box(2, 13, -1, 0, 0, 3, 5, 0, 0.001)], undefined, 1.1, 1.0, 0),
++        part('right_front_leg', -3.5, 1, -8, [box(2, 13, -2, 0, 0, 3, 5, 0, 0.001)], undefined, 0.8, -2.3, 0.5),
++        part('left_front_leg', 3.5, 1, -8, [box(2, 13, -1, 0, 0, 3, 5, 0, 0.001)], undefined, 0.8, 2.3, -0.5),
+         part('tail', 0, 0, 1, [box(2, 19, 0, -3, 0, 0, 5, 12)]),
+       ]),
+     ],
+@@ -980,7 +982,8 @@ export const VANILLA_MODEL_DEFS: Record<string, VanillaModelDef> = {
+       ]),
+       part('body', 0, 12, -10, [box(20, 0, -2, 3, -8, 4, 16, 6)], undefined, Math.PI / 2, 0, 0),
+       part('tail1', 0, 15, 8, [box(0, 15, -0.5, 0, 0, 1, 8, 1)], undefined, 0.9, 0, 0),
+-      part('tail2', 0, 20, 14, [box(4, 15, -0.5, 0, 0, 1, 8, 1, -0.02)]),
++      // OcelotModel.setupAnim keeps tail2.xRot = 1.7278761 (+ a walk swing): without it the tip hung straight down 4 px into the ground.
++      part('tail2', 0, 20, 14, [box(4, 15, -0.5, 0, 0, 1, 8, 1, -0.02)], undefined, 1.7278761, 0, 0),
+       part('left_hind_leg', 1.1, 18, 5, [box(8, 13, -1, 0, 1, 2, 6, 2)]),
+       part('right_hind_leg', -1.1, 18, 5, [box(8, 13, -1, 0, 1, 2, 6, 2)]),
+       part('left_front_leg', 1.2, 14.1, -5, [box(40, 0, -1, 0, 0, 2, 10, 2)]),
+@@ -1374,14 +1377,15 @@ export const VANILLA_MODEL_DEFS: Record<string, VanillaModelDef> = {
+       part('head', 0, 15, -3, [box(32, 4, -4, -4, -8, 8, 8, 8)]),
+       part('body0', 0, 15, 0, [box(0, 0, -3, -3, -3, 6, 6, 6)]),
+       part('body1', 0, 15, 9, [box(0, 12, -5, -4, -6, 10, 8, 12)]),
+-      part('right_hind_leg', -4, 15, 2, [box(18, 0, -15, -1, -1, 16, 2, 2)]),
+-      part('left_hind_leg', 4, 15, 2, [box(18, 0, -1, -1, -1, 16, 2, 2, 0, true)]),
+-      part('right_middle_hind_leg', -4, 15, 1, [box(18, 0, -15, -1, -1, 16, 2, 2)]),
+-      part('left_middle_hind_leg', 4, 15, 1, [box(18, 0, -1, -1, -1, 16, 2, 2, 0, true)]),
+-      part('right_middle_front_leg', -4, 15, 0, [box(18, 0, -15, -1, -1, 16, 2, 2)]),
+-      part('left_middle_front_leg', 4, 15, 0, [box(18, 0, -1, -1, -1, 16, 2, 2, 0, true)]),
+-      part('right_front_leg', -4, 15, -1, [box(18, 0, -15, -1, -1, 16, 2, 2)]),
+-      part('left_front_leg', 4, 15, -1, [box(18, 0, -1, -1, -1, 16, 2, 2, 0, true)]),
++      // SpiderModel.setupAnim rest pose (legs splayed down to the ground: zRot ±π/4 / ±0.5812, yRot ±π/4 / ±π/8); the legs were flat, the spider floated 5 px.
++      part('right_hind_leg', -4, 15, 2, [box(18, 0, -15, -1, -1, 16, 2, 2)], undefined, 0, 0.7853982, -0.7853982),
++      part('left_hind_leg', 4, 15, 2, [box(18, 0, -1, -1, -1, 16, 2, 2, 0, true)], undefined, 0, -0.7853982, 0.7853982),
++      part('right_middle_hind_leg', -4, 15, 1, [box(18, 0, -15, -1, -1, 16, 2, 2)], undefined, 0, 0.3926991, -0.58119464),
++      part('left_middle_hind_leg', 4, 15, 1, [box(18, 0, -1, -1, -1, 16, 2, 2, 0, true)], undefined, 0, -0.3926991, 0.58119464),
++      part('right_middle_front_leg', -4, 15, 0, [box(18, 0, -15, -1, -1, 16, 2, 2)], undefined, 0, -0.3926991, -0.58119464),
++      part('left_middle_front_leg', 4, 15, 0, [box(18, 0, -1, -1, -1, 16, 2, 2, 0, true)], undefined, 0, 0.3926991, 0.58119464),
++      part('right_front_leg', -4, 15, -1, [box(18, 0, -15, -1, -1, 16, 2, 2)], undefined, 0, -0.7853982, -0.7853982),
++      part('left_front_leg', 4, 15, -1, [box(18, 0, -1, -1, -1, 16, 2, 2, 0, true)], undefined, 0, 0.7853982, 0.7853982),
+     ],
+   },
+ 
+diff --git a/src/render/vanillaTextures.ts b/src/render/vanillaTextures.ts
+index 25a42b3..9cbb3eb 100644
+--- a/src/render/vanillaTextures.ts
++++ b/src/render/vanillaTextures.ts
+@@ -299,11 +299,16 @@ export function resolveEntityTexturePaths(modelId: string, variant = 'default'):
+  * that only replaces wolf/wolf.png does not repaint the other variants — the same lookup a vanilla resource pack gets.
+  */
+ function findEntityOverride(modelId: string, variant: string): EntityTextureSource | undefined {
+-  if (entityTextureOverrides.size === 0 && modelId !== 'wolf' && !variant.startsWith('wolf')) {
+-    return undefined;
+-  }
++  // The built-in vanilla textures (entityTextures.ts, wolfTextures.ts) are used for every mob, not only wolves: this used to
++  // return early unless a resource pack was loaded or the mob was a wolf — written before entityTextures.ts was merged — so
++  // all other mobs were painted from colour palettes (C1). A variant without its own entry (e.g. a llama colour whose texture
++  // is not bundled) must not borrow the model's default texture: it keeps the palette painting.
++  const explicitVariant = variant === 'default' || variant === modelId || !!VARIANT_ENTITY_PATHS[variant] || /^(horse|villager|zombie_villager):/.test(variant);
+   for (const path of resolveEntityTexturePaths(modelId, variant)) {
+-    const hit = entityTextureOverrides.get(path) ?? builtinWolfTexture(path) ?? builtinEntityTexture(path);
++    const pack = entityTextureOverrides.get(path);
++    if (pack) return pack;
++    if (!explicitVariant && path !== variant) continue;
++    const hit = builtinWolfTexture(path) ?? builtinEntityTexture(path);
+     if (hit) return hit;
+   }
+   return undefined;
+diff --git a/src/systems/farming.ts b/src/systems/farming.ts
+index 15e279d..ef7ef75 100644
+--- a/src/systems/farming.ts
++++ b/src/systems/farming.ts
+@@ -2,6 +2,7 @@ import { COMPOST_CHANCE, copperInfo, tickCopperOxidation, tickBuddingAmethyst, t
+ import { ALL_BLOCKS, BLOCKS, ID } from '../game/data';
+ import { isCellWaterlogged, isWaterloggedAt, setWaterloggedAt, WATERLOGGED_BIT } from '../game/blockState';
+ import { blockDrops } from './mining';
++import { collisionBoxes } from '../world/shapes';
+ import { decodeMultiface, encodeMultiface, MF_DIRS } from '../world/multiface';
+ import {
+   placeBlobTree,
+@@ -40,6 +41,9 @@ export interface FarmHost {
+   seed?: number;
+   daylight?(): number;
+   blockLight?(x: number, y: number, z: number): number;
++  /** Propagated sky light 0‥15 (no darkening) and Java's skyDarken (0 day … 11 night, more in rain / thunder). */
++  skyLight?(x: number, y: number, z: number): number;
++  skyDarken?(): number;
+   onBeeNestPlaced?(x: number, y: number, z: number, facing: number): void;
+   raining?(): boolean;
+   canRainAt?(x: number, y: number, z: number): boolean;
+@@ -843,6 +847,39 @@ export class Farming {
+     return false;
+   }
+ 
++  /**
++   * Java SpreadingSnowyDirtBlock.canBeGrass for the block at (x, y, z): true under one snow layer; false under a full fluid
++   * (water / lava source or falling column, waterlogged block); otherwise false only when the block above stops light through
++   * the face (LightEngine.getLightBlockInto): a full opaque cube (light block 15), or a block whose light-occlusion shape covers
++   * its bottom face — bottom / double slabs, upright stairs, snow of 2+ layers. Glass, leaves, top slabs, fences … keep it.
++   */
++  canBeGrass(x: number, y: number, z: number): boolean {
++    const cell = this.host.getCell(x, y + 1, z);
++    const id = idOf(cell);
++    if (id <= 0) return true;
++    const st = stOf(cell);
++    if (id === ID.snow_layer) return (st & 7) === 0;
++    if (id === ID.water || id === ID.lava) return st !== 0 && st < 8;
++    if (isCellWaterlogged(cell) || this.host.isWaterlogged?.(x, y + 1, z)) return false;
++    const def = BLOCKS[id];
++    if (!def) return true;
++    if (def.shape === 'slab' || def.shape === 'stairs') {
++      for (const b of collisionBoxes(def, st)) if (b[1] <= 1e-6 && b[0] <= 1e-6 && b[2] <= 1e-6 && b[3] >= 1 - 1e-6 && b[5] >= 1 - 1e-6) return false;
++      return true;
++    }
++    return !(def.shape === 'cube' && def.solid && !def.transparent);
++  }
++
++  /** Java Level.getMaxLocalRawBrightness: max(sky light − skyDarken, block light), with propagated sky light when the host has it. */
++  rawBrightness(x: number, y: number, z: number, daylight = this.host.daylight?.() ?? 1): number {
++    const h = this.host;
++    if (!h.skyLight) return this.lightLevel(x, y, z, daylight);
++    const darken = h.skyDarken ? h.skyDarken() : Math.round(15 - 15 * Math.min(1, Math.max(0, daylight)));
++    const sky = Math.max(0, h.skyLight(x, y, z) - darken);
++    const blk = h.blockLight ? h.blockLight(x, y, z) : 0;
++    return sky > blk ? sky : blk;
++  }
++
+   lightLevel(x: number, y: number, z: number, daylight = this.host.daylight?.() ?? 1): number {
+     const host = this.host;
+     let best = 0;
+@@ -1909,31 +1946,34 @@ export class Farming {
+         return;
+       }
+       case 14: {
+-        const selfAboveCell = this.host.getCell(x, y + 1, z);
+-        const selfAbove = idOf(selfAboveCell);
++        // Java 1.21.1 SpreadingSnowyDirtBlock.randomTick (grass block, mycelium):
++        //   !canBeGrass(pos) → dirt; else if getMaxLocalRawBrightness(pos.above()) ≥ 9, four tries at
++        //   pos + (nextInt(3)−1, nextInt(5)−3, nextInt(3)−1): dirt with canPropagate becomes this block.
++        // There is no darkness decay (the old "light < 4 → dirt" made grass die at night, in rain and in shade) and no light
++        // requirement at the target.
+         const isNylium = id === ID.crimson_nylium || id === ID.warped_nylium;
+-        const aboveOpaque = selfAbove > 0 && selfAbove < 2048 && Farming.lutOpaque[selfAbove] === 1;
+-        // [EU-13] Grass/Mycelium decay under water/waterlogged blocks or light < 4
+-        const aboveWater = !isNylium && (selfAbove === ID.water || Boolean(this.host.isWaterlogged?.(x, y + 1, z)) || isCellWaterlogged(selfAboveCell));
+-        const aboveDark = !isNylium && this.lightLevel(x, y + 1, z, daylight) < 4;
+-        if (aboveOpaque || aboveWater || aboveDark) {
+-          this.host.setBlock(x, y, z, isNylium ? ID.netherrack : ID.dirt, 0);
++        if (isNylium) {
++          const selfAbove = idOf(this.host.getCell(x, y + 1, z));
++          if (selfAbove > 0 && selfAbove < 2048 && Farming.lutOpaque[selfAbove] === 1) { this.host.setBlock(x, y, z, ID.netherrack, 0); this.growing.delete(key(x, y, z)); }
++          return;
++        }
++        if (!this.canBeGrass(x, y, z)) {
++          this.host.setBlock(x, y, z, ID.dirt, 0);
+           this.growing.delete(key(x, y, z));
+           return;
+         }
+-        if (isNylium) return;
+-        if (this.lightLevel(x, y + 1, z, daylight) < 9) return;
++        if (this.rawBrightness(x, y + 1, z, daylight) < 9) return;
+         for (let i = 0; i < 4; i++) {
+           const tx = x + Math.floor(rng() * 3) - 1;
+           const ty = y + Math.floor(rng() * 5) - 3;
+           const tz = z + Math.floor(rng() * 3) - 1;
+           if (idOf(this.host.getCell(tx, ty, tz)) !== ID.dirt) continue;
+-          const above = idOf(this.host.getCell(tx, ty + 1, tz));
+-          if (above > 0 && above < 2048 && (Farming.lutOpaque[above] === 1 || above === ID.water || above === ID.lava)) continue;
+-          if (this.lightLevel(tx, ty + 1, tz, daylight) >= 4) {
+-            this.host.setBlock(tx, ty, tz, id, 0);
+-            this.growing.addXYZ(key(tx, ty, tz), tx, ty, tz);
+-          }
++          // canPropagate: canBeGrass(target) && the block above holds no water (source, flowing or waterlogged).
++          if (!this.canBeGrass(tx, ty, tz)) continue;
++          const aboveCell = this.host.getCell(tx, ty + 1, tz);
++          if (idOf(aboveCell) === ID.water || isCellWaterlogged(aboveCell) || Boolean(this.host.isWaterlogged?.(tx, ty + 1, tz))) continue;
++          this.host.setBlock(tx, ty, tz, id, 0);
++          this.growing.addXYZ(key(tx, ty, tz), tx, ty, tz);
+         }
+         return;
+       }
+diff --git a/src/systems/simulation.ts b/src/systems/simulation.ts
+index f8214b7..adc1a2b 100644
+--- a/src/systems/simulation.ts
++++ b/src/systems/simulation.ts
+@@ -2,7 +2,7 @@ import { ALL_BLOCKS, BLOCKS, ID } from '../game/data';
+ import type { Vector3 } from 'three';
+ import { Fluids, fluidFlow, type FluidHost, type FluidSave } from './fluids';
+ import { chainFuseSeconds, TNT_FUSE_SECONDS } from './explosion';
+-import { collisionBoxes } from '../world/shapes';
++import { collisionBoxesAt } from '../world/shapes';
+ import { snowLayerCollisionBoxes } from '../game/playerPhysics';
+ // 作業B: TNT — placing a TNT block no longer primes it (only flint & steel / fire charge / redstone / explosions do, via enqueue
+ // or primeChain); fuse 80 ticks; a TNT block caught in a blast is primed with a 10‥29 tick fuse; the block is removed when it
+@@ -380,7 +380,7 @@ export class Simulation {
+       if (!def || !def.solid) return null;
+       const lx = x - bx, ly = y - by, lz = z - bz;
+       let top: number | null = null;
+-      const boxes = (def.name === 'snow_layer' || def.name === 'snow') ? snowLayerCollisionBoxes(st) : collisionBoxes(def, st);
++      const boxes = (def.name === 'snow_layer' || def.name === 'snow') ? snowLayerCollisionBoxes(st) : collisionBoxesAt(def, st, (qx, qy, qz) => (this.host.getCell ? this.host.getCell(qx, qy, qz) : this.host.getBlock(qx, qy, qz)), bx, by, bz);
+       for (const box of boxes) {
+         if (lx >= box[0] && lx <= box[3] && ly >= box[1] && ly <= box[4] && lz >= box[2] && lz <= box[5]) {
+           const t = by + box[4]; if (top === null || t > top) top = t;
+diff --git a/src/textures/atlas.ts b/src/textures/atlas.ts
+index 943d3ce..e6e1ebf 100644
+--- a/src/textures/atlas.ts
++++ b/src/textures/atlas.ts
+@@ -1,4 +1,5 @@
+ import { EXACT_16_NAMES, EXACT_16_PACKED_B64, EXACT_16_ALPHA_FLAGS } from "./exactTiles16";
++import { builtinEntityTexture } from "../render/entityTextures";
+ import * as THREE from 'three';
+ import { ALL_BLOCKS, BLOCKS, ITEMS, ID, faceTile, faceRule, blockById, ATLAS_COLS, TILE, resolve, type BlockDef, type Pattern } from '../game/data';
+ import type { Stack } from '../game/types';
+@@ -2727,8 +2728,37 @@ function addLazyTile(name: string, gen: () => Uint8ClampedArray, alphaState = 0)
+   tileLazy.set(name, gen);
+ }
+ 
++/**
++ * Chest faces cut from the vanilla entity texture (ChestRenderer: lid box 14×5×14 at UV 0,0; bottom box 14×10×14 at UV 0,19):
++ * top = lid top (14,0 14×14), bottom = bottom box underside (28,19), side / front = lid side (0|14, 14, 14×5) above the bottom
++ * box side (0|14, 33, 14×10). Side tiles are laid out for the mesher's chest, whose v runs over y 0‥14 px.
++ */
++function chestTileRgba(kind: string, part: string): Uint8ClampedArray | null {
++  const src = builtinEntityTexture(kind === 'ender_chest' ? 'chest/ender' : kind === 'trapped_chest' ? 'chest/trapped' : 'chest/normal');
++  if (!src || src.width < 64 || src.height < 43) return null;
++  const out = new Uint8ClampedArray(1024);
++  const put = (o: number, sx: number, sy: number) => { const i = (sy * src.width + sx) * 4; out[o] = src.data[i]; out[o + 1] = src.data[i + 1]; out[o + 2] = src.data[i + 2]; out[o + 3] = 255; };
++  for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) {
++    const o = (r * 16 + c) * 4, sx = Math.min(13, Math.floor((c + 0.5) * 14 / 16)), sr = Math.min(13, Math.floor((r + 0.5) * 14 / 16));
++    if (part === 'top') put(o, 14 + sx, sr);
++    else if (part === 'bottom') put(o, 28 + sx, 19 + sr);
++    else {
++      const u0 = part === 'front' ? 14 : 0, y = 14 - (r + 0.5) * 14 / 16;
++      if (y >= 9.5) put(o, u0 + sx, 14 + Math.min(4, Math.max(0, Math.floor(14 - y))));
++      else put(o, u0 + sx, 33 + Math.min(9, Math.max(0, Math.floor(10 - y))));
++    }
++  }
++  return out;
++}
++
+ function registerBlockFaceTile(b: BlockDef, name: string) {
+   if (tileIndex.has(name)) return;
++  const chest = /^(chest|trapped_chest|ender_chest)_(top|bottom|side|front)$/.exec(name);
++  if (chest) {
++    const fallbackSeed = b.id * 973 + name.length * 41;
++    addLazyTile(name, () => chestTileRgba(chest[1], chest[2]) ?? noiseTileRgba(name, b.color, tilePattern(name, b.pattern), fallbackSeed), 0);
++    return;
++  }
+   if (hasExactTile(name)) {
+     reserveTile(name);
+     if (name === 'frosted_ice' || name === 'gravel') {
+diff --git a/src/world/biomeColors.ts b/src/world/biomeColors.ts
+new file mode 100644
+index 0000000..8733f9b
+--- /dev/null
++++ b/src/world/biomeColors.ts
+@@ -0,0 +1,83 @@
++// Java 1.21.1 grass / foliage colours per biome (BiomeColors / GrassColor / FoliageColor; the values the grass.png and
++// foliage.png colour maps give for each biome's temperature and downfall, plus the biome overrides and modifiers:
++// badlands, cherry grove, mangrove swamp, swamp, dark forest).
++//
++// Java multiplies the (grayscale) texture by the colour in sRGB: out = tex · colour / 255. The terrain shader samples the
++// atlas as sRGB (decoded to linear) and multiplies the vertex colour in linear space, so the vertex colour has to be the
++// colour in linear space as well: srgbToLinear(tex · c) = srgbToLinear(tex) · srgbToLinear(c) (exact for a power curve, within
++// a hair for the sRGB curve). The old table held sRGB values / 150 used as linear factors, i.e. 1.5–2.3× too bright and washed
++// out.
++
++/** [grass, foliage] as 0xRRGGBB. */
++const T: Record<string, [number, number]> = {};
++const set = (grass: number, foliage: number, ...names: string[]) => { for (const n of names) T[n] = [grass, foliage]; };
++// temperature 0.8 / downfall 0.4
++set(0x91bd59, 0x77ab2f, 'plains', 'sunflower_plains', 'beach', 'dripstone_caves', 'deep_dark');
++set(0x79c05a, 0x59ae30, 'forest', 'flower_forest');
++set(0x88bb67, 0x6ba941, 'birch_forest', 'old_growth_birch_forest');
++// dark forest: grass modifier ((c & 0xFEFEFE) + 0x28340A) >> 1 of 0x79C05A; foliage unmodified
++set(0x507a32, 0x59ae30, 'dark_forest');
++set(0x86b783, 0x68a464, 'taiga', 'old_growth_spruce_taiga');
++set(0x86b87f, 0x68a55f, 'old_growth_pine_taiga');
++set(0x80b497, 0x60a17b, 'snowy_taiga', 'snowy_plains', 'ice_spikes', 'snowy_slopes', 'grove', 'frozen_peaks', 'jagged_peaks', 'frozen_river', 'frozen_ocean');
++set(0x83b593, 0x64a278, 'snowy_beach');
++set(0x9abe4b, 0x82ac1e, 'stony_peaks');
++set(0x8ab689, 0x6da36b, 'windswept_hills', 'windswept_gravelly_hills', 'windswept_forest', 'stony_shore');
++set(0x83bb6d, 0x63a948, 'meadow');
++set(0xb6db61, 0xb6db61, 'cherry_grove');
++set(0xbfb755, 0xaea42a, 'desert', 'savanna', 'savanna_plateau', 'windswept_savanna', 'nether_wastes', 'crimson_forest', 'warped_forest', 'soul_sand_valley', 'basalt_deltas');
++set(0x59c93c, 0x30bb0b, 'jungle', 'bamboo_jungle');
++set(0x64c73f, 0x3eb80f, 'sparse_jungle');
++// swamp grass: BIOME_INFO_NOISE < -0.1 ? 0x4C763C : 0x6A7039 — the common (≥ -0.1) value is used for every column here.
++set(0x6a7039, 0x6a7039, 'swamp');
++set(0x6a7039, 0x8db127, 'mangrove_swamp');
++set(0x90814d, 0x9e814d, 'badlands', 'eroded_badlands', 'wooded_badlands');
++set(0x55c93f, 0x2bbb0f, 'mushroom_fields');
++// temperature 0.5 / downfall 0.5
++set(0x8eb971, 0x71a74d, 'river', 'ocean', 'deep_ocean', 'cold_ocean', 'deep_cold_ocean', 'lukewarm_ocean', 'deep_lukewarm_ocean',
++  'warm_ocean', 'deep_frozen_ocean', 'lush_caves', 'the_end', 'end_highlands', 'end_midlands', 'small_end_islands', 'end_barrens', 'the_void');
++
++/** FoliageColor.getEvergreenColor (spruce leaves), getBirchColor (birch leaves); BlockColors lily pad in the world. */
++export const EVERGREEN_FOLIAGE = 0x619961;
++export const BIRCH_FOLIAGE = 0x80a755;
++export const LILY_PAD_COLOR = 0x208030;
++const DEFAULT: [number, number] = [0x8eb971, 0x71a74d];
++
++export function biomeGrassFoliage(biome: string): [number, number] {
++  return T[biome] ?? DEFAULT;
++}
++
++const LIN = new Float32Array(256);
++for (let i = 0; i < 256; i++) { const c = i / 255; LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
++/** 0xRRGGBB → linear [r, g, b]. */
++export function linearRgb(hex: number): [number, number, number] {
++  return [LIN[(hex >> 16) & 255], LIN[(hex >> 8) & 255], LIN[hex & 255]];
++}
++export function writeLinear(out: Float32Array, i: number, hex: number) {
++  out[i] = LIN[(hex >> 16) & 255]; out[i + 1] = LIN[(hex >> 8) & 255]; out[i + 2] = LIN[hex & 255];
++}
++
++/**
++ * Per-column tints for a chunk, Java's biome blend (radius 2: the average of the 5×5 columns around, in sRGB integers, integer division as in BiomeColors' resolver):
++ * grass at [0, 768), foliage at [768, 1536), linear RGB per column (z·16 + x). `biomeAt(lx, lz)` is called for lx, lz ∈ −2‥17.
++ */
++export function chunkTints(biomeAt: (lx: number, lz: number) => string): Float32Array {
++  const g = new Int32Array(20 * 20), f = new Int32Array(20 * 20);
++  for (let z = -2; z < 18; z++) for (let x = -2; x < 18; x++) {
++    const [a, b] = biomeGrassFoliage(biomeAt(x, z));
++    g[(z + 2) * 20 + x + 2] = a; f[(z + 2) * 20 + x + 2] = b;
++  }
++  const out = new Float32Array(1536);
++  for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
++    for (let layer = 0; layer < 2; layer++) {
++      const src = layer ? f : g;
++      let r = 0, gg = 0, b = 0;
++      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
++        const c = src[(z + dz + 2) * 20 + x + dx + 2];
++        r += (c >> 16) & 255; gg += (c >> 8) & 255; b += c & 255;
++      }
++      writeLinear(out, layer * 768 + (z * 16 + x) * 3, (((r / 25) | 0) << 16) | (((gg / 25) | 0) << 8) | ((b / 25) | 0));
++    }
++  }
++  return out;
++}
+diff --git a/src/world/chunk.worker.ts b/src/world/chunk.worker.ts
+index ddb9162..fa878b1 100644
+--- a/src/world/chunk.worker.ts
++++ b/src/world/chunk.worker.ts
+@@ -32,6 +32,10 @@ self.onmessage = (event: MessageEvent) => {
+     // Loot-table tags are only read on the main thread (world/struct/loot.ts lootTagAt regenerates the chunk there on a
+     // miss); here they were written by every structure builder and never read, growing with every chunk ever generated.
+     terrain.structTags.clear();
++    // Structure entities (villagers, sentries, armor stands …) of this chunk come from the decoration this job has just
++    // generated (cached), so the main thread no longer regenerates the decoration for them (entities/behaviors.ts).
++    let structEnts: unknown[] = [];
++    try { structEnts = terrain.getStructureEntities(m.cx, m.cz); } catch { structEnts = []; }
+     const bx = m.cx * 16, bz = m.cz * 16, t = terrain;
+     const maxTop = MIN_Y + HEIGHT - 1;
+     const mapTop = new Int16Array(256);
+@@ -46,7 +50,7 @@ self.onmessage = (event: MessageEvent) => {
+     // Multiface cells the 16-bit cells cannot describe: world-generated veins (generated.multiface: [data index, raw]) and the
+     // engine's edited ones (m.multiface: [x, y, z, raw]); raw = faces (bits 0-5) | 64 when waterlogged.
+     const genMf: number[] = (generated as { multiface?: number[] }).multiface ?? [];
+-    const extras: MeshExtras = { multiface: new Map(), waterlogged: new Set() };
++    const extras: MeshExtras = { multiface: new Map(), waterlogged: new Set(), originX: m.cx * 16, originZ: m.cz * 16 };
+     const putExtra = (pi: number, raw: number, state: number) => {
+       if (state === MF_DERIVED) extras.multiface!.set(pi, raw & 63);
+       if (raw & 64) extras.waterlogged!.add(pi);
+@@ -64,13 +68,17 @@ self.onmessage = (event: MessageEvent) => {
+       const solid = emptyPackedMesh(), water = emptyPackedMesh();
+       const response = {
+         type: "chunk", key: m.key, cx: m.cx, cz: m.cz, version: m.version, epoch: m.epoch,
+-        sideOnly: true, genMaxY: generated.maxY, data: generated.data.buffer, multiface: genMf,
++        sideOnly: true, genMaxY: generated.maxY, data: generated.data.buffer, multiface: genMf, structEnts,
+         mapTop: mapTop.buffer,
+         solid, water, minY: 0, maxY: generated.maxY
+       };
+       self.postMessage(response, [generated.data.buffer, mapTop.buffer] as any);
+       return;
+     }
++    // Neighbouring fluid in the 1-block border so sea / lava surfaces continue across chunk edges (see Terrain.fillFluidBorder).
++    const fluidBorder: number[] = [];
++    t.fillFluidBorder(m.cx, m.cz, generated.padded, m.edits ?? [], fluidBorder);
++    if (fluidBorder.length) extras.fluidBorder = fluidBorder;
+     // Biome water colours (Java table, world/waterColor.ts) for the columns of this chunk and its 1-block border.
+     let lastBiome = "", lastWaterCol = 0x3f76e4;
+     const solidMesh = meshChunk(generated.padded, generated.maxY, tiles, generated.tint, (lx, lz) => {
+@@ -86,7 +94,7 @@ self.onmessage = (event: MessageEvent) => {
+     const solid = packMesh(solidMesh.solid), water = packMesh(solidMesh.water);
+     const response = {
+       type: "chunk", key: m.key, cx: m.cx, cz: m.cz, version: m.version, epoch: m.epoch,
+-      genMaxY: generated.maxY, data: generated.data.buffer, multiface: genMf,
++      genMaxY: generated.maxY, data: generated.data.buffer, multiface: genMf, structEnts,
+       mapTop: mapTop.buffer,
+       solid, water,
+       minY: range[0], maxY: range[1]
+diff --git a/src/world/mesher.ts b/src/world/mesher.ts
+index a59d076..f56cc7e 100644
+--- a/src/world/mesher.ts
++++ b/src/world/mesher.ts
+@@ -1,7 +1,8 @@
++import { linearRgb, BIRCH_FOLIAGE, EVERGREEN_FOLIAGE, LILY_PAD_COLOR } from './biomeColors';
+ import { MF_CODES } from './multiface';
+ import { ALL_BLOCKS, BLOCKS, ID, type BlockDef } from '../game/data';
+ import { isSlabBlock, canWaterlog, isAxisBlock, isDirectional, isHorizontalFacing, FACING_FACES, localFaceForState, type Face } from '../game/blockState';
+-import { modelBoxes, TORCH16, LEVER_BASE16, LEVER_STICK16, BUTTON16 } from './shapes';
++import { modelBoxes, TORCH16, LEVER_BASE16, LEVER_STICK16, BUTTON16, stairShapeAt, stairBoxesForShape } from './shapes';
+ import { MIN_Y, HEIGHT } from './terrain';
+ import { fluidFlow, fluidOwnHeight } from '../systems/fluids';
+ import { packMeshFromBuffers, emptyPackedMesh, type PackedMesh } from './meshPack';
+@@ -33,8 +34,50 @@ const LUT_TRANSPARENT = new Uint8Array(MAX_IDS);
+ const LUT_TINT_TOP = new Uint8Array(MAX_IDS);
+ const LUT_TINT_ALL = new Uint8Array(MAX_IDS);
+ const LUT_TINT_SUB = new Uint8Array(MAX_IDS);
++/**
++ * Which colour a tinted block takes (Java BlockColors): 1 grass (biome), 2 foliage (biome), 3 birch leaves 0x80A755,
++ * 4 spruce leaves 0x619961, 5 lily pad 0x208030. The constants are linear RGB like the per-column tints (world/biomeColors.ts).
++ */
++const LUT_TINT_KIND = new Uint8Array(MAX_IDS);
++/** Java BlockBehaviour.OffsetType of plants: 0 NONE (sugar cane, saplings, mushrooms, dead bush …), 1 XZ (flowers, tall plants), 2 XYZ (short grass, fern). */
++const LUT_CROSS_OFFSET = new Uint8Array(MAX_IDS);
++const XZ_OFFSET_PLANTS = new Set(['dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip',
++  'oxeye_daisy', 'cornflower', 'wither_rose', 'lily_of_the_valley', 'torchflower', 'tall_grass', 'large_fern', 'sunflower', 'lilac', 'rose_bush', 'peony',
++  'bamboo_sapling', 'mangrove_propagule', 'hanging_roots', 'crimson_roots', 'warped_roots', 'nether_sprouts']);
++let crossOffX = 0, crossOffY = 0, crossOffZ = 0;
++/**
++ * Java BlockBehaviour.getOffset: seed = Mth.getSeed(x, 0, z); x/z offset ((seed & 15) / 15 − 0.5) · 0.5 clamped to ±0.25
++ * (z from bits 8‥11), y offset ((seed >> 4 & 15) / 15 − 1) · 0.2 for XYZ. Writes crossOffX/Y/Z (world units).
++ */
++function crossOffset(kind: number, wx: number, wz: number) {
++  if (kind === 0) { crossOffX = 0; crossOffY = 0; crossOffZ = 0; return; }
++  let i = BigInt.asIntN(64, BigInt(Math.imul(wx, 3129871)) ^ (BigInt(wz) * 116129781n));
++  i = BigInt.asIntN(64, i * i * 42317861n + i * 11n) >> 16n;
++  const lo = Number(i & 0xfffn);
++  const c = (v: number) => (v < -0.25 ? -0.25 : v > 0.25 ? 0.25 : v);
++  crossOffX = c(((lo & 15) / 15 - 0.5) * 0.5);
++  crossOffZ = c((((lo >> 8) & 15) / 15 - 0.5) * 0.5);
++  crossOffY = kind === 2 ? (((lo >> 4) & 15) / 15 - 1) * 0.2 : 0;
++}
++let meshOriginX = 0, meshOriginZ = 0;
++const TINT_CONST: Record<number, [number, number, number]> = {
++  3: linearRgb(BIRCH_FOLIAGE), 4: linearRgb(EVERGREEN_FOLIAGE), 5: linearRgb(LILY_PAD_COLOR),
++};
++const PLAINS_GRASS = linearRgb(0x91bd59), PLAINS_FOLIAGE = linearRgb(0x77ab2f);
++/** Writes the tint of block `id` in column (x, z) to TINT_OUT. */
++const TINT_OUT: [number, number, number] = [1, 1, 1];
++function tintOf(id: number, tint: Float32Array | undefined, x: number, z: number) {
++  const kind = LUT_TINT_KIND[id];
++  const k = TINT_CONST[kind];
++  if (k) { TINT_OUT[0] = k[0]; TINT_OUT[1] = k[1]; TINT_OUT[2] = k[2]; return; }
++  if (!tint) { const d = kind === 2 ? PLAINS_FOLIAGE : PLAINS_GRASS; TINT_OUT[0] = d[0]; TINT_OUT[1] = d[1]; TINT_OUT[2] = d[2]; return; }
++  const ti = (kind === 2 && tint.length >= 1536 ? 768 : 0) + (z * 16 + x) * 3;
++  TINT_OUT[0] = tint[ti]; TINT_OUT[1] = tint[ti + 1]; TINT_OUT[2] = tint[ti + 2];
++}
+ const LUT_CROP = new Uint8Array(MAX_IDS);
+ const LUT_WIND = new Uint8Array(MAX_IDS);
++/** Java LiquidBlockRenderer: a water side face next to a HalfTransparentBlock (glass, ice, slime, honey) or leaves uses the static water_overlay sprite. */
++const LUT_WATER_OVERLAY = new Uint8Array(MAX_IDS);
+ const LUT_SOLID = new Uint8Array(MAX_IDS);
+ const LUT_FLUID = new Uint8Array(MAX_IDS);
+ const LUT_BARK = new Uint8Array(MAX_IDS);
+@@ -133,10 +176,17 @@ function ensureLuts() {
+     LUT_OPAQUE[i] = isOpq;
+     LUT_LIGHT[i] = def.light ? Math.min(15, def.light) : 0;
+     LUT_TINT_TOP[i] = nm === 'grass_block' ? 1 : 0;
+-    LUT_TINT_ALL[i] = (nm === 'oak_leaves' || nm === 'jungle_leaves' || nm === 'acacia_leaves' || nm === 'dark_oak_leaves' || nm === 'mangrove_leaves') ? 1 : 0;
++    // Java BlockColors: oak / jungle / acacia / dark oak / mangrove leaves and vines take the biome foliage colour, birch and
++    // spruce leaves fixed colours (their textures are grayscale too — they used to be drawn grey).
++    LUT_TINT_ALL[i] = (nm === 'oak_leaves' || nm === 'jungle_leaves' || nm === 'acacia_leaves' || nm === 'dark_oak_leaves' || nm === 'mangrove_leaves' ||
++      nm === 'birch_leaves' || nm === 'spruce_leaves') ? 1 : 0;
+     LUT_TINT_SUB[i] = (nm === 'short_grass' || nm === 'fern' || nm === 'tall_grass' || nm === 'large_fern' || nm === 'jungle_fern' || nm === 'lily_pad' || nm === 'sugar_cane' || nm === 'vine') ? 1 : 0;
++    LUT_TINT_KIND[i] = nm === 'birch_leaves' ? 3 : nm === 'spruce_leaves' ? 4 : nm === 'lily_pad' ? 5 :
++      (LUT_TINT_ALL[i] === 1 || nm === 'vine') ? 2 : (LUT_TINT_TOP[i] === 1 || LUT_TINT_SUB[i] === 1) ? 1 : 0;
+     LUT_CROP[i] = (nm === 'wheat_crop' || nm === 'carrots' || nm === 'potatoes' || nm === 'beetroots' || nm === 'nether_wart' || nm === 'melon_stem' || nm === 'pumpkin_stem') ? 1 : 0;
+     LUT_WIND[i] = def.pattern === 'leaves' ? 1 : 0;
++    LUT_WATER_OVERLAY[i] = (nm === 'glass' || nm.endsWith('_stained_glass') || nm === 'tinted_glass' || nm === 'ice' || nm === 'frosted_ice' ||
++      nm === 'slime_block' || nm === 'honey_block' || nm.endsWith('_leaves')) ? 1 : 0;
+     LUT_SOLID[i] = def.solid && def.shape !== 'water' ? 1 : 0;
+     LUT_FLUID[i] = isFluid;
+     LUT_BARK[i] = def.pattern === 'bark' ? 1 : 0;
+@@ -148,6 +198,7 @@ function ensureLuts() {
+       nm === 'amethyst_cluster' || nm.endsWith('_amethyst_bud') ||
+       nm === 'cocoa' || nm === 'vine' || nm.endsWith('_coral');
+     LUT_SUB_FAST[i] = (def.shape === 'cross' && LUT_CROP[i] === 0 && !isSpecialCross) ? 1 : 0;
++    LUT_CROSS_OFFSET[i] = (nm === 'short_grass' || nm === 'fern' || nm === 'small_dripleaf') ? 2 : XZ_OFFSET_PLANTS.has(nm) ? 1 : 0;
+ 
+     if (i === 0) continue;
+ 
+@@ -1192,14 +1243,10 @@ function emitGreedySlice(
+       const tinted = (LUT_TINT_TOP[id] === 1 && d === 1 && sign > 0) || LUT_TINT_ALL[id] === 1;
+       let r = 1, g = 1, b = 1;
+       if (tinted) {
+-        if (tint) {
+-          const cx = vx0 < 0 ? 0 : vx0 > 15 ? 15 : vx0 | 0;
+-          const cz = vz0 < 0 ? 0 : vz0 > 15 ? 15 : vz0 | 0;
+-          const ti = (cz * 16 + cx) * 3;
+-          r = tint[ti]; g = tint[ti + 1]; b = tint[ti + 2];
+-        } else {
+-          r = 0.88; g = 1.25; b = 0.60;
+-        }
++        const cx = vx0 < 0 ? 0 : vx0 > 15 ? 15 : vx0 | 0;
++        const cz = vz0 < 0 ? 0 : vz0 > 15 ? 15 : vz0 | 0;
++        tintOf(id, tint, cx, cz);
++        r = TINT_OUT[0]; g = TINT_OUT[1]; b = TINT_OUT[2];
+       }
+ 
+       const worldFace = d * 2 + (sign > 0 ? 0 : 1);
+@@ -1335,7 +1382,7 @@ const FWORLD: readonly Face[] = [4, 5, 2, 3, 0, 1];
+ const STICK_UP = [7, 0, 7, 9, 10, 9], STICK_DOWN = [7, 10, 7, 9, 0, 9], DT = [0, 0, 0, 0, 16, 0];
+ const CAULDRON_FEET: readonly [number, number][] = [[0, 0], [13, 0], [0, 13], [13, 13]];
+ 
+-const emitBox = (bx: number, by: number, bz: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, tile: number, sky: number, blk: number, tex?: readonly number[], mirror = false, end = -1, sdx = 0, sdz = 0, cr = 1, cg = 1, cb = 1, topTile?: number, botTile?: number, frontTile?: number, windVal = 0) => {
++const emitBox = (bx: number, by: number, bz: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, tile: number, sky: number, blk: number, tex?: readonly number[], mirror = false, end = -1, sdx = 0, sdz = 0, cr = 1, cg = 1, cb = 1, topTile?: number, botTile?: number, frontTile?: number, windVal = 0, westTile?: number) => {
+   for (let i = 0; i < 8; i++) {
+     const top = (i >> 1) & 1, sh = end === top;
+     CN[i * 3] = bx + ((i & 1 ? x1 : x0) + (sh ? sdx : 0)) / 16;
+@@ -1345,7 +1392,7 @@ const emitBox = (bx: number, by: number, bz: number, x0: number, y0: number, z0:
+   const ux0 = (tex ? tex[0] : x0) / 16, v0 = (tex ? tex[1] : y0) / 16, uz0 = (tex ? tex[2] : z0) / 16;
+   const ux1 = (tex ? tex[3] : x1) / 16, v1 = (tex ? tex[4] : y1) / 16, uz1 = (tex ? tex[5] : z1) / 16;
+   for (let f = 0; f < 6; f++) {
+-    const fTile = f === 2 && topTile !== undefined ? topTile : f === 3 && botTile !== undefined ? botTile : f === 0 && frontTile !== undefined ? frontTile : tile;
++    const fTile = f === 2 && topTile !== undefined ? topTile : f === 3 && botTile !== undefined ? botTile : f === 0 && frontTile !== undefined ? frontTile : f === 5 && westTile !== undefined ? westTile : tile;
+     const a = FQ[f * 4] * 3, b = FQ[f * 4 + 1] * 3, c = FQ[f * 4 + 2] * 3, d = FQ[f * 4 + 3] * 3;
+     let ua = uz0, va = v0, ub = uz1, vb = v1;
+     if (f === 0) { ua = ux0; ub = ux1; }
+@@ -1426,19 +1473,19 @@ function meshSubBlocks(padded: Uint16Array, dimsY: number, tiles: number[][], ti
+         subEmissive = LUT_LIGHT[id] >= 10 ? 1 : 0;
+ 
+         let r = 1, g = 1, bl = 1;
+-        if (tint && LUT_TINT_SUB[id] === 1) {
+-          const ti = (z * 16 + x) * 3;
+-          r = tint[ti]; g = tint[ti + 1]; bl = tint[ti + 2];
++        if (LUT_TINT_SUB[id] === 1) {
++          tintOf(id, tint, x, z);
++          r = TINT_OUT[0]; g = TINT_OUT[1]; bl = TINT_OUT[2];
+         }
+ 
+         if (LUT_SUB_FAST[id] === 1) {
+           const tile = tiles[id][0];
+-          const h = ((x * 374761393 + z * 668265263) ^ 0x5bf03635) | 0;
+-          const jx = (((h & 15) / 15) - 0.5) * 0.16;
+-          const jz = ((((h >>> 4) & 15) / 15) - 0.5) * 0.16;
+-          const yCrossT = y + 0.90;
+-          const xA = x + 0.15 + jx, xB = x + 0.85 + jx, zA = z + 0.15 + jz, zB = z + 0.85 + jz;
+-          out.pushCrossQuads(xA, xB, y, yCrossT, zA, zB, tile, sky, blk, r, g, bl);
++          // Java cross.json: two full-height (16/16) planes from corner to corner (0.8‥15.2 rescaled), so stacked plants such as
++          // sugar cane join without a gap; the random offset only for the plants Java offsets (LUT_CROSS_OFFSET).
++          crossOffset(LUT_CROSS_OFFSET[id], meshOriginX + x, meshOriginZ + z);
++          const y0 = y + crossOffY, yCrossT = y0 + 1;
++          const xA = x + 0.05 + crossOffX, xB = x + 0.95 + crossOffX, zA = z + 0.05 + crossOffZ, zB = z + 0.95 + crossOffZ;
++          out.pushCrossQuads(xA, xB, y0, yCrossT, zA, zB, tile, sky, blk, r, g, bl);
+           continue;
+         }
+ 
+@@ -1862,12 +1909,11 @@ function meshComplexSubBlock(
+               out.pushQuad(xx, y, z + 0.92, xx, y, z + 0.08, xx, yT, z + 0.08, xx, yT, z + 0.92, 0, 1, 0, 1, 1, tile, 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0.5, false, r, g, bl, false, false);
+             }
+           } else {
+-            // Vanilla cross.json (~0.15..0.85 diagonal span) + subtle Java-style XZ offset for foliage
+-            const h = ((x * 374761393 + z * 668265263) ^ 0x5bf03635) | 0;
+-            const jx = crop ? 0 : (((h & 15) / 15) - 0.5) * 0.16;
+-            const jz = crop ? 0 : ((((h >>> 4) & 15) / 15) - 0.5) * 0.16;
+-            const yCrossT = y + (crop ? 0.82 * grow : 0.90);
+-            const xA = x + 0.15 + jx, xB = x + 0.85 + jx, zA = z + 0.15 + jz, zB = z + 0.85 + jz;
++            // Java cross.json: full height, corner to corner (0.8‥15.2 /16), Java's per-plant offset (none for sugar cane, saplings …)
++            crossOffset(crop ? 0 : LUT_CROSS_OFFSET[id], meshOriginX + x, meshOriginZ + z);
++            const jx = crossOffX, jz = crossOffZ;
++            const yCrossT = y + (crop ? 0.82 * grow : 1);
++            const xA = x + 0.05 + jx, xB = x + 0.95 + jx, zA = z + 0.05 + jz, zB = z + 0.95 + jz;
+             out.pushQuad(xA, y, zA, xB, y, zB, xB, yCrossT, zB, xA, yCrossT, zA, 0, 1, 0, 1, 1, tile, 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0.7, false, r, g, bl, false, false);
+             out.pushQuad(xB, y, zB, xA, y, zA, xA, yCrossT, zA, xB, yCrossT, zB, 0, 1, 0, 1, 1, tile, 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0.7, false, r, g, bl, false, false);
+             out.pushQuad(xB, y, zA, xA, y, zB, xA, yCrossT, zB, xB, yCrossT, zA, 0, 1, 0, 1, 1, tile, 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0.7, false, r, g, bl, false, false);
+@@ -1978,20 +2024,22 @@ function meshComplexSubBlock(
+             emitBox(x, y, z, lx, 0, lz, lx + 3, 3, lz + 3, oakT, sky, blk);
+           }
+         } else if (b.name === 'hopper') {
+-          const hopTile = tiles[ID.anvil]?.[0] ?? tiles[id][0];
+-          const inTile = tiles[ID.cauldron]?.[0] ?? hopTile;
+-          emitBox(x, y, z, 0, 10, 0, 16, 16, 2, hopTile, sky, blk);
+-          emitBox(x, y, z, 0, 10, 14, 16, 16, 16, hopTile, sky, blk);
+-          emitBox(x, y, z, 0, 10, 2, 2, 16, 14, hopTile, sky, blk);
+-          emitBox(x, y, z, 14, 10, 2, 16, 16, 14, hopTile, sky, blk);
+-          emitBox(x, y, z, 2, 10, 2, 14, 11, 14, inTile, sky, blk);
+-          emitBox(x, y, z, 4, 4, 4, 12, 10, 12, hopTile, sky, blk);
++          // Java hopper.json / hopper_side.json. Facing (state & 7) uses the directional encoding 0 +X, 1 +Z, 2 −X, 3 −Z,
++          // 5 down (stateForPlacement: the opposite of the clicked face, down when clicked from above / below) — the spout used
++          // to be drawn for a different encoding, e.g. a hopper facing +X showed its spout pointing down.
++          const outT = tiles[id][0], inT = tiles[id][1] ?? outT, topT = tiles[id][2] ?? outT;
++          emitBox(x, y, z, 0, 10, 0, 16, 11, 16, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, inT, outT);
++          emitBox(x, y, z, 0, 11, 0, 2, 16, 16, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, topT);
++          emitBox(x, y, z, 14, 11, 0, 16, 16, 16, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, topT);
++          emitBox(x, y, z, 2, 11, 0, 14, 16, 2, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, topT);
++          emitBox(x, y, z, 2, 11, 14, 14, 16, 16, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, topT);
++          emitBox(x, y, z, 4, 4, 4, 12, 10, 12, outT, sky, blk);
+           const dir = state & 7;
+-          if (dir === 1) emitBox(x, y, z, 0, 4, 6, 4, 8, 10, hopTile, sky, blk);
+-          else if (dir === 2) emitBox(x, y, z, 12, 4, 6, 16, 8, 10, hopTile, sky, blk);
+-          else if (dir === 3) emitBox(x, y, z, 6, 4, 0, 10, 8, 4, hopTile, sky, blk);
+-          else if (dir === 4) emitBox(x, y, z, 6, 4, 12, 10, 8, 16, hopTile, sky, blk);
+-          else emitBox(x, y, z, 6, 0, 6, 10, 4, 10, hopTile, sky, blk);
++          if (dir === 0) emitBox(x, y, z, 12, 4, 6, 16, 8, 10, outT, sky, blk);
++          else if (dir === 1) emitBox(x, y, z, 6, 4, 12, 10, 8, 16, outT, sky, blk);
++          else if (dir === 2) emitBox(x, y, z, 0, 4, 6, 4, 8, 10, outT, sky, blk);
++          else if (dir === 3) emitBox(x, y, z, 6, 4, 0, 10, 8, 4, outT, sky, blk);
++          else emitBox(x, y, z, 6, 0, 6, 10, 4, 10, outT, sky, blk);
+         } else if (b.name === 'composter') {
+           const woodTile = tiles[id][0];
+           const mulchTile = tiles[ID.podzol]?.[2] ?? tiles[ID.dirt]?.[0] ?? woodTile;
+@@ -2485,26 +2533,27 @@ function meshComplexSubBlock(
+             emitBox(x, y, z, cx, 6, cy, cx + 3, 6.6, cy + 3, cellTile, sky, blk);
+           }
+         } else if (b.name === 'rail' || b.name === 'powered_rail' || b.name === 'detector_rail' || b.name === 'activator_rail') {
+-          const woodTile = tiles[ID.oak_planks]?.[0] ?? tiles[id][0];
+-          const metalTile = tiles[b.name === 'powered_rail' ? ID.gold_block : ID.iron_block]?.[0] ?? tiles[id][0];
+-          const redTile = tiles[ID.redstone_block]?.[0] ?? metalTile;
+-          const stoneTile = tiles[ID.stone]?.[0] ?? metalTile;
+-          const alongX = (state & 1) === 1;
+-          for (const tPos of [1, 5, 9, 13]) {
+-            if (alongX) emitBox(x, y, z, tPos, 0, 1, tPos + 2, 0.8, 15, woodTile, sky, blk);
+-            else emitBox(x, y, z, 1, 0, tPos, 15, 0.8, tPos + 2, woodTile, sky, blk);
+-          }
+-          if (alongX) {
+-            emitBox(x, y, z, 0, 0.6, 3, 16, 1.7, 5, metalTile, sky, blk);
+-            emitBox(x, y, z, 0, 0.6, 11, 16, 1.7, 13, metalTile, sky, blk);
+-            if (b.name === 'powered_rail' || b.name === 'activator_rail') emitBox(x, y, z, 0, 0.4, 7, 16, 1.2, 9, redTile, sky, blk);
+-            if (b.name === 'detector_rail') emitBox(x, y, z, 5, 0.5, 5, 11, 1.4, 11, stoneTile, sky, blk);
+-          } else {
+-            emitBox(x, y, z, 3, 0.6, 0, 5, 1.7, 16, metalTile, sky, blk);
+-            emitBox(x, y, z, 11, 0.6, 0, 13, 1.7, 16, metalTile, sky, blk);
+-            if (b.name === 'powered_rail' || b.name === 'activator_rail') emitBox(x, y, z, 7, 0.4, 0, 9, 1.2, 16, redTile, sky, blk);
+-            if (b.name === 'detector_rail') emitBox(x, y, z, 5, 0.5, 5, 11, 1.4, 11, stoneTile, sky, blk);
+-          }
++          // Java rail_flat / rail_curved / rail_raised_ne|sw models: one zero-thickness plane (both sides) 1/16 above the floor,
++          // textured with rail / rail_corner / <rail>(_on) and rotated per RailShape; ascending shapes rise one block.
++          // State: rail = RailShape 0‥9 (0 NS, 1 EW, 2 asc E, 3 asc W, 4 asc N, 5 asc S, 6 SE, 7 SW, 8 NW, 9 NE);
++          // powered / detector / activator rails = (shape 0‥5) << 1 | powered.
++          const plain = b.name === 'rail';
++          const shape = plain ? (state & 15) : ((state >> 1) & 7);
++          const on = !plain && (state & 1) === 1;
++          const curve = plain && shape >= 6 && shape <= 9;
++          const rTile = curve || on ? (tiles[id][1] ?? tiles[id][0]) : tiles[id][0];
++          const rot = curve ? shape - 6 : (shape === 1 || shape === 2 || shape === 3) ? 1 : 0;
++          const y0 = y + 1 / 16;
++          // corner heights SW, SE, NE, NW
++          const hSW = y0 + (shape === 3 || shape === 5 ? 1 : 0), hSE = y0 + (shape === 2 || shape === 5 ? 1 : 0);
++          const hNE = y0 + (shape === 2 || shape === 4 ? 1 : 0), hNW = y0 + (shape === 3 || shape === 4 ? 1 : 0);
++          const C: [number, number, number][] = [[x, hSW, z + 1], [x + 1, hSE, z + 1], [x + 1, hNE, z], [x, hNW, z]];
++          // Rotating the model clockwise by rot·90° = starting the uv corners rot places earlier.
++          const q = [C[(4 - rot) % 4], C[(5 - rot) % 4], C[(6 - rot) % 4], C[(7 - rot) % 4]];
++          out.pushQuad(q[0][0], q[0][1], q[0][2], q[1][0], q[1][1], q[1][2], q[2][0], q[2][1], q[2][2], q[3][0], q[3][1], q[3][2], 0, 1, 0, 1, 1, rTile, 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0, false, r, g, bl, false, false);
++          out.uvRect(0, 0, 1, 1);
++          out.pushQuad(q[3][0], q[3][1], q[3][2], q[2][0], q[2][1], q[2][2], q[1][0], q[1][1], q[1][2], q[0][0], q[0][1], q[0][2], 0, -1, 0, 1, 1, rTile, 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0, false, r, g, bl, false, false);
++          out.uvRect(0, 1, 1, 0);
+         } else if (b.name === 'redstone_wire') {
+           const wireTile = tiles[ID.redstone_block]?.[0] ?? tiles[id][0];
+           const pwr = 0.45 + 0.55 * ((state & 15) / 15);
+@@ -2550,9 +2599,11 @@ function meshComplexSubBlock(
+           }
+           emitBox(x, y, z, 6, 2, 6, 10, 6, 10, topT, sky, 1);
+         } else if (b.name === 'cake') {
+-          const sideT = tiles[id][0], topT = tiles[id][2], botT = tiles[id][3];
+-          const xMin = Math.min(13, 1 + (state & 7) * 2);
+-          emitBox(x, y, z, xMin, 0, 1, 15, 8, 15, sideT, sky, blk, FULL_UV, false, -1, 0, 0, 1, 1, 1, topT, botT);
++          const sideT = tiles[id][0], topT = tiles[id][2], botT = tiles[id][3], innerT = tiles[id][1] ?? sideT;
++          const bites = state & 7;
++          const xMin = Math.min(13, 1 + bites * 2);
++          // Java cake_slice<n>: the box shrinks from the west (x from 1 + 2·bites to 15) and the cut face shows cake_inner.
++          emitBox(x, y, z, xMin, 0, 1, 15, 8, 15, sideT, sky, blk, FULL_UV, false, -1, 0, 0, 1, 1, 1, topT, botT, undefined, 0, bites > 0 ? innerT : sideT);
+         } else if (b.name === 'candle' || b.name.endsWith('_candle')) {
+           const cTile = tiles[id][0];
+           const wickTile = tiles[ID.coal_block]?.[0] ?? cTile;
+@@ -2631,31 +2682,24 @@ function meshComplexSubBlock(
+           }
+         } else if (b.shape === 'pane' && (b.name.endsWith('glass_pane') || b.name === 'iron_bars')) {
+           const tile = tiles[id][0], isBars = b.name === 'iron_bars';
+-          const barTile = isBars ? (tiles[ID.anvil]?.[0] ?? tile) : tile;
++          const barTile = tile;
+           const joins = (c: number) => { if (!c) return false; const nb = blocks[c & 4095]; return !!nb && (isBars ? (nb.name === 'iron_bars' || isOpq(c)) : (nb.name.endsWith('glass_pane') || nb.pattern === 'glass' || isOpq(c))); };
+           let cn = joins(padded[lIdx - 18]), cs = joins(padded[lIdx + 18]), cw = joins(padded[lIdx - 1]), ce = joins(padded[lIdx + 1]);
++          const cnRaw = cn, csRaw = cs, cwRaw = cw, ceRaw = ce;
+           if (!cn && !cs && !cw && !ce) { if (state & 1) { cw = true; ce = true; } else { cn = true; cs = true; } }
+-          emitBox(x, y, z, 7, 0, 7, 9, 16, 9, barTile, sky, blk);
++          if (!isBars) emitBox(x, y, z, 7, 0, 7, 9, 16, 9, barTile, sky, blk);
+           if (isBars) {
+-            if (cn) {
+-              emitBox(x, y, z, 7.2, 1.5, 0, 8.8, 3.2, 7, barTile, sky, blk);
+-              emitBox(x, y, z, 7.2, 12.8, 0, 8.8, 14.5, 7, barTile, sky, blk);
+-              emitBox(x, y, z, 7.1, 0, 2.5, 8.9, 16, 4.3, barTile, sky, blk);
+-            }
+-            if (cs) {
+-              emitBox(x, y, z, 7.2, 1.5, 9, 8.8, 3.2, 16, barTile, sky, blk);
+-              emitBox(x, y, z, 7.2, 12.8, 9, 8.8, 14.5, 16, barTile, sky, blk);
+-              emitBox(x, y, z, 7.1, 0, 11.7, 8.9, 16, 13.5, barTile, sky, blk);
+-            }
+-            if (cw) {
+-              emitBox(x, y, z, 0, 1.5, 7.2, 7, 3.2, 8.8, barTile, sky, blk);
+-              emitBox(x, y, z, 0, 12.8, 7.2, 7, 14.5, 8.8, barTile, sky, blk);
+-              emitBox(x, y, z, 2.5, 0, 7.1, 4.3, 16, 8.9, barTile, sky, blk);
+-            }
+-            if (ce) {
+-              emitBox(x, y, z, 9, 1.5, 7.2, 16, 3.2, 8.8, barTile, sky, blk);
+-              emitBox(x, y, z, 9, 12.8, 7.2, 16, 14.5, 8.8, barTile, sky, blk);
+-              emitBox(x, y, z, 11.7, 0, 7.1, 13.5, 16, 8.9, barTile, sky, blk);
++            // Java iron_bars models: zero-thickness planes with the iron_bars texture (alpha cut-out) — the post when nothing is
++            // joined (two 2-px crossed planes), otherwise one plane from the centre to each joined side (iron_bars_side / _alt).
++            const T = 0.01;
++            if (!cnRaw && !csRaw && !cwRaw && !ceRaw) {
++              emitBox(x, y, z, 8 - T, 0, 7, 8 + T, 16, 9, barTile, sky, blk);
++              emitBox(x, y, z, 7, 0, 8 - T, 9, 16, 8 + T, barTile, sky, blk);
++            } else {
++              if (cnRaw) emitBox(x, y, z, 8 - T, 0, 0, 8 + T, 16, 8, barTile, sky, blk);
++              if (csRaw) emitBox(x, y, z, 8 - T, 0, 8, 8 + T, 16, 16, barTile, sky, blk);
++              if (cwRaw) emitBox(x, y, z, 0, 0, 8 - T, 8, 16, 8 + T, barTile, sky, blk);
++              if (ceRaw) emitBox(x, y, z, 8, 0, 8 - T, 16, 16, 8 + T, barTile, sky, blk);
+             }
+           } else {
+             if (cn) emitBox(x, y, z, 7, 0, 0, 9, 16, 7, tile, sky, blk);
+@@ -2807,54 +2851,10 @@ function meshComplexSubBlock(
+             else if (b.name === 'trapped_chest') emitBox(x, y, z, 15.05, 6.5, joinNegZ ? 0 : lz0 - 0.6, 15.5, 11.5, joinPosZ ? 16 : lz1 + 0.6, tiles[ID.redstone_block]?.[0] ?? latchTile, sky, 1);
+           }
+         } else if (b.shape === 'stairs') {
+-          const dir = state & 3, upside = (state & 4) !== 0;
+-          const yb0 = upside ? 0.5 : 0, yb1 = upside ? 1 : 0.5;
+-          const ys0 = upside ? 0 : 0.5, ys1 = upside ? 0.5 : 1;
+-          const sBoxes: [number, number, number, number, number, number][] = [[0, yb0, 0, 1, yb1, 1]];
+-          const stairDirAt = (c: number): number => {
+-            if (!c) return -1;
+-            const nb = blocks[c & 4095];
+-            if (!nb || nb.shape !== 'stairs') return -1;
+-            const ns = (c >>> 12) & 15;
+-            if (((ns & 4) !== 0) !== upside) return -1;
+-            return ns & 3;
+-          };
+-          const dN = stairDirAt(padded[lIdx - 18]), dS = stairDirAt(padded[lIdx + 18]);
+-          const dW = stairDirAt(padded[lIdx - 1]), dE = stairDirAt(padded[lIdx + 1]);
+-          if (dir === 0) {
+-            if (dS === 1) sBoxes.push([0.5, ys0, 0, 1, ys1, 0.5]);
+-            else if (dS === 3) sBoxes.push([0, ys0, 0, 0.5, ys1, 0.5]);
+-            else {
+-              sBoxes.push([0, ys0, 0, 1, ys1, 0.5]);
+-              if (dN === 1) sBoxes.push([0.5, ys0, 0.5, 1, ys1, 1]);
+-              else if (dN === 3) sBoxes.push([0, ys0, 0.5, 0.5, ys1, 1]);
+-            }
+-          } else if (dir === 2) {
+-            if (dN === 1) sBoxes.push([0.5, ys0, 0.5, 1, ys1, 1]);
+-            else if (dN === 3) sBoxes.push([0, ys0, 0.5, 0.5, ys1, 1]);
+-            else {
+-              sBoxes.push([0, ys0, 0.5, 1, ys1, 1]);
+-              if (dS === 1) sBoxes.push([0.5, ys0, 0, 1, ys1, 0.5]);
+-              else if (dS === 3) sBoxes.push([0, ys0, 0, 0.5, ys1, 0.5]);
+-            }
+-          } else if (dir === 1) {
+-            if (dW === 0) sBoxes.push([0.5, ys0, 0, 1, ys1, 0.5]);
+-            else if (dW === 2) sBoxes.push([0.5, ys0, 0.5, 1, ys1, 1]);
+-            else {
+-              sBoxes.push([0.5, ys0, 0, 1, ys1, 1]);
+-              if (dE === 0) sBoxes.push([0, ys0, 0, 0.5, ys1, 0.5]);
+-              else if (dE === 2) sBoxes.push([0, ys0, 0.5, 0.5, ys1, 1]);
+-              else if (dN === 0) sBoxes.push([0, ys0, 0, 0.5, ys1, 0.5]);
+-            }
+-          } else {
+-            if (dE === 0) sBoxes.push([0, ys0, 0, 0.5, ys1, 0.5]);
+-            else if (dE === 2) sBoxes.push([0, ys0, 0.5, 0.5, ys1, 1]);
+-            else {
+-              sBoxes.push([0, ys0, 0, 0.5, ys1, 1]);
+-              if (dW === 0) sBoxes.push([0.5, ys0, 0, 1, ys1, 0.5]);
+-              else if (dW === 2) sBoxes.push([0.5, ys0, 0.5, 1, ys1, 1]);
+-            }
+-          }
++          // Java StairBlock.getStairsShape (shapes.ts stairShapeAt): a perpendicular stair behind the raised step makes an outer
++          // corner, one in front an inner corner. The mesher used to swap the two (a quarter step where Java has three).
++          const sh = stairShapeAt((xx, _yy, zz) => padded[lIdx + (zz - z) * 18 + (xx - x)], x, 0, z);
++          const sBoxes = stairBoxesForShape(state & 7, sh) as readonly (readonly number[])[];
+           const bt = tiles[id];
+           const lfBase = (state * MAX_IDS + id) * 6;
+           const t0 = bt[LUT_LOCAL_FACE[lfBase + 4]], t1 = bt[LUT_LOCAL_FACE[lfBase + 5]];
+@@ -3073,10 +3073,13 @@ function meshFluids(padded: Uint16Array, dimsY: number, out: MeshBuf) {
+ 
+       // ---- sides (to the surface height of each edge) and bottom
+       const by = y;
+-      if (!hideN) emitSide(out, P, own, ly, by, tile, fx, x + 1, z, x, z, hNE, hNW, 0, -1, x, z - 1);
+-      if (!hideS) emitSide(out, P, own, ly, by, tile, fx, x, z + 1, x + 1, z + 1, hSW, hSE, 0, 1, x, z + 1);
+-      if (!hideW) emitSide(out, P, own, ly, by, tile, fx, x, z, x, z + 1, hNW, hSW, -1, 0, x - 1, z);
+-      if (!hideE) emitSide(out, P, own, ly, by, tile, fx, x + 1, z + 1, x + 1, z, hSE, hNE, 1, 0, x + 1, z);
++      // How much a side face streams down (shader): flowing or falling fluid fully, a still source a little, and not at all
++      // next to glass / ice / slime / honey / leaves (Java's static water_overlay sprite).
++      const stream = (st !== 0 || sameUp) ? 1 : 0.3;
++      if (!hideN) emitSide(out, P, own, ly, by, tile, tile || LUT_WATER_OVERLAY[nN & 4095] === 0 ? stream : 0, x + 1, z, x, z, hNE, hNW, 0, -1, x, z - 1);
++      if (!hideS) emitSide(out, P, own, ly, by, tile, tile || LUT_WATER_OVERLAY[nS & 4095] === 0 ? stream : 0, x, z + 1, x + 1, z + 1, hSW, hSE, 0, 1, x, z + 1);
++      if (!hideW) emitSide(out, P, own, ly, by, tile, tile || LUT_WATER_OVERLAY[nW & 4095] === 0 ? stream : 0, x, z, x, z + 1, hNW, hSW, -1, 0, x - 1, z);
++      if (!hideE) emitSide(out, P, own, ly, by, tile, tile || LUT_WATER_OVERLAY[nE & 4095] === 0 ? stream : 0, x + 1, z + 1, x + 1, z, hSE, hNE, 1, 0, x + 1, z);
+       if (!hideD) {
+         const L = maxLp(own, lpAt(x, ly - 1, z));
+         P[0] = x; P[1] = by; P[2] = z; P[3] = x + 1; P[4] = by; P[5] = z;
+@@ -3106,14 +3109,14 @@ function meshFluids(padded: Uint16Array, dimsY: number, out: MeshBuf) {
+   }
+ }
+ /** One side face from the bottom of the cell up to the edge heights ha / hb; it streams downwards in the shader. */
+-function emitSide(out: MeshBuf, P: Float64Array | number[], own: number, ly: number, by: number, tile: number, fx: number,
++function emitSide(out: MeshBuf, P: Float64Array | number[], own: number, ly: number, by: number, tile: number, stream: number,
+   ax: number, az: number, bx: number, bz: number, ha: number, hb: number, nx: number, nz: number, lx: number, lz: number) {
+   if (ha <= 0 && hb <= 0) return;
+   const L = maxLp(own, lpAt(lx, ly, lz));
+   P[0] = ax; P[1] = by; P[2] = az; P[3] = bx; P[4] = by; P[5] = bz;
+   P[6] = bx; P[7] = by + hb; P[8] = bz; P[9] = ax; P[10] = by + ha; P[11] = az;
+   // A side face is seen through about a block of water at most: thin falling water stays light and see-through.
+-  for (let k = 0; k < 4; k++) { FC[k * 3] = fx * 0.5 + 0.5; FC[k * 3 + 1] = 0.5; FC[k * 3 + 2] = 0; FW[k] = 0.3; FL[k * 2] = (L >> 4) / 15; FL[k * 2 + 1] = (L & 15) / 15; }
++  for (let k = 0; k < 4; k++) { FC[k * 3] = 0.5; FC[k * 3 + 1] = stream * 0.5 + 0.5; FC[k * 3 + 2] = 0; FW[k] = 0.3; FL[k * 2] = (L >> 4) / 15; FL[k * 2 + 1] = (L & 15) / 15; }
+   pushFluidQuad(out, P, nx, 0, nz, tile);
+ }
+ /** Writes corner `k` of FL from a 0‥60 light sum pair (sky·16 + block). */
+@@ -3132,17 +3135,23 @@ export function getChestOpenProgress(): number { return _chestOpenProgress; }
+  * Per-cell data the 16-bit cells cannot hold, by padded index: `multiface` = exact faces (bits 0-5) of multiface cells whose state
+  * is the derived code, `waterlogged` = multiface cells holding water (drawn as water in the fluid pass).
+  */
+-export interface MeshExtras { multiface?: Map<number, number>; waterlogged?: Set<number> }
++export interface MeshExtras { multiface?: Map<number, number>; waterlogged?: Set<number>; fluidBorder?: number[]; /** World X / Z of the chunk's corner (per-position plant offsets). */ originX?: number; originZ?: number }
+ let mfExtra: Map<number, number> | undefined;
+-/** The fluid pass sees waterlogged multiface cells as water sources. */
++/**
++ * The fluid pass sees waterlogged multiface cells as water sources, and `fluidBorder` ([padded index, cell] pairs, see
++ * Terrain.fillFluidBorder) as the neighbouring chunk's blocks that the solid mesher must not cull against.
++ */
+ function fluidView(padded: Uint16Array, extras?: MeshExtras): Uint16Array {
+-  if (!extras?.waterlogged?.size) return padded;
++  if (!extras?.waterlogged?.size && !extras?.fluidBorder?.length) return padded;
+   const v = padded.slice(), w = ID.water | 0;
+-  for (const i of extras.waterlogged) v[i] = w;
++  const fb = extras.fluidBorder;
++  if (fb) for (let i = 0; i < fb.length; i += 2) if (v[fb[i]] === 0) v[fb[i]] = fb[i + 1];
++  if (extras.waterlogged) for (const i of extras.waterlogged) v[i] = w;
+   return v;
+ }
+ export function meshChunk(padded: Uint16Array, maxY: number, tiles: number[][], tint?: Float32Array, waterColor?: (lx: number, lz: number) => number, extras?: MeshExtras): { solid: MeshData; water: MeshData } {
+   ensureLuts();
++  meshOriginX = extras?.originX ?? 0; meshOriginZ = extras?.originZ ?? 0;
+   const maxNonEmptyY = computeLights(padded, maxY);
+ 
+   const dimsY = maxNonEmptyY < 0 ? 0 : Math.min(HEIGHT | 0, (maxY | 0) - (MIN_Y | 0), maxNonEmptyY + 2);
+@@ -3175,6 +3184,7 @@ export function meshChunkPacked(
+   extras?: MeshExtras,
+ ): { solid: PackedMesh; water: PackedMesh; hasSolid: boolean; hasWater: boolean; minY: number; maxY: number } {
+   ensureLuts();
++  meshOriginX = extras?.originX ?? 0; meshOriginZ = extras?.originZ ?? 0;
+   const maxNonEmptyY = computeLights(padded, maxY);
+ 
+   const dimsY = maxNonEmptyY < 0 ? 0 : Math.min(HEIGHT | 0, (maxY | 0) - (MIN_Y | 0), maxNonEmptyY + 2);
+diff --git a/src/world/shapes.ts b/src/world/shapes.ts
+index a3123c7..b942eaa 100644
+--- a/src/world/shapes.ts
++++ b/src/world/shapes.ts
+@@ -233,25 +233,32 @@ function stairShapeIndex(
+   const top = st & 4;
+   const fx = STAIR_DX[facing], fz = STAIR_DZ[facing];
+ 
+-  // 1. Check behind the stair (in direction of the raised step +fx, +fz) for an outer corner
++  // Java StairBlock.canTakeShape(state, level, pos, dir): the stair at pos + dir is not one with the same facing and half.
++  const canTakeShape = (d: number) => {
++    const c = getCell(x + STAIR_DX[d], y, z + STAIR_DZ[d]);
++    if (c <= 0 || !isStairCell(c)) return true;
++    const cs = (c >>> 12) & 15;
++    return (cs & 3) !== facing || (cs & 4) !== top;
++  };
++
++  // 1. Behind the stair (towards the raised step): a perpendicular stair of the same half makes an outer corner, unless the
++  //    stair on the opposite side of that one's facing already continues this stair's line (canTakeShape).
+   const backCell = getCell(x + fx, y, z + fz);
+   if (backCell > 0 && isStairCell(backCell)) {
+     const bst = (backCell >>> 12) & 15;
+     if ((bst & 4) === top) {
+       const bf = bst & 3;
+-      if (bf === ((facing + 1) & 3)) return 4; // outer_right
+-      if (bf === ((facing + 3) & 3)) return 3; // outer_left
++      if ((bf & 1) !== (facing & 1) && canTakeShape((bf + 2) & 3)) return bf === ((facing + 3) & 3) ? 3 : 4; // outer_left : outer_right
+     }
+   }
+ 
+-  // 2. Check in front of the stair (in direction -fx, -fz) for an inner corner
++  // 2. In front of the stair: a perpendicular stair of the same half makes an inner corner (same canTakeShape guard).
+   const frontCell = getCell(x - fx, y, z - fz);
+   if (frontCell > 0 && isStairCell(frontCell)) {
+     const fst = (frontCell >>> 12) & 15;
+     if ((fst & 4) === top) {
+       const ff = fst & 3;
+-      if (ff === ((facing + 1) & 3)) return 2; // inner_right
+-      if (ff === ((facing + 3) & 3)) return 1; // inner_left
++      if ((ff & 1) !== (facing & 1) && canTakeShape(ff)) return ff === ((facing + 3) & 3) ? 1 : 2; // inner_left : inner_right
+     }
+   }
+   return 0;
+@@ -283,8 +290,9 @@ function computeStairBoxesForShape(st: number, shape: StairShape): readonly Boun
+   // Full half-step octant pairs per facing: 0(-Z)=[0,1], 1(+X)=[1,2], 2(+Z)=[2,3], 3(-X)=[3,0]
+   if (shape === 'outer_left') return [baseSlab, oct(facing)];
+   if (shape === 'outer_right') return [baseSlab, oct((facing + 1) & 3)];
+-  if (shape === 'inner_left') return [baseSlab, oct(facing), oct((facing + 1) & 3), oct((facing + 3) & 3)];
+-  return [baseSlab, oct(facing), oct((facing + 1) & 3), oct((facing + 2) & 3)];
++  // Inner corners: the straight stair's back half plus one front quarter (same volume as three quarters, one box less).
++  if (shape === 'inner_left') return [baseSlab, STAIRS[st][1], oct((facing + 3) & 3)];
++  return [baseSlab, STAIRS[st][1], oct((facing + 2) & 3)];
+ }
+ 
+ for (let si = 0; si < 5; si++) {
+@@ -500,9 +508,60 @@ function computeCollisionBoxes(def: BlockDef, state = 0): readonly Bounds[] {
+   if (def.name.endsWith('_pressure_plate')) return NONE;
+   if (isSnowLayer(def.name)) return SNOW_BY_LAYER[state & 7];
+   if (def.name.endsWith('_wall')) return WALL_COLLISION;
+-  if (def.name.endsWith('_fence_gate') && ((state & 4) !== 0 || (state & 8) !== 0)) return NONE;
++  if (def.name.endsWith('_fence_gate')) {
++    if ((state & 4) !== 0 || (state & 8) !== 0) return NONE;
++    // Java FenceGateBlock: a closed gate collides 24/16 high (its outline stays 16/16), so it cannot be jumped over.
++    return (state & 1) ? FENCE_GATE_X_COLLISION : FENCE_GATE_Z_COLLISION;
++  }
++  // Fences without neighbour information: the post (Java FenceBlock collision is 24/16 high). collisionBoxesAt adds the arms.
++  if (def.shape === 'fence') return FENCE_POST_COLLISION;
+   return selectionBoxes(def, state);
+ }
++
++const FENCE_GATE_Z_COLLISION: readonly Bounds[] = [[0, 0, 6 / 16, 1, 1.5, 10 / 16]];
++const FENCE_GATE_X_COLLISION: readonly Bounds[] = [[6 / 16, 0, 0, 10 / 16, 1.5, 1]];
++const FENCE_POST_COLLISION: readonly Bounds[] = [[6 / 16, 0, 6 / 16, 10 / 16, 1.5, 10 / 16]];
++const crossCollision = (node: number, arm: number): (readonly Bounds[])[] => {
++  const a = 8 - node, b = 8 + node, c = 8 - arm, d = 8 + arm, H = 1.5;
++  const post: Bounds = [a / 16, 0, a / 16, b / 16, H, b / 16];
++  const arms: Bounds[] = [
++    [c / 16, 0, 0, d / 16, H, d / 16],        // north (z−)
++    [c / 16, 0, c / 16, d / 16, H, 1],        // south (z+)
++    [0, 0, c / 16, d / 16, H, d / 16],        // west (x−)
++    [c / 16, 0, c / 16, 1, H, d / 16],        // east (x+)
++  ];
++  const out: (readonly Bounds[])[] = [];
++  for (let m = 0; m < 16; m++) { const l: Bounds[] = [post]; for (let k = 0; k < 4; k++) if (m & (1 << k)) l.push(arms[k]); out.push(l); }
++  return out;
++};
++/** Java CrossCollisionBlock collision shapes, by connection mask (1 N, 2 S, 4 W, 8 E): FenceBlock (2, 2, 24) and WallBlock (4, 3, 24). */
++const FENCE_COLLISION_BY_MASK = crossCollision(2, 2);
++const WALL_COLLISION_BY_MASK = crossCollision(4, 3);
++
++/**
++ * Collision boxes with the neighbour-dependent shapes resolved: a fence or wall gets its post and an arm to each side it joins
++ * (the same rule the mesher draws with: fences join fences / fence gates, walls join walls, both join full opaque blocks),
++ * and a stair gets its corner shape (stairShapeIndex).
++ * Java: FenceBlock / WallBlock collision is 24/16 high, so a fence line cannot be jumped over. Other blocks: collisionBoxes.
++ */
++export function collisionBoxesAt(def: BlockDef, state: number, cellAt: (x: number, y: number, z: number) => number, x: number, y: number, z: number): readonly Bounds[] {
++  if (def.shape === 'stairs' && def.solid) {
++    // Java StairBlock: the collision follows the corner shape (inner / outer), not just the straight stair.
++    const si = stairShapeIndex(cellAt, x, y, z, cellAt(x, y, z));
++    return STAIR_SHAPE_CACHE[(si << 3) | (state & 7)];
++  }
++  if (def.shape !== 'fence' || !def.solid || def.name.endsWith('_fence_gate')) return collisionBoxes(def, state);
++  const wall = def.name.endsWith('_wall');
++  const joins = (c: number) => {
++    if (c <= 0) return false;
++    const nb = BLOCKS[c & 4095];
++    if (!nb) return false;
++    if (nb.shape === 'fence') return nb.name.endsWith('_wall') === wall;
++    return nb.shape === 'cube' && nb.solid && !nb.transparent;
++  };
++  const m = (joins(cellAt(x, y, z - 1)) ? 1 : 0) | (joins(cellAt(x, y, z + 1)) ? 2 : 0) | (joins(cellAt(x - 1, y, z)) ? 4 : 0) | (joins(cellAt(x + 1, y, z)) ? 8 : 0);
++  return (wall ? WALL_COLLISION_BY_MASK : FENCE_COLLISION_BY_MASK)[m];
++}
+ export function collisionBoxes(def: BlockDef, state = 0): readonly Bounds[] {
+   if (!def.solid) return NONE;
+   const id = def.id;
+diff --git a/src/world/terrain.ts b/src/world/terrain.ts
+index dffd9c3..3b64835 100644
+--- a/src/world/terrain.ts
++++ b/src/world/terrain.ts
+@@ -1,3 +1,4 @@
++import { chunkTints } from './biomeColors';
+ import { Region as DecoRegion, decorateChunk, placePlacedFeature, regionStructureLevel, createSharedBiomeCache, type SharedBiomeCache } from './vanillaDecoration';
+ import { mineshaftStartAt, placeMineshaftInChunk, referenceOrder, type MineshaftStart } from './vanillaMineshaft';
+ import { computeBiomeZoomSeed, fuzzyCorner } from './deepslate/index';
+@@ -3779,7 +3780,7 @@ export class Terrain {
+     this._paddedDirty = true;
+     const data = new Uint16Array(16 * 16 * HEIGHT);
+     const idx = (x: number, y: number, z: number) => (y - MIN_Y) * 324 + (z + 1) * 18 + x + 1;
+-    const tint = new Float32Array(16 * 16 * 3);
++    let tint: Float32Array = new Float32Array(16 * 16 * 3);
+     const ox = cx * 16, oz = cz * 16;
+     let maxY = SEA + 2;
+ 
+@@ -3840,14 +3841,22 @@ export class Terrain {
+           qBiomes[qz * 5 + qx] = this.vanillaBiomeAt(ox + qx * 4, h, oz + qz * 4);
+         }
+       }
+-      for (let z = 0; z < 16; z++) {
+-        for (let x = 0; x < 16; x++) {
+-          const b = qBiomes[((z >> 2) * 5) + (x >> 2)];
+-          const col = BIOME_TINTS[b] ?? [1, 1, 1];
+-          const ti = (z * 16 + x) * 3;
+-          tint[ti] = col[0]; tint[ti + 1] = col[1]; tint[ti + 2] = col[2];
+-        }
+-      }
++      // Grass and foliage colours (world/biomeColors.ts): Java's per-biome values with the 5×5 biome blend, in linear RGB
++      // (grass [0, 768), foliage [768, 1536)). Columns outside the chunk use the biome of their 4×4 quart at the height of the
++      // nearest column of this chunk (no neighbouring chunk is generated for it).
++      const outerQ = new Map<number, string>();
++      tint = chunkTints((lx, lz) => {
++        const qx = lx >> 2, qz = lz >> 2;
++        if (qx >= 0 && qx < 4 && qz >= 0 && qz < 4) return qBiomes[qz * 5 + qx];
++        const k = (qx + 8) * 32 + qz + 8;
++        let b = outerQ.get(k);
++        if (b === undefined) {
++          const ix = lx < 0 ? 0 : lx > 15 ? 15 : lx, iz = lz < 0 ? 0 : lz > 15 ? 15 : lz;
++          b = this.vanillaBiomeAt(ox + qx * 4, Math.max(SEA, colH[(iz << 4) | ix]), oz + qz * 4);
++          outerQ.set(k, b);
++        }
++        return b;
++      });
+     }
+     const getH = (lx: number, lz: number) => {
+       if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) return colH[(lz << 4) | lx];
+@@ -4667,6 +4676,65 @@ export class Terrain {
+     return { data, padded, tint, maxY: Math.min(MIN_Y + HEIGHT, maxY + 2), multiface };
+   }
+ 
++  /**
++   * Fluid border for the mesher (render only — the chunk's own data is untouched). `generate` leaves the 1-block border of
++   * `padded` empty unless a feature or an edit wrote there, so a fluid cell on a chunk edge saw air beyond it: the fluid
++   * mesher drew its side face down the whole water column and lowered the edge corners (calculateAverageHeight counts an air
++   * neighbour as height 0) — a visible wall / step on every chunk boundary of seas and lava lakes. Java meshes a section
++   * against its real neighbours; here the border cells next to an edge fluid cell (and the cell above it, which decides a
++   * full-height column) take the neighbour's world-generation fluid (water / lava from the base chunk: sea, aquifers, lava
++   * lakes). Only fluids are copied: a neighbour that is solid in the base chunk may be carved, so it stays "unknown" (air),
++   * which keeps the old, conservative face for the solid mesher. Such cells are reported in `fluidOnly` ([padded index, cell]
++   * pairs) so the fluid pass alone can treat them as the neighbour's block (no water face pressed against the neighbour's
++   * stone). Edited border cells keep the edit.
++   */
++  fillFluidBorder(cx: number, cz: number, padded: Uint16Array, edits: [string, number][] = [], fluidOnly?: number[]): number {
++    if (!this.useVanillaWorldgen) return 0;
++    const waterId = ID.water | 0, lavaId = ID.lava | 0;
++    const isFluid = (c: number) => { const id = c & 4095; return id === waterId || id === lavaId; };
++    const ox = cx * 16, oz = cz * 16;
++    let edited: Set<number> | undefined;
++    for (const [k] of edits) {
++      const [ex, ey, ez] = k.split(',').map(Number);
++      const lx = ex - ox, lz = ez - oz;
++      if (lx < -1 || lx > 16 || lz < -1 || lz > 16 || (lx >= 0 && lx < 16 && lz >= 0 && lz < 16)) continue;
++      (edited ??= new Set()).add((ey - MIN_Y) * 324 + (lz + 1) * 18 + lx + 1);
++    }
++    const rows = Math.min(HEIGHT - 1, this._lastMaxLocalY);
++    const nbCache = new Map<number, Uint16Array>();
++    const nb = (ncx: number, ncz: number) => {
++      const k = (ncx - cx + 1) * 3 + (ncz - cz + 1);
++      let d = nbCache.get(k);
++      if (!d) { d = this.getVanillaBaseChunk(ncx, ncz).data; nbCache.set(k, d); }
++      return d;
++    };
++    let filled = 0;
++    for (let bz = -1; bz <= 16; bz++) for (let bx = -1; bx <= 16; bx++) {
++      if (bx >= 0 && bx < 16 && bz >= 0 && bz < 16) continue;
++      const ix = bx < 0 ? 0 : bx > 15 ? 15 : bx, iz = bz < 0 ? 0 : bz > 15 ? 15 : bz;
++      const inner = (iz + 1) * 18 + ix + 1, border = (bz + 1) * 18 + bx + 1;
++      const ncx = cx + (bx < 0 ? -1 : bx > 15 ? 1 : 0), ncz = cz + (bz < 0 ? -1 : bz > 15 ? 1 : 0);
++      const nx = bx & 15, nz = bz & 15;
++      let prevFluid = false;
++      for (let r = 0; r <= rows; r++) {
++        const innerFluid = isFluid(padded[r * 324 + inner]);
++        if (innerFluid || prevFluid) {
++          const pi = r * 324 + border;
++          if (padded[pi] === 0 && !edited?.has(pi)) {
++            const d = nb(ncx, ncz), di = r * 256 + (nz << 4) + nx;
++            if (di < d.length) {
++              const v = d[di];
++              if (isFluid(v)) { padded[pi] = v; filled++; }
++              else if (v !== 0 && fluidOnly) fluidOnly.push(pi, v);
++            }
++          }
++        }
++        prevFluid = innerFluid;
++      }
++    }
++    return filled;
++  }
++
+   generate(cx: number, cz: number, edits: [string, number][] = [], structures = true) {
+     if (this.useVanillaWorldgen) {
+       return this.generateVanillaChunk(cx, cz, edits, structures);
