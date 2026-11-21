@@ -2,6 +2,8 @@
 
 - ベース：`base-realplay-20261121.zip`（484 エントリ、SHA-256 `fc8bf72cd957dcc0261917d15440b008c7c145802fcf8b1caa333455eb6481a5` を照合済み）
 - 成果物：`minecraft-121-render2-20261122.zip`（490 エントリ＝484＋新規 6 ファイル、SHA-256 `44ba6c73139534b04be6dfc935fcad30565590403f63f719fb90b127cb2fb611`）、`render2-20261122.diff`（ベースとの差分、src / scripts / docs）
+> zip（3.8MB）は Drive コネクタの 1 回あたりの送信上限（約 3.1MB）を超えるため **GitHub のみ**に置いた：rhgrive3/arena ブランチ `ccr-78b01686-no7xyr` の `mc/render2-20261122/minecraft-121-render2-20261122.zip`（SHA-256 上記）。REPORT.md と diff は Drive と GitHub の両方。
+
 - 環境：Node v22.23.5、typescript 5.9.3（package-lock どおり `npm ci` した node_modules。「minecraft-121-env」の README の node_modules と同じ 107 パッケージ）。
 - 判定はすべてスクリプトの実測。バニラとの比較には、Mojang 配布の 1.21.1 `client.jar`（SHA-1 `30c73b1c…9def88`、`docs/OFFICIAL-VISUAL-REFERENCES.md` と同じもの）と公式マッピング `client.txt` を**計測にだけ**使い、ツリーには同梱していない（`clouds.png` も同梱していない）。
 
