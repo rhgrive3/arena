@@ -1,6 +1,6 @@
 diff -ruN C_pr/src/entities/behaviors.ts FINAL_C/src/entities/behaviors.ts
 --- a/src/entities/behaviors.ts	2026-11-20 19:35:04.000000000 +0000
-+++ b/src/entities/behaviors.ts	2026-11-21 03:30:13.974404026 +0000
++++ b/src/entities/behaviors.ts	2026-11-21 05:40:40.654438041 +0000
 @@ -62,7 +62,7 @@
  export interface Gear { armor: (string | null)[]; armorPts: number[]; weapon: string | null; weaponBonus: number; meshes: THREE.Object3D[]; armorEnch?: (Record<string, number> | null)[]; weaponEnch?: Record<string, number> | null; armorEnchants?: (Record<string, number> | null)[]; weaponEnchants?: Record<string, number> | null; naturalArmor?: boolean[]; naturalWeapon?: boolean }
  export interface BedSite { x: number; y: number; z: number; hx: number; hz: number }
@@ -29,9 +29,141 @@ diff -ruN C_pr/src/entities/behaviors.ts FINAL_C/src/entities/behaviors.ts
        m.bed = pick; m.bedT = 0; this.occupied.set(this.bedKey(pick), m.id);
      }
      const b = m.bed;
+@@ -1803,7 +1806,12 @@
+     if (!m.hive && m.bt <= 0) {
+       m.bt = 4;
+       const cand = this.findBlock(HIVES(), p, 22, 6);
+-      if (cand && this.hiveOccupants(cand[0], cand[1], cand[2], false) < HIVE_MAX_BEES) m.hive = cand;
++      if (cand && this.hiveOccupants(cand[0], cand[1], cand[2], false) < HIVE_MAX_BEES) { m.hive = cand; m.hiveMisses = 0; }
++      else {
++        // AcquirePoi-style jittered linear retry: a miss makes the next 45x45x13 sweep 2..4 s later than the previous gap (cap 20 s).
++        m.hiveMisses = (m.hiveMisses ?? 0) + 1;
++        m.bt = Math.min(4 + (m.hiveMisses - 1) * (2 + this.rnd() * 2), 20);
++      }
+     }
+     // [70-3] Pollinated bees drip falling_nectar particles while flying
+     if (m.nectar && this.rnd() < Math.min(1, dt * 6)) {
+@@ -1858,6 +1866,10 @@
+       const found = this.findBlock(FLOWERS(), anchor, 22, 6);
+       if (found && (!m.hive || Math.hypot(found[0] - m.hive[0], found[1] - m.hive[1], found[2] - m.hive[2]) <= 22.5)) {
+         m.flower = found;
++        m.flowerMisses = 0;
++      } else {
++        m.flowerMisses = (m.flowerMisses ?? 0) + 1; // same jittered linear retry as the hive search
++        m.bt2 = Math.min(3 + (m.flowerMisses - 1) * (2 + this.rnd() * 2), 20);
+       }
+     }
+     if (m.flower) {
+diff -ruN C_pr/src/entities/mobs.ts FINAL_C/src/entities/mobs.ts
+--- a/src/entities/mobs.ts	2026-11-20 19:42:56.000000000 +0000
++++ b/src/entities/mobs.ts	2026-11-21 05:40:40.653289537 +0000
+@@ -472,6 +472,12 @@
+   raidMember?: boolean;
+   /** Raid wave this raider belongs to. */
+   raidWave?: number;
++  /** AcquirePoi-style retry state of the 48-block job-site search: next allowed scan (timeline seconds) and current backoff (seconds). */
++  jobScanAt?: number;
++  jobScanDelay?: number;
++  /** Remembered meeting-point bell (villager gathering AI) and the earliest time of the next sweep for one (timeline seconds). */
++  bellPos?: [number, number, number];
++  bellScanAt?: number;
+   /** Mob.noActionTime — ticks without a player within 32 blocks (despawn after 600 with a 1/800 chance per tick). */
+   noActionTime?: number;
+   /** PersistenceRequired: never despawns and does not count towards the mob caps. */
+@@ -540,6 +546,9 @@
+   maps?: Record<string, [number, number, number] | null>;
+   bt?: number;
+   bt2?: number;
++  /** Consecutive failed hive / flower sweeps of a bee (drives the retry backoff). */
++  hiveMisses?: number;
++  flowerMisses?: number;
+   bt3?: number;
+   /** 作業B: knockback / explosion velocity in blocks/second (not saved — transient like Java's deltaMovement on reload). */
+   kb?: Vel;
+@@ -7298,9 +7307,13 @@
+     // [78-12] Overworld active nether_portal blocks spawn zombified_piglin on random ticks (diffId / 2000 per random tick)
+     if (this.host.dimension === 'overworld' && !peaceful && this.host.gamerules?.doMobSpawning !== false && this.mobs.length < 70 && ID.portal !== undefined) {
+       const isNetherPortal = (bid: number) => bid === ID.portal || (ID.nether_portal !== undefined && bid === ID.nether_portal);
+-      const pCache = this as unknown as { _owPortalScanAt?: number; _owPortals?: [number, number, number][] };
+-      if (pCache._owPortalScanAt === undefined || this.timeline - pCache._owPortalScanAt >= 0.5) {
++      const pCache = this as unknown as { _owPortalScanAt?: number; _owPortalGen?: number; _owPortals?: [number, number, number][] };
++      // The 41x41x19 sweep is only repeated every 0.5 s when a block changed since the last one; otherwise (new chunks, player
++      // movement) every 4 s. Vanilla never sweeps: a portal block random-ticks itself, so cost does not scale with the volume.
++      const owGen = this.getBlockMutationGen();
++      if (pCache._owPortalScanAt === undefined || this.timeline - pCache._owPortalScanAt >= (owGen !== pCache._owPortalGen ? 0.5 : 4)) {
+         pCache._owPortalScanAt = this.timeline;
++        pCache._owPortalGen = owGen;
+         const found: [number, number, number][] = [];
+         const px = Math.floor(this.host.position.x), py = Math.floor(this.host.position.y), pz = Math.floor(this.host.position.z);
+         for (let dy = -8; dy <= 10; dy++) {
+@@ -7354,10 +7367,21 @@
+             updateJob(m.villager, jobWorld, m.group.position, occupied, isJobWorkHours);
+             // [42-7] Expand job site search radius to 48 blocks when still unemployed during work hours
+             if (isJobWorkHours && !m.villager.job && m.profession !== 'nitwit' && (m.villager.profession === 'unemployed' || m.villager.profession === 'none')) {
+-              const found = findJobSite(jobWorld.getBlock, m.group.position.x, m.group.position.y, m.group.position.z, occupied, 48, 4);
+-              if (found) {
+-                employ(m.villager, found.profession, found.pos);
+-                occupied.add(`${found.pos[0]},${found.pos[1]},${found.pos[2]}`);
++              // Vanilla AcquirePoi scans a villager only every 20 + rand(20) ticks and backs off with a jittered linear retry
++              // (+40..80 ticks, capped at 400) after a miss, against an indexed POI table. Here the search is a 97x97x9 block sweep,
++              // so a miss is retried on the same jittered linear schedule instead of every second for every unemployed villager.
++              if (m.jobScanAt === undefined) m.jobScanAt = this.timeline + this.rnd();
++              if (this.timeline >= m.jobScanAt) {
++                const found = findJobSite(jobWorld.getBlock, m.group.position.x, m.group.position.y, m.group.position.z, occupied, 48, 4);
++                if (found) {
++                  employ(m.villager, found.profession, found.pos);
++                  occupied.add(`${found.pos[0]},${found.pos[1]},${found.pos[2]}`);
++                  m.jobScanDelay = 0;
++                  m.jobScanAt = this.timeline + 1 + this.rnd();
++                } else {
++                  m.jobScanDelay = Math.min((m.jobScanDelay ?? 0) + 2 + this.rnd() * 2, 20);
++                  m.jobScanAt = this.timeline + m.jobScanDelay;
++                }
+               }
+             }
+             // [42-1] Sync profession back to mob including un-traded loss of profession
+@@ -7867,17 +7891,30 @@
+         if (!villagerSteered && dayTimeTicks >= 9000 && dayTimeTicks < 11000 && ID.bell !== undefined && (m as MobX).panic === 0 || (!villagerSteered && dayTimeTicks >= 9000 && dayTimeTicks < 11000 && ID.bell !== undefined && !((m as MobX).panic ?? 0))) {
+           const bx0 = Math.floor(m.group.position.x), by0 = Math.floor(m.group.position.y), bz0 = Math.floor(m.group.position.z);
+           let bestBell: [number, number, number] | null = null, bestD2 = 1024;
+-          for (let dy = -3; dy <= 3; dy++) {
+-            for (let dz = -24; dz <= 24; dz++) {
+-              for (let dx = -24; dx <= 24; dx++) {
+-                const d2 = dx * dx + dy * dy + dz * dz;
+-                if (d2 >= bestD2) continue;
+-                if (this.host.getBlock(bx0 + dx, by0 + dy, bz0 + dz) === ID.bell) {
+-                  bestD2 = d2;
+-                  bestBell = [bx0 + dx, by0 + dy, bz0 + dz];
++          // Vanilla keeps the meeting point as a memory acquired by AcquirePoi every 20..40 ticks (and retried with a backoff after a miss).
++          // Remember the bell instead of sweeping 49x49x7 blocks for every villager every tick; the remembered bell is re-validated
++          // each tick (an edit or removal is noticed at once) and the sweep is repeated at most every 2..4 s.
++          const cachedBell = (m as MobX).bellPos;
++          if (cachedBell && this.host.getBlock(cachedBell[0], cachedBell[1], cachedBell[2]) === ID.bell) {
++            const cdx = cachedBell[0] - bx0, cdy = cachedBell[1] - by0, cdz = cachedBell[2] - bz0;
++            const cd2 = cdx * cdx + cdy * cdy + cdz * cdz;
++            if (cd2 < 1024 && Math.abs(cdy) <= 3) { bestD2 = cd2; bestBell = cachedBell; }
++          }
++          if (!bestBell && this.timeline >= ((m as MobX).bellScanAt ?? 0)) {
++            for (let dy = -3; dy <= 3; dy++) {
++              for (let dz = -24; dz <= 24; dz++) {
++                for (let dx = -24; dx <= 24; dx++) {
++                  const d2 = dx * dx + dy * dy + dz * dz;
++                  if (d2 >= bestD2) continue;
++                  if (this.host.getBlock(bx0 + dx, by0 + dy, bz0 + dz) === ID.bell) {
++                    bestD2 = d2;
++                    bestBell = [bx0 + dx, by0 + dy, bz0 + dz];
++                  }
+                 }
+               }
+             }
++            (m as MobX).bellPos = bestBell ?? undefined;
++            (m as MobX).bellScanAt = this.timeline + 2 + this.rnd() * 2;
+           }
+           if (bestBell && bestD2 > 4) {
+             const gx = bestBell[0] + 0.5, gy = bestBell[1], gz = bestBell[2] + 0.5;
 diff -ruN C_pr/src/systems/simulation.ts FINAL_C/src/systems/simulation.ts
 --- a/src/systems/simulation.ts	2026-11-20 18:19:14.000000000 +0000
-+++ b/src/systems/simulation.ts	2026-11-21 03:30:13.976010317 +0000
++++ b/src/systems/simulation.ts	2026-11-21 05:40:40.632938089 +0000
 @@ -180,7 +180,7 @@
  export interface SimulationSave { fallingBlocks?: FallingEntity[]; primedTnt?: PrimedTntEntity[]; ticks?: number; fallTickAcc?: number; tnt?: [number, number][]; queue?: { x: number; y: number; z: number; id: number; level: number }[]; }
  
@@ -85,7 +217,7 @@ diff -ruN C_pr/src/systems/simulation.ts FINAL_C/src/systems/simulation.ts
  }
 diff -ruN C_pr/scripts/test-combat.ts FINAL_C/scripts/test-combat.ts
 --- a/scripts/test-combat.ts	2026-11-20 18:19:14.000000000 +0000
-+++ b/scripts/test-combat.ts	2026-11-21 03:30:13.969173095 +0000
++++ b/scripts/test-combat.ts	2026-11-21 05:40:40.615715822 +0000
 @@ -207,19 +207,29 @@
    ok('6 difficulty scaling for players (easy min(d/2+1, d), hard ×1.5, peaceful 0)', near(EX.scaleForDifficulty(20, 'easy'), 11) && near(EX.scaleForDifficulty(20, 'hard'), 30) && EX.scaleForDifficulty(20, 'peaceful') === 0);
    ok('6 drops: TNT 100 %, creeper 1/power, game rule tntExplosionDropDecay → 1/power', EX.dropChance('tnt', 4) === 1 && near(EX.dropChance('mob', 3), 1 / 3) && near(EX.dropChance('tnt', 4, { tntExplosionDropDecay: true }), 0.25) && EX.dropChance('mob', 3, { mobExplosionDropDecay: false }) === 1);
@@ -129,7 +261,7 @@ diff -ruN C_pr/scripts/test-combat.ts FINAL_C/scripts/test-combat.ts
    sim2.notify(0, 64, 0, ID.tnt); for (let t = 0; t < 6; t += 0.05) sim2.update(0.05, (x, y, z) => new THREE.Vector3(x, y, z));
 diff -ruN C_pr/scripts/test-save-load-soak.ts FINAL_C/scripts/test-save-load-soak.ts
 --- a/scripts/test-save-load-soak.ts	2026-11-20 18:19:14.000000000 +0000
-+++ b/scripts/test-save-load-soak.ts	2026-11-21 03:30:13.970965608 +0000
++++ b/scripts/test-save-load-soak.ts	2026-11-21 05:40:40.618135871 +0000
 @@ -533,6 +533,9 @@
  const eReload = createHeadlessEngine();
  eReload.start(finalSave.meta, JSON.parse(JSON.stringify(finalSave)));
@@ -150,7 +282,7 @@ diff -ruN C_pr/scripts/test-save-load-soak.ts FINAL_C/scripts/test-save-load-soa
  console.log(`  heap samples (MB): ${heapSamplesMB.join(' -> ')}`);
 diff -ruN C_pr/scripts/test-wolf-leftovers.ts FINAL_C/scripts/test-wolf-leftovers.ts
 --- a/scripts/test-wolf-leftovers.ts	2026-11-20 18:19:14.000000000 +0000
-+++ b/scripts/test-wolf-leftovers.ts	2026-11-21 03:30:13.972794689 +0000
++++ b/scripts/test-wolf-leftovers.ts	2026-11-21 05:40:40.622135871 +0000
 @@ -362,7 +362,11 @@
  import * as SV from '../src/game/survival';
  import * as V from '../src/game/vanilla';
@@ -166,7 +298,7 @@ diff -ruN C_pr/scripts/test-wolf-leftovers.ts FINAL_C/scripts/test-wolf-leftover
    cells = new Map<string, number>();
 diff -ruN C_pr/docs/world-generation.sha256 FINAL_C/docs/world-generation.sha256
 --- a/docs/world-generation.sha256	2026-11-20 18:19:14.000000000 +0000
-+++ b/docs/world-generation.sha256	2026-11-21 03:30:13.966923020 +0000
++++ b/docs/world-generation.sha256	2026-11-21 05:40:40.610135870 +0000
 @@ -3,7 +3,7 @@
  aad8e16c3f8049dc70a6a5b7ae4c15bdae8b48e069cc1571410e6c5c7d123225  src/world/vanillaDecoration.ts
  8a45c0476affeb94caec7445ba05e5124f7a1709e7c338bd3b07c894bb987462  src/world/deepslate/worldgen/Carvers.ts

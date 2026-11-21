@@ -1,6 +1,59 @@
+diff -ruN A_pr/src/world/struct/vanillaOreReference.ts FINAL_AB/src/world/struct/vanillaOreReference.ts
+--- a/src/world/struct/vanillaOreReference.ts	2026-11-20 10:07:02.000000000 +0000
++++ b/src/world/struct/vanillaOreReference.ts	2026-11-21 05:32:57.900917946 +0000
+@@ -56,6 +56,24 @@
+     this.b0 = ((c0 << 28) | (c1 >>> 4)) >>> 0;
+     this.b1 = ((c1 << 28) | (c0 >>> 4)) >>> 0;
+   }
++  /** Advances once like nextLong() but returns only the high output word (what next(bits) uses); leaves hi / lo untouched. */
++  nextHi(): number {
++    const a0 = this.a0, a1 = this.a1, b0 = this.b0, b1 = this.b1;
++    const s0 = (a0 + b0) >>> 0;
++    const s1 = (a1 + b1 + (s0 < a0 ? 1 : 0)) >>> 0;
++    const r0 = ((s0 << 17) | (s1 >>> 15)) >>> 0;
++    const r1 = ((s1 << 17) | (s0 >>> 15)) >>> 0;
++    const o0 = (r0 + a0) >>> 0;
++    const hi = (r1 + a1 + (o0 < r0 ? 1 : 0)) >>> 0;
++    const c0 = (b0 ^ a0) >>> 0, c1 = (b1 ^ a1) >>> 0;
++    const ra0 = ((a1 << 17) | (a0 >>> 15)) >>> 0;
++    const ra1 = ((a0 << 17) | (a1 >>> 15)) >>> 0;
++    this.a0 = (ra0 ^ c0 ^ ((c0 << 21) >>> 0)) >>> 0;
++    this.a1 = (ra1 ^ c1 ^ (((c1 << 21) | (c0 >>> 11)) >>> 0)) >>> 0;
++    this.b0 = ((c0 << 28) | (c1 >>> 4)) >>> 0;
++    this.b1 = ((c1 << 28) | (c0 >>> 4)) >>> 0;
++    return hi;
++  }
+   nextLongBig(): bigint { this.nextLong(); return BigInt.asIntN(64, (BigInt(this.hi) << 32n) | BigInt(this.lo)); }
+ }
+ 
+@@ -65,15 +83,15 @@
+   setSeed(seed: bigint) { this.x.setSeed(seed); }
+   /** (int)(xoro.nextLong() >>> (64 - bits)), bits in 1..32 */
+   next(bits: number): number {
+-    this.x.nextLong();
+-    const v = bits === 32 ? this.x.hi : this.x.hi >>> (32 - bits);
++    const hi = this.x.nextHi();
++    const v = bits === 32 ? hi : hi >>> (32 - bits);
+     return v | 0; // Java int
+   }
+   nextInt(bound: number): number {
+     if (bound <= 0) throw new Error('bound must be positive');
+     if ((bound & (bound - 1)) === 0) {
+       // (int)((long)bound * next(31) >> 31)  == next(31) >> (31 - log2(bound)) for a power of two
+-      return this.next(31) >> (31 - Math.log2(bound));
++      return this.next(31) >> Math.clz32(bound); // 31 - log2(bound) for a power of two
+     }
+     let bits: number, val: number;
+     do {
 diff -ruN A_pr/src/world/terrain.ts FINAL_AB/src/world/terrain.ts
 --- a/src/world/terrain.ts	2026-11-20 10:07:38.000000000 +0000
-+++ b/src/world/terrain.ts	2026-11-21 03:29:36.659048954 +0000
++++ b/src/world/terrain.ts	2026-11-21 05:32:57.900601733 +0000
+@@ -1,4 +1,4 @@
+-import { Region as DecoRegion, decorateChunk, placePlacedFeature, regionStructureLevel, createSharedBiomeCache, type SharedBiomeCache } from './vanillaDecoration';
++import { Region as DecoRegion, decorateChunk, placePlacedFeature, regionStructureLevel, createSharedBiomeCache, diffPredWrites, INC_STATS, TRK_WORDS, type SharedBiomeCache, type DecoRec } from './vanillaDecoration';
+ import { mineshaftStartAt, placeMineshaftInChunk, referenceOrder, type MineshaftStart } from './vanillaMineshaft';
+ import { computeBiomeZoomSeed, fuzzyCorner } from './deepslate/index';
+ const VANILLA_DECO = true;
 @@ -2817,6 +2817,8 @@
     * that order). The Nether keeps its z-major row order (`row`).
     */
@@ -10,7 +63,17 @@ diff -ruN A_pr/src/world/terrain.ts FINAL_AB/src/world/terrain.ts
    static ORDER_SPEC: string | undefined = typeof process !== "undefined" ? process.env?.DECO_ORDER : undefined;
    /** Debug / parity: decorate with only these placed features (env DECO_ONLY=a,b,...). */
    static DECO_ONLY: Set<string> | undefined = typeof process !== "undefined" && process.env?.DECO_ONLY ? new Set(process.env.DECO_ONLY.split(",")) : undefined;
-@@ -2939,12 +2941,27 @@
+@@ -2859,6 +2861,9 @@
+   private _netherLvlCache?: Map<number, number>;
+   private _owLvlCache?: Map<number, number>;
+   private _decoSharedCache?: SharedBiomeCache;
++  /** Last decoration record of every chunk (incremental decoration, see decorateChunk); any record is a valid base for any later decoration of the chunk. */
++  private _decoRecs = new Map<number, DecoRec>();
++  static DECO_INC = !(typeof process !== "undefined" && process.env?.DECO_INC === "0");
+   static NETHER_DECORATION_LEVEL = typeof process !== "undefined" && process.env?.NDECO_LEVEL ? +process.env.NDECO_LEVEL : 4;
+   static DECORATION_LEVEL = typeof process !== "undefined" && process.env?.DECO_LEVEL ? +process.env.DECO_LEVEL : 1;
+   /**
+@@ -2939,12 +2944,27 @@
      return lvl;
    }
    private vanillaDecorationWrites(cx: number, cz: number, level = this.dimension === "nether" ? this.netherDefaultLevel(cx, cz) : this.dimension === "overworld" ? this.overworldDefaultLevel(cx, cz) : Terrain.DECORATION_LEVEL): { _packedPos: Int32Array; _packedId: Uint16Array; _secIds?: Uint8Array; _secOffs?: Int32Array; _chunkOffs?: Int32Array; _packedExtra?: Map<number, number>; faces?: Map<number, number>; entities?: StructureEntity[] } {
@@ -39,16 +102,60 @@ diff -ruN A_pr/src/world/terrain.ts FINAL_AB/src/world/terrain.ts
        const [scx, scz] = this.vanillaSpawnChunk();
        const bd = this.netherHasBasaltDeltas(cx, cz);
        const nRow: boolean | 'xz' = bd ? 'xz' : this.dimension === 'nether';
-@@ -2989,7 +3006,7 @@
+@@ -2986,10 +3006,12 @@
+     const minBY = this.dimension === 'nether' ? 0 : MIN_Y;
+     const maxBY = this.dimension === 'nether' ? 128 : MIN_Y + HEIGHT;
+     const reg = new DecoRegion(cx, cz, (x, z) => this.getVanillaBaseChunk(x, z).data, (x, y, z) => this.vanillaFuzzyBiome(x, y, z), this.seed64, (x, z) => this.getVanillaBaseChunk(x, z), minBY, maxBY, (this._decoSharedCache ??= createSharedBiomeCache(this.seed64, minBY, maxBY)));
++    const prevs: any[] = [];
      if (preds !== undefined) {
        for (let i = 0; i < preds.length; i++) {
          const [px, pz] = preds[i];
 -        const prev = this.vanillaDecorationWrites(px, pz, level - 1);
 +        const prev = this.vanillaDecorationWrites(px, pz, seqRank ? 99 : level - 1);
++        prevs.push(prev);
          if (prev._packedPos.length > 0) {
            reg.preWritePacked(prev._packedPos, prev._packedId, px - cx, pz - cz, prev._secIds, prev._secOffs);
          }
-@@ -3023,7 +3040,7 @@
+@@ -2997,9 +3019,37 @@
+         if (pf) for (const [kk, f] of pf) reg.faces.set(kk, f);
+       }
+     }
++    // Incremental decoration: the cells where this pre-written state differs from the one the chunk's previous
++    // decoration (any level) saw; features that read none of them are replayed (see decorateChunk).
++    let prior: DecoRec | undefined, d0: Uint32Array | undefined;
++    if (!seqRank && Terrain.DECO_INC) {
++      const prec = this._decoRecs.get(k);
++      const np = preds ?? [];
++      if (prec !== undefined && prec.only === Terrain.DECO_ONLY && (prec.predXZ.length === 0 || np.length === 0 || prec.predXZ.length === np.length * 2)) {
++        const d = new Uint32Array(TRK_WORDS);
++        const n = Math.max(np.length, prec.predXZ.length >> 1);
++        for (let i = 0; i < n; i++) {
++          if (prec.predXZ.length > 0 && np.length > 0 && (prec.predXZ[2 * i] !== np[i][0] || prec.predXZ[2 * i + 1] !== np[i][1])) { prior = undefined; break; }
++          const px = np.length > 0 ? np[i][0] : prec.predXZ[2 * i], pz = np.length > 0 ? np[i][1] : prec.predXZ[2 * i + 1];
++          diffPredWrites(d, prec.predXZ.length > 0 ? prec.predW[i] : null, np.length > 0 ? prevs[i] : null, px - cx, pz - cz, (cx - 1) * 16, (cz - 1) * 16);
++          prior = prec;
++        }
++        if (n === 0) prior = prec;
++        if (prior !== undefined) d0 = d;
++      }
++    }
+     const _t0 = performance.now();
+     const entities: StructureEntity[] = [];
+-    decorateChunk(reg, { structures: (step, seed, r) => this.vanillaDecorationStructures(step, seed, r, entities), only: Terrain.DECO_ONLY });
++    const drec = decorateChunk(reg, { structures: (step, seed, r) => this.vanillaDecorationStructures(step, seed, r, entities), only: Terrain.DECO_ONLY, prior, d0, entities });
++    if (!seqRank && Terrain.DECO_INC) {
++      const pxz: number[] = [];
++      if (preds !== undefined) for (let i = 0; i < preds.length; i++) pxz.push(preds[i][0], preds[i][1]);
++      drec.predXZ = pxz; drec.predW = prevs;
++      this._decoRecs.delete(k);
++      while (this._decoRecs.size >= Math.min(Terrain.DECO_CACHE, 512)) { const first = this._decoRecs.keys().next().value; if (first === undefined) break; this._decoRecs.delete(first); }
++      this._decoRecs.set(k, drec);
++      const ds = this.decoStats as any; ds.incRep = INC_STATS.replayed; ds.incRan = INC_STATS.ran; ds.incRepW = INC_STATS.replayedWrites; ds.incRanW = INC_STATS.ranWrites; ds.attRep = INC_STATS.attRep; ds.attRan = INC_STATS.attRan; ds.stRep = INC_STATS.stReplayed; ds.stRan = INC_STATS.stRan;
++    }
+     this.decoStats.calls++; this.decoStats.ms += performance.now() - _t0;
+     (this.decoStats as any)['L' + level] = ((this.decoStats as any)['L' + level] ?? 0) + 1;
+     w = { _packedPos: reg.packedPos, _packedId: reg.packedId, _secIds: reg.secIds, _secOffs: reg.secOffs, _chunkOffs: reg.chunkOffs };
+@@ -3023,7 +3073,7 @@
        }
      }
      if (entities.length) w.entities = entities;
@@ -57,7 +164,20 @@ diff -ruN A_pr/src/world/terrain.ts FINAL_AB/src/world/terrain.ts
        const lower = this._decoLevels[level - 1]?.get(k);
        if (lower && Terrain.sameDecoWrites(lower, w)) { w = lower; (this.decoStats as any)['same' + level] = ((this.decoStats as any)['same' + level] ?? 0) + 1; }
      }
-@@ -3728,7 +3745,11 @@
+@@ -3711,6 +3761,7 @@
+       if (s && s.box.maxX >= minX && s.box.minX <= minX + 15 && s.box.maxZ >= minZ && s.box.minZ <= minZ + 15) found.push(s);
+     }
+     if (!found.length) return;
++    reg.impure = true; // mineshaft pieces are shared between the chunks they span (spawner state), so this step is not a function of the region alone
+     const lv: any = regionStructureLevel(reg);
+     if (entities) lv.onEntity = (e: StructureEntity) => { entities.push(e); };
+     for (const type of ['normal', 'mesa'] as const) {
+@@ -3724,11 +3775,16 @@
+   /** Applies the vanilla decoration writes that land in this chunk; returns the highest y + 1 written. */
+   private applyVanillaDecoration(cx: number, cz: number, ox: number, oz: number, padded: Uint16Array, _idx: (x: number, y: number, z: number) => number): number {
+     let top = MIN_Y;
++    const CAVE_AIR_CELL = ID.cave_air;
+     const [scx, scz] = this.vanillaSpawnChunk();
      const order: [number, number][] = [];
      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) order.push([cx + dx, cz + dz]);
      const nRow: boolean | 'xz' = this.netherHasBasaltDeltas(cx, cz) ? 'xz' : this.dimension === 'nether';
@@ -70,10 +190,354 @@ diff -ruN A_pr/src/world/terrain.ts FINAL_AB/src/world/terrain.ts
      for (const [nx, nz] of order) {
        const w = this.vanillaDecorationWrites(nx, nz);
        const pPos = w._packedPos;
+@@ -3747,7 +3803,7 @@
+             const ry = v & 511;
+             const pi = ry * 324 + (lz + 1) * 18 + lx + 1;
+             const cell = pId[p];
+-            padded[pi] = cell;
++            padded[pi] = cell === CAVE_AIR_CELL ? 0 : cell; // CAVE_AIR only lives inside the decoration passes (see vanillaDecoration)
+             if ((cell & 4095) === veinId) { const raw = pExtra?.get(p); if (raw !== undefined) extras.set(pi, raw); else extras.delete(pi); }
+             const y1 = ry - 63;
+             if (y1 > top) top = y1;
+@@ -3763,7 +3819,7 @@
+             const ry = v & 511;
+             const y = ry - 64;
+             const pi = ry * 324 + (lz + 1) * 18 + lx + 1;
+-            padded[pi] = pId[p];
++            padded[pi] = pId[p] === CAVE_AIR_CELL ? 0 : pId[p];
+             if ((pId[p] & 4095) === veinId) { const raw = pExtra?.get(p); if (raw !== undefined) extras.set(pi, raw); else extras.delete(pi); }
+             if (y + 1 > top) top = y + 1;
+           }
+@@ -3978,13 +4034,13 @@
+               }
+             }
+             const dw = this.vanillaDecorationWrites(ncx, ncz);
+-            const dp = dw._packedPos, di = dw._packedId;
++            const dp = dw._packedPos, di = dw._packedId, CAVE_AIR_CELL = ID.cave_air;
+             const dOffX = ((ncx - 1) << 4) - ox, dOffZ = ((ncz - 1) << 4) - oz;
+             for (let p = 0; p < dp.length; p++) {
+               const pk = dp[p];
+               const lx = (pk >> 15) + dOffX, lz = ((pk >> 9) & 63) + dOffZ, wy = (pk & 511) - 64;
+               if (lx < -8 || lx > 23 || lz < -8 || lz > 23 || wy < yLo || wy > yHi) continue;
+-              const v = di[p];
++              const v = di[p] === CAVE_AIR_CELL ? 0 : di[p];
+               const bi = bIdx(lx, wy, lz);
+               buf[bi] = v;
+               isSource[bi] = v === ID.water ? 1 : 0;
 diff -ruN A_pr/src/world/vanillaDecoration.ts FINAL_AB/src/world/vanillaDecoration.ts
 --- a/src/world/vanillaDecoration.ts	2026-11-20 10:07:02.000000000 +0000
-+++ b/src/world/vanillaDecoration.ts	2026-11-21 03:29:36.679036049 +0000
-@@ -1219,7 +1219,6 @@
++++ b/src/world/vanillaDecoration.ts	2026-11-21 05:32:57.897600832 +0000
+@@ -33,7 +33,7 @@
+   return v;
+ };
+ const nameOf = (id: number) => BLOCKS[id]?.name ?? 'air';
+-const AIR = 0, WATER = B.water, LAVA = B.lava;
++const AIR = 0, WATER = B.water, LAVA = B.lava, CAVE_AIR = B.cave_air;
+ const WATERLOGGED_PLANTS = new Set([B.seagrass, B.tall_seagrass, B.kelp, B.kelp_plant, B.bubble_column, B.sea_pickle].filter(v => v !== undefined));
+ const propsCache = new Int32Array(4096).fill(-1);
+ /** Vanilla block flags for a clone block id (see BLOCK_PROPS); falls back to the clone's own solid/shape data. */
+@@ -110,6 +110,208 @@
+ export type BaseGetter = (cx: number, cz: number) => Uint16Array; // y-major [(y - MIN_Y) * 256 + z * 16 + x], block ids
+ export type BiomeGetter = (x: number, y: number, z: number) => string; // fuzzy-zoomed biome at a block
+ 
++// ---- Incremental decoration (see decorateChunk) ----------------------------------------------------------------------
++// While a chunk is decorated, every read of mutable region state is recorded per feature in `trk` (1728 bits for the
++// 8x8x8 cell groups of the 48x384x48 region, 2304 bits for columns that were height/ground-layer queried) and every
++// block write in the write log (wlP/wlI: packed region position, cell). Only decorateChunk reads / resets them.
++const OSH = 3, OM = (16 >> OSH) - 1, ON = 48 >> OSH, OSLAB = ON * ON; // cell groups of (1 << OSH)^3 cells
++const TRK_COL0 = (384 >> OSH) * OSLAB;
++export const TRK_WORDS = (TRK_COL0 + 2304 + 31) >> 5;
++// reads of the current attempt (or between attempts) in `trk`, the union over the feature in `utrk`; touched words are
++// kept in index lists so that nothing ever scans the whole bitsets
++const trk = new Uint32Array(TRK_WORDS), trkIdx = new Int32Array(TRK_WORDS);
++let trkN = 0;
++const utrk = new Uint32Array(TRK_WORDS), utrkIdx = new Int32Array(TRK_WORDS);
++let utrkN = 0;
++function trkSet(q: number): void { const w = q >> 5, o = trk[w]; if (o === 0) trkIdx[trkN++] = w; trk[w] = o | (1 << (q & 31)); }
++function trkFlush(): void {
++  for (let i = 0; i < trkN; i++) { const w = trkIdx[i], t = trk[w]; trk[w] = 0; const u = utrk[w]; if (u === 0) utrkIdx[utrkN++] = w; utrk[w] = u | t; }
++  trkN = 0;
++}
++function utrkOr(w: number, m: number): void { const u = utrk[w]; if (u === 0) utrkIdx[utrkN++] = w; utrk[w] = u | m; }
++function utrkReset(): void { for (let i = 0; i < utrkN; i++) utrk[utrkIdx[i]] = 0; utrkN = 0; }
++const OCT_CIX = new Uint16Array(9), OCT_CIZ = new Uint16Array(9);
++for (let i = 0; i < 9; i++) { OCT_CIX[i] = (i % 3) * (16 >> OSH); OCT_CIZ[i] = ((i / 3) | 0) * (16 >> OSH) * ON; }
++let wlOn = false, wlN = 0;
++let wlP = new Int32Array(1 << 14), wlI = new Uint16Array(1 << 14);
++// multiface (faces map) writes are logged inline in the block write log as position -1, their (key, value) in flK/flV
++let flN = 0;
++let flK = new Float64Array(256), flV = new Uint8Array(256);
++function logF(key: number, v: number): void {
++  if (!wlOn) return;
++  if (wlN === wlP.length) {
++    const np = new Int32Array(wlN << 1); np.set(wlP); wlP = np;
++    const ni = new Uint16Array(wlN << 1); ni.set(wlI); wlI = ni;
++  }
++  wlP[wlN] = -1; wlI[wlN++] = 0;
++  if (flN === flK.length) {
++    const nk = new Float64Array(flN << 1); nk.set(flK); flK = nk;
++    const nv = new Uint8Array(flN << 1); nv.set(flV); flV = nv;
++  }
++  flK[flN] = key; flV[flN++] = v;
++}
++function logW(pos: number, id: number): void {
++  if (!wlOn) return;
++  if (wlN === wlP.length) {
++    const np = new Int32Array(wlN << 1); np.set(wlP); wlP = np;
++    const ni = new Uint16Array(wlN << 1); ni.set(wlI); wlI = ni;
++  }
++  wlP[wlN] = pos; wlI[wlN++] = id;
++}
++function trkCol(ri: number): void { trkSet(TRK_COL0 + ri); }
++const diffScratch = new Int32Array(48 * 48 * 384);
++function markD(d: Uint32Array, rx: number, ry: number, rz: number): void {
++  const q = (ry >> OSH) * OSLAB + (rz >> OSH) * ON + (rx >> OSH);
++  d[q >> 5] |= 1 << (q & 31);
++  const c = TRK_COL0 + rz * 48 + rx;
++  d[c >> 5] |= 1 << (c & 31);
++}
++function markFaceKey(d: Uint32Array, key: number, regX0: number, regZ0: number): void {
++  const ry = key % 512, xz = (key - ry) / 512, zz = xz % 2097152, xx = (xz - zz) / 2097152;
++  const rx = xx - 1048576 - regX0, rz = zz - 1048576 - regZ0;
++  if ((rx >>> 0) < 48 && (rz >>> 0) < 48 && ry < 384) markD(d, rx, ry, rz);
++}
++/**
++ * Marks in `d` every region cell (and column) where the pre-written decoration writes of one predecessor differ between
++ * two versions (oldW === null: none). Multiface (faces map) entries that differ count as differing cells.
++ */
++export function diffPredWrites(d: Uint32Array, oldW: { _packedPos: Int32Array; _packedId: Uint16Array; _chunkOffs?: Int32Array; faces?: Map<number, number> } | null,
++    newW: { _packedPos: Int32Array; _packedId: Uint16Array; _chunkOffs?: Int32Array; faces?: Map<number, number> } | null, dx: number, dz: number, regX0: number, regZ0: number): boolean {
++  if (oldW === newW) return true;
++  const of = oldW !== null ? oldW.faces : undefined, nf = newW !== null ? newW.faces : undefined;
++  if (nf !== undefined && nf.size > 0) { for (const [key, v] of nf) if (of === undefined || of.get(key) !== v) markFaceKey(d, key, regX0, regZ0); }
++  if (of !== undefined && of.size > 0) { for (const key of of.keys()) if (nf === undefined || !nf.has(key)) markFaceKey(d, key, regX0, regZ0); }
++  const ox = dx * 16, oz = dz * 16, sc = diffScratch;
++  // only the source chunks whose 16x16 columns fall inside the 3x3 region matter
++  let on = 0, nn = 0;
++  if (oldW !== null) on = diffRanges(oldW._packedPos.length, oldW._chunkOffs, dx, dz, dOS, dOE);
++  if (newW !== null) nn = diffRanges(newW._packedPos.length, newW._chunkOffs, dx, dz, dNS, dNE);
++  if (oldW !== null) {
++    const op = oldW._packedPos, oi = oldW._packedId;
++    for (let g = 0; g < on; g++) for (let i = dOS[g], e = dOE[g]; i < e; i++) {
++      const v = op[i];
++      const rx = (v >> 15) + ox; if ((rx >>> 0) >= 48) continue;
++      const rz = ((v >> 9) & 63) + oz; if ((rz >>> 0) >= 48) continue;
++      sc[((v & 511) * 48 + rz) * 48 + rx] = oi[i] + 1;
++    }
++  }
++  if (newW !== null) {
++    const np = newW._packedPos, ni = newW._packedId;
++    for (let g = 0; g < nn; g++) for (let i = dNS[g], e = dNE[g]; i < e; i++) {
++      const v = np[i];
++      const rx = (v >> 15) + ox; if ((rx >>> 0) >= 48) continue;
++      const rz = ((v >> 9) & 63) + oz; if ((rz >>> 0) >= 48) continue;
++      const ry = v & 511, idx = (ry * 48 + rz) * 48 + rx;
++      if (sc[idx] === ni[i] + 1) sc[idx] = -1; else markD(d, rx, ry, rz);
++    }
++  }
++  if (oldW !== null) {
++    const op = oldW._packedPos;
++    for (let g = 0; g < on; g++) for (let i = dOS[g], e = dOE[g]; i < e; i++) {
++      const v = op[i];
++      const rx = (v >> 15) + ox; if ((rx >>> 0) >= 48) continue;
++      const rz = ((v >> 9) & 63) + oz; if ((rz >>> 0) >= 48) continue;
++      const ry = v & 511, idx = (ry * 48 + rz) * 48 + rx;
++      if (sc[idx] !== -1) markD(d, rx, ry, rz);
++      sc[idx] = 0;
++    }
++  }
++  return true;
++}
++const dOS = new Int32Array(9), dOE = new Int32Array(9), dNS = new Int32Array(9), dNE = new Int32Array(9);
++function diffRanges(len: number, offs: Int32Array | undefined, dx: number, dz: number, S: Int32Array, E: Int32Array): number {
++  if (offs === undefined) { S[0] = 0; E[0] = len; return 1; }
++  let n = 0;
++  for (let ci = 0; ci < 9; ci++) {
++    const cx = (ci % 3) + dx, cz = ((ci / 3) | 0) + dz;
++    if ((cx >>> 0) >= 3 || (cz >>> 0) >= 3) continue;
++    if (offs[ci + 1] > offs[ci]) { S[n] = offs[ci]; E[n] = offs[ci + 1]; n++; }
++  }
++  return n;
++}
++/** Everything one feature (or one step's structures) did, as seen by the next decoration of the same chunk. */
++export interface DecoUnit {
++  /** read set: (word index, mask) pairs over trk */
++  rs: Int32Array;
++  /** write log: packed region position (rx << 15 | rz << 9 | ry) and cell of every block write, in call order */
++  wp: Int32Array; wi: Uint16Array;
++  /** faces map writes (wp entry -1): key, value */
++  fk: Float64Array; fv: Uint8Array;
++  /** gaussian cache of the shared WorldgenRandom before / after, _biomePassed after, replayable */
++  g0: number | undefined; g1: number | undefined; bp: boolean; ok: boolean;
++  /**
++   * Attempts (calls of the feature body, one per placed position): na records of AS ints in `am`:
++   * x, y, z, random state before (4 words), after (4 words), then the cumulative ends of the attempt's entries in
++   * `ars` (read set pairs), `wp` (write log) and `fk` (faces writes); `ag` = gaussian cache before / after (NaN = none).
++   */
++  na: number; am: Int32Array; ag: Float64Array; ars: Int32Array;
++  /** entities a structure unit emitted */
++  ents?: any[];
++}
++const AS = 14;
++let atM = new Int32Array(AS * 256), atG = new Float64Array(512), atR = new Int32Array(4096);
++let atN = 0, atRN = 0;
++export interface DecoRec {
++  only: Set<string> | undefined;
++  /** predecessor coordinates (x, z pairs) and the predecessor write objects the pre-state was built from */
++  predXZ: number[]; predW: any[];
++  units: (DecoUnit | undefined)[];
++  st: (DecoUnit | undefined)[];
++}
++export const INC_STATS = { replayed: 0, ran: 0, replayedWrites: 0, ranWrites: 0, attRep: 0, attRan: 0, stReplayed: 0, stRan: 0 };
++const EMPTY_UNIT: DecoUnit = { rs: new Int32Array(0), wp: new Int32Array(0), wi: new Uint16Array(0), fk: new Float64Array(0), fv: new Uint8Array(0), g0: undefined, g1: undefined, bp: false, ok: true, na: 0, am: new Int32Array(0), ag: new Float64Array(0), ars: new Int32Array(0) };
++const EMPTY_UNIT_NR: DecoUnit = { ...EMPTY_UNIT, ok: false };
++function cloneEntity(e: any): any { const c = { ...e }; if (e.armor) c.armor = e.armor.slice(); return c; }
++function mkUnit(w0: number, f0: number, g0: number | undefined, g1: number | undefined, bp: boolean, ok: boolean): DecoUnit {
++  trkFlush();
++  const n = utrkN;
++  const rs = n === 0 ? EMPTY_UNIT.rs : new Int32Array(n * 2);
++  for (let i = 0; i < n; i++) { const w = utrkIdx[i]; rs[2 * i] = w; rs[2 * i + 1] = utrk[w] | 0; }
++  utrkReset();
++  const m = wlN - w0;
++  const nf = flN - f0;
++  return { rs, wp: m === 0 ? EMPTY_UNIT.wp : wlP.slice(w0, wlN), wi: m === 0 ? EMPTY_UNIT.wi : wlI.slice(w0, wlN),
++    fk: nf === 0 ? EMPTY_UNIT.fk : flK.slice(f0, flN), fv: nf === 0 ? EMPTY_UNIT.fv : flV.slice(f0, flN), g0, g1, bp, ok,
++    na: atN, am: atN === 0 ? EMPTY_UNIT.am : atM.slice(0, atN * AS), ag: atN === 0 ? EMPTY_UNIT.ag : atG.slice(0, atN * 2), ars: atRN === 0 ? EMPTY_UNIT.ars : atR.slice(0, atRN) };
++}
++/** Same writes (block writes and faces writes) in A's recorded range and in the live write log? */
++function sameSeg(u: DecoUnit, w0: number, w1: number, f0: number, f1: number, bw0: number, bf0: number): boolean {
++  const n = w1 - w0, nf = f1 - f0;
++  if (wlN - bw0 !== n || flN - bf0 !== nf) return false;
++  const ap = u.wp, ai = u.wi;
++  for (let i = 0; i < n; i++) if (ap[w0 + i] !== wlP[bw0 + i] || ai[w0 + i] !== wlI[bw0 + i]) return false;
++  for (let i = 0; i < nf; i++) if (u.fk[f0 + i] !== flK[bf0 + i] || u.fv[f0 + i] !== flV[bf0 + i]) return false;
++  return true;
++}
++function dirtyAddSeg(d: Uint32Array, wp: Int32Array, w0: number, w1: number, fk: Float64Array, f0: number, f1: number, d0X: number, d0Z: number): void {
++  for (let i = w0; i < w1; i++) { const v = wp[i]; if (v >= 0) markD(d, v >> 15, v & 511, (v >> 9) & 63); }
++  for (let i = f0; i < f1; i++) markFaceKey(d, fk[i], d0X, d0Z);
++}
++function readsDirtySeg(rs: Int32Array, i0: number, i1: number, d: Uint32Array): boolean {
++  for (let i = i0; i < i1; i += 2) if ((d[rs[i]] & rs[i + 1]) !== 0) return true;
++  return false;
++}
++function sameLog(a: DecoUnit, b: DecoUnit): boolean {
++  const n = a.wp.length;
++  if (n !== b.wp.length) return false;
++  const ap = a.wp, bp = b.wp, ai = a.wi, bi = b.wi;
++  for (let i = 0; i < n; i++) if (ap[i] !== bp[i] || ai[i] !== bi[i]) return false;
++  const nf = a.fk.length;
++  if (nf !== b.fk.length) return false;
++  for (let i = 0; i < nf; i++) if (a.fk[i] !== b.fk[i] || a.fv[i] !== b.fv[i]) return false;
++  return true;
++}
++function dirtyAddLog(d: Uint32Array, u: DecoUnit, d0X: number, d0Z: number): void {
++  const p = u.wp;
++  for (let i = 0; i < p.length; i++) { const v = p[i]; if (v >= 0) markD(d, v >> 15, v & 511, (v >> 9) & 63); }
++  const fk = u.fk;
++  for (let i = 0; i < fk.length; i++) markFaceKey(d, fk[i], d0X, d0Z);
++}
++function readsDirty(rs: Int32Array, d: Uint32Array): boolean {
++  for (let i = 0; i < rs.length; i += 2) if ((d[rs[i]] & rs[i + 1]) !== 0) return true;
++  return false;
++}
++
+ const OV_EMPTY = 0xffff;
+ const ovPool: Uint16Array[] = [];
+ const secPool: Uint16Array[] = [];
+@@ -361,6 +563,8 @@
+   }
+   /** Raw cell of chunk i (0..8) at chunk index k ((y - MIN_Y) * 256 + z * 16 + x). */
+   private raw(i: number, k: number): number {
++    const q = (k >> (8 + OSH)) * OSLAB + OCT_CIZ[i] + ((k >> (4 + OSH)) & OM) * ON + OCT_CIX[i] + ((k >> OSH) & OM);
++    trkSet(q);
+     const s = i * 24 + (k >> 12);
+     const sec = this.secs[s];
+     if (sec !== undefined) return sec[k & 4095];
+@@ -368,6 +572,26 @@
+     if (ov !== undefined) { const v = ov[k & 4095]; if (v !== OV_EMPTY) return v; }
+     return (this.baseRefs[i] ?? this.base(i))[k];
+   }
++  /** Marks the 8x8x8 cell groups overlapping a world box (inclusive, inside the region) as read (ore features read the cells of their bounding boxes directly). */
++  markBox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
++    const ax = (x0 - this.regX0) >> OSH, bx = (x1 - this.regX0) >> OSH;
++    const az = (z0 - this.regZ0) >> OSH, bz = (z1 - this.regZ0) >> OSH;
++    const ay = (y0 - MIN_Y) >> OSH, by = (y1 - MIN_Y) >> OSH;
++    for (let oy = ay; oy <= by; oy++) for (let oz = az; oz <= bz; oz++) for (let ox = ax; ox <= bx; ox++) {
++      trkSet(oy * OSLAB + oz * ON + ox);
++    }
++  }
++  /** Re-applies a recorded write log (same calls, same order, so the region ends in exactly the state a re-run would produce). */
++  replayLog(u: DecoUnit, w0 = 0, w1 = u.wp.length, f0 = 0): void {
++    const wp = u.wp, wi = u.wi, fk = u.fk, fv = u.fv;
++    let fi = f0;
++    for (let i = w0; i < w1; i++) {
++      const v = wp[i];
++      if (v < 0) { this.faces.set(fk[fi], fv[fi]); logF(fk[fi], fv[fi]); fi++; } else this.setFast(v >> 15, v & 511, (v >> 9) & 63, wi[i]);
++    }
++  }
++  /** Set by structure code whose result depends on state outside the region (mineshaft pieces keep per-piece spawner state, see Corridor.spiderChunks): such a step is never replayed. */
++  impure = false;
+   _srSec: Uint16Array | undefined;
+   _srOv: Uint16Array | undefined;
+   _srBase: Uint16Array | undefined;
+@@ -666,6 +890,7 @@
+     if (y < this.minBuildY + 1 || y >= MAX_Y) return 2147483647;
+     const rx = x - this.regX0, rz = z - this.regZ0;
+     if ((rx >>> 0) >= 48 || (rz >>> 0) >= 48) return 2147483647;
++    trkCol(rz * 48 + rx);
+     const ci = (rz >> 4) * 3 + (rx >> 4);
+     const col = ((rz & 15) << 4) + (rx & 15);
+     const bedrock = B.bedrock;
+@@ -739,6 +964,7 @@
+     if (y < this.minBuildY + 1 || y >= MAX_Y) return;
+     const rx = x - this.regX0, rz = z - this.regZ0;
+     if ((rx >>> 0) >= 48 || (rz >>> 0) >= 48) return;
++    trkCol(rz * 48 + rx);
+     const ci = (rz >> 4) * 3 + (rx >> 4);
+     const col = ((rz & 15) << 4) + (rx & 15);
+     const bedrock = B.bedrock;
+@@ -803,6 +1029,7 @@
+     return layers;
+   }
+   getCenterGroundLayers(ci: number, x: number, z: number): number[] {
++    trkCol((16 + (ci >> 4)) * 48 + 16 + (ci & 15));
+     if (this.glStamp[ci] === this._glGen) return this.glCache[ci]!;
+     let arr = this.glCache[ci];
+     if (arr === undefined) { arr = []; this.glCache[ci] = arr; }
+@@ -928,6 +1155,7 @@
+     const inCenter = ((rx - 16) >>> 0) < 16 && ((rz - 16) >>> 0) < 16;
+     const oldId = inCenter ? (sec[lk] & 4095) : 0;
+     sec[lk] = id;
++    if (wlOn) logW((rx << 15) | (rz << 9) | ry, id);
+     let bits = this.dirtyBits[s];
+     if (bits === undefined) {
+       bits = dirtyBitPool.pop() ?? new Uint32Array(128);
+@@ -986,6 +1214,7 @@
+     const inCenter = ((rx - 16) >>> 0) < 16 && ((rz - 16) >>> 0) < 16;
+     const oldId = inCenter ? (sec[lk] & 4095) : 0;
+     sec[lk] = id;
++    if (wlOn) logW((rx << 15) | (rz << 9) | ry, id);
+     let bits = this.dirtyBits[s];
+     if (bits === undefined) {
+       bits = dirtyBitPool.pop() ?? new Uint32Array(128);
+@@ -1046,6 +1275,7 @@
+     const inCenter = ((rx - 16) >>> 0) < 16 && ((rz - 16) >>> 0) < 16;
+     const oldId = inCenter ? (sec[lk] & 4095) : 0;
+     sec[lk] = id;
++    if (wlOn) logW((rx << 15) | (rz << 9) | ry, id);
+     let bits = this.dirtyBits[s];
+     if (bits === undefined) {
+       bits = dirtyBitPool.pop() ?? new Uint32Array(128);
+@@ -1134,6 +1364,7 @@
+     const rx = x - this.regX0, rz = z - this.regZ0;
+     if ((rx >>> 0) >= 48 || (rz >>> 0) >= 48) return MIN_Y;
+     const ri = rz * 48 + rx;
++    trkCol(ri);
+     const base4 = ri << 2;
+     if (!this.hmInit[ri]) {
+       this.hmInit[ri] = 1;
+@@ -1219,7 +1450,6 @@
    throw new Error('int provider ' + p.type);
  }
  // MarsagliaPolarGaussian on top of the BitRandomSource nextDouble
@@ -81,7 +545,88 @@ diff -ruN A_pr/src/world/vanillaDecoration.ts FINAL_AB/src/world/vanillaDecorati
  function nextGaussian(r: R): number {
    const saved = (r as any)._gauss;
    if (saved !== undefined) { (r as any)._gauss = undefined; return saved; }
-@@ -2691,11 +2690,13 @@
+@@ -1343,12 +1573,14 @@
+ function blockListUncached(v: any): (id: number) => boolean {
+   if (typeof v === 'string') {
+     if (v.startsWith('#')) { const s = getTagSet(v); return (id) => s.has(id); }
+-    const t = bid(v); const air = strip(v) === 'air';
+-    return air ? isAir : (id) => id === t;
++    // MatchingBlocksPredicate tests BlockState.is(Block): minecraft:air matches Blocks.AIR only, never cave_air / void_air
++    // (MonsterRoomFeature and structure pieces fill with CAVE_AIR, which e.g. cave_vines' allowed_placement rejects).
++    const t = bid(v);
++    return (id) => id === t;
+   }
+   const arr = v as any[];
+   if (arr.length === 1) return blockList(arr[0]);
+-  if (arr.every(s => typeof s === 'string' && !s.startsWith('#') && strip(s) !== 'air')) {
++  if (arr.every(s => typeof s === 'string' && !s.startsWith('#'))) {
+     const ids = arr.map(s => bid(s));
+     if (ids.length === 2) { const a = ids[0], b = ids[1]; return (id) => id === a || id === b; }
+     if (ids.length === 3) { const a = ids[0], b = ids[1], c = ids[2]; return (id) => id === a || id === b || id === c; }
+@@ -1455,6 +1687,8 @@
+ // Block state providers
+ // ---------------------------------------------------------------------------------------------------------------
+ function provideState(p: any, r: R, reg: Region, x: number, y: number, z: number): number {
++  const cc0 = p._cCell; // simple_state_provider (cached below)
++  if (cc0 !== undefined) return cc0;
+   if (p.type === undefined && p.fallback !== undefined) {
+     // RuleBasedBlockStateProvider (no type field)
+     for (const rule of p.rules ?? []) if (testPredicate(rule.if_true, reg, x, y, z)) return provideState(rule.then, r, reg, x, y, z);
+@@ -1997,6 +2231,7 @@
+     const y1 = Math.min(Math.floor(u + s), MAX_Y - 1);
+     const z1 = Math.min(Math.floor(v + s), regZ1);
+     if (x0 > x1 || y0 > y1 || z0 > z1) continue;
++    reg.markBox(x0, y0, z0, x1, y1, z1);
+     const small = s <= 2.5;
+     const s2 = s * s;
+     const s2Lo = s2 * (1 - 1e-12), s2Hi = s2 * (1 + 1e-12);
+@@ -2107,6 +2342,7 @@
+               const oldId = curSec[lk] & 4095;
+               if (m0Arr[oldId] !== 0) {
+                 curSec[lk] = c0;
++                if (wlOn) logW(rxPosBase | (rz << 9), c0);
+                 const wi = lk >> 5, mask = 1 << (lk & 31);
+                 if ((curBits[wi] & mask) === 0) {
+                   curBits[wi] |= mask;
+@@ -2164,6 +2400,7 @@
+     const x1 = Math.min(Math.max(Math.floor(t + s), Math.floor(t - s)), regX1);
+     const y1 = Math.min(Math.max(Math.floor(u + s), Math.floor(u - s)), MAX_Y - 1);
+     const z1 = Math.min(Math.max(Math.floor(v + s), Math.floor(v - s)), regZ1);
++    if (x0 <= x1 && y0 <= y1 && z0 <= z1) reg.markBox(x0, y0, z0, x1, y1, z1);
+     let curCx = -1, curCz = -1, curSecY = -1, curCi = -1, curS = -1;
+     let curSec: Uint16Array | undefined;
+     let curBits: Uint32Array | undefined;
+@@ -2242,6 +2479,7 @@
+                 if (curSec !== undefined) {
+                   if (curBits === undefined) curBits = reg.getDirtyBits(curS);
+                   curSec[lk] = matchedCell;
++                  if (wlOn) logW(rxPosBase | (rz << 9), matchedCell);
+                   const wi = lk >> 5, mask = 1 << (lk & 31);
+                   if ((curBits[wi] & mask) === 0) {
+                     curBits[wi] |= mask;
+@@ -2659,6 +2897,21 @@
+ // Vegetation patch ------------------------------------------------------------------------------------------------
+ /** Iteration order of a java.util.HashSet<BlockPos> after inserting `items` in order (no treeified bins). */
+ function javaHashSetOrder(items: [number, number, number][]): [number, number, number][] {
++  const n = items.length;
++  if (n < 65536) {
++    // sort (bucket, insertion index) packed into one number; same order as the (bucket, index) comparator below
++    let cap = 16; while (n > cap * 0.75) cap *= 2;
++    const keys = new Float64Array(n);
++    for (let i = 0; i < n; i++) {
++      const p = items[i];
++      const h = (Math.imul(p[1] + Math.imul(p[2], 31), 31) + p[0]) | 0;
++      keys[i] = ((h ^ (h >>> 16)) & (cap - 1)) * 65536 + i;
++    }
++    keys.sort();
++    const out = new Array<[number, number, number]>(n);
++    for (let j = 0; j < n; j++) out[j] = items[keys[j] & 65535];
++    return out;
++  }
+   let cap = 16; while (items.length > cap * 0.75) cap *= 2;
+   const withIdx = items.map((p, i) => {
+     const h = (Math.imul(p[1] + Math.imul(p[2], 31), 31) + p[0]) | 0;
+@@ -2691,11 +2944,13 @@
          for (let k = 0; k < depth; k++) {
            const g = provideState(cfg.ground_state, r, reg, px, cy, pz);
            const cur = reg.get(px, cy, pz);
@@ -97,7 +642,7 @@ diff -ruN A_pr/src/world/vanillaDecoration.ts FINAL_AB/src/world/vanillaDecorati
          }
          if (ok) { const key = packPos(px, gy, pz); if (!seen.has(key)) { seen.add(key); out.push([px, gy, pz]); } }
        }
-@@ -2839,6 +2840,15 @@
+@@ -2839,6 +3094,15 @@
    const safeSet = (x: number, y: number, z: number, id: number) => { if (canReplace(reg.get(x, y, z))) reg.set(x, y, z, id); };
    const rx = r.nextInt(2) + 2, x0 = -rx - 1, x1 = rx + 1;
    const rz = r.nextInt(2) + 2, z0 = -rz - 1, z1 = rz + 1;
@@ -113,37 +658,337 @@ diff -ruN A_pr/src/world/vanillaDecoration.ts FINAL_AB/src/world/vanillaDecorati
    let openings = 0;
    for (let dx = x0; dx <= x1; dx++) for (let dy = -1; dy <= 4; dy++) for (let dz = z0; dz <= z1; dz++) {
      const x = ox + dx, y = oy + dy, z = oz + dz;
-@@ -5443,7 +5453,11 @@
+@@ -2852,12 +3116,12 @@
+     const x = ox + dx, y = oy + dy, z = oz + dz;
+     const cur = reg.get(x, y, z);
+     if (dx === x0 || dy === -1 || dz === z0 || dx === x1 || dz === z1) {
+-      if (y >= MIN_Y && !isSolid(reg.get(x, y - 1, z))) reg.set(x, y, z, AIR);
++      if (y >= MIN_Y && !isSolid(reg.get(x, y - 1, z))) reg.set(x, y, z, CAVE_AIR); // MonsterRoomFeature.AIR = CAVE_AIR
+       else if (isSolid(cur) && cur !== B.chest) {
+         if (dy === -1 && r.nextInt(4) !== 0) safeSet(x, y, z, B.mossy_cobblestone);
+         else safeSet(x, y, z, B.cobblestone);
+       }
+-    } else if (cur !== B.chest && cur !== B.spawner) safeSet(x, y, z, AIR);
++    } else if (cur !== B.chest && cur !== B.spawner) safeSet(x, y, z, CAVE_AIR);
    }
+   for (let k = 0; k < 2; k++) {
+     for (let t = 0; t < 3; t++) {
+@@ -3193,6 +3457,7 @@
+     const nf = (id === block ? faces : 0) | (1 << face);
+     if (!reg.set(x, y, z, block)) return -1;
+     reg.faces.set(packPos(x, y, z), nf | (wl ? 64 : 0));
++    if (wlOn) logF(packPos(x, y, z), nf | (wl ? 64 : 0));
+     return nf;
+   };
+   const canSpreadInto = (reg: Region, sx: number, sy: number, sz: number, x: number, y: number, z: number, face: number) => {
+@@ -3321,7 +3586,14 @@
+ function decoratorList(items: P3[]): P3[] {
+   const seen = new Set<number>(); const uniq: P3[] = [];
+   for (const p of items) { const k = packPos(p[0], p[1], p[2]); if (!seen.has(k)) { seen.add(k); uniq.push(p); } }
+-  return javaHashSetOrder(uniq).map((p, i) => ({ p, i })).sort((a, b) => a.p[1] - b.p[1] || a.i - b.i).map(e => e.p);
++  const hs = javaHashSetOrder(uniq), n = hs.length;
++  if (n >= 65536) return hs.map((p, i) => ({ p, i })).sort((a, b) => a.p[1] - b.p[1] || a.i - b.i).map(e => e.p);
++  const keys = new Float64Array(n);
++  for (let i = 0; i < n; i++) keys[i] = (hs[i][1] + 1024) * 65536 + i; // stable sort by y
++  keys.sort();
++  const out = new Array<P3>(n);
++  for (let j = 0; j < n; j++) out[j] = hs[keys[j] & 65535];
++  return out;
+ }
+ interface Attachment { x: number; y: number; z: number; radiusOffset: number; doubleTrunk: boolean; }
+ 
+@@ -3331,14 +3603,16 @@
+   const foliageSet = new Set<number>();
+   const tp = cfg.trunk_placer, fp = cfg.foliage_placer, rp = cfg.root_placer;
+   const tpType = strip(tp.type), fpType = strip(fp.type);
++  const needFoliageSet = fpType === 'cherry_foliage_placer'; // foliageSet is only read by the hanging leaves of the cherry foliage placer
+   const put = (list: P3[], x: number, y: number, z: number, id: number) => {
+     list.push([x, y, z]); reg.set(x, y, z, id);
+     if (list !== leavesL && B.dirt_path) { for (let py = y - 1; py >= MIN_Y && reg.get(x, py, z) === B.dirt_path; py--) reg.set(x, py, z, B.dirt); }
+   };
+-  const validTreePos = (x: number, y: number, z: number) => { const id = reg.get(x, y, z); return isAir(id) || inTag('replaceable_by_trees', id); };
++  const replMask = getTagMask('replaceable_by_trees'), logsMask = getTagMask('logs');
++  const validTreePos = (x: number, y: number, z: number) => { const id = reg.get(x, y, z); return isAir(id) || replMask[id] === 1; };
+   const growThrough = tpType === 'upwards_branching_trunk_placer' ? blockList(tp.can_grow_through) : undefined;
+   const trunkValid = (x: number, y: number, z: number) => validTreePos(x, y, z) || (growThrough !== undefined && growThrough(reg.get(x, y, z)));
+-  const isFree = (x: number, y: number, z: number) => trunkValid(x, y, z) || inTag('logs', reg.get(x, y, z));
++  const isFree = (x: number, y: number, z: number) => trunkValid(x, y, z) || logsMask[reg.get(x, y, z)] === 1;
+   const placeLog = (x: number, y: number, z: number): boolean => {
+     if (!trunkValid(x, y, z)) return false;
+     put(logsL, x, y, z, provideState(cfg.trunk_provider, r, reg, x, y, z));
+@@ -3619,7 +3893,7 @@
+   const tryPlaceLeaf = (x: number, y: number, z: number): boolean => {
+     if (!validTreePos(x, y, z)) return false;
+     const st = provideState(cfg.foliage_provider, r, reg, x, y, z);
+-    leavesL.push([x, y, z]); foliageSet.add(packPos(x, y, z)); reg.set(x, y, z, st);
++    leavesL.push([x, y, z]); if (needFoliageSet) foliageSet.add(packPos(x, y, z)); reg.set(x, y, z, st);
+     if (B.dirt_path) { for (let py = y - 1; py >= MIN_Y && reg.get(x, py, z) === B.dirt_path; py--) reg.set(x, py, z, B.dirt); }
+     return true;
+   };
+@@ -3778,8 +4052,9 @@
+   const minY = Math.min(oy, ty), maxY = Math.max(oy, ty) + h + 1;
+   if (minY < MIN_Y + 1 || maxY > MAX_Y) return false;
+   const ms = cfg.minimum_size;
++  const msThree = strip(ms.type) === 'three_layers_feature_size';
+   const sizeAt = (dy: number): number => {
+-    if (strip(ms.type) === 'three_layers_feature_size') {
++    if (msThree) {
+       const limit = ms.limit ?? 1, ul = ms.upper_limit ?? 1;
+       return dy < limit ? (ms.lower_size ?? 0) : dy >= h - ul ? (ms.upper_size ?? 1) : (ms.middle_size ?? 1);
+     }
+@@ -3789,7 +4064,8 @@
+   outer: for (let dy = 0; dy <= h + 1; dy++) {
+     const s = sizeAt(dy);
+     for (let a = -s; a <= s; a++) for (let b = -s; b <= s; b++) {
+-      if (!isFree(ox + a, ty + dy, oz + b) || (!cfg.ignore_vines && reg.get(ox + a, ty + dy, oz + b) === B.vine)) { free = dy - 2; break outer; }
++      const id = reg.get(ox + a, ty + dy, oz + b);
++      if (!(isAir(id) || replMask[id] === 1 || (growThrough !== undefined && growThrough(id)) || logsMask[id] === 1) || (!cfg.ignore_vines && id === B.vine)) { free = dy - 2; break outer; }
+     }
+   }
+   if (!(free >= h || (ms.min_clipped_height !== undefined && free >= ms.min_clipped_height))) return false;
+@@ -4585,7 +4861,7 @@
+     getCell: (x, y, z) => reg.getCell(x, y, z),
+     set: (x, y, z, id) => reg.set(x, y, z, id),
+     rawFaces: (x, y, z) => reg.faces.get(packPos(x, y, z)) ?? 0,
+-    setVein: (x, y, z, faces, wl) => { if (reg.set(x, y, z, VEIN)) reg.faces.set(packPos(x, y, z), faces | (wl ? 64 : 0)); },
++    setVein: (x, y, z, faces, wl) => { if (reg.set(x, y, z, VEIN)) { reg.faces.set(packPos(x, y, z), faces | (wl ? 64 : 0)); if (wlOn) logF(packPos(x, y, z), faces | (wl ? 64 : 0)); } },
+   };
+   const isSculkBehaviour = (id: number) => id === SCULK || id === VEIN;
+   const updateCursor = sculkCursorUpdater(world, r, SCULK_WORLDGEN_SPREADER, ox, oy, oz);
+@@ -5347,6 +5623,16 @@
+   /** Only run these placed features (by name); default: every feature that has an implementation. */
+   only?: Set<string>;
+   skip?: Set<string>;
++  /**
++   * Incremental decoration: the record of an earlier decoration of this chunk and the cells / columns where this
++   * region's pre-written state differs from the one that decoration saw (diffPredWrites). A feature whose recorded read
++   * set does not meet any differing cell behaves exactly as before (same random draws, same writes), so its recorded
++   * writes are replayed instead of running it. Cells written differently by a re-run feature are added to the set.
++   */
++  prior?: DecoRec;
++  d0?: Uint32Array;
++  /** the array the structures callback appends entities to (structure units are only replayed when it is given) */
++  entities?: any[];
+ }
+ const SUPPORTED_PLACEMENTS = new Set(['carving_mask', 'count', 'in_square', 'height_range', 'heightmap', 'biome', 'rarity_filter', 'block_predicate_filter',
+   'surface_relative_threshold_filter', 'surface_water_depth_filter', 'random_offset', 'environment_scan', 'noise_based_count',
+@@ -5427,7 +5713,7 @@
+   placedPureBeforeBiome.set(name, pure);
+   return pure;
+ }
+-export function decorateChunk(reg: Region, opts: DecorateOptions = {}) {
++export function decorateChunk(reg: Region, opts: DecorateOptions = {}): DecoRec {
+   const cx = reg.cx, cz = reg.cz;
+   const r = new WorldgenRandom();
+   const deco = r.setDecorationSeed(reg.seed, cx * 16, cz * 16);
+@@ -5441,9 +5727,58 @@
+     deadBits = new Uint32Array(8);
+     sc.deadFeats.set(ck, deadBits);
+   }
++  const A = opts.prior !== undefined && opts.d0 !== undefined && opts.skip === undefined && opts.prior.only === opts.only ? opts.prior : undefined;
++  const dirty = A !== undefined ? new Uint32Array(opts.d0!) : undefined;
++  const rec: DecoRec = { only: opts.only, predXZ: [], predW: [], units: new Array(256), st: new Array(steps.length) };
++  const prevOn = wlOn, prevN = wlN, prevF = flN;
++  const rX0 = (cx - 1) * 16, rZ0 = (cz - 1) * 16;
++  wlOn = true; wlN = 0; flN = 0;
++  try {
    let featBit = 0;
    for (let step = 0; step < steps.length; step++) {
 -    if (opts.structures) opts.structures(step, (index) => { r.setFeatureSeed(deco, index, step); clearGaussian(r); return r; }, reg);
-+    if (opts.structures) // WorldgenRandom.setSeed only reseeds the wrapped XoroshiroRandomSource; the MarsagliaPolarGaussian cache of the
++    if (opts.structures) { // WorldgenRandom.setSeed only reseeds the wrapped XoroshiroRandomSource; the MarsagliaPolarGaussian cache of the
 +    // WorldgenRandom itself (LegacyRandomSource.gaussianSource) is reset only by LegacyRandomSource.setSeed, which it
 +    // overrides without calling. A pending second gaussian therefore carries from one structure / feature to the next
 +    // within the chunk's decoration (a fresh WorldgenRandom per ChunkGenerator.applyBiomeDecoration call).
-+    opts.structures(step, (index) => { r.setFeatureSeed(deco, index, step); return r; }, reg);
++      // The structures of a step are replayed like a feature (reads, writes, entities, gaussian cache) when nothing they read differs.
++      const ents = opts.entities;
++      const sA = A !== undefined && ents !== undefined ? A.st[step] : undefined;
++      const sg0 = (r as any)._gauss as number | undefined;
++      if (sA !== undefined && sA.ok && (sA.g0 === sg0) && !readsDirty(sA.rs, dirty!)) {
++        wlOn = false;
++        reg.replayLog(sA);
++        wlOn = true;
++        (r as any)._gauss = sA.g1;
++        if (sA.ents !== undefined) for (const e of sA.ents) ents!.push(cloneEntity(e));
++        rec.st[step] = sA;
++        INC_STATS.stReplayed++;
++      } else {
++        trkFlush(); utrkReset();
++        atN = 0; atRN = 0;
++        const w0 = wlN, fl0 = flN, e0 = ents !== undefined ? ents.length : 0;
++        opts.structures(step, (index) => { r.setFeatureSeed(deco, index, step); return r; }, reg);
++        trkFlush();
++        const sg1 = (r as any)._gauss as number | undefined;
++        const imp = reg.impure;
++        reg.impure = false;
++        let su: DecoUnit;
++        if (!imp && wlN === w0 && flN === fl0 && utrkN === 0 && (ents === undefined || ents.length === e0) && sg0 === sg1 && sg0 === undefined) su = ents !== undefined ? EMPTY_UNIT : EMPTY_UNIT_NR;
++        else {
++          su = mkUnit(w0, fl0, sg0, sg1, false, ents !== undefined && !imp);
++          if (ents !== undefined && ents.length > e0) su.ents = ents.slice(e0);
++        }
++        wlN = w0; flN = fl0; atN = 0; atRN = 0;
++        rec.st[step] = su;
++        INC_STATS.stRan++;
++        if (dirty !== undefined) {
++          const au = A!.st[step];
++          if (au === undefined || !sameLog(au, su)) {
++            if (au !== undefined) dirtyAddLog(dirty, au, rX0, rZ0);
++            dirtyAddLog(dirty, su, rX0, rZ0);
++          }
++        }
++      }
++    }
      const list = steps[step];
      for (let index = 0; index < list.length; index++) {
        const bit = featBit++;
-@@ -5461,7 +5475,7 @@
-       if (!hasBiomeFilter && !featureInRegion(reg, name)) continue;
+@@ -5451,6 +5786,7 @@
+       if (opts.only && !opts.only.has(name)) continue;
+       if (opts.skip?.has(name)) continue;
+       if (!implemented(name)) continue;
++      const aU = A !== undefined ? A.units[bit] : undefined;
+       const pf = PLACED_FEATURES[name];
+       let hasBiomeFilter = placedHasBiomeFilter.get(name);
+       if (hasBiomeFilter === undefined) {
+@@ -5458,26 +5794,127 @@
+         placedHasBiomeFilter.set(name, hbf);
+         hasBiomeFilter = hbf;
+       }
+-      if (!hasBiomeFilter && !featureInRegion(reg, name)) continue;
++      if (!hasBiomeFilter && !featureInRegion(reg, name)) { if (aU !== undefined && aU.wp.length > 0) dirtyAddLog(dirty!, aU, rX0, rZ0); continue; }
        const canSkipDead = hasBiomeFilter && isPureBeforeBiome(name, pf);
-       if (canSkipDead && (deadBits[bit >> 5] & (1 << (bit & 31))) !== 0) continue;
+-      if (canSkipDead && (deadBits[bit >> 5] & (1 << (bit & 31))) !== 0) continue;
 -      r.setFeatureSeed(deco, index, step); clearGaussian(r);
++      if (canSkipDead && (deadBits[bit >> 5] & (1 << (bit & 31))) !== 0) { if (aU !== undefined && aU.wp.length > 0) dirtyAddLog(dirty!, aU, rX0, rZ0); continue; }
++      const g0 = (r as any)._gauss as number | undefined;
++      if (aU !== undefined && aU.ok && aU.g0 === g0 && !readsDirty(aU.rs, dirty!) && !(TRACE && TRACE.has(name))) {
++        wlOn = false;
++        reg.replayLog(aU);
++        wlOn = true;
++        (r as any)._gauss = aU.g1;
++        _biomePassed = aU.bp;
++        if (canSkipDead && !aU.bp) deadBits[bit >> 5] |= (1 << (bit & 31));
++        rec.units[bit] = aU;
++        INC_STATS.replayed++; INC_STATS.replayedWrites += aU.wp.length;
++        continue;
++      }
++      const w0 = wlN, fl0 = flN;
++      trkFlush(); utrkReset();
++      atN = 0; atRN = 0;
 +      r.setFeatureSeed(deco, index, step); // no gaussian reset: see the structures call above
        _biomePassed = false;
        const resolved = resolveConfigured(pf.feature);
++      let aj = 0;
        if (resolved !== null) {
+         const rFn = resolved.fn, rCfg = resolved.config;
+         const doTrace = Boolean(TRACE && TRACE.has(name));
++        const rxo = (r as any).x;
++        const ana = aU !== undefined && !doTrace ? aU.na : 0;
+         placementPositions(pf.placement ?? [], 0, ctx, r, cx * 16, reg.minBuildY, cz * 16, name, (x, y, z) => {
++          // One attempt = one call of the feature body. It is a function of (random state, position, the cells it reads);
++          // when the state and position match the previous decoration's attempt and none of the cells it read differ,
++          // its recorded writes and final random state are applied instead.
++          const j = aj++;
++          const s0 = rxo.a0 | 0, s1 = rxo.a1 | 0, s2 = rxo.b0 | 0, s3 = rxo.b1 | 0;
++          const gs = (r as any)._gauss as number | undefined, gv = gs === undefined ? NaN : gs;
++          if (atN * AS === atM.length) {
++            const nm = new Int32Array(atM.length << 1); nm.set(atM); atM = nm;
++            const ng = new Float64Array(atG.length << 1); ng.set(atG); atG = ng;
++          }
++          const mo = atN * AS;
++          let aw0 = 0, aw1 = 0, af0 = 0, ar0 = 0, ar1 = 0, aOk = false;
++          if (j < ana) {
++            const am = aU!.am, ao = j * AS;
++            if (am[ao] === x && am[ao + 1] === y && am[ao + 2] === z && am[ao + 3] === s0 && am[ao + 4] === s1 && am[ao + 5] === s2 && am[ao + 6] === s3) {
++              const ag = aU!.ag[j * 2];
++              if (ag === gv || (ag !== ag && gv !== gv)) {
++                aOk = true;
++                if (j > 0) { const po = ao - AS; ar0 = am[po + 11]; aw0 = am[po + 12]; af0 = am[po + 13]; }
++                ar1 = am[ao + 11]; aw1 = am[ao + 12];
++              }
++            }
++          }
++          if (aOk && !readsDirtySeg(aU!.ars, ar0, ar1, dirty!)) {
++            const ars = aU!.ars;
++            for (let i = ar0; i < ar1; i += 2) utrkOr(ars[i], ars[i + 1]);
++            reg.replayLog(aU!, aw0, aw1, af0);
++            const am = aU!.am, ao = j * AS;
++            rxo.a0 = am[ao + 7] >>> 0; rxo.a1 = am[ao + 8] >>> 0; rxo.b0 = am[ao + 9] >>> 0; rxo.b1 = am[ao + 10] >>> 0;
++            const ge = aU!.ag[j * 2 + 1];
++            (r as any)._gauss = ge !== ge ? undefined : ge;
++            // record (copied attempt)
++            if (atRN + (ar1 - ar0) > atR.length) { const nr = new Int32Array(Math.max(atR.length << 1, atRN + (ar1 - ar0))); nr.set(atR); atR = nr; }
++            for (let i = ar0; i < ar1; i++) atR[atRN++] = ars[i];
++            atM[mo] = x; atM[mo + 1] = y; atM[mo + 2] = z; atM[mo + 3] = s0; atM[mo + 4] = s1; atM[mo + 5] = s2; atM[mo + 6] = s3;
++            atM[mo + 7] = am[ao + 7]; atM[mo + 8] = am[ao + 8]; atM[mo + 9] = am[ao + 9]; atM[mo + 10] = am[ao + 10];
++            atM[mo + 11] = atRN; atM[mo + 12] = wlN - w0; atM[mo + 13] = flN - fl0;
++            atG[atN * 2] = gv; atG[atN * 2 + 1] = ge;
++            atN++;
++            INC_STATS.attRep++;
++            return;
++          }
++          // live: isolate this attempt's reads
++          trkFlush();
++          const bw0 = wlN, bf0 = flN;
+           const ok = rFn(rCfg, ctx, r, x, y, z);
+           if (doTrace) console.log(`[trace] chunk ${cx},${cz} ${name} @ ${x},${y},${z} -> ${ok}`);
++          // attempt read set
++          const n = trkN;
++          if (atRN + n * 2 > atR.length) { const nr = new Int32Array(Math.max(atR.length << 1, atRN + n * 2)); nr.set(atR); atR = nr; }
++          for (let i = 0; i < n; i++) { const w = trkIdx[i]; atR[atRN++] = w; atR[atRN++] = trk[w] | 0; }
++          trkFlush();
++          atM[mo] = x; atM[mo + 1] = y; atM[mo + 2] = z; atM[mo + 3] = s0; atM[mo + 4] = s1; atM[mo + 5] = s2; atM[mo + 6] = s3;
++          atM[mo + 7] = rxo.a0 | 0; atM[mo + 8] = rxo.a1 | 0; atM[mo + 9] = rxo.b0 | 0; atM[mo + 10] = rxo.b1 | 0;
++          atM[mo + 11] = atRN; atM[mo + 12] = wlN - w0; atM[mo + 13] = flN - fl0;
++          const ge = (r as any)._gauss as number | undefined;
++          atG[atN * 2] = gv; atG[atN * 2 + 1] = ge === undefined ? NaN : ge;
++          atN++;
++          INC_STATS.attRan++;
++          if (dirty !== undefined) {
++            let same = false;
++            if (j < (aU !== undefined ? aU.na : 0)) {
++              const am = aU!.am, ao = j * AS;
++              let w0a = 0, f0a = 0;
++              if (j > 0) { const po = ao - AS; w0a = am[po + 12]; f0a = am[po + 13]; }
++              same = sameSeg(aU!, w0a, am[ao + 12], f0a, am[ao + 13], bw0, bf0);
++              if (!same) dirtyAddSeg(dirty, aU!.wp, w0a, am[ao + 12], aU!.fk, f0a, am[ao + 13], rX0, rZ0);
++            }
++            if (!same) dirtyAddSeg(dirty, wlP, bw0, wlN, flK, bf0, flN, rX0, rZ0);
++          }
+         });
+       } else {
+         placementPositions(pf.placement ?? [], 0, ctx, r, cx * 16, reg.minBuildY, cz * 16, name, () => {});
+       }
+       if (canSkipDead && !_biomePassed) deadBits[bit >> 5] |= (1 << (bit & 31));
++      const u = mkUnit(w0, fl0, g0, (r as any)._gauss as number | undefined, _biomePassed, true);
++      wlN = w0; flN = fl0; atN = 0; atRN = 0;
++      rec.units[bit] = u;
++      INC_STATS.ran++; INC_STATS.ranWrites += u.wp.length;
++      if (dirty !== undefined && aU !== undefined && aU.na > aj) {
++        // attempts of the previous decoration that this one did not make
++        const am = aU.am;
++        for (let j = aj; j < aU.na; j++) {
++          const ao = j * AS;
++          const w0a = j > 0 ? am[ao - AS + 12] : 0, f0a = j > 0 ? am[ao - AS + 13] : 0;
++          dirtyAddSeg(dirty, aU.wp, w0a, am[ao + 12], aU.fk, f0a, am[ao + 13], rX0, rZ0);
++        }
++      }
+     }
+   }
++  } finally { wlOn = prevOn; wlN = prevN; flN = prevF; }
+   reg.releaseOverlays();
++  return rec;
+ }
+ const universal = new Map<string, boolean>();
+ function featureInRegion(reg: Region, name: string): boolean {
 diff -ruN A_pr/docs/world-generation.sha256 FINAL_AB/docs/world-generation.sha256
 --- a/docs/world-generation.sha256	2026-11-20 10:47:52.000000000 +0000
-+++ b/docs/world-generation.sha256	2026-11-21 03:29:36.700115420 +0000
++++ b/docs/world-generation.sha256	2026-11-21 05:32:58.343990886 +0000
 @@ -1,6 +1,6 @@
 -eee88a38e21e446c50c17e2b33ecb981ce71338ec84e269b0764c94d419671d1  src/world/terrain.ts
-+555848f7d71dbcc6c1e84d892742a160b46a62118c65b14c66b278c5ab0046ac  src/world/terrain.ts
++ca6f4b151018f2380d224a4b3b1a77082addd63d3b5f20d41a146993aca31f7a  src/world/terrain.ts
  0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
 -7dba94d8b0c4e43a3dccc101359a2f0045c2193245602faee74d29829a8fbd9b  src/world/vanillaDecoration.ts
-+fd6ddb0ce9ce574ce9659f14857adec2edc41b5eb76e123678efce50e9f70908  src/world/vanillaDecoration.ts
++470f98d786ada0a17b923ac9cc9fd9850be4c139da0749724e4ae8d994869c22  src/world/vanillaDecoration.ts
  8a45c0476affeb94caec7445ba05e5124f7a1709e7c338bd3b07c894bb987462  src/world/deepslate/worldgen/Carvers.ts
  0c75a0aeb23e0533f5c838dc8233c23ea7cc829a1d9efbc956889ccbd24c8f75  src/world/struct/nbtStructure.ts
  bccfe0e5afaf2ebe501ec6074e1f64d7f7d07f04a495973a44dc9be4d51b7136  src/world/struct/vanillaJigsaw.ts
