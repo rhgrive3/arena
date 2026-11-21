@@ -54,10 +54,10 @@ index 0000000..410a412
 +  sumMs: { gen: sum(st.gen), fill: sum(st.fill), mesh: sum(st.mesh), pack: sum(st.pack), total: sum(st.total) }, solidVerts: solidV, waterVerts: waterV, uploadMB: +(bytes / 1048576).toFixed(2) }));
 diff --git a/scripts/perf-tick-freeze.ts b/scripts/perf-tick-freeze.ts
 new file mode 100644
-index 0000000..1a0136d
+index 0000000..151a7bd
 --- /dev/null
 +++ b/scripts/perf-tick-freeze.ts
-@@ -0,0 +1,383 @@
+@@ -0,0 +1,384 @@
 +import assert from 'node:assert/strict';
 +import { spawnSync } from 'node:child_process';
 +import { register } from 'node:module';
@@ -290,6 +290,7 @@ index 0000000..1a0136d
 +    dragonDefeated: false,
 +    getBlock: (x: number, y: number, z: number) => e.getBlock(x, y, z),
 +    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    structureEntitiesOf: (cx: number, cz: number) => e.structureEntitiesOf?.(cx, cz),
 +    damage: () => false,
 +    visibility: () => 1,
 +    addItem: () => true,
@@ -481,7 +482,7 @@ index bb9da85..5b7b9f1 100644
  test('wings flap for flying mobs', () => {
    const m = walk('bee', 10, 0);
 diff --git a/src/entities/behaviors.ts b/src/entities/behaviors.ts
-index 4687b41..e216f97 100644
+index 4687b41..cb3ef49 100644
 --- a/src/entities/behaviors.ts
 +++ b/src/entities/behaviors.ts
 @@ -130,6 +130,8 @@ export class MobBehaviors {
@@ -508,7 +509,7 @@ index 4687b41..e216f97 100644
          const chunkKey = 'vsent:' + host.dimension + ':' + cx + ',' + cz;
          if (this.populated.has(chunkKey)) continue;
          if (host.getBlock((cx << 4) + 8, 64, (cz << 4) + 8) < 0) { pendingLoad = true; continue; }
-+        let ents = (host as any).structureEntitiesOf?.(cx, cz) as Array<{ kind: string; x: number; y: number; z: number; yaw?: number; loot?: string; armor?: (string | null)[]; profession?: string; variant?: string }> | undefined;
++        let ents = host.structureEntitiesOf?.(cx, cz) as Array<{ kind: string; x: number; y: number; z: number; yaw?: number; loot?: string; armor?: (string | null)[]; profession?: string; variant?: string }> | undefined;
 +        if (!ents) {
 +          if (regenBudget <= 0) { pendingLoad = true; this.structMore = true; continue; }
 +          regenBudget--;
@@ -529,7 +530,7 @@ index 4687b41..e216f97 100644
      }
      // [80-12] Continuous pillager & raid captain respawning inside pillager_outpost bounds (72x54x72, +/-36 XZ)
 diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
-index d7c2658..915860a 100644
+index d7c2658..e393d0e 100644
 --- a/src/entities/mobs.ts
 +++ b/src/entities/mobs.ts
 @@ -39,7 +39,7 @@ import { findPath, floorLike, groundAt, type PathPoint } from './pathfinding';
@@ -541,7 +542,16 @@ index d7c2658..915860a 100644
  import { snowLayerCollisionBoxes } from '../game/playerPhysics';
  import { precipitationAt } from '../render/visuals';
  import {
-@@ -3074,7 +3074,9 @@ export class MobManager {
+@@ -391,6 +391,8 @@ export interface MobHost {
+   blockLight?(x: number, y: number, z: number): number;
+   /** Sky light (0-15) at a block position (optional). */
+   skyLight?(x: number, y: number, z: number): number;
++  /** Structure entities of a loaded chunk as computed by its chunk worker (undefined → regenerate on the main thread). */
++  structureEntitiesOf?(cx: number, cz: number): unknown[] | undefined;
+   spawnStructureEntity?(e: { kind: string; x: number; y: number; z: number; yaw?: number; loot?: string; armor?: (string | null)[]; profession?: string; variant?: string }): void;
+   particles: {
+     burst(p: THREE.Vector3, c: string, n?: number, power?: number): void;
+@@ -3074,7 +3076,9 @@ export class MobManager {
        resolvedVariant = axolotlVariants[Math.floor(this.rnd() * axolotlVariants.length) % axolotlVariants.length];
      }
      const { g, legs, head, woolCoat, collar, limbs, saddle, lid, jaw, tail, ears, core, extras, outfit, baseLegY } = this.model(species, resolvedVariant);
@@ -552,7 +562,7 @@ index d7c2658..915860a 100644
      if (baby) g.scale.multiplyScalar(0.5);
      if (baby) setVanillaAgeModel(g, true);
      const info = NEW_SPECIES[species];
-@@ -3488,7 +3490,7 @@ export class MobManager {
+@@ -3488,7 +3492,7 @@ export class MobManager {
      const isSnowLayer = def?.name === 'snow_layer' || def?.name === 'snow';
      if (!def || !def.solid || (isThinFloorBlock(def) && !isSnowLayer)) return false;
      const state = (cell >>> 12) & 15;
@@ -561,7 +571,7 @@ index d7c2658..915860a 100644
      for (const box of boxes) {
        if (intersectsBox(bx, by, bz, wx - r, wy - r, wz - r, wx + r, wy + r, wz + r, box)) return true;
      }
-@@ -7017,6 +7019,49 @@ export class MobManager {
+@@ -7017,6 +7021,49 @@ export class MobManager {
      return this._podiumY.y;
    }
  
@@ -611,7 +621,7 @@ index d7c2658..915860a 100644
    private cachedTerrainH(x: number, z: number): number {
      const dim = this.host.dimension + ':' + (this.host.terrain.seed ?? 0);
      if (this.heightCacheDim !== dim) { this.heightCache.clear(); this.heightCacheDim = dim; }
-@@ -10285,7 +10330,7 @@ export class MobManager {
+@@ -10285,7 +10332,7 @@ export class MobManager {
          const st = this.host.getState ? this.host.getState(nBx, by, nBz) : 0;
          const bdef = BLOCKS[bid];
          if (!bdef) continue;
@@ -672,7 +682,7 @@ index 9d37729..8b72edb 100644
    if (n === 'jack_o_lantern') return face === 2 || face === 3 ? 'pumpkin_top' : face === 4 ? 'jack_o_lantern' : 'pumpkin';
    if (n === 'ochre_froglight' || n === 'verdant_froglight' || n === 'pearlescent_froglight') return face === 2 || face === 3 ? n + '_top' : n + '_side';
 diff --git a/src/game/engine.ts b/src/game/engine.ts
-index 9a05056..4e17191 100644
+index 9a05056..fa7b141 100644
 --- a/src/game/engine.ts
 +++ b/src/game/engine.ts
 @@ -16,7 +16,7 @@ import { ALL_BLOCKS, BLOCKS, ID, resolve } from './data';
@@ -714,7 +724,15 @@ index 9a05056..4e17191 100644
    handMaterial: THREE.MeshLambertMaterial;
    handFaceMaterials: THREE.MeshLambertMaterial[] = [];
    handTextures = new Map<string, THREE.Texture>();
-@@ -1619,6 +1628,8 @@ export class Engine {
+@@ -1539,6 +1548,7 @@ export class Engine {
+       onProjectileHit: (kind: string, p: any, v: any) => { this.gameplay.projectileHit(kind, p.x, p.y, p.z, v.x, v.y, v.z); },
+       hitVehicle: (x, y, z, damage, kind, onFire) => this.vehicles.hitByProjectile(x, y, z, damage, kind, onFire),
+       onMobDismountVehicle: (mobId) => this.vehicles.removePassenger(mobId),
++      structureEntitiesOf: (cx: number, cz: number) => this.structureEntitiesOf(cx, cz),
+       spawnStructureEntity: (e) => {
+         if (e.kind === 'chest_minecart') {
+           const v = this.vehicles.spawn('chest_minecart', e.x, e.y, e.z, ((e.yaw ?? 0) * Math.PI) / 180);
+@@ -1619,6 +1629,8 @@ export class Engine {
  
      this.farming = new Farming({
        getCell: (x, y, z) => this.getCell(x, y, z),
@@ -723,7 +741,7 @@ index 9a05056..4e17191 100644
        setBlock: (x, y, z, id, state = 0) => this.setBlock(x, y, z, id, state),
        drop: (x, y, z, name, count) => this.particles.drop(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), name, count, resolve(name)?.color ?? '#8a8'),
        // Bone meal / sapling growth: Java's green `happy_villager` glints (15 inside the block) instead of coloured cubes.
-@@ -2584,6 +2595,50 @@ export class Engine {
+@@ -2584,6 +2596,50 @@ export class Engine {
  
    getBlock(x: number, y: number, z: number) { return blockId(this.getCell(x, y, z)); }
  
@@ -774,7 +792,7 @@ index 9a05056..4e17191 100644
    private readCellOrEdit(x: number, y: number, z: number): number {
      const cell = this.getCell(x, y, z);
      if (cell !== -1) return cell;
-@@ -3627,6 +3682,7 @@ export class Engine {
+@@ -3627,6 +3683,7 @@ export class Engine {
      if (hasSolid) this.scene.add(solid);
      if (hasWater) this.scene.add(water);
      const chunk: Chunk = { cx: m.cx, cz: m.cz, data: chunkData, solid, water, version: m.version, minY, maxY, hasSolid, hasWater, dataOnly: !!m.sideOnly };
@@ -782,7 +800,7 @@ index 9a05056..4e17191 100644
      if (Array.isArray(m.multiface) && m.multiface.length) {
        const mf = chunk.mfGen = new Map<number, number>();
        for (let i = 0; i < m.multiface.length; i += 2) mf.set(m.multiface[i], m.multiface[i + 1]);
-@@ -3800,7 +3856,7 @@ export class Engine {
+@@ -3800,7 +3857,7 @@ export class Engine {
            const cellSt = blockState(cell);
            const isSnowLayer = def.name === 'snow_layer' || def.name === 'snow';
            const thin = isThinFloorBlock(def) && !isSnowLayer;
@@ -791,7 +809,7 @@ index 9a05056..4e17191 100644
            for (const box of boxes) {
              if (thin) {
                const topY = y + box[4];
-@@ -3840,7 +3896,7 @@ export class Engine {
+@@ -3840,7 +3897,7 @@ export class Engine {
            }
            if (!def?.solid) continue;
            const cellSt = blockState(cell);
@@ -800,7 +818,7 @@ index 9a05056..4e17191 100644
            for (const box of boxes) {
              if (intersectsBox(x, y, z, ominX, ominY, ominZ, omaxX, omaxY, omaxZ, box)) continue;
              if (intersectsBox(x, y, z, minX, minY, minZ, maxX, maxY, maxZ, box)) return true;
-@@ -6841,13 +6897,7 @@ const tdef = BLOCKS[t.id];
+@@ -6841,13 +6898,7 @@ const tdef = BLOCKS[t.id];
          const beKey = `${this.dimension}:${x},${y},${z}`;
          this.blockEntityData.set(beKey, { ...(this.blockEntityData.get(beKey) ?? {}), customName: held.label });
        }
@@ -815,7 +833,7 @@ index 9a05056..4e17191 100644
        const isWitherSkullPlaced = placeId === ID.wither_skeleton_skull || (ID.wither_skeleton_wall_skull !== undefined && placeId === ID.wither_skeleton_wall_skull);
        const summoned = isWitherSkullPlaced
          ? this.trySummonWither(x, y, z)
-@@ -14542,7 +14592,7 @@ const tdef = BLOCKS[t.id];
+@@ -14542,7 +14593,7 @@ const tdef = BLOCKS[t.id];
        }
      }
  
@@ -824,7 +842,7 @@ index 9a05056..4e17191 100644
        this.streamAt = this.elapsed;
        this.stream();
      }
-@@ -15166,6 +15216,7 @@ const tdef = BLOCKS[t.id];
+@@ -15166,6 +15217,7 @@ const tdef = BLOCKS[t.id];
      const handKey = `${name}|${patSig}|${needleFrame(name, held) ?? ''}|${mapSig}`;
      if (handKey !== this.lastHand) {
        this.lastHand = handKey;
@@ -832,7 +850,7 @@ index 9a05056..4e17191 100644
        if (held) {
          const isShield = name === 'shield';
          const isBannerItem = name.endsWith('_banner');
-@@ -15254,10 +15305,14 @@ const tdef = BLOCKS[t.id];
+@@ -15254,10 +15306,14 @@ const tdef = BLOCKS[t.id];
              mat.needsUpdate = true;
            }
            const isSlab = BLOCKS[ID[name]]?.shape === 'slab' || BLOCKS[ID[name]]?.shape === 'bed';
@@ -849,7 +867,7 @@ index 9a05056..4e17191 100644
            for (const mat of this.handFaceMaterials) {
              mat.map = tex;
              mat.color.set('#ffffff');
-@@ -15266,6 +15321,18 @@ const tdef = BLOCKS[t.id];
+@@ -15266,6 +15322,18 @@ const tdef = BLOCKS[t.id];
              mat.needsUpdate = true;
            }
            this.hand.scale.set(0.95, 0.95, 0.14);
@@ -868,7 +886,7 @@ index 9a05056..4e17191 100644
          }
        } else {
          if (this.handTrident3D) this.handTrident3D.visible = false;
-@@ -15315,7 +15382,27 @@ const tdef = BLOCKS[t.id];
+@@ -15315,7 +15383,27 @@ const tdef = BLOCKS[t.id];
      this.hand.position.y = -0.34 + swing + walkBob + eatBob - this.handDip * 0.5 + (tooting ? 0.14 : 0);
      this.hand.rotation.x = 0.2 + swing * 1.5 - this.handDip * 1.1 + (tooting ? 0.45 : eating ? 0.35 + Math.sin(this.elapsed * 28) * 0.18 : 0);
      this.hand.rotation.z = -swing * 0.65 + (tooting ? 0.45 : eating ? 0.32 : 0);
@@ -897,7 +915,7 @@ index 9a05056..4e17191 100644
      if (this.handTrident3D) {
        const charging = this.useItemName === 'trident';
        const chargeT = charging ? Math.min(1, this.useTime / 0.5) : 0;
-@@ -15348,6 +15435,8 @@ const tdef = BLOCKS[t.id];
+@@ -15348,6 +15436,8 @@ const tdef = BLOCKS[t.id];
      this.handMaterial.dispose();
      this.handTextures.forEach(t => t.dispose());
      this.handFaceMaterials.forEach(m => m.dispose());
@@ -1408,7 +1426,7 @@ index f8214b7..adc1a2b 100644
          if (lx >= box[0] && lx <= box[3] && ly >= box[1] && ly <= box[4] && lz >= box[2] && lz <= box[5]) {
            const t = by + box[4]; if (top === null || t > top) top = t;
 diff --git a/src/textures/atlas.ts b/src/textures/atlas.ts
-index 943d3ce..e6e1ebf 100644
+index 943d3ce..5ca136d 100644
 --- a/src/textures/atlas.ts
 +++ b/src/textures/atlas.ts
 @@ -1,4 +1,5 @@
@@ -1417,14 +1435,17 @@ index 943d3ce..e6e1ebf 100644
  import * as THREE from 'three';
  import { ALL_BLOCKS, BLOCKS, ITEMS, ID, faceTile, faceRule, blockById, ATLAS_COLS, TILE, resolve, type BlockDef, type Pattern } from '../game/data';
  import type { Stack } from '../game/types';
-@@ -2727,8 +2728,37 @@ function addLazyTile(name: string, gen: () => Uint8ClampedArray, alphaState = 0)
+@@ -2727,8 +2728,40 @@ function addLazyTile(name: string, gen: () => Uint8ClampedArray, alphaState = 0)
    tileLazy.set(name, gen);
  }
  
 +/**
-+ * Chest faces cut from the vanilla entity texture (ChestRenderer: lid box 14×5×14 at UV 0,0; bottom box 14×10×14 at UV 0,19):
-+ * top = lid top (14,0 14×14), bottom = bottom box underside (28,19), side / front = lid side (0|14, 14, 14×5) above the bottom
-+ * box side (0|14, 33, 14×10). Side tiles are laid out for the mesher's chest, whose v runs over y 0‥14 px.
++ * Chest faces cut from the vanilla entity texture. ChestRenderer draws its model in block space with Y up (no entity flip), so
++ * ModelPart's face regions land the other way round from entity models: the lid box (14×5×14 at UV 0,0) shows its UP region
++ * (u+d+w, v) = (28, 0) on top — (14, 0) is the dark inside of the lid — and the bottom box (14×10×14 at UV 0,19) its DOWN
++ * region (14, 19) underneath; the side regions are stored upside down (texture row 0 = the lowest pixel row of the box).
++ * The lock sits on the SOUTH side, so the front is the SOUTH region (u+2d+w = 42) and the sides use the WEST region (0).
++ * Side / front tiles are laid out for the mesher's chest, whose v runs over y 0‥14 px (lid y 9‥14 over the body y 0‥10).
 + */
 +function chestTileRgba(kind: string, part: string): Uint8ClampedArray | null {
 +  const src = builtinEntityTexture(kind === 'ender_chest' ? 'chest/ender' : kind === 'trapped_chest' ? 'chest/trapped' : 'chest/normal');
@@ -1433,12 +1454,12 @@ index 943d3ce..e6e1ebf 100644
 +  const put = (o: number, sx: number, sy: number) => { const i = (sy * src.width + sx) * 4; out[o] = src.data[i]; out[o + 1] = src.data[i + 1]; out[o + 2] = src.data[i + 2]; out[o + 3] = 255; };
 +  for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) {
 +    const o = (r * 16 + c) * 4, sx = Math.min(13, Math.floor((c + 0.5) * 14 / 16)), sr = Math.min(13, Math.floor((r + 0.5) * 14 / 16));
-+    if (part === 'top') put(o, 14 + sx, sr);
-+    else if (part === 'bottom') put(o, 28 + sx, 19 + sr);
++    if (part === 'top') put(o, 28 + sx, sr);
++    else if (part === 'bottom') put(o, 14 + sx, 19 + sr);
 +    else {
-+      const u0 = part === 'front' ? 14 : 0, y = 14 - (r + 0.5) * 14 / 16;
-+      if (y >= 9.5) put(o, u0 + sx, 14 + Math.min(4, Math.max(0, Math.floor(14 - y))));
-+      else put(o, u0 + sx, 33 + Math.min(9, Math.max(0, Math.floor(10 - y))));
++      const u0 = part === 'front' ? 42 : 0, y = 14 - (r + 0.5) * 14 / 16;      // chest height of this tile row (px)
++      if (y >= 9.5) put(o, u0 + sx, 14 + Math.min(4, Math.max(0, Math.floor(y - 9))));
++      else put(o, u0 + sx, 33 + Math.min(9, Math.max(0, Math.floor(y))));
 +    }
 +  }
 +  return out;
@@ -1597,7 +1618,7 @@ index ddb9162..fa878b1 100644
        solid, water,
        minY: range[0], maxY: range[1]
 diff --git a/src/world/mesher.ts b/src/world/mesher.ts
-index a59d076..f56cc7e 100644
+index a59d076..e32817b 100644
 --- a/src/world/mesher.ts
 +++ b/src/world/mesher.ts
 @@ -1,7 +1,8 @@
@@ -1856,7 +1877,7 @@ index a59d076..f56cc7e 100644
          } else if (b.name === 'redstone_wire') {
            const wireTile = tiles[ID.redstone_block]?.[0] ?? tiles[id][0];
            const pwr = 0.45 + 0.55 * ((state & 15) / 15);
-@@ -2550,9 +2599,11 @@ function meshComplexSubBlock(
+@@ -2550,9 +2599,13 @@ function meshComplexSubBlock(
            }
            emitBox(x, y, z, 6, 2, 6, 10, 6, 10, topT, sky, 1);
          } else if (b.name === 'cake') {
@@ -1867,11 +1888,13 @@ index a59d076..f56cc7e 100644
 +          const bites = state & 7;
 +          const xMin = Math.min(13, 1 + bites * 2);
 +          // Java cake_slice<n>: the box shrinks from the west (x from 1 + 2·bites to 15) and the cut face shows cake_inner.
-+          emitBox(x, y, z, xMin, 0, 1, 15, 8, 15, sideT, sky, blk, FULL_UV, false, -1, 0, 0, 1, 1, 1, topT, botT, undefined, 0, bites > 0 ? innerT : sideT);
++          // Java cake.json UVs are the box's own coordinates (sides uv [1,8,15,16]: the lower half of cake_side, top/bottom
++          // [x0,1,15,15]) — not the whole 16×16 texture squeezed onto the 8 px high box (FULL_UV), which squashed the side.
++          emitBox(x, y, z, xMin, 0, 1, 15, 8, 15, sideT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, topT, botT, undefined, 0, bites > 0 ? innerT : sideT);
          } else if (b.name === 'candle' || b.name.endsWith('_candle')) {
            const cTile = tiles[id][0];
            const wickTile = tiles[ID.coal_block]?.[0] ?? cTile;
-@@ -2631,31 +2682,24 @@ function meshComplexSubBlock(
+@@ -2631,31 +2684,24 @@ function meshComplexSubBlock(
            }
          } else if (b.shape === 'pane' && (b.name.endsWith('glass_pane') || b.name === 'iron_bars')) {
            const tile = tiles[id][0], isBars = b.name === 'iron_bars';
@@ -1917,7 +1940,7 @@ index a59d076..f56cc7e 100644
              }
            } else {
              if (cn) emitBox(x, y, z, 7, 0, 0, 9, 16, 7, tile, sky, blk);
-@@ -2807,54 +2851,10 @@ function meshComplexSubBlock(
+@@ -2807,54 +2853,10 @@ function meshComplexSubBlock(
              else if (b.name === 'trapped_chest') emitBox(x, y, z, 15.05, 6.5, joinNegZ ? 0 : lz0 - 0.6, 15.5, 11.5, joinPosZ ? 16 : lz1 + 0.6, tiles[ID.redstone_block]?.[0] ?? latchTile, sky, 1);
            }
          } else if (b.shape === 'stairs') {
@@ -1976,7 +1999,7 @@ index a59d076..f56cc7e 100644
            const bt = tiles[id];
            const lfBase = (state * MAX_IDS + id) * 6;
            const t0 = bt[LUT_LOCAL_FACE[lfBase + 4]], t1 = bt[LUT_LOCAL_FACE[lfBase + 5]];
-@@ -3073,10 +3073,13 @@ function meshFluids(padded: Uint16Array, dimsY: number, out: MeshBuf) {
+@@ -3073,10 +3075,13 @@ function meshFluids(padded: Uint16Array, dimsY: number, out: MeshBuf) {
  
        // ---- sides (to the surface height of each edge) and bottom
        const by = y;
@@ -1994,7 +2017,7 @@ index a59d076..f56cc7e 100644
        if (!hideD) {
          const L = maxLp(own, lpAt(x, ly - 1, z));
          P[0] = x; P[1] = by; P[2] = z; P[3] = x + 1; P[4] = by; P[5] = z;
-@@ -3106,14 +3109,14 @@ function meshFluids(padded: Uint16Array, dimsY: number, out: MeshBuf) {
+@@ -3106,14 +3111,14 @@ function meshFluids(padded: Uint16Array, dimsY: number, out: MeshBuf) {
    }
  }
  /** One side face from the bottom of the cell up to the edge heights ha / hb; it streams downwards in the shader. */
@@ -2011,7 +2034,7 @@ index a59d076..f56cc7e 100644
    pushFluidQuad(out, P, nx, 0, nz, tile);
  }
  /** Writes corner `k` of FL from a 0‥60 light sum pair (sky·16 + block). */
-@@ -3132,17 +3135,23 @@ export function getChestOpenProgress(): number { return _chestOpenProgress; }
+@@ -3132,17 +3137,23 @@ export function getChestOpenProgress(): number { return _chestOpenProgress; }
   * Per-cell data the 16-bit cells cannot hold, by padded index: `multiface` = exact faces (bits 0-5) of multiface cells whose state
   * is the derived code, `waterlogged` = multiface cells holding water (drawn as water in the fluid pass).
   */
@@ -2039,7 +2062,7 @@ index a59d076..f56cc7e 100644
    const maxNonEmptyY = computeLights(padded, maxY);
  
    const dimsY = maxNonEmptyY < 0 ? 0 : Math.min(HEIGHT | 0, (maxY | 0) - (MIN_Y | 0), maxNonEmptyY + 2);
-@@ -3175,6 +3184,7 @@ export function meshChunkPacked(
+@@ -3175,6 +3186,7 @@ export function meshChunkPacked(
    extras?: MeshExtras,
  ): { solid: PackedMesh; water: PackedMesh; hasSolid: boolean; hasWater: boolean; minY: number; maxY: number } {
    ensureLuts();
