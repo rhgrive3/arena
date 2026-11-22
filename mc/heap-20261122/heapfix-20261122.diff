@@ -1,0 +1,185 @@
+diff -ru base/src/game/engine.ts work/src/game/engine.ts
+--- base/src/game/engine.ts	2026-11-21 13:48:46.000000000 +0000
++++ work/src/game/engine.ts	2026-11-21 16:44:18.735223030 +0000
+@@ -2254,6 +2254,8 @@
+     this.versions.clear();
+     this.weatherSurfaces?.clear();
+     this.terrain?.clearCaches?.();
++    // Workers keep their own generation caches; with no chunk left to serve they are released as well.
++    for (const slot of this.workers ?? []) slot.worker.postMessage({ type: 'release' });
+   }
+ 
+   disposeChunk(c: Chunk, remount = false) {
+diff -ru base/src/world/boundedCache.ts work/src/world/boundedCache.ts
+--- base/src/world/boundedCache.ts	2026-11-21 13:48:46.000000000 +0000
++++ work/src/world/boundedCache.ts	2026-11-21 16:44:07.554816555 +0000
+@@ -10,3 +10,35 @@
+   }
+   map.set(key, value);
+ }
++
++/**
++ * Least-recently-used memo bounded by total weight (e.g. block count) instead of entry count, for memos whose entries differ
++ * in size by orders of magnitude (structure templates: 1 … 30 000 blocks). Inserting evicts the least recently used
++ * entries until the new one fits; `clear()` releases everything (full unload).
++ */
++export class WeightedLru<K, V> {
++  private readonly map = new Map<K, { value: V; weight: number }>();
++  private total = 0;
++  constructor(readonly maxWeight: number) {}
++  get size(): number { return this.map.size; }
++  get weight(): number { return this.total; }
++  get(key: K): V | undefined {
++    const e = this.map.get(key);
++    if (e === undefined) return undefined;
++    this.map.delete(key);
++    this.map.set(key, e);
++    return e.value;
++  }
++  set(key: K, value: V, weight: number): void {
++    const old = this.map.get(key);
++    if (old !== undefined) { this.map.delete(key); this.total -= old.weight; }
++    for (const [k, e] of this.map) {
++      if (this.total + weight <= this.maxWeight) break;
++      this.map.delete(k);
++      this.total -= e.weight;
++    }
++    this.map.set(key, { value, weight });
++    this.total += weight;
++  }
++  clear(): void { this.map.clear(); this.total = 0; }
++}
+diff -ru base/src/world/chunk.worker.ts work/src/world/chunk.worker.ts
+--- base/src/world/chunk.worker.ts	2026-11-21 05:58:36.000000000 +0000
++++ work/src/world/chunk.worker.ts	2026-11-21 16:44:18.726817219 +0000
+@@ -19,6 +19,8 @@
+ 
+ self.onmessage = (event: MessageEvent) => {
+   const m = event.data;
++  // The engine unloaded every chunk (world exit / dimension change): drop this worker's generation caches too.
++  if (m?.type === "release") { terrain?.clearCaches(); return; }
+   try {
+     if (m.tiles) tiles = m.tiles;
+     if (m.cache) { Terrain.BASE_CHUNK_CACHE = Math.max(64, Math.min(256, m.cache.base)); Terrain.DECO_CACHE = Math.max(64, Math.min(256, m.cache.deco)); }
+diff -ru base/src/world/struct/nbtStructure.ts work/src/world/struct/nbtStructure.ts
+--- base/src/world/struct/nbtStructure.ts	2026-11-21 03:16:54.000000000 +0000
++++ work/src/world/struct/nbtStructure.ts	2026-11-21 16:44:07.581724852 +0000
+@@ -475,6 +475,8 @@
+  * into the world at `(ox, oy, oz)` with optional 90-degree rotation. Safe to call directly inside `chunk.worker.ts`.
+  */
+ const sparseVoxelCache = new Map<string, Uint32Array>();
++/** Releases the decoded-grid / sparse-voxel memos (bounded by the template count; cleared on full unload). */
++export function clearCompiledStructureCaches(): void { decodedGridCache.clear(); sparseVoxelCache.clear(); }
+ 
+ function getSparseVoxels(key: string, entry: CompiledStructureEntry): Uint32Array {
+   let packed = sparseVoxelCache.get(key);
+diff -ru base/src/world/struct/vanillaJigsaw.ts work/src/world/struct/vanillaJigsaw.ts
+--- base/src/world/struct/vanillaJigsaw.ts	2026-11-21 03:16:54.000000000 +0000
++++ work/src/world/struct/vanillaJigsaw.ts	2026-11-21 16:44:07.581343705 +0000
+@@ -118,6 +118,8 @@
+ }
+ 
+ const unpackedJigsawCache = new Map<string, UnpackedJigsawBlock[]>();
++/** Releases the per-template jigsaw-block memo (bounded by the template count; cleared on full unload). */
++export function clearTemplateJigsawCache(): void { unpackedJigsawCache.clear(); }
+ 
+ /** Returns all jigsaw connector blocks inside a compiled `.nbt` structure template. */
+ export function getTemplateJigsawBlocks(templateKey: string): UnpackedJigsawBlock[] {
+diff -ru base/src/world/struct/vanillaTemplatePlace.ts work/src/world/struct/vanillaTemplatePlace.ts
+--- base/src/world/struct/vanillaTemplatePlace.ts	2026-11-21 03:16:54.000000000 +0000
++++ work/src/world/struct/vanillaTemplatePlace.ts	2026-11-21 16:44:07.580910658 +0000
+@@ -6,16 +6,25 @@
+ import { getTemplateJigsawBlocks } from './vanillaJigsaw';
+ import { infoBucket, processTemplateBlocks, sortInfoList, type ProcessContext, type TemplateBlock } from './vanillaProcessors';
+ import type { VanillaProcessor } from './vanillaProcessorData';
++import { WeightedLru } from '../boundedCache';
+ 
+ interface LocalBlock { lx: number; ly: number; lz: number; spec: string; finalSpec?: string; bucket: 0 | 1 | 2; loot?: string }
+-const localCache = new Map<string, LocalBlock[]>();
++/**
++ * Expanded templates (one object per block) are bounded by total block count: unbounded, this memo grew with every new
++ * template met while exploring (all 1 180 templates ≈ 1.04 M blocks ≈ 90 MB per worker and on the main thread) and was
++ * never released. 131 072 blocks hold the working set of any single structure; an evicted template is rebuilt identically.
++ */
++export const TEMPLATE_BLOCK_BUDGET = 131072;
++const localCache = new WeightedLru<string, LocalBlock[]>(TEMPLATE_BLOCK_BUDGET);
++/** Releases the expanded-template memo (called from Terrain.clearCaches on full unload). */
++export function clearTemplateLocalCache(): void { localCache.clear(); }
+ 
+ /** The template's blocks (jigsaws already turned into their final_state) in StructureTemplate Palette order. */
+ export function templateLocalBlocks(key: string): LocalBlock[] {
+   let hit = localCache.get(key);
+   if (hit) return hit;
+   const entry = getCompiledStructureEntry(key);
+-  if (!entry) { localCache.set(key, []); return []; }
++  if (!entry) { localCache.set(key, [], 1); return []; }
+   const [sx, sy, sz] = entry;
+   const grid = decodeCompiledGrid(entry);
+   const jig = new Set(getTemplateJigsawBlocks(key).map(j => `${j.pos[0]},${j.pos[1]},${j.pos[2]}`));
+@@ -32,7 +41,7 @@
+     out.push({ lx: x, ly: y, lz: z, spec: isJig ? 'jigsaw' : spec, finalSpec: isJig ? spec : undefined, bucket: infoBucket(spec, isJig), loot: loot.get(k) });
+   }
+   sortInfoList(out);
+-  localCache.set(key, out);
++  localCache.set(key, out, out.length + 1);
+   return out;
+ }
+ 
+diff -ru base/src/world/terrain.ts work/src/world/terrain.ts
+--- base/src/world/terrain.ts	2026-11-21 13:48:46.000000000 +0000
++++ work/src/world/terrain.ts	2026-11-21 16:44:07.584300118 +0000
+@@ -20,8 +20,8 @@
+ import { SimplexNoise } from './deepslate/math/noise/SimplexNoise';
+ import { LegacyRandom as DeepslateLegacyRandom } from './deepslate/math/random/LegacyRandom';
+ import { XoroshiroRandom } from './deepslate/math/random/XoroshiroRandom';
+-import { evaluateVanillaStructureSet, getRandomSpreadChunk, VANILLA_STRUCTURE_SETS } from './struct/nbtStructure';
+-import { assembleVanillaJigsawStructure, jigsawStartBiomeSamplePos, placeVanillaJigsawAssembly, VANILLA_JIGSAW_STRUCTURES } from './struct/vanillaJigsaw';
++import { clearCompiledStructureCaches, evaluateVanillaStructureSet, getRandomSpreadChunk, VANILLA_STRUCTURE_SETS } from './struct/nbtStructure';
++import { assembleVanillaJigsawStructure, clearTemplateJigsawCache, jigsawStartBiomeSamplePos, placeVanillaJigsawAssembly, VANILLA_JIGSAW_STRUCTURES } from './struct/vanillaJigsaw';
+ import { VanillaWorldgenContext } from './vanillaWorldgen';
+ import { specCell } from './struct/vanillaTemplatePlace';
+ import { encodeMultiface, MF_DERIVED } from './multiface';
+@@ -33,7 +33,7 @@
+ import { OrientedPiece } from './struct/vanillaPieces';
+ import { endCityPieces, endCityLowestY, type EndCityPiece } from './struct/vanillaEndCity';
+ import { iglooPieces, iglooPieceY, iglooPivot, iglooSnowPos, IGLOO_CHEST_MARKER } from './struct/vanillaIgloo';
+-import { placeTemplateVanilla, vanillaTransform } from './struct/vanillaTemplatePlace';
++import { clearTemplateLocalCache, placeTemplateVanilla, vanillaTransform } from './struct/vanillaTemplatePlace';
+ import { shipwreckPiece, placeShipwreck, type ShipwreckPiece } from './struct/vanillaShipwreck';
+ import { HAS_STRUCTURE } from './struct/vanillaStructureBiomes';
+ import { oceanRuinPieces, placeOceanRuinPiece, type OceanRuinPiece } from './struct/vanillaOceanRuin';
+@@ -2882,6 +2882,10 @@
+     this._structPickCache.clear();
+     this._genMultiface.clear();
+     (this._vanillaCtx?.randomState as { clearCaches?: () => void } | undefined)?.clearCaches?.();
++    // Module-level template memos are shared by every Terrain of this thread: release them too, or a full unload kept them.
++    clearTemplateLocalCache();
++    clearTemplateJigsawCache();
++    clearCompiledStructureCaches();
+   }
+ 
+   private _decoLevels: Map<number, { _packedPos: Int32Array; _packedId: Uint16Array; _secIds?: Uint8Array; _secOffs?: Int32Array; _chunkOffs?: Int32Array; _packedExtra?: Map<number, number>; faces?: Map<number, number>; entities?: StructureEntity[] }>[] = [];
+--- base/docs/world-generation.sha256	2026-11-21 13:49:02.000000000 +0000
++++ work/docs/world-generation.sha256	2026-11-21 16:46:09.331228463 +0000
+@@ -1,9 +1,9 @@
+-b845b705594c138a4ea6de86f3c007107c0c41c3520925784d775624b2e1e6b1  src/world/terrain.ts
++8aff265c2d2609fbe97fe312541118ee69b2b214ec7396e894004c94de8666cc  src/world/terrain.ts
+ e012af95d59b5979a1a0b7cf43eaf2d79bb81d871911d1cdfdac6e39b61f29c5  src/world/dungeons.ts
+ 51d054a181264fd7f6f1e46924185e62646eaa2e52e0e6e1d25572205a96c289  src/world/vanillaDecoration.ts
+ 243291f3d89dfb1e1f268c020ed2635c0d6448abade35d87af7553dbebb3d0ae  src/world/deepslate/worldgen/Carvers.ts
+-6bd7d1d5de03d81e7f0012ff41bfc80f897921aac503a976368bb6d30055dabd  src/world/struct/nbtStructure.ts
+-56449f5149f62d957fd520086c3091f5a73ac59d9f733e73dedd36478b13b269  src/world/struct/vanillaJigsaw.ts
++35e88ef0385eec9506798c414cc840156c79c2b9d64401f4d6eada406a68e6fa  src/world/struct/nbtStructure.ts
++e7dab505822fde563ee98dd31f7e3393ca02a61cd66bec1349a3a5f5440c2b85  src/world/struct/vanillaJigsaw.ts
+ 95746755593469248666e712b722db76eb5d6bdde51cb736ca380e373c9901db  src/world/struct/vanillaRuleProcessors.ts
+ da8bf7b276986727ee897678b25cf2bec53fead13973a1e1aba75372495a1f4d  src/world/struct/vanillaOceanRuin.ts
+ f6be4363540c8f8978cd550c70ba8d512467d4239bd39a2205d59a4a13d7e341  src/world/struct/vanillaOceanRuinData.ts
+@@ -11,7 +11,7 @@
+ 438ee1a2c80f11b5a10b40b7288c5d4c0724a1727fbf757c3af1fce0564c9d9e  src/world/struct/vanillaRuinedPortalData.ts
+ 094d0bd24470943da1a72f5f61f6ec272c32e41be75db9192c7012a3a460980f  src/world/struct/vanillaProcessors.ts
+ 2753f04329b3eb11fb41ce3b120d8859e41a52806b807186ea9802ac3eb45ff1  src/world/struct/vanillaProcessorData.ts
+-00e7fa589998a7e2d86169f545fd87db7d20346c613ae8bb71ce04d3a01e5d73  src/world/struct/vanillaTemplatePlace.ts
++227dba23932b0c9faead164f3302fadcc94c043aa762faf547390269f2d269b3  src/world/struct/vanillaTemplatePlace.ts
+ 9234dcf41ba4f84658a66afba3c751e43dc8aed0674693d733900447954a236b  src/world/struct/vanillaShipwreck.ts
+ 1eb0902af8bfb034dd8d234f66ee401388cceda173d23a6bd670758a95888ccd  src/world/struct/vanillaIgloo.ts
+ 216e27350840a7df27954457a262462e01f0ce43ac0f8244a5361578c32f3f30  src/world/struct/vanillaSmallStructures.ts
