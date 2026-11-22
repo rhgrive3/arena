@@ -1,10 +1,10 @@
 diff --git a/docs/world-generation.sha256 b/docs/world-generation.sha256
-index 28de1db..fcf5987 100644
+index 28de1db..81fff71 100644
 --- a/docs/world-generation.sha256
 +++ b/docs/world-generation.sha256
 @@ -1,4 +1,4 @@
 -2778e0aa6fab6be1eb004b4a5aa33e1ff7a67e3590d0f4947956afaf67d7ea96  src/world/terrain.ts
-+6206dde57975e09492bef5cd08a57c9d838bc5d0ce3a3e801b084dfa681a7ade  src/world/terrain.ts
++77ae00a38b09aeb7d30454a7f4b85c254632cca489ae6d279150a21852bccbb9  src/world/terrain.ts
  0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
  f4bff05a9306f0c99d016e90f730369599f7f0e71160c5f8b35df5ac7a4bc221  src/world/vanillaDecoration.ts
  660d6c90ecb7b8fe26867c52d7c6272d7329baead749e5ec613e487586d4b369  src/world/deepslate/worldgen/Carvers.ts
@@ -267,10 +267,10 @@ index 0000000..098066b
 +export const memLocalStorage = (globalThis as any).localStorage as Storage & { clear(): void };
 diff --git a/scripts/perf/bench-worker-pool.ts b/scripts/perf/bench-worker-pool.ts
 new file mode 100644
-index 0000000..6e37730
+index 0000000..040bb32
 --- /dev/null
 +++ b/scripts/perf/bench-worker-pool.ts
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,108 @@
 +/**
 + * End-to-end chunk pipeline benchmark: the real src/world/chunk.worker.ts (generate → fluid halo → mesh → pack → transfer)
 + * in W Node worker_threads, dispatched like Engine.dispatch (spiral priority, 4×4 tile affinity, one job per worker).
@@ -354,7 +354,8 @@ index 0000000..6e37730
 +    s.w.on('error', reject);
 +    s.w.on('message', (m: any) => {
 +      if (m.type === 'error') { reject(new Error(m.message)); return; }
-+      jobMs.push(performance.now() - s.at);
++      if (m.type === 'heights') { s.busy = false; if (queue.length === 0 && slots.every(x => !x.busy) && done === results.size) { for (const x of slots) x.w.terminate(); resolve(); } else dispatch(); return; }
++      if (m.type !== 'heights') jobMs.push(performance.now() - s.at);
 +      const parts: Buffer[] = [Buffer.from(m.data), Buffer.from(m.mapTop), Buffer.from(JSON.stringify([m.multiface, m.structEnts, m.genMaxY, m.minY, m.maxY, m.sideOnly ?? false]))];
 +      for (const pm of [m.solid, m.water]) for (const k of Object.keys(pm).sort()) {
 +        const v = pm[k];
@@ -363,6 +364,9 @@ index 0000000..6e37730
 +      }
 +      results.set(m.key, parts);
 +      s.busy = false;
++      // HEIGHTS=1: interleave idle-work jobs (preliminary heights) like Engine.dispatchIdleWork, to check they leave the
++      // generated chunks unchanged.
++      if (process.env.HEIGHTS === '1' && m.type === 'chunk') { s.w.postMessage({ heights: true, cx: m.cx, cz: m.cz, first: 0, count: 64, seed, dimension, epoch: 1 }); s.busy = true; }
 +      if (++done === results.size && queue.length === 0 && slots.every(x => !x.busy)) { for (const x of slots) x.w.terminate(); resolve(); return; }
 +      dispatch();
 +    });
@@ -375,6 +379,278 @@ index 0000000..6e37730
 +const s = [...jobMs].sort((a, b) => a - b);
 +console.log(JSON.stringify({ workers: W, peers: process.env.PEERS !== '0' && W > 1, radius: R, seed, dimension, jobs: results.size, wallMs: Math.round(wall),
 +  sumJobMs: Math.round(jobMs.reduce((a, b) => a + b, 0)), jobMedianMs: +s[s.length >> 1].toFixed(1), jobP90Ms: +s[Math.floor(s.length * 0.9)].toFixed(1), sha256: h.digest('hex') }));
+diff --git a/scripts/perf/browser-equivalence-check.mjs b/scripts/perf/browser-equivalence-check.mjs
+new file mode 100644
+index 0000000..82648bd
+--- /dev/null
++++ b/scripts/perf/browser-equivalence-check.mjs
+@@ -0,0 +1,98 @@
++// Exactness checks for the main-thread optimizations, in the real game:
++//  - Engine.blockLightAt / skyLightAt (memoized, zero-light shortcut) against the uncached computation, at random cells
++//    around the player, again after placing / removing light sources and opaque blocks (cache invalidation);
++//  - Behaviors.findBlock fast path (direct chunk arrays) against the getBlock loop;
++//  - preliminary surface heights computed by idle workers against the main thread's own preliminarySurfaceY;
++//  - Engine.mayHaveBlocks: whenever it says false, a brute-force scan of the box finds none of the ids.
++// Usage: node scripts/perf/browser-equivalence-check.mjs dist/index.html
++import { createRequire } from 'node:module';
++import path from 'node:path';
++const require = createRequire(import.meta.url);
++const pw = require('playwright');
++const browser = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
++const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
++await page.goto('file://' + path.resolve(process.argv[2] ?? 'dist/index.html'));
++await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
++const out = await page.evaluate(async () => {
++  const g = window.__game;
++  g.environment.waterPass.render = () => {};
++  g.setSettings({ ...g.settings, distance: 3, quality: 'low', adaptiveResolution: false });
++  g.start({ id: 'lc', name: 'lc', seed: '849281', mode: 'creative', difficulty: 'normal', hardcore: false, structures: true, bonus: false, cheats: true, created: 0, updated: 0, playTime: 0 });
++  while (g.queue.length || g.pending.size || g.uploadQueue.length || !g.ready) await new Promise(r => setTimeout(r, 50));
++  const P = g.position, X = Math.floor(P.x), Y = Math.floor(P.y), Z = Math.floor(P.z);
++  let seed = 7; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
++  const cells = Array.from({ length: 1500 }, () => [X + Math.floor(rnd() * 40) - 20, Y + Math.floor(rnd() * 30) - 20, Z + Math.floor(rnd() * 40) - 20]);
++  const cmp = (label) => {
++    let bad = 0, nz = 0;
++    for (const [x, y, z] of cells) {
++      const a = g.blockLightAt(x, y, z), b = g.blockLightAt(x, y, z), c = g.blockLightAtUncached(x, y, z);
++      if (a !== c || b !== c) bad++;
++      if (c > 0) nz++;
++      const sa = g.skyLightAt(x, y, z), sb = g.skyLightAt(x, y, z), sc = g.skyLightAtUncached(x, y, z);
++      if (sa !== sc || sb !== sc) bad++;
++    }
++    return { label, bad, nonZero: nz };
++  };
++  const res = [cmp('initial')];
++  
++  
++  const setNamed = (x, y, z, name) => g.command(`/setblock ${x} ${y} ${z} ${name}`);
++  for (let i = 0; i < 12; i++) setNamed(X + Math.floor(rnd() * 30) - 15, Y + Math.floor(rnd() * 10) - 5, Z + Math.floor(rnd() * 30) - 15, ['torch', 'glowstone', 'light', 'stone', 'air', 'sea_pickle', 'lit_furnace', 'jack_o_lantern'][i % 8]);
++  res.push(cmp('after placing lights / blocks'));
++  for (let i = 0; i < 20; i++) setNamed(X + Math.floor(rnd() * 30) - 15, Y + Math.floor(rnd() * 10) - 5, Z + Math.floor(rnd() * 30) - 15, i % 2 ? 'air' : 'stone');
++  res.push(cmp('after digging / filling'));
++  // A roof over part of the area (sky light changes far below it) and leaves / water (sky light filters).
++  for (let x = -6; x <= 6; x++) for (let z = -6; z <= 6; z++) setNamed(X + x, Y + 12, Z + z, (x + z) % 3 === 0 ? 'oak_leaves' : (x + z) % 3 === 1 ? 'water' : 'stone');
++  res.push(cmp('after roofing'));
++  // Emitters placed into sections that had none (deep below / high above): the section masks must widen.
++  for (const [dy, name] of [[-14, 'lava'], [-9, 'glowstone'], [13, 'torch'], [-12, 'sea_lantern']]) setNamed(X + 3, Y + dy, Z - 2, name);
++  res.push(cmp('after emitters in empty sections'));
++  // findBlock: fast path vs the getBlock loop, for several block sets and box sizes.
++  const T = window.__game.mobs.behaviors;
++  const host = window.__game.mobs.host;
++  const sets = [new Set([1]), new Set([9, 10, 11, 12]), new Set([0]), new Set([4095]), new Set([...Array(80).keys()].map(i => i * 7))];
++  let fbBad = 0, fbN = 0, fbFound = 0;
++  for (let i = 0; i < 300; i++) {
++    const p = { x: X + rnd() * 30 - 15, y: Y + rnd() * 20 - 12, z: Z + rnd() * 30 - 15 };
++    const set = sets[i % sets.length], r = [3, 6, 12, 22][i % 4], ry = [1, 3, 6][i % 3];
++    const fast = T.findBlock(set, p, r, ry);
++    const save = host.loadedChunkData; host.loadedChunkData = undefined;
++    const slow = T.findBlock(set, p, r, ry);
++    host.loadedChunkData = save;
++    fbN++; if (JSON.stringify(fast) !== JSON.stringify(slow)) fbBad++; if (slow) fbFound++;
++  }
++  res.push({ label: 'findBlock fast vs getBlock loop', bad: fbBad, nonZero: fbFound, n: fbN });
++  // mayHaveBlocks: false must mean none present (also right after placing one of the ids into the box).
++  const ids = ['stone', 'grass_block', 'water', 'turtle_egg', 'sweet_berry_bush', 'carrots', 'soul_torch', 'oak_log', 'torch', 'glowstone'];
++  const idNum = {}; for (const n of ids) { g.command(`/setblock ${X} ${Y + 40} ${Z} ${n}`); idNum[n] = g.getBlock(X, Y + 40, Z); } g.command(`/setblock ${X} ${Y + 40} ${Z} air`);
++  let mBad = 0, mFalse = 0, mN = 0;
++  const checkBox = (list, x0, y0, z0, x1, y1, z1) => {
++    const may = g.mayHaveBlocks(list, x0, y0, z0, x1, y1, z1);
++    mN++;
++    if (may) return;
++    mFalse++;
++    for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (list.includes(g.getBlock(x, y, z))) { mBad++; return; }
++  };
++  for (let i = 0; i < 400; i++) {
++    const list = [idNum[ids[i % ids.length]], idNum[ids[(i * 7 + 3) % ids.length]]].filter(v => v > 0);
++    const x0 = X + Math.floor(rnd() * 40) - 20, y0 = Y + Math.floor(rnd() * 60) - 40, z0 = Z + Math.floor(rnd() * 40) - 20;
++    checkBox(list, x0, y0, z0, x0 + 16, y0 + 4, z0 + 16);
++    if (i % 25 === 0) { setNamed(x0 + 3, y0 + 2, z0 + 5, ids[i % ids.length]); checkBox(list, x0, y0, z0, x0 + 16, y0 + 4, z0 + 16); }
++  }
++  res.push({ label: 'mayHaveBlocks false => none in box', bad: mBad, nonZero: mFalse, n: mN });
++  // Heights from idle workers: wait until some are in, then compare every stored column with the main-thread computation.
++  const t = g.terrain;
++  for (let i = 0; i < 200 && t._prelimChunks.size < 6; i++) await new Promise(r => setTimeout(r, 100));
++  let hBad = 0, hN = 0;
++  const ctx = t.vanillaContext();
++  for (const [k, arr] of t._prelimChunks) {
++    const cz = (k % 2097152) - 1048576, cx = Math.round((k - (cz + 1048576)) / 2097152) - 1048576;
++    for (let c = 0; c < 256; c++) { if (arr[c] === -32768) continue; hN++; if (arr[c] !== ctx.preliminarySurfaceY(cx * 16 + (c & 15), cz * 16 + (c >> 4))) hBad++; }
++  }
++  res.push({ label: 'worker preliminary heights vs main thread', bad: hBad, nonZero: hN, chunks: t._prelimChunks.size });
++  if (hN === 0) res.push({ label: 'no worker heights arrived', bad: 1 });
++  return { res, cacheSize: g._blCache.size };
++});
++console.log(JSON.stringify(out));
++await browser.close();
++if (out.res.some(r => r.bad)) process.exit(1);
+diff --git a/scripts/perf/browser-frames.mjs b/scripts/perf/browser-frames.mjs
+new file mode 100644
+index 0000000..4a8d94f
+--- /dev/null
++++ b/scripts/perf/browser-frames.mjs
+@@ -0,0 +1,45 @@
++// Per-frame breakdown of main-thread work while walking (real game, GL draw skipped): wraps engine subsystems with
++// timers and reports, for all frames and for the slow ones (> 25 ms), where the time goes.
++// Usage: node scripts/perf/browser-frames.mjs dist/index.html [distance=4] [walkSeconds=20]
++import { createRequire } from 'node:module';
++import path from 'node:path';
++const require = createRequire(import.meta.url);
++const pw = require('playwright');
++const distance = Number(process.argv[3] ?? 4), walkSec = Number(process.argv[4] ?? 20);
++const browser = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
++const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
++// Deterministic Math.random (mob spawning, AI, particles…) so two builds are compared on the same run of events.
++await page.addInitScript(() => { let s = 0x9e3779b9 >>> 0; Math.random = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; });
++await page.goto('file://' + path.resolve(process.argv[2] ?? 'dist/index.html'));
++await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
++const out = await page.evaluate(async ([distance, walkSec]) => {
++  const g = window.__game;
++  g.environment.waterPass.render = () => {};
++  g.setSettings({ ...g.settings, distance, quality: 'low', adaptiveResolution: false });
++  g.start({ id: 'pf', name: 'pf', seed: '849281', mode: 'creative', difficulty: 'normal', hardcore: false, structures: true, bonus: false, cheats: true, created: 0, updated: 0, playTime: 0 });
++  while (g.queue.length || g.pending.size || g.uploadQueue.length || !g.ready) await new Promise(r => setTimeout(r, 50));
++  const acc = {};
++  const wrap = (obj, name, label) => {
++    const f = obj?.[name]; if (typeof f !== 'function') return;
++    obj[name] = function (...a) { const t = performance.now(); try { return f.apply(this, a); } finally { acc[label] = (acc[label] ?? 0) + performance.now() - t; } };
++  };
++  const proto = Object.getPrototypeOf(g);
++  for (const n of ['mountChunk', 'dispatch', 'stream', 'disposeChunk', 'geometry', 'snapshotHud', 'refreshHud', 'updateEntities', 'tickWorld', 'placeCamera', 'cull', 'updateLights']) if (proto[n]) wrap(g, n, n);
++  wrap(g.mobs, 'update', 'mobs.update'); wrap(g.farming, 'tick', 'farming.tick'); wrap(g.gameplay, 'update', 'gameplay.update');
++  wrap(g.redstone, 'tick', 'redstone.tick'); wrap(g.simulation, 'update', 'simulation.update'); wrap(g.w121, 'update', 'w121.update');
++  wrap(g.w121, 'scanChunk', 'w121.scanChunk'); wrap(g.vehicles, 'update', 'vehicles.update'); wrap(g.particles, 'update', 'particles.update');
++  wrap(g.environment, 'update', 'environment.update'); wrap(g, 'onSnapshot', 'onSnapshot (React HUD)');
++  const frames = [];
++  const origFrame = g.frame;
++  g.frame = (now) => { for (const k in acc) acc[k] = 0; const t = performance.now(); origFrame(now); const ms = performance.now() - t; frames.push({ ms, parts: { ...acc } }); };
++  cancelAnimationFrame(g.raf); g.raf = requestAnimationFrame(g.frame);
++  const start = performance.now();
++  await new Promise(done => { const step = () => { g.position.x += 5.6 / 60; if (performance.now() - start < walkSec * 1000) requestAnimationFrame(step); else done(); }; requestAnimationFrame(step); });
++  const sum = (fs) => { const o = {}; for (const f of fs) for (const [k, v] of Object.entries(f.parts)) o[k] = (o[k] ?? 0) + v; for (const k in o) o[k] = +(o[k] / Math.max(1, fs.length)).toFixed(2); return Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).filter(([, v]) => v > 0.05)); };
++  const ms = frames.map(f => f.ms).sort((a, b) => a - b);
++  const slow = frames.filter(f => f.ms > 25);
++  return { frames: frames.length, jsMsP50: +ms[ms.length >> 1].toFixed(2), jsMsP95: +ms[Math.floor(ms.length * .95)].toFixed(2), jsMsP99: +ms[Math.floor(ms.length * .99)].toFixed(2), jsMsMax: +ms[ms.length - 1].toFixed(1),
++    slowFrames: slow.length, avgPartsAll: sum(frames), avgPartsSlow: sum(slow), worst: frames.sort((a, b) => b.ms - a.ms).slice(0, 3).map(f => ({ ms: +f.ms.toFixed(1), parts: Object.fromEntries(Object.entries(f.parts).filter(([, v]) => v > 1).map(([k, v]) => [k, +v.toFixed(1)])) })) };
++}, [distance, walkSec]);
++console.log(JSON.stringify(out, null, 1));
++await browser.close();
+diff --git a/scripts/perf/browser-load.mjs b/scripts/perf/browser-load.mjs
+new file mode 100644
+index 0000000..f52e2fb
+--- /dev/null
++++ b/scripts/perf/browser-load.mjs
+@@ -0,0 +1,28 @@
++// Time until playable in the real game (headless Chromium, GL draw skipped as with a fast GPU): page load, wait on the
++// title screen for <waitMs>, start a world (seed 849281, the featured world's seed) and measure start() -> ready, with the
++// worker job timeline. Usage: node scripts/perf/browser-load.mjs dist/index.html [waitMs=0]
++import { createRequire } from 'node:module'; import path from 'node:path';
++const require = createRequire(import.meta.url); const pw = require('playwright');
++const browser = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
++const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
++await page.addInitScript(() => { let s = 0x9e3779b9 >>> 0; Math.random = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; });
++await page.goto('file://' + path.resolve(process.argv[2]));
++await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
++await page.evaluate(() => { window.__game.environment.waterPass.render = () => {}; });
++await new Promise(r => setTimeout(r, Number(process.argv[3] ?? 0)));
++const out = await page.evaluate(async () => {
++  const g = window.__game; g.environment.waterPass.render = () => {};
++  g.setSettings({ ...g.settings, distance: 4, quality: 'low', adaptiveResolution: false });
++  const ev = []; const T0 = performance.now(); const t = () => Math.round(performance.now() - T0);
++  for (const [i, slot] of g.workers.entries()) {
++    const pm = slot.worker.postMessage.bind(slot.worker);
++    slot.worker.postMessage = (m, tr) => { if (m && m.key) ev.push([t(), 'send', i, m.key]); return pm(m, tr); };
++    const prev = slot.worker.onmessage; slot.worker.onmessage = (e) => { ev.push([t(), 'recv', i, e.data?.key ?? e.data?.type]); prev.call(slot.worker, e); };
++  }
++  g.start({ id: 'ld', name: 'ld', seed: '849281', mode: 'creative', difficulty: 'normal', hardcore: false, structures: true, bonus: false, cheats: true, created: 0, updated: 0, playTime: 0 });
++  const startSync = t(); const pc = [Math.floor(g.position.x / 16), Math.floor(g.position.z / 16)]; const q0 = g.queue.slice(0, 14);
++  while (!g.ready) await new Promise(r => setTimeout(r, 10));
++  return { startSync, pc, q0, ready: t(), ev: ev.slice(0, 40) };
++});
++console.log(JSON.stringify(out));
++await browser.close();
+diff --git a/scripts/perf/browser-perf.mjs b/scripts/perf/browser-perf.mjs
+new file mode 100644
+index 0000000..7fb45b6
+--- /dev/null
++++ b/scripts/perf/browser-perf.mjs
+@@ -0,0 +1,77 @@
++// Real-game performance in headless Chromium (software GL): page load, time until playable, time until every chunk in
++// view distance is loaded, then a straight walk (chunk streaming) with frame times, long tasks and main-thread CPU.
++// Usage: npx vite build && node scripts/perf/browser-perf.mjs dist/index.html [distance=4] [walkSeconds=20] [profileOut.cpuprofile]
++// Prints one JSON object. Uses the pre-installed Playwright Chromium.
++import { createRequire } from 'node:module';
++import fs from 'node:fs';
++import path from 'node:path';
++const require = createRequire(import.meta.url);
++let pw;
++try { pw = require('playwright'); } catch { pw = require(path.join(process.env.NODE_PATH ?? '/usr/lib/node_modules', 'playwright')); }
++const dist = path.resolve(process.argv[2] ?? 'dist/index.html');
++const distance = Number(process.argv[3] ?? 4), walkSec = Number(process.argv[4] ?? 20), profOut = process.argv[5];
++const browser = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-precise-memory-info'] });
++const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
++// Deterministic Math.random (mob spawning, AI, particles…) so two builds are compared on the same run of events.
++await page.addInitScript(() => { let s = 0x9e3779b9 >>> 0; Math.random = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; });
++const errors = [];
++page.on('pageerror', e => errors.push(String(e).slice(0, 300)));
++const t0 = Date.now();
++await page.goto('file://' + dist);
++await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
++const loadMs = Date.now() - t0;
++const noRender = process.env.NORENDER === '1';
++await page.evaluate((noRender) => {
++  // NORENDER=1: skip the GL draw (software GL here costs far more than a real GPU), keeping all CPU-side work.
++  if (noRender) window.__game.environment.waterPass.render = () => {};
++  // Worker job timeline: when each chunk result arrived (ms since start()).
++  window.__arr = [];
++  for (const slot of window.__game.workers) { const prev = slot.worker.onmessage; slot.worker.onmessage = (e) => { window.__arr.push([performance.now(), e.data?.key, e.data?.sideOnly ? 1 : 0]); prev.call(slot.worker, e); }; }
++  window.__lt = [];
++  try { new PerformanceObserver(l => { for (const e of l.getEntries()) window.__lt.push([e.startTime, e.duration]); }).observe({ type: 'longtask', buffered: true }); } catch {}
++  window.__fr = [];
++  let last = performance.now();
++  const tick = (t) => { window.__fr.push(t - last); last = t; requestAnimationFrame(tick); };
++  requestAnimationFrame(tick);
++}, noRender);
++const res = await page.evaluate(async (distance) => {
++  const g = window.__game;
++  g.setSettings({ ...g.settings, distance, quality: 'low', adaptiveResolution: false, touch: false });
++  const s = performance.now(); window.__s = s;
++  g.start({ id: 'perf-1', name: 'perf', seed: '849281', mode: 'creative', difficulty: 'normal', hardcore: false, structures: true, bonus: false, cheats: true, created: 0, updated: 0, playTime: 0 });
++  while (!g.ready) await new Promise(r => setTimeout(r, 20));
++  const readyMs = performance.now() - s;
++  const ltBefore = window.__lt.length;
++  while (g.queue.length || g.pending.size || g.uploadQueue.length) await new Promise(r => setTimeout(r, 20));
++  const allMs = performance.now() - s;
++  const arr = window.__arr.map(([t]) => Math.round(t - s));
++  return { firstChunkMs: arr[0], arrivals10: arr.slice(0, 10), readyMs: Math.round(readyMs), allLoadedMs: Math.round(allMs), chunks: g.chunks.size, workers: g.workers.length, longTasksDuringLoad: window.__lt.length - ltBefore };
++}, distance);
++await page.evaluate(() => { window.__g = window.__game; window.__g.activate?.(); });
++const cdp = await page.context().newCDPSession(page);
++if (profOut) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start'); }
++const walk = await page.evaluate(async (walkSec) => {
++  const g = window.__game;
++  window.__fr.length = 0; window.__lt.length = 0;
++  const start = performance.now(); let cpu = 0, frames = 0;
++  // Walk +x at sprint speed (5.6 blocks/s) by moving the position each frame; chunk streaming follows the player.
++  await new Promise(done => {
++    const step = () => {
++      const t = performance.now();
++      g.position.x += 5.6 / 60 * 1; frames++;
++      if (t - start < walkSec * 1000) requestAnimationFrame(step); else done();
++    };
++    requestAnimationFrame(step);
++  });
++  const fr = window.__fr.slice(5).sort((a, b) => a - b);
++  const q = p => +fr[Math.min(fr.length - 1, Math.floor(fr.length * p))].toFixed(1);
++  const lt = window.__lt;
++  return { frames: fr.length, fps: +(1000 / (fr.reduce((a, b) => a + b, 0) / fr.length)).toFixed(1), p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1 - 1e-9),
++    over33ms: fr.filter(x => x > 33.4).length, longTasks: lt.length, longTaskMs: Math.round(lt.reduce((a, [, d]) => a + d, 0)), maxLongTask: Math.round(Math.max(0, ...lt.map(x => x[1]))),
++    chunks: g.chunks.size, queue: g.queue.length, heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null };
++}, walkSec);
++if (profOut) { const { profile } = await cdp.send('Profiler.stop'); fs.writeFileSync(profOut, JSON.stringify(profile)); }
++const metrics = await cdp.send('Performance.enable').then(() => cdp.send('Performance.getMetrics'));
++const m = Object.fromEntries(metrics.metrics.map(x => [x.name, x.value]));
++console.log(JSON.stringify({ distance, noRender, loadMs, ...res, walk, jsHeapMB: Math.round(m.JSHeapUsedSize / 1048576), errors: errors.slice(0, 5) }));
++await browser.close();
 diff --git a/scripts/perf/sim-worker-policies.ts b/scripts/perf/sim-worker-policies.ts
 new file mode 100644
 index 0000000..bc5e7ff
@@ -861,10 +1137,150 @@ index 0000000..77bc3e9
 +console.log(`save recovery: ${passed} passed, ${failed} failed`);
 +if (fails.length) console.log(fails.join('\n'));
 +assert.equal(failed, 0);
+diff --git a/src/App.tsx b/src/App.tsx
+index 55bb543..cf53ce1 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -280,6 +280,20 @@ function Game() {
+     }
+   }, [screen]);
+ 
++  // While the title / world list is shown, let idle chunk workers pre-generate the area of the world the player will most
++  // likely open (the most recently played one where they left it, else the featured world's spawn): it is playable in a
++  // fraction of a second instead of seconds. Cache warming only; nothing about the world changes.
++  useEffect(() => {
++    const g = engine.current;
++    if (!g || (screen !== 'title' && screen !== 'worlds')) return;
++    const w = worlds[0];
++    if (!w) { g.setPrefetchHint({ seed: DEFAULT_WORLD.seed, dimension: 'overworld', structures: DEFAULT_WORLD.structures }); return; }
++    const s = loadSave(w.id);
++    const pos = s?.position;
++    const dim = s?.dimension === 'nether' || s?.dimension === 'end' ? s.dimension : 'overworld';
++    g.setPrefetchHint({ seed: w.seed, dimension: dim, structures: w.structures, ...(Array.isArray(pos) && pos.length >= 3 ? { x: pos[0], z: pos[2] } : {}) });
++  }, [screen, worlds]);
++
+   useEffect(() => {
+     if (!toast) return;
+     const timer = setTimeout(() => setToast(null), 3800);
+diff --git a/src/entities/behaviors.ts b/src/entities/behaviors.ts
+index 1476dde..3d98d71 100644
+--- a/src/entities/behaviors.ts
++++ b/src/entities/behaviors.ts
+@@ -36,6 +36,7 @@ function rigBounds(root: THREE.Object3D): THREE.Box3 {
+   return out;
+ }
+ import { BLOCKS, ID, resolve } from '../game/data';
++import { MIN_Y as FB_MIN_Y, HEIGHT as FB_HEIGHT } from '../world/terrain';
+ import type { Stack } from '../game/types';
+ import { sitesNear } from '../world/structures';
+ import { isZombieVillage } from '../world/struct/villageGrand';
+@@ -1544,6 +1545,36 @@ export class Behaviors {
+   findBlock(set: Set<number>, p: THREE.Vector3, r: number, ry: number): [number, number, number] | null {
+     const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z), h = this.host;
+     let best: [number, number, number] | null = null, bestD = Infinity;
++    // Fast path (bees sweep 45×13×45 boxes): when every chunk under the box is loaded, read the chunk arrays directly,
++    // in the same order and with the same nearest-first rule, so the result is identical; otherwise getBlock (which may
++    // also request missing chunks) as before.
++    if (h.loadedChunkData) {
++      const cx0 = (bx - r) >> 4, cx1 = (bx + r) >> 4, cz0 = (bz - r) >> 4, cz1 = (bz + r) >> 4, ncx = cx1 - cx0 + 1;
++      const arrs: Uint16Array[] = [];
++      let all = true;
++      for (let cz = cz0; cz <= cz1 && all; cz++) for (let cx = cx0; cx <= cx1; cx++) {
++        const d = h.loadedChunkData(cx, cz);
++        if (!d) { all = false; break; }
++        arrs.push(d);
++      }
++      if (all) {
++        for (let dy = -ry; dy <= ry; dy++) {
++          const y = by + dy, ry0 = y - FB_MIN_Y;
++          const inWorld = ry0 >= 0 && ry0 < FB_HEIGHT;
++          for (let dz = -r; dz <= r; dz++) {
++            const z = bz + dz, row = ((z >> 4) - cz0) * ncx, zo = (z & 15) << 4;
++            for (let dx = -r; dx <= r; dx++) {
++              const d = dx * dx + dy * dy + dz * dz;
++              if (d >= bestD) continue;
++              const x = bx + dx;
++              const id = inWorld ? arrs[row + (x >> 4) - cx0][(ry0 << 8) + zo + (x & 15)] & 0xfff : 0;
++              if (set.has(id)) { bestD = d; best = [x, y, z]; }
++            }
++          }
++        }
++        return best;
++      }
++    }
+     for (let dy = -ry; dy <= ry; dy++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+       const d = dx * dx + dy * dy + dz * dz;
+       if (d < bestD && set.has(h.getBlock(bx + dx, by + dy, bz + dz))) { bestD = d; best = [bx + dx, by + dy, bz + dz]; }
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 7727bb0..764248a 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -298,6 +298,10 @@ export interface MobHost {
+   dimension: string;
+   dragonDefeated: boolean;
+   getBlock(x: number, y: number, z: number): number;
++  /** Cell array of a loaded chunk (same cells getBlock/getCell read), or undefined; never requests a load. */
++  loadedChunkData?(cx: number, cz: number): Uint16Array | undefined;
++  /** False only if no cell of the box can be one of `ids` (Engine.mayHaveBlocks); lets scans for rare blocks skip. */
++  mayHaveBlocks?(ids: readonly number[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean;
+   setBlock?(x: number, y: number, z: number, id: number, state?: number): boolean;
+   getCell?(x: number, y: number, z: number): number;
+   getHiveHoneyLevel?(x: number, y: number, z: number): number;
+@@ -12010,6 +12014,7 @@ export class MobManager {
+       if (m.state !== 'chase' && ID.turtle_egg !== undefined && host.setBlock && host.gamerules?.mobGriefing !== false) {
+         const zbx = Math.floor(p.x), zby = Math.floor(p.y), zbz = Math.floor(p.z);
+         let eggPos: [number, number, number] | null = null, bestEd = 100;
++        if (host.mayHaveBlocks?.([ID.turtle_egg], zbx - 8, zby - 2, zbz - 8, zbx + 8, zby + 2, zbz + 8) !== false)
+         for (let dy = -2; dy <= 2; dy++) for (let dz = -8; dz <= 8; dz++) for (let dx = -8; dx <= 8; dx++) {
+           const d2 = dx * dx + dy * dy + dz * dz;
+           if (d2 >= bestEd) continue;
+@@ -12161,6 +12166,7 @@ export class MobManager {
+       if (!m.heldItem && bushId !== undefined && foxCanGrief) { // [85-S3]
+         const bx0 = Math.floor(p.x), by0 = Math.floor(p.y), bz0 = Math.floor(p.z);
+         let bush: [number, number, number] | null = null, bestD = 36;
++        if (host.mayHaveBlocks?.([bushId], bx0 - 5, by0 - 1, bz0 - 5, bx0 + 5, by0 + 1, bz0 + 5) !== false)
+         for (let dy = -1; dy <= 1; dy++) for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) {
+           const x = bx0 + dx, y = by0 + dy, z = bz0 + dz;
+           if (host.getBlock(x, y, z) === bushId) {
+@@ -12286,6 +12292,7 @@ export class MobManager {
+       if (carrotId !== undefined && host.setBlock && rabbitCanGrief) { // [85-S4]
+         const bx0 = Math.floor(p.x), by0 = Math.floor(p.y), bz0 = Math.floor(p.z);
+         let crop: [number, number, number] | null = null, bestD = 36;
++        if (host.mayHaveBlocks?.([carrotId], bx0 - 5, by0 - 1, bz0 - 5, bx0 + 5, by0 + 1, bz0 + 5) !== false)
+         for (let dy = -1; dy <= 1; dy++) for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) {
+           const x = bx0 + dx, y = by0 + dy, z = bz0 + dz;
+           if (host.getBlock(x, y, z) === carrotId) {
+@@ -12564,6 +12571,8 @@ export class MobManager {
+       if (zpig) { if (m.state !== 'flee') host.sound('entity.piglin.retreat', p); return fleeFrom(zpig.group.position.x, zpig.group.position.z, 2.0); }
+       const bx0 = Math.floor(p.x), by0 = Math.floor(p.y), bz0 = Math.floor(p.z);
+       let repX = 0, repZ = 0, bestD2 = Infinity;
++      const soulIds = [ID.soul_torch, ID.soul_wall_torch, ID.soul_lantern, ID.soul_campfire, ID.soul_fire].filter((v): v is number => v !== undefined);
++      if (host.mayHaveBlocks?.(soulIds, bx0 - 8, by0 - 2, bz0 - 8, bx0 + 8, by0 + 2, bz0 + 8) !== false)
+       for (let dy = -2; dy <= 2; dy++) {
+         for (let dz = -8; dz <= 8; dz++) {
+           for (let dx = -8; dx <= 8; dx++) {
+@@ -12859,6 +12868,8 @@ export class MobManager {
+       case 'hoglin': {
+         const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
+         let repX = 0, repZ = 0, bestD2 = Infinity;
++        const hoglinRepel = [ID.warped_fungus, ID.potted_warped_fungus, ID.portal, ID.nether_portal, ID.respawn_anchor].filter((v): v is number => v !== undefined);
++        if (host.mayHaveBlocks?.(hoglinRepel, bx - 8, by - 2, bz - 8, bx + 8, by + 2, bz + 8) !== false)
+         for (let dy = -2; dy <= 2; dy++) {
+           for (let dz = -8; dz <= 8; dz++) {
+             for (let dx = -8; dx <= 8; dx++) {
 diff --git a/src/game/engine.ts b/src/game/engine.ts
-index 9e976c7..c88fa50 100644
+index 9e976c7..cd22b3e 100644
 --- a/src/game/engine.ts
 +++ b/src/game/engine.ts
+@@ -40,7 +40,7 @@ import { RECIPES, SMELTING, FUEL, canCraft, recipeCounts, canSmeltInStation, isS
+ import { fishingLoot } from '../systems/fishing';
+ import { EXTRA_LOOT, type ExtraKind } from '../world/structures';
+ import { blockDrops, blockExperience, breakProgressPerTick, canHarvest, miningStateOf } from '../systems/mining';
+-import { blockLightAt as propagatedBlockLight, skyLightAt as propagatedSkyLight, LightFieldCache } from '../world/lightField';
++import { blockLightAt as propagatedBlockLight, skyLightAt as propagatedSkyLight, LightFieldCache, lightEmission } from '../world/lightField';
+ import { skyDarkenOf } from '../entities/spawning';
+ import * as PP from './playerPhysics';
+ import * as WC from './worldClock';
 @@ -82,6 +82,7 @@ import { DecoratedPotMeshes, DEFAULT_SHERDS } from '../systems/pots';
  import { insertStack, transferOne, transferToBrewingStand, findCrafterRecipe, isShulkerBoxName } from '../systems/automation';
  import type { MobSave, RaidState } from '../entities/mobs';
@@ -873,23 +1289,52 @@ index 9e976c7..c88fa50 100644
  import { compactIndices } from '../world/meshPacking';
  import { fluidFlow, fluidOwnHeight } from '../systems/fluids';
  import { LAYER_FLUID } from '../render/waterPass';
-@@ -1820,6 +1821,15 @@ export class Engine {
-       };
-       this.workers.push(slot);
-     }
-+    // Connect every pair of chunk workers so they pass each other the base terrain / decorations they compute
-+    // (world/chunk.worker.ts); without it each worker recomputed most of what the others had just generated.
-+    if (typeof MessageChannel !== 'undefined') {
-+      for (let i = 0; i < this.workers.length; i++) for (let j = i + 1; j < this.workers.length; j++) {
-+        const ch = new MessageChannel();
-+        this.workers[i].worker.postMessage({ peer: ch.port1 }, [ch.port1]);
-+        this.workers[j].worker.postMessage({ peer: ch.port2 }, [ch.port2]);
-+      }
-+    }
+@@ -125,6 +126,11 @@ interface WorkerSlot {
+   tilesSent?: boolean;
+   /** View distance the worker's cache sizes were last set for. */
+   cacheDistance?: number;
++  /** Running a title-screen prefetch job (Engine.setPrefetchHint). */
++  prefetching?: boolean;
++  /** Chunk jobs completed for the world epoch `doneEpoch` (the first jobs of a world are the slow, cold ones). */
++  jobsDone?: number;
++  doneEpoch?: number;
+ }
+ interface DimensionStore {
+   edits: Map<string, number>;
+@@ -1539,6 +1545,8 @@ export class Engine {
+         return Math.abs(cx - pcx) <= sd && Math.abs(cz - pcz) <= sd;
+       },
+       isEntityLoaded: (x: number, z: number) => { const k = Math.floor(x / 16) + ',' + Math.floor(z / 16); return this.chunks.has(k) || this.sideChunks.has(k); },
++      loadedChunkData: (cx: number, cz: number) => { const k = cx + ',' + cz; return (this.chunks.get(k) ?? this.sideChunks.get(k))?.data; },
++      mayHaveBlocks: (ids: readonly number[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => this.mayHaveBlocks(ids, x0, y0, z0, x1, y1, z1),
+       blockLight: (x, y, z) => this.blockLightAt(x, y, z),
+       skyLight: (x, y, z) => this.skyLightAt(x, y, z),
+       raining: () => this.effectiveWeather() !== 'clear',
+@@ -1805,21 +1813,8 @@ export class Engine {
+     // Phones and tablets: iOS / Firefox do not report deviceMemory, so a coarse pointer without it counts as a 4 GB device.
+     const mobile = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+     const count = workerLimit(navigator.hardwareConcurrency || 4, (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? (mobile ? 4 : 8), mobile);
+-    for (let i = 0; i < count; i++) {
+-      const worker = new ChunkWorker();
+-      const slot: WorkerSlot = { worker, busy: false };
+-      worker.onmessage = (e: any) => this.receive(e.data, slot);
+-      worker.onerror = () => {
+-        slot.busy = false;
+-        if (slot.epoch === this.worldEpoch && slot.key) {
+-          this.pending.delete(slot.key);
+-          this.invalidate(slot.key);
+-        }
+-        this.onToast('地形生成を再試行しています', 'Retrying terrain generation');
+-        this.streamAt = -10;
+-      };
+-      this.workers.push(slot);
+-    }
++    for (let i = 0; i < count; i++) this.workers.push(this.createWorkerSlot());
++    this.connectWorkerPeers();
  
      this.resizeObserver = new ResizeObserver(() => this.resize());
      this.resizeObserver.observe(canvas);
-@@ -1916,7 +1926,64 @@ export class Engine {
+@@ -1916,7 +1911,64 @@ export class Engine {
      }
    }
  
@@ -954,7 +1399,7 @@ index 9e976c7..c88fa50 100644
      if (save !== undefined && (!save || typeof save !== 'object' || Array.isArray(save))) { // [進行-R18-T1-5]
        console.warn('[engine] Corrupt save passed to start(): expected object, ignoring save');
        save = undefined;
-@@ -2181,6 +2248,7 @@ export class Engine {
+@@ -2181,6 +2233,7 @@ export class Engine {
          if (typeof v === 'number' && Number.isFinite(v) && v > 0) this._hopperSuckCd.set(hk, v);
        }
      }
@@ -962,7 +1407,7 @@ index 9e976c7..c88fa50 100644
      this._windChargeCooldownUntil = typeof sTopAny?.windChargeCooldown === 'number' && sTopAny.windChargeCooldown > 0 ? this.elapsed + sTopAny.windChargeCooldown : 0; // [112-S5]
      (this as any)._pearlCooldownUntil = typeof sTopAny?.pearlCooldown === 'number' && sTopAny.pearlCooldown > 0 ? this.elapsed + sTopAny.pearlCooldown : 0; // [112-S5]
      this.elytra?.load?.(sTopAny?.elytra ?? null);
-@@ -2357,6 +2425,39 @@ export class Engine {
+@@ -2357,6 +2410,126 @@ export class Engine {
      this.onScreen('loading');
    }
  
@@ -999,10 +1444,488 @@ index 9e976c7..c88fa50 100644
 +    this.defaultGamemode = gm === 'creative' || gm === 'adventure' || gm === 'spectator' || gm === 'survival' ? gm : 'survival';
 +  }
 +
++  private createWorkerSlot(): WorkerSlot {
++    const worker = new ChunkWorker();
++    const slot: WorkerSlot = { worker, busy: false };
++    worker.onmessage = (e: any) => this.receive(e.data, slot);
++    worker.onerror = () => {
++      slot.busy = false;
++      if (slot.epoch === this.worldEpoch && slot.key) {
++        this.pending.delete(slot.key);
++        this.invalidate(slot.key);
++      }
++      this.onToast('地形生成を再試行しています', 'Retrying terrain generation');
++      this.streamAt = -10;
++    };
++    return slot;
++  }
++
++  /**
++   * Connect every pair of chunk workers so they pass each other the base terrain / decorations they compute
++   * (world/chunk.worker.ts); without it each worker recomputed most of what the others had just generated.
++   */
++  private connectWorkerPeers() {
++    if (typeof MessageChannel === 'undefined') return;
++    for (const s of this.workers) s.worker.postMessage({ peerReset: true });
++    for (let i = 0; i < this.workers.length; i++) for (let j = i + 1; j < this.workers.length; j++) {
++      const ch = new MessageChannel();
++      this.workers[i].worker.postMessage({ peer: ch.port1 }, [ch.port1]);
++      this.workers[j].worker.postMessage({ peer: ch.port2 }, [ch.port2]);
++    }
++  }
++
++  /**
++   * A world switch (new world, dimension, title) leaves workers busy with chunks of the previous world. A job cannot be
++   * interrupted and the first ones of a world take seconds (cold caches), so the new world waited for them: a worker still
++   * in those is replaced by a fresh one (~0.2 s to start). Idle and warm workers keep their caches.
++   */
++  private replaceStaleWorkers() {
++    if (!this.workers?.length) return;
++    let replaced = false;
++    for (let i = 0; i < this.workers.length; i++) {
++      const s = this.workers[i];
++      // Only a worker still in its first (cold, multi-second) jobs of the previous world: a warm one finishes soon and
++      // keeps its JIT-compiled code and caches.
++      if (!s.busy || s.epoch === this.worldEpoch || s.prefetching || (s.doneEpoch === s.epoch && (s.jobsDone ?? 0) >= 3)) continue;
++      s.worker.onmessage = null;
++      s.worker.onerror = null;
++      s.worker.terminate();
++      this.workers[i] = this.createWorkerSlot();
++      replaced = true;
++    }
++    if (replaced) this.connectWorkerPeers();
++  }
++
++  /**
++   * False only when no cell of the box can hold any of `ids`: every chunk column under it is loaded and none of the
++   * 16-row sections it spans contains one of them. Per chunk and id the section mask is built from the chunk data on first
++   * use and widened by setBlock, so a "false" is always exact; anything uncertain (unloaded chunk, id ≤ 0) says true.
++   * Lets per-frame mob scans for rare blocks (turtle eggs, berries, soul fire…) skip boxes that cannot contain them.
++   */
++  mayHaveBlocks(ids: readonly number[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
++    for (let i = 0; i < ids.length; i++) if (!(ids[i] > 0)) return true;
++    const lo = Math.max(y0, MIN_Y), hi = Math.min(y1, MIN_Y + HEIGHT - 1);
++    if (lo > hi) return false;
++    const s0 = (lo - MIN_Y) >> 4, s1 = (hi - MIN_Y) >> 4;
++    const want = ((s1 >= 30 ? -1 : (1 << (s1 + 1)) - 1) & ~((1 << s0) - 1));
++    for (let cz = z0 >> 4; cz <= z1 >> 4; cz++) for (let cx = x0 >> 4; cx <= x1 >> 4; cx++) {
++      const key = cx + ',' + cz;
++      const ch = (this.chunks.get(key) ?? this.sideChunks.get(key)) as (Chunk & { _idMasks?: Map<number, number> }) | undefined;
++      if (!ch) return true;
++      const masks = (ch._idMasks ??= new Map());
++      let missing: number[] | undefined;
++      for (let i = 0; i < ids.length; i++) if (!masks.has(ids[i])) (missing ??= []).push(ids[i]);
++      if (missing) {
++        const found = new Map<number, number>();
++        for (const id of missing) found.set(id, 0);
++        const d = ch.data;
++        for (let k = 0; k < d.length; k++) {
++          const id = d[k] & 4095;
++          const m = found.get(id);
++          if (m !== undefined) found.set(id, m | (1 << (k >> 12)));
++        }
++        for (const [id, m] of found) masks.set(id, m);
++      }
++      for (let i = 0; i < ids.length; i++) if ((masks.get(ids[i])! & want) !== 0) return true;
++    }
++    return false;
++  }
++
    private attachDimensionStore(dimension: Dimension) {
      const store = (this.dimensionStores[dimension] ??= { edits: new TrackedEditMap(), containers: {}, furnaces: {} });
      this.edits = store.edits;
-@@ -15015,6 +15116,24 @@ const tdef = BLOCKS[t.id];
+@@ -2454,6 +2627,7 @@ export class Engine {
+     this.fishing?.reset?.();
+     this.farming?.growing.clear();
+     this.worldEpoch++;
++    this.replaceStaleWorkers();
+     for (const c of this.chunks.values()) this.disposeChunk(c);
+     // Ring chunks own meshes too: without this they stayed in the scene (and in getCell) after a world or dimension change.
+     for (const c of [...this.sideChunks.values()]) this.disposeChunk(c);
+@@ -3092,6 +3266,12 @@ export class Engine {
+       delete this.lecternPages[key];
+     }
+     chunk.data[index] = cell;
++    {
++      const idm = (chunk as Chunk & { _idMasks?: Map<number, number> })._idMasks;
++      if (idm !== undefined) { const v = idm.get(id); if (v !== undefined) idm.set(id, v | (1 << (index >> 12))); }
++      const em = (chunk as Chunk & { _emitMask?: number })._emitMask;
++      if (em !== undefined && (Engine._emitterLut?.[id] ?? 1)) (chunk as Chunk & { _emitMask?: number })._emitMask = em | (1 << (index >> 12));
++    }
+     if (chunk._mapY !== undefined) chunk._mapY[(lz << 4) | lx] = -32768;
+     if (this._lightCache !== undefined && previousId !== id) {
+       this._lightCache.onBlockChanged(x, y, z, previousId, id);
+@@ -3583,7 +3763,8 @@ export class Engine {
+         const key = (cx + x) + ',' + (cz + z);
+         const dist = x * x + z * z;
+         const dot = dist > 0 ? (x * fx + z * fz) / Math.sqrt(dist) : 1;
+-        desired.push({ key, d: dist - dot * 2.5 });
++        // While loading, the 3×3 around the player (what the loading screen waits for) goes first, then the view-biased order.
++        desired.push({ key, d: !this.ready && x * x <= 1 && z * z <= 1 ? dist - 100 : dist - dot * 2.5 });
+         desiredKeys.add(key);
+       }
+     }
+@@ -3635,6 +3816,14 @@ export class Engine {
+         this.queued.add(key);
+       }
+     }
++    if (!this.ready && this.queue.length > 1) {
++      // Chunks queued before this (block reads during start(), e.g. the spawn search) keep their arbitrary order otherwise:
++      // while loading, put the whole queue in the stream's priority order so the 3×3 the loading screen waits for goes first.
++      const rank = new Map<string, number>();
++      for (let i = 0; i < desired.length; i++) rank.set(desired[i].key, i);
++      const r = (k: string) => rank.get(k) ?? 1e9;
++      this.queue.sort((a, b) => r(a) - r(b));
++    }
+     for (const [key, c] of this.chunks) {
+       const dimCk = `${this.dimension}:${c.cx},${c.cz}`;
+       if (this.portalTickets.has(dimCk) || this.forceloadedChunks.has(dimCk) || (this.dimension === 'overworld' && this.forceloadedChunks.has(`${c.cx},${c.cz}`)) || isSpawnChunk(c.cx, c.cz)) continue; // [W-228]
+@@ -3668,7 +3857,10 @@ export class Engine {
+     const nWorkers = this.workers.length;
+     for (let wi = 0; wi < nWorkers; wi++) {
+       const slot = this.workers[wi];
+-      if (slot.busy || !this.queue.length) continue;
++      if (slot.busy) continue;
++      if (!this.queue.length) { this.dispatchIdleWork(slot); continue; }
++      // Title screen: one worker at a time warms the likely next world while the others load the panorama.
++      if (this._prefetch && this.meta.id === DEFAULT_WORLD.id && !this.pendingPlay && !this.active && this.workers.length > 1 && !this.workers.some(w => w.prefetching) && this.dispatchPrefetch(slot)) continue;
+       // Prefer a chunk of this worker's own 4×4 tiles (its caches already hold the neighbours) among the next few in
+       // priority order; otherwise take the most urgent one so no worker idles.
+       let next = -1, first = -1;
+@@ -3677,6 +3869,9 @@ export class Engine {
+         if (this.pending.has(key) || this.queuedUploads.has(key)) continue;
+         if (first < 0) first = i;
+         const sep = key.indexOf(',');
++        // Until the world is playable, strictly nearest first: the loading screen waits for the 3×3 around the player, and
++        // affinity used to hand idle workers chunks two rings out while the centre ring was still missing.
++        if (!this.ready) { next = i; break; }
+         if (workerAffinity(Number(key.slice(0, sep)), Number(key.slice(sep + 1)), nWorkers) === wi) { next = i; break; }
+         if (i - first >= 12) break;
+       }
+@@ -3728,6 +3923,79 @@ export class Engine {
+     }
+   }
+ 
++  /** Quarter chunks whose preliminary surface heights were requested from the workers (per Terrain instance). */
++  private _heightsReq = new Set<string>();
++  private _heightsFor: Terrain | null = null;
++  private _idleScanAt = 0;
++  /**
++   * A worker with no chunk to generate computes the exact preliminary surface heights (Terrain.vanillaSurfaceY) of loaded
++   * chunks inside the simulation distance, nearest first, 64 columns per job so chunk jobs never wait long behind it.
++   * Natural spawning reads one random column of every such chunk each tick; those lookups were ~15 % of the main thread.
++   */
++  private _prefetch: { key: string; seed: string; dimension: Dimension; structures: boolean; cx: number; cz: number } | null = null;
++  private _prefetchSent = new Set<string>();
++  /**
++   * Title screen: the world the player will most likely open next (App passes the most recent world, or the featured one).
++   * Idle workers then generate the chunks around that spot into their caches (world/chunk.worker.ts `prefetch`), so entering
++   * it skips the cold generation (~5 s → ~0.3 s until playable in the measurements). Without x/z the world spawn is used.
++   */
++  setPrefetchHint(h: { seed: string; dimension?: Dimension; structures?: boolean; x?: number; z?: number } | null) {
++    if (!h) { this._prefetch = null; return; }
++    const dimension = h.dimension ?? 'overworld';
++    let x = h.x, z = h.z;
++    if (x === undefined || z === undefined || !Number.isFinite(x) || !Number.isFinite(z)) {
++      const t = this.meta.seed === h.seed && this.terrain.dimension === dimension ? this.terrain : new Terrain(h.seed, dimension, { vanilla: true });
++      const sp = t.spawnPosition(1.05);
++      x = sp[0]; z = sp[2];
++    }
++    const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
++    const key = `${h.seed}|${dimension}|${cx},${cz}|${h.structures !== false}`;
++    if (this._prefetch?.key === key) return;
++    this._prefetch = { key, seed: h.seed, dimension, structures: h.structures !== false, cx, cz };
++    this._prefetchSent.clear();
++  }
++  private dispatchPrefetch(slot: WorkerSlot): boolean {
++    const p = this._prefetch;
++    if (!p) return false;
++    for (let r = 0; r <= 2; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
++      if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
++      const k = (p.cx + dx) + ',' + (p.cz + dz);
++      if (this._prefetchSent.has(k)) continue;
++      this._prefetchSent.add(k);
++      slot.busy = true; slot.key = undefined; slot.epoch = this.worldEpoch; slot.prefetching = true;
++      slot.worker.postMessage({ prefetch: true, cx: p.cx + dx, cz: p.cz + dz, seed: p.seed, dimension: p.dimension, structures: p.structures });
++      return true;
++    }
++    return false;
++  }
++  private dispatchIdleWork(slot: WorkerSlot) {
++    if (!this.ready || !this.terrain.useVanillaWorldgen) return;
++    // Title screen (the panorama world): warm the caches for the world the player is likely to open.
++    if (this.meta.id === DEFAULT_WORLD.id && !this.pendingPlay && !this.active && this.dispatchPrefetch(slot)) return;
++    if (this._heightsFor !== this.terrain) { this._heightsFor = this.terrain; this._heightsReq.clear(); this._idleScanAt = 0; }
++    // The scan below walks every loaded chunk: when it last found nothing to do, look again only every 250 ms.
++    const nowMs = performance.now();
++    if (nowMs < this._idleScanAt) return;
++    const pcx = Math.floor(this.position.x / 16), pcz = Math.floor(this.position.z / 16);
++    const sd = Math.min(this.simDistance(), 8);
++    let best: Chunk | null = null, bestD = Infinity, bestQ = 0;
++    for (const c of this.chunks.values()) {
++      const dx = c.cx - pcx, dz = c.cz - pcz;
++      if (Math.abs(dx) > sd || Math.abs(dz) > sd) continue;
++      const d = dx * dx + dz * dz;
++      if (d >= bestD) continue;
++      for (let q = 0; q < 4; q++) {
++        if (this._heightsReq.has(c.cx + ',' + c.cz + ',' + q)) continue;
++        best = c; bestD = d; bestQ = q; break;
++      }
++    }
++    if (!best) { this._idleScanAt = nowMs + 250; return; }
++    if (this._heightsReq.size >= 16384) this._heightsReq.clear();
++    this._heightsReq.add(best.cx + ',' + best.cz + ',' + bestQ);
++    slot.busy = true; slot.key = undefined; slot.epoch = this.worldEpoch;
++    slot.worker.postMessage({ heights: true, cx: best.cx, cz: best.cz, first: bestQ * 64, count: 64, seed: this.meta.seed, dimension: this.dimension, epoch: this.worldEpoch });
++  }
++
+   geometry(m: MeshData | PackedMesh, minY = 0, maxY = 0) {
+     const g = new THREE.BufferGeometry();
+     // The worker packs normals (Int8), colours / wind / light (Uint16) as normalised integers and tile layers as plain
+@@ -3750,6 +4018,15 @@ export class Engine {
+ 
+   receive(m: any, slot: WorkerSlot) {
+     slot.busy = false;
++    if (m.type === 'chunk' && slot.epoch !== undefined) {
++      if (slot.doneEpoch !== slot.epoch) { slot.doneEpoch = slot.epoch; slot.jobsDone = 0; }
++      slot.jobsDone = (slot.jobsDone ?? 0) + 1;
++    }
++    if (m.type === 'prefetch') { slot.prefetching = false; return; }
++    if (m.type === 'heights') {
++      if (!this.disposed && m.epoch === this.worldEpoch && m.dimension === this.dimension && m.h) this.terrain.setPreliminaryHeights(m.cx, m.cz, m.first, new Int16Array(m.h));
++      return;
++    }
+     if (this.disposed || m.epoch !== this.worldEpoch) return;
+     this.pending.delete(m.key);
+     if (m.type === 'error') {
+@@ -10410,8 +10687,141 @@ const tdef = BLOCKS[t.id];
+   }
+ 
+   /** [35-16][BY-12][72-4][72-11][72-13] Block light query honoring variable state-dependent lights (light, sea_pickle, candle, candle_cake, cave_vines, respawn_anchor). */
++  /**
++   * Block light is asked for the same few cells over and over (every spider, every frame; spawning; random ticks), and
++   * each answer is a flood fill plus a scan of ~5000 cells. Answers are memoized per cell together with the identity and
++   * edit epoch of the 3×3 chunk columns the radius-15 search can reach, so any block change, chunk (re)load or unload
++   * there recomputes it. Answers that depended on something outside the cells (an unloaded chunk, a sea pickle's
++   * waterlogging) are not kept. Same values as before, without the repeated work.
++   */
++  private _prewarmedFor: Terrain | null = null;
++  private _blCache = new Map<number, { v: number; sig: Float64Array }>();
++  private _blSig = new Float64Array(18);
++  private _blUncacheable = false;
++  private _chunkSerial = 0;
++  private _blChunks: (Chunk & { _lid?: number; _emitMask?: number })[] = [];
++  private blockLightSignature(cx: number, cz: number, out: Float64Array): boolean {
++    let i = 0;
++    const chunks = (this._blChunks ??= []);
++    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
++      const key = (cx + dx) + ',' + (cz + dz);
++      const ch = (this.chunks?.get(key) ?? this.sideChunks?.get(key)) as (Chunk & { _lid?: number; _emitMask?: number }) | undefined;
++      if (!ch) return false;
++      chunks[i >> 1] = ch;
++      out[i++] = ch._lid ??= ++this._chunkSerial;
++      out[i++] = this.getChunkEditEpoch(cx + dx, cz + dz);
++    }
++    return true;
++  }
++  /**
++   * Block ids that can emit block light at all: a fixed emission (lightField's table) or a dynamic one (dynamicEmission,
++   * tried with every state). Built once; used for the per-chunk "may contain an emitter" section masks.
++   */
++  private static _emitterLut: Uint8Array | null = null;
++  private emitterLut(): Uint8Array {
++    let lut = Engine._emitterLut;
++    if (lut && lut.length === ALL_BLOCKS.length) return lut;
++    lut = new Uint8Array(ALL_BLOCKS.length);
++    const keep = this._blUncacheable;
++    for (let id = 1; id < lut.length; id++) {
++      if (lightEmission(ALL_BLOCKS[id]) > 0) { lut[id] = 1; continue; }
++      for (let st = 0; st < 16; st++) if (this.dynamicEmission(0, MIN_Y - 1000, 0, makeCell(id, st)) > 0) { lut[id] = 1; break; }
++    }
++    this._blUncacheable = keep;
++    return (Engine._emitterLut = lut);
++  }
++  /** Bit s set when 16-row section s of the chunk may hold a light emitter (computed once, then only ever widened by setBlock). */
++  private chunkEmitMask(ch: Chunk & { _emitMask?: number }): number {
++    if (ch._emitMask !== undefined) return ch._emitMask;
++    const lut = this.emitterLut(), d = ch.data, n = lut.length;
++    let mask = 0;
++    for (let s = 0, sections = Math.ceil(d.length / 4096); s < sections; s++) {
++      const end = Math.min(d.length, (s + 1) * 4096);
++      for (let i = s * 4096; i < end; i++) { const id = d[i] & 4095; if (id < n && lut[id]) { mask |= 1 << s; break; } }
++    }
++    return (ch._emitMask = mask);
++  }
+   blockLightAt(x: number, y: number, z: number): number {
+     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
++    const cache = (this._blCache ??= new Map());
++    const sig = (this._blSig ??= new Float64Array(18));
++    const cacheable = this.blockLightSignature(bx >> 4, bz >> 4, sig);
++    const key = ((bx + 1048576) * 2097152 + (bz + 1048576)) * 1024 + (by + 512);
++    if (cacheable) {
++      // No block that can emit light anywhere the search can reach (±15 blocks, all loaded): the answer is 0.
++      const s0 = Math.max(0, (by - 15 - MIN_Y) >> 4), s1 = Math.min(23, (by + 15 - MIN_Y) >> 4);
++      if (s1 >= s0) {
++        const want = s1 >= 31 ? -1 : ((1 << (s1 + 1)) - 1) & ~((1 << s0) - 1);
++        let any = 0;
++        for (let i = 0; i < 9; i++) any |= this.chunkEmitMask(this._blChunks[i]) & want;
++        if (any === 0) return 0;
++      } else if (by < MIN_Y - 15 || by >= MIN_Y + HEIGHT + 15) {
++        return this.blockLightAtUncached(bx, by, bz);
++      }
++      const hit = cache.get(key);
++      if (hit !== undefined) {
++        const hs = hit.sig;
++        let same = true;
++        for (let i = 0; i < 18; i++) if (hs[i] !== sig[i]) { same = false; break; }
++        if (same) return hit.v;
++      }
++    }
++    this._blUncacheable = false;
++    const v = this.blockLightAtUncached(bx, by, bz);
++    if (cacheable && !this._blUncacheable) {
++      if (cache.size >= 8192) cache.clear();
++      cache.set(key, { v, sig: sig.slice() });
++    }
++    return v;
++  }
++  /** Light (0‥15) a block emits that depends on its state or on outside state (blockLightAt's dynamic sources). */
++  private dynamicEmission(px: number, py: number, pz: number, cell: number): number {
++    const bid = blockId(cell);
++    if (bid <= 0) return 0;
++    const st = blockState(cell);
++    if (ID.light !== undefined && bid === ID.light) return st & 15;
++    if (ID.sea_pickle !== undefined && bid === ID.sea_pickle) {
++      this._blUncacheable = true; // depends on the waterlogged flag kept outside the cell
++      const wet = !!this.gameplay?.isWaterlogged(px, py, pz) || (st & 8) !== 0;
++      if (!wet) return 0;
++      const count = Math.min(4, (st & 3) + 1);
++      return 3 + 3 * count;
++    }
++    if ((bid === ID.furnace || bid === ID.blast_furnace || bid === ID.smoker) && (st & 4) !== 0) {
++      return 13;
++    }
++    if (bid === ID.cauldron && (((st >> 2) & 3) === 1 && ((st & 3) > 0 || st === 4))) { // [137-9]
++      return 15;
++    }
++    if (ID.respawn_anchor !== undefined && bid === ID.respawn_anchor) {
++      const charges = st & 7;
++      return charges <= 0 ? 0 : Math.min(15, charges * 4 - 1);
++    }
++    if ((ID.cave_vines !== undefined && bid === ID.cave_vines) || (ID.cave_vines_plant !== undefined && bid === ID.cave_vines_plant)) {
++      return (st & 1) !== 0 ? 14 : 0;
++    }
++    if ((bid === ID.redstone_ore || bid === ID.deepslate_redstone_ore) && (st & 1) !== 0) { // [93-20]
++      return 9;
++    }
++    const nm = BLOCKS[bid]?.name;
++    if (nm) {
++      if (nm === 'candle' || nm.endsWith('_candle')) {
++        return (st & 4) !== 0 ? 3 * Math.min(4, (st & 3) + 1) : 0;
++      }
++      if (nm === 'candle_cake' || nm.endsWith('_candle_cake')) {
++        return (st & 4) !== 0 ? 3 : 0;
++      }
++      if (nm.startsWith('waxed_') && nm.endsWith('_copper_bulb') && (st & 8) !== 0) {
++        if (nm.includes('oxidized_')) return 4;
++        if (nm.includes('weathered_')) return 8;
++        if (nm.includes('exposed_')) return 12;
++        return 15;
++      }
++    }
++    return 0;
++  }
++
++  private blockLightAtUncached(bx: number, by: number, bz: number): number {
+     const isDynamicId = (bid: number): boolean => {
+       if (bid <= 0) return false;
+       if (bid === ID.light || bid === ID.sea_pickle || bid === ID.respawn_anchor || bid === ID.cave_vines || bid === ID.cave_vines_plant || bid === ID.cauldron) return true; // [137-9]
+@@ -10424,50 +10834,7 @@ const tdef = BLOCKS[t.id];
+       if (bid > 0 && BLOCKS[bid]?.lightOpaque) return ID.stone;
+       return isDynamicId(bid) ? 0 : bid;
+     }, bx, by, bz);
+-    const dynamicLight = (px: number, py: number, pz: number, cell: number): number => {
+-      const bid = blockId(cell);
+-      if (bid <= 0) return 0;
+-      const st = blockState(cell);
+-      if (ID.light !== undefined && bid === ID.light) return st & 15;
+-      if (ID.sea_pickle !== undefined && bid === ID.sea_pickle) {
+-        const wet = !!this.gameplay?.isWaterlogged(px, py, pz) || (st & 8) !== 0;
+-        if (!wet) return 0;
+-        const count = Math.min(4, (st & 3) + 1);
+-        return 3 + 3 * count;
+-      }
+-      if ((bid === ID.furnace || bid === ID.blast_furnace || bid === ID.smoker) && (st & 4) !== 0) {
+-        return 13;
+-      }
+-      if (bid === ID.cauldron && (((st >> 2) & 3) === 1 && ((st & 3) > 0 || st === 4))) { // [137-9]
+-        return 15;
+-      }
+-      if (ID.respawn_anchor !== undefined && bid === ID.respawn_anchor) {
+-        const charges = st & 7;
+-        return charges <= 0 ? 0 : Math.min(15, charges * 4 - 1);
+-      }
+-      if ((ID.cave_vines !== undefined && bid === ID.cave_vines) || (ID.cave_vines_plant !== undefined && bid === ID.cave_vines_plant)) {
+-        return (st & 1) !== 0 ? 14 : 0;
+-      }
+-      if ((bid === ID.redstone_ore || bid === ID.deepslate_redstone_ore) && (st & 1) !== 0) { // [93-20]
+-        return 9;
+-      }
+-      const nm = BLOCKS[bid]?.name;
+-      if (nm) {
+-        if (nm === 'candle' || nm.endsWith('_candle')) {
+-          return (st & 4) !== 0 ? 3 * Math.min(4, (st & 3) + 1) : 0;
+-        }
+-        if (nm === 'candle_cake' || nm.endsWith('_candle_cake')) {
+-          return (st & 4) !== 0 ? 3 : 0;
+-        }
+-        if (nm.startsWith('waxed_') && nm.endsWith('_copper_bulb') && (st & 8) !== 0) {
+-          if (nm.includes('oxidized_')) return 4;
+-          if (nm.includes('weathered_')) return 8;
+-          if (nm.includes('exposed_')) return 12;
+-          return 15;
+-        }
+-      }
+-      return 0;
+-    };
++    const dynamicLight = (px: number, py: number, pz: number, cell: number): number => this.dynamicEmission(px, py, pz, cell);
+     let best = Math.max(base, dynamicLight(bx, by, bz, this.getCell(bx, by, bz)));
+     const r = 15 - best;
+     if (r > 0) {
+@@ -10520,9 +10887,32 @@ const tdef = BLOCKS[t.id];
+   }
+ 
+   /** [107-3][107-7] Skylight query propagating sideways under roofs and honoring BlockDef.lightOpaque / lightFilter (e.g. tinted_glass, ice). */
++  /** Sky light, memoized like blockLightAt (its flood fill and 32-block column scans stay within the 3×3 chunk columns). */
++  private _slCache = new Map<number, { v: number; sig: Float64Array }>();
+   skyLightAt(x: number, y: number, z: number): number {
+     if (this.dimension !== 'overworld') return 0;
+     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
++    const cache = (this._slCache ??= new Map());
++    const sig = (this._blSig ??= new Float64Array(18));
++    const cacheable = this.blockLightSignature(bx >> 4, bz >> 4, sig);
++    const key = ((bx + 1048576) * 2097152 + (bz + 1048576)) * 1024 + (by + 512);
++    if (cacheable) {
++      const hit = cache.get(key);
++      if (hit !== undefined) {
++        const hs = hit.sig;
++        let same = true;
++        for (let i = 0; i < 18; i++) if (hs[i] !== sig[i]) { same = false; break; }
++        if (same) return hit.v;
++      }
++    }
++    const v = this.skyLightAtUncached(bx, by, bz);
++    if (cacheable) {
++      if (cache.size >= 8192) cache.clear();
++      cache.set(key, { v, sig: sig.slice() });
++    }
++    return v;
++  }
++  private skyLightAtUncached(bx: number, by: number, bz: number): number {
+     return propagatedSkyLight((qx, qy, qz) => {
+       const bid = this.getBlock(qx, qy, qz);
+       if (bid <= 0) return bid;
+@@ -15015,6 +15405,24 @@ const tdef = BLOCKS[t.id];
      if (this._hopperSuckCd?.size) {
        pAny.hopperSuckCd = Object.fromEntries([...this._hopperSuckCd.entries()].filter(([, v]) => typeof v === 'number' && Number.isFinite(v) && v > 0));
      }
@@ -1027,7 +1950,7 @@ index 9e976c7..c88fa50 100644
      if (this._windChargeCooldownUntil > this.elapsed) pAny.windChargeCooldown = this._windChargeCooldownUntil - this.elapsed; // [112-S5]
      const pearlCdRem = ((this as any)._pearlCooldownUntil ?? 0) - this.elapsed;
      if (pearlCdRem > 0) pAny.pearlCooldown = pearlCdRem; // [112-S5]
-@@ -15081,7 +15200,7 @@ const tdef = BLOCKS[t.id];
+@@ -15081,7 +15489,7 @@ const tdef = BLOCKS[t.id];
      }
    }
  
@@ -1036,6 +1959,15 @@ index 9e976c7..c88fa50 100644
  
    /**
     * The level while the death screen is open. Java's DeathScreen is not a pause screen (Screen.isPauseScreen() is false), so
+@@ -15166,6 +15574,8 @@ const tdef = BLOCKS[t.id];
+     this.uploadedLastFrame = uploaded > 0;
+ 
+     if (!this.ready) {
++      // Loading screen: the main thread is mostly waiting for the chunk workers, so do one-off lookups now.
++      if (this._prewarmedFor !== this.terrain && this.loadNear > 0) { this._prewarmedFor = this.terrain; this.w121?.prewarmStronghold?.(); }
+       const usePosition = this.pendingPlay || this.active;
+       const cx = Math.floor((usePosition ? this.position.x : 0) / 16);
+       const cz = Math.floor((usePosition ? this.position.z : 0) / 16);
 diff --git a/src/game/jsonSalvage.ts b/src/game/jsonSalvage.ts
 new file mode 100644
 index 0000000..5047d69
@@ -1825,11 +2757,84 @@ index da03c1d..de175b7 100644
    if (lastSaveId !== null && id === lastSaveId) {
      lastSaveId = null;
      lastSaveRaw = null;
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index 2e83e46..f21698d 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -42,6 +42,26 @@ const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec %
+ const W = { spawner: 1, vault: 2, ominousVault: 3, beacon: 4, conduit: 5, nest: 6, hive: 7, egg: 8, snifferEgg: 9 };
+ const POWER_JA: Record<string, string> = { speed: '移動速度上昇', haste: '採掘速度上昇', resistance: '耐性', jump_boost: '跳躍力上昇', strength: '攻撃力上昇', regeneration: '再生能力', '': 'なし' };
+ 
++/**
++ * Terrain.strongholdPos() without resolving all 128 strongholds: the primary one is the closest of the first ring's three,
++ * so resolve just those (same order, same values). The full resolution (~416 000 biome samples) took ~3.7 s on the main
++ * thread the first time a chunk with a monster spawner was mounted.
++ */
++const firstStrongholdCache = new WeakMap<object, [number, number]>();
++function firstStronghold(t: { resolveStrongholdAt(i: number): [number, number] }): [number, number] {
++  let best = firstStrongholdCache.get(t);
++  if (best) return best;
++  best = t.resolveStrongholdAt(0);
++  let bestD = Math.hypot(best[0], best[1]);
++  for (let i = 1; i < 3; i++) {
++    const r = t.resolveStrongholdAt(i);
++    const d = Math.hypot(r[0], r[1]);
++    if (d < bestD) { bestD = d; best = r; }
++  }
++  firstStrongholdCache.set(t, best);
++  return best;
++}
++
+ export class World121 {
+   readonly events = new EventBus();
+   readonly trials: TrialSystem;
+@@ -501,6 +521,11 @@ export class World121 {
+         }
+     }
+   }
++  /** Resolves the primary stronghold ahead of time (called while the loading screen is up), so the first monster spawner
++   *  that comes into view does not stall a frame (~0.1 s of biome sampling). */
++  prewarmStronghold() {
++    if (this.e.dimension === 'overworld' && this.e.terrain) firstStronghold(this.e.terrain);
++  }
+   /** Determines which mob species a classic Monster Spawner at (x, y, z) spawns based on its enclosing structure. */
+   spawnerSpeciesAt(x: number, y: number, z: number): Species {
+     const e = this.e;
+@@ -510,7 +535,7 @@ export class World121 {
+       if (bLoc && Math.abs(x - bLoc[0]) <= 64 && Math.abs(z - bLoc[2]) <= 64) return 'magma_cube'; // [163-11]
+       return 'blaze';
+     }
+-    const [shx, shz] = e.terrain.strongholdPos();
++    const [shx, shz] = firstStronghold(e.terrain);
+     if (Math.abs(x - shx) <= 90 && Math.abs(z - shz) <= 90 && y <= 45) return 'silverfish';
+     for (const p of sitesNear(e.terrain, 'mineshaft', x, z, 0)) {
+       const v = mineshaftVariantFor(e.terrain.biome(p.x, p.z));
 diff --git a/src/systems/farming.ts b/src/systems/farming.ts
-index b06d64e..31e1cd8 100644
+index b06d64e..299df2d 100644
 --- a/src/systems/farming.ts
 +++ b/src/systems/farming.ts
-@@ -1633,6 +1633,9 @@ export class Farming {
+@@ -880,10 +880,20 @@ export class Farming {
+     if (!h.skyLight) return this.lightLevel(x, y, z, daylight);
+     const darken = h.skyDarken ? h.skyDarken() : Math.round(15 - 15 * Math.min(1, Math.max(0, daylight)));
+     const sky = Math.max(0, h.skyLight(x, y, z) - darken);
++    if (sky >= 15) return sky; // block light is at most 15: the (expensive) block light search cannot change the answer
+     const blk = h.blockLight ? h.blockLight(x, y, z) : 0;
+     return sky > blk ? sky : blk;
+   }
+ 
++  /** rawBrightness(x, y, z) >= min, without the block light search when the sky light alone already reaches `min`. */
++  rawBrightnessAtLeast(x: number, y: number, z: number, min: number, daylight = this.host.daylight?.() ?? 1): boolean {
++    const h = this.host;
++    if (!h.skyLight) return this.lightLevel(x, y, z, daylight) >= min;
++    const darken = h.skyDarken ? h.skyDarken() : Math.round(15 - 15 * Math.min(1, Math.max(0, daylight)));
++    if (Math.max(0, h.skyLight(x, y, z) - darken) >= min) return true;
++    return (h.blockLight ? h.blockLight(x, y, z) : 0) >= min;
++  }
++
+   lightLevel(x: number, y: number, z: number, daylight = this.host.daylight?.() ?? 1): number {
+     const host = this.host;
+     let best = 0;
+@@ -1633,6 +1643,9 @@ export class Farming {
        snifferEggTimers: [...this.snifferEggTimers.entries()].map(([k, v]) => [k, { dim: v.dim, x: v.x, y: v.y, z: v.z, dueTick: v.dueTick, boosted: v.boosted, nextStage: v.nextStage }] as [string, { dim: string; x: number; y: number; z: number; dueTick: number; boosted: boolean; nextStage: number }]),
        kelpAge: [...this.kelpAge.entries()],
        cocoaSupport: [...this.cocoaSupport.entries()].map(([k, v]) => [k, [v[0], v[1], v[2]] as [number, number, number]]),
@@ -1839,7 +2844,7 @@ index b06d64e..31e1cd8 100644
      };
    }
  
-@@ -1646,6 +1649,8 @@ export class Farming {
+@@ -1646,6 +1659,8 @@ export class Farming {
      snifferEggTimers?: [string, { dim?: string; x: number; y: number; z: number; dueTick: number; boosted?: boolean; nextStage?: number }][];
      kelpAge?: [string, number][];
      cocoaSupport?: [string, [number, number, number]][];
@@ -1848,7 +2853,7 @@ index b06d64e..31e1cd8 100644
    } | null) {
      this.ticks = typeof data?.ticks === 'number' ? data.ticks : 0;
      this.acc = typeof data?.acc === 'number' ? data.acc : 0;
-@@ -1693,6 +1698,21 @@ export class Farming {
+@@ -1693,6 +1708,21 @@ export class Farming {
          this.cocoaSupport.set(nk, [v[0], v[1], v[2]]);
        }
      }
@@ -1870,11 +2875,51 @@ index b06d64e..31e1cd8 100644
    }
  
    /** One game tick (see tick()). */
+@@ -1987,7 +2017,7 @@ export class Farming {
+           this.growing.delete(key(x, y, z));
+           return;
+         }
+-        if (this.rawBrightness(x, y + 1, z, daylight) < 9) return;
++        if (!this.rawBrightnessAtLeast(x, y + 1, z, 9, daylight)) return;
+         for (let i = 0; i < 4; i++) {
+           const tx = x + Math.floor(rng() * 3) - 1;
+           const ty = y + Math.floor(rng() * 5) - 3;
 diff --git a/src/systems/gameplay.ts b/src/systems/gameplay.ts
-index dc67113..cd1ef41 100644
+index dc67113..74f60d0 100644
 --- a/src/systems/gameplay.ts
 +++ b/src/systems/gameplay.ts
-@@ -1794,6 +1794,8 @@ export class Gameplay {
+@@ -1282,10 +1282,12 @@ export class Gameplay {
+           if (id <= 0) continue;
+           const aboveY = yy + 1;
+           const aboveId = h.getBlock(rx, aboveY, rz);
+-          const light = this.io.blockLight ? this.io.blockLight(rx, aboveY, rz) : 0;
+-          const waterLight = id === ID.water && this.io.blockLight ? this.io.blockLight(rx, yy, rz) : light; // [S131-68] Vanilla Biome.shouldFreeze checks block light at water pos (x,y,z)
++          // Block light searches are costly: only evaluated when a branch actually needs them (same results).
++          let lightV: number | undefined;
++          const light = () => (lightV ??= this.io.blockLight ? this.io.blockLight(rx, aboveY, rz) : 0);
++          const waterLight = () => (id === ID.water && this.io.blockLight ? this.io.blockLight(rx, yy, rz) : light()); // [S131-68] Vanilla Biome.shouldFreeze checks block light at water pos (x,y,z)
+           if (this.io.skyVisible(rx, aboveY, rz)) {
+-            if (id === ID.water && aboveId === 0 && ID.ice !== undefined && waterLight < 10) { // [S131-68]
++            if (id === ID.water && aboveId === 0 && ID.ice !== undefined && waterLight() < 10) { // [S131-68]
+               const isSource = (blockState(h.getCell(rx, yy, rz)) & 15) === 0;
+               const hasNonWaterNeighbor =
+                 h.getBlock(rx + 1, yy, rz) !== ID.water ||
+@@ -1293,12 +1295,12 @@ export class Gameplay {
+                 h.getBlock(rx, yy, rz + 1) !== ID.water ||
+                 h.getBlock(rx, yy, rz - 1) !== ID.water;
+               if (isSource && hasNonWaterNeighbor) h.setBlock(rx, yy, rz, ID.ice, 0);
+-            } else if (raining && id === ID.snow_layer && (this.io.blockLight ? this.io.blockLight(rx, yy, rz) : light) < 10) { // [S131-84] Vanilla Biome.shouldSnow checks block light at snow_layer pos (rx, yy, rz)
++            } else if (raining && id === ID.snow_layer && (this.io.blockLight ? this.io.blockLight(rx, yy, rz) : light()) < 10) { // [S131-84] Vanilla Biome.shouldSnow checks block light at snow_layer pos (rx, yy, rz)
+               if (maxLayers > 1) {
+                 const cur = blockState(h.getCell(rx, yy, rz)) & 7;
+                 if (cur + 1 < maxLayers) h.setBlock(rx, yy, rz, ID.snow_layer, Math.min(7, cur + 1));
+               }
+-            } else if (raining && light < 10 && maxLayers > 0 && aboveId === 0 && id !== ID.snow_layer && ID.snow_layer !== undefined) {
++            } else if (raining && maxLayers > 0 && aboveId === 0 && id !== ID.snow_layer && ID.snow_layer !== undefined && light() < 10) {
+               // [56-16][56-18] Do not accumulate snow layers on cauldrons, ice variants, or non-full/transparent blocks
+               const bDef = BLOCKS[id];
+               const bName = bDef?.name ?? '';
+@@ -1794,6 +1796,8 @@ export class Gameplay {
        targets: [...this.targets.entries()],
        hookHold: [...this.hookHold.entries()],
        hookAttached: [...this.hookAttached.entries()],
@@ -1883,7 +2928,7 @@ index dc67113..cd1ef41 100644
      } as GameplaySave;
    }
  
-@@ -1836,6 +1838,7 @@ export class Gameplay {
+@@ -1836,6 +1840,7 @@ export class Gameplay {
      const sAny = save as unknown as {
        shriekerWarningLevel?: number; shriekerCooldownUntil?: number; shriekerDecayAt?: number;
        targets?: [string, number][]; hookHold?: [string, number][]; hookAttached?: [string, boolean][];
@@ -1891,7 +2936,7 @@ index dc67113..cd1ef41 100644
      } | null | undefined;
      this.shriekerWarningLevel = typeof sAny?.shriekerWarningLevel === 'number' && Number.isFinite(sAny.shriekerWarningLevel) ? Math.max(0, Math.min(4, Math.floor(sAny.shriekerWarningLevel))) : 0; // [100-19]
      this.shriekerCooldownUntil = typeof sAny?.shriekerCooldownUntil === 'number' && Number.isFinite(sAny.shriekerCooldownUntil) ? sAny.shriekerCooldownUntil : 0;
-@@ -1844,6 +1847,9 @@ export class Gameplay {
+@@ -1844,6 +1849,9 @@ export class Gameplay {
      for (const [k, v] of sAny?.targets ?? []) this.targets.set(normDimKey(k), v);
      for (const [k, v] of sAny?.hookHold ?? []) this.hookHold.set(normDimKey(k), v);
      for (const [k, v] of sAny?.hookAttached ?? []) this.hookAttached.set(normDimKey(k), Boolean(v));
@@ -1902,7 +2947,7 @@ index dc67113..cd1ef41 100644
      for (const [vid, d] of Object.entries(save?.Dimensions ?? {})) {
        const s = this.store(byVanilla[vid] ?? vid);
 diff --git a/src/world/chunk.worker.ts b/src/world/chunk.worker.ts
-index b74e875..4c9529a 100644
+index b74e875..94be234 100644
 --- a/src/world/chunk.worker.ts
 +++ b/src/world/chunk.worker.ts
 @@ -1,5 +1,5 @@
@@ -1912,7 +2957,7 @@ index b74e875..4c9529a 100644
  import { meshChunk, fillFluidBorderFromNeighbors, type MeshData, type MeshExtras } from "./mesher";
  import { MF_DERIVED } from "./multiface";
  import { packMesh, emptyPackedMesh, packedTransfers } from "./meshPack";
-@@ -19,8 +19,27 @@ function extendY(m: MeshData, range: [number, number]) {
+@@ -19,8 +19,70 @@ function extendY(m: MeshData, range: [number, number]) {
    }
  }
  
@@ -1930,6 +2975,13 @@ index b74e875..4c9529a 100644
 +
  self.onmessage = (event: MessageEvent) => {
    const m = event.data;
++  if (m && m.peerReset) {
++    // The engine replaced a worker and reconnects everyone: drop the old ports (their other ends may be gone).
++    for (const p of peers) { p.onmessage = null; p.close(); }
++    peers.length = 0;
++    terrain?.setResultSharing(false);
++    return;
++  }
 +  if (m && m.peer) {
 +    const port = m.peer as MessagePort;
 +    port.onmessage = (e: MessageEvent) => { try { terrain?.addSharedResults(e.data as SharedTerrainResults); } catch { /* cache fill only */ } };
@@ -1937,10 +2989,46 @@ index b74e875..4c9529a 100644
 +    terrain?.setResultSharing(true);
 +    return;
 +  }
++  if (m && m.prefetch) {
++    // Idle work on the title screen (Engine.setPrefetchHint): generate a chunk and its neighbours into the caches (and
++    // pass the results to the other workers), so the world the player is likely to open next starts warm. Nothing is sent back.
++    try {
++      if (!terrain || seed !== m.seed || dimension !== m.dimension) {
++        terrain = new Terrain(m.seed, m.dimension, { vanilla: true });
++        terrain.setResultSharing(peers.length > 0);
++        seed = m.seed;
++        dimension = m.dimension;
++        nbDataCache.clear();
++      }
++      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) terrain.generate(m.cx + dx, m.cz + dz, [], m.structures);
++      terrain.structTags.clear();
++    } catch { /* cache warming only */ }
++    self.postMessage({ type: "prefetch" });
++    shareResults();
++    return;
++  }
++  if (m && m.heights) {
++    // Idle work (Engine.dispatchIdleWork): exact preliminary surface heights of a quarter chunk for the main thread.
++    try {
++      if (m.cache) { Terrain.BASE_CHUNK_CACHE = m.cache.base; Terrain.DECO_CACHE = m.cache.deco; }
++      if (!terrain || seed !== m.seed || dimension !== m.dimension) {
++        terrain = new Terrain(m.seed, m.dimension, { vanilla: true });
++        terrain.setResultSharing(peers.length > 0);
++        seed = m.seed;
++        dimension = m.dimension;
++        nbDataCache.clear();
++      }
++      const h = terrain.computePreliminaryHeights(m.cx, m.cz, m.first, m.count);
++      self.postMessage({ type: "heights", cx: m.cx, cz: m.cz, first: m.first, epoch: m.epoch, dimension: m.dimension, h: h.buffer }, [h.buffer] as any);
++    } catch {
++      self.postMessage({ type: "heights", cx: m.cx, cz: m.cz, first: m.first, epoch: m.epoch, dimension: m.dimension, h: null });
++    }
++    return;
++  }
    try {
      if (m.tiles) tiles = m.tiles;
      if (m.cache) { Terrain.BASE_CHUNK_CACHE = m.cache.base; Terrain.DECO_CACHE = m.cache.deco; }
-@@ -28,6 +47,7 @@ self.onmessage = (event: MessageEvent) => {
+@@ -28,6 +90,7 @@ self.onmessage = (event: MessageEvent) => {
      if (!terrain || seed !== m.seed || dimension !== m.dimension || structFlag !== m.structures) {
        if (!terrain || seed !== m.seed || dimension !== m.dimension) {
          terrain = new Terrain(m.seed, m.dimension, { vanilla: true });
@@ -1948,7 +3036,7 @@ index b74e875..4c9529a 100644
          seed = m.seed;
          dimension = m.dimension;
        }
-@@ -79,6 +99,7 @@ self.onmessage = (event: MessageEvent) => {
+@@ -79,6 +142,7 @@ self.onmessage = (event: MessageEvent) => {
          solid, water, minY: 0, maxY: generated.maxY
        };
        self.postMessage(response, [generated.data.buffer, mapTop.buffer] as any);
@@ -1956,7 +3044,7 @@ index b74e875..4c9529a 100644
        return;
      }
      // Snapshot reusable terrain buffers before querying decorated neighbour chunks for the 1-block fluid halo.
-@@ -120,7 +141,9 @@ self.onmessage = (event: MessageEvent) => {
+@@ -120,7 +184,9 @@ self.onmessage = (event: MessageEvent) => {
        minY: range[0], maxY: range[1]
      };
      self.postMessage(response, [generated.data.buffer, mapTop.buffer, ...packedTransfers(solid), ...packedTransfers(water)] as any);
@@ -1967,7 +3055,7 @@ index b74e875..4c9529a 100644
    }
  };
 diff --git a/src/world/terrain.ts b/src/world/terrain.ts
-index ec13e6e..e69a8a3 100644
+index ec13e6e..f7ea404 100644
 --- a/src/world/terrain.ts
 +++ b/src/world/terrain.ts
 @@ -602,6 +602,16 @@ function uniY(minY: number, maxY: number, u: number): number {
@@ -2018,7 +3106,51 @@ index ec13e6e..e69a8a3 100644
      this.seed = hashSeed(String(seed));
      this.noise = new Noise(this.seed);
      this.dimension = dimension;
-@@ -2339,6 +2354,7 @@ export class Terrain {
+@@ -2059,10 +2074,42 @@ export class Terrain {
+     return y;
+   }
+ 
++  /**
++   * preliminarySurfaceY of whole chunk columns computed elsewhere (idle chunk workers, Engine.dispatchIdleWork): the exact
++   * values this Terrain would compute, so lookups below skip the noise column (~0.4 ms each) that natural spawning asked
++   * for ~200 times per tick. -32768 marks a column not filled yet.
++   */
++  private _prelimChunks = new Map<number, Int16Array>();
++  /** preliminarySurfaceY for `count` columns of chunk (cx, cz) starting at column index `first` (index = lz * 16 + lx). */
++  computePreliminaryHeights(cx: number, cz: number, first = 0, count = 256): Int16Array {
++    const out = new Int16Array(count);
++    const ctx = this.vanillaContext();
++    for (let i = 0; i < count; i++) {
++      const c = first + i;
++      out[i] = ctx.preliminarySurfaceY((cx << 4) + (c & 15), (cz << 4) + (c >> 4));
++    }
++    return out;
++  }
++  setPreliminaryHeights(cx: number, cz: number, first: number, values: Int16Array): void {
++    if (first < 0 || first + values.length > 256) return;
++    const k = (cx + 1048576) * 2097152 + (cz + 1048576);
++    let arr = this._prelimChunks.get(k);
++    if (arr === undefined) {
++      if (this._prelimChunks.size >= 1024) { const f = this._prelimChunks.keys().next().value; if (f !== undefined) this._prelimChunks.delete(f); }
++      arr = new Int16Array(256).fill(-32768);
++      this._prelimChunks.set(k, arr);
++    }
++    arr.set(values, first);
++  }
+   /** Computes the authentic Java Edition 1.21.1 preliminary surface height at `(x, z)`. */
+   vanillaSurfaceY(x: number, z: number): number {
+-    const bc = this._baseChunkCache.get(((x >> 4) + 1048576) * 2097152 + ((z >> 4) + 1048576));
++    const ck = ((x >> 4) + 1048576) * 2097152 + ((z >> 4) + 1048576);
++    const bc = this._baseChunkCache.get(ck);
+     if (bc) return bc.colH[((z & 15) << 4) | (x & 15)] + 1;
++    if (this._prelimChunks.size > 0) {
++      const pc = this._prelimChunks.get(ck);
++      if (pc !== undefined) { const v = pc[((z & 15) << 4) | (x & 15)]; if (v !== -32768) return v; }
++    }
+     const key = (x + 33554432) * 67108864 + (z + 33554432);
+     let y = this._surfaceYCache.get(key);
+     if (y === undefined) {
+@@ -2339,6 +2386,7 @@ export class Terrain {
      }
      }
      const entry = { data, colH, wgSurf, wgOcean, minRow, maxRow };
@@ -2026,7 +3158,7 @@ index ec13e6e..e69a8a3 100644
      if (this._baseChunkCache.size >= Terrain.BASE_CHUNK_CACHE) {
        const firstKey = this._baseChunkCache.keys().next().value;
        if (firstKey !== undefined) this._baseChunkCache.delete(firstKey);
-@@ -2856,6 +2872,47 @@ export class Terrain {
+@@ -2856,6 +2904,47 @@ export class Terrain {
     *   level 0: the chunk decorated on the bare (noise + surface + carvers) region;
     *   level k: decorated on the region after the level k-1 decorations of every chunk within 2 that precedes it.
     */
@@ -2074,7 +3206,7 @@ index ec13e6e..e69a8a3 100644
    /** Release all cached chunk buffers and memoized structure/biome maps (e.g. on full chunk unload / world switch). */
    clearCaches(): void {
      this._baseChunkCache.clear();
-@@ -3120,6 +3177,7 @@ export class Terrain {
+@@ -3120,6 +3209,7 @@ export class Terrain {
      }
      while (cache.size >= Terrain.DECO_CACHE) { const first = cache.keys().next().value; if (first === undefined) break; cache.delete(first); }
      cache.set(k, w);
