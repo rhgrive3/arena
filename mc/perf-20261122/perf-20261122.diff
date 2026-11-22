@@ -1,0 +1,2084 @@
+diff --git a/docs/world-generation.sha256 b/docs/world-generation.sha256
+index 28de1db..fcf5987 100644
+--- a/docs/world-generation.sha256
++++ b/docs/world-generation.sha256
+@@ -1,4 +1,4 @@
+-2778e0aa6fab6be1eb004b4a5aa33e1ff7a67e3590d0f4947956afaf67d7ea96  src/world/terrain.ts
++6206dde57975e09492bef5cd08a57c9d838bc5d0ce3a3e801b084dfa681a7ade  src/world/terrain.ts
+ 0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
+ f4bff05a9306f0c99d016e90f730369599f7f0e71160c5f8b35df5ac7a4bc221  src/world/vanillaDecoration.ts
+ 660d6c90ecb7b8fe26867c52d7c6272d7329baead749e5ec613e487586d4b369  src/world/deepslate/worldgen/Carvers.ts
+diff --git a/scripts/lib/headless-engine.ts b/scripts/lib/headless-engine.ts
+new file mode 100644
+index 0000000..098066b
+--- /dev/null
++++ b/scripts/lib/headless-engine.ts
+@@ -0,0 +1,251 @@
++/**
++ * Headless Engine harness for save/load tests (extracted from scripts/test-save-load-soak.ts): an Engine instance with the
++ * renderer, workers and DOM stubbed out, an in-memory localStorage, and the real save/load paths (snapshot / start /
++ * storage). Import this module first: it registers the ?worker stub and the localStorage shim before the engine loads.
++ * Run the importing script with `--import ./scripts/soak-worker-register.mjs` (see scripts/test-save-recovery.ts).
++ */
++// Minimal browser/DOM shims for headless Node execution of Engine & storage
++const memStorage = new Map<string, string>();
++if (typeof (globalThis as any).localStorage === 'undefined') {
++  (globalThis as any).localStorage = {
++    getItem: (k: string) => memStorage.get(k) ?? null,
++    setItem: (k: string, v: string) => { memStorage.set(k, String(v)); },
++    removeItem: (k: string) => { memStorage.delete(k); },
++    clear: () => { memStorage.clear(); },
++    get length() { return memStorage.size; },
++    key: (i: number) => [...memStorage.keys()][i] ?? null,
++  };
++}
++
++export const THREE = await import('three');
++await import('../../src/game/content');
++await import('../../src/game/content121');
++export const { Engine, DEFAULT_WORLD } = await import('../../src/game/engine');
++export const { ID } = await import('../../src/game/data');
++export const SV = await import('../../src/game/survival');
++export const WC = await import('../../src/game/worldClock');
++export const Storage = await import('../../src/game/storage');
++const { MobManager } = await import('../../src/entities/mobs');
++const { VehicleManager } = await import('../../src/entities/vehicles');
++const { World121 } = await import('../../src/game/world121');
++const { Simulation } = await import('../../src/systems/simulation');
++const { Redstone } = await import('../../src/systems/redstone');
++const { Farming } = await import('../../src/systems/farming');
++const { BannerMeshes } = await import('../../src/render/banners3d');
++const { Terrain } = await import('../../src/world/terrain');
++
++export function createHeadlessEngine() {
++  const e: any = Object.create(Engine.prototype);
++  const scene = new THREE.Scene();
++  e.scene = scene;
++  e.camera = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 500);
++  e.settings = { fov: 75, renderDistance: 6, particleQuality: 'medium', shadows: false, sound: false, language: 'ja' };
++  e.meta = { ...DEFAULT_WORLD, id: 'soak-test-world', name: 'Soak Test', created: 1000, updated: 1000 };
++  e.dimension = 'overworld';
++  e.dimensionStores = {};
++  e.edits = new Map<string, number>();
++  e.editBuckets = new Map();
++  e.containers = {};
++  e.furnaces = {};
++  e.entityStores = {};
++  e.chunks = new Map();
++  e.pending = new Map();
++  e.worldEpoch = 1;
++  e.position = new THREE.Vector3(0, 65, 0);
++  e.velocity = new THREE.Vector3(0, 0, 0);
++  e.input = { yaw: 0, pitch: 0, crouch: false, move: { x: 0, z: 0 }, setActive() {}, keys: new Set() };
++  e.selected = 0;
++  e.hotbar = new Array(9).fill(null);
++  e.inventory = new Array(27).fill(null);
++  e.armor = [null, null, null, null];
++  e.offhand = null;
++  e.enderItems = new Array(27).fill(null);
++  e.health = 20;
++  e.maxHealth = 20;
++  e.hunger = 20;
++  e.saturation = 5;
++  e.exhaustion = 0;
++  e.xp = 0;
++  e.lastLevel = 0;
++  e.effects = {};
++  e.absorption = 0;
++  e.statistics = {};
++  e.achievements = [];
++  e.elapsed = 0;
++  e.time = 0.25;
++  e.weather = 'clear';
++  e.weatherCycle = new WC.WeatherCycle();
++  e.lastSleepAt = 0;
++  e.respawnPoint = null;
++  e.dragonDefeated = false;
++  e.elytraEquipped = false;
++  e.crafterDisabled = {};
++  e.commandBlocks = new Map();
++  e.savedStructures = new Map();
++  e.banners = new Map();
++  e.signs = new Map();
++  e.beacons = new Map();
++  e.pots = new Map();
++  e.maps = new Map();
++  e.nextMapId = 1;
++  e.lecternPages = {};
++  e.scoreboardObjectives = new Map();
++  e.teams = new Map();
++  e.customBossbars = new Map();
++  e.playerTags = new Set<string>();
++  e.tickRate = 20;
++  e.tickFrozen = false;
++  e.titleState = { title: '', subtitle: '', actionbar: '', until: 0 };
++  e.gamerules = {
++    keepInventory: false, doDaylightCycle: true, doMobSpawning: true,
++    mobGriefing: true, naturalRegeneration: true, doFireTick: true, pvp: true,
++    showCoordinates: true, doWardenSpawning: true, doInsomnia: true,
++  };
++  e.redstoneWrites = 0;
++  e.shriekerWarnings = 0;
++  e.onScreen = () => {};
++  e.onToast = () => {};
++  e.onSnapshot = () => {};
++  e.onSave = (save: any) => Storage.saveWorld(save);
++  e.audio = { play: () => {} };
++  e.particles = {
++    clear() {},
++    burst() {},
++    drop() {},
++    happyVillager() {},
++    fx: { spawn() {} },
++  };
++  e.environment = {
++    daylight: 1,
++    markShadow() {},
++    setWeather() {},
++  };
++  e.hand = { visible: true };
++  e.playerModel = { visible: false };
++  e.outline = { visible: false };
++  e.pause = () => {};
++  e.refreshHud = () => {};
++  e.achievement = (id: string) => { if (!e.achievements.includes(id)) e.achievements.push(id); };
++  e.damage = (amt: number, src = 'generic') => SV.hurt(e, amt, src);
++  e.terrain = new Terrain(e.meta.seed, e.dimension, { vanilla: true });
++  e.getCell = (x: number, y: number, z: number) => {
++    const k = `${x},${y},${z}`;
++    const v = e.edits.get(k);
++    if (v !== undefined) return v;
++    return 0;
++  };
++  e.getBlock = (x: number, y: number, z: number) => e.getCell(x, y, z) & 0xffff;
++  e.setBlock = (x: number, y: number, z: number, id: number, st = 0) => {
++    e.edits.set(`${x},${y},${z}`, (id & 0xffff) | ((st & 0xffff) << 16));
++    return true;
++  };
++  e._simVec = new THREE.Vector3(); e.clearChunks = () => { e.chunks.clear(); };
++  e.rebuildEditBuckets = () => {};
++  e.defaultInventory = () => {
++    e.hotbar = new Array(9).fill(null);
++    e.inventory = new Array(27).fill(null);
++  };
++  e.syncEnderChest = () => {};
++  e.pushEnderChest = () => {};
++
++  e.simulation = new Simulation({
++    getBlock: (x: number, y: number, z: number) => e.getBlock(x, y, z),
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    dimension: () => e.dimension,
++    setBlock: (x: number, y: number, z: number, id: number, state = 0) => e.setBlock(x, y, z, id, state),
++    explode: () => {},
++    toast: () => {},
++    sound: () => {},
++    toggleDoor: () => {},
++  });
++  e.redstone = new Redstone({
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    setBlock: (x: number, y: number, z: number, id: number, state = 0) => e.setBlock(x, y, z, id, state),
++    containerSignal: () => 0,
++    analogSignal: () => 0,
++    comparatorOverride: () => 0,
++    sensorBack: () => 0,
++    eject: () => {},
++    transfer: () => {},
++    door: () => {},
++    ignite: () => {},
++    daylight: () => 1,
++    craft: () => {},
++    onCommandBlock: () => {},
++    moveBlocks: () => {},
++    pushEntities: () => {},
++    crushed: () => {},
++    sound: () => {},
++  });
++  e.farming = new Farming({
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    setBlock: (x: number, y: number, z: number, id: number, state = 0) => e.setBlock(x, y, z, id, state),
++    drop: () => {},
++    particles: () => {},
++    cropGrew: () => {},
++    get seed() { return 0; },
++    daylight: () => 1,
++    raining: () => false,
++  });
++  e.mobs = new MobManager(scene, {
++    terrain: e.terrain,
++    position: e.position,
++    camera: e.camera,
++    get time() { return e.time; },
++    dimension: e.dimension,
++    dragonDefeated: false,
++    getBlock: (x: number, y: number, z: number) => e.getBlock(x, y, z),
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    damage: () => false,
++    visibility: () => 1,
++    addItem: () => true,
++    addXp: () => {},
++    toast: () => {},
++    sound: () => {},
++    explode: () => {},
++    teleport: () => {},
++    openTrade: () => {},
++    onDragonDefeated: () => {},
++    achievement: () => {},
++    onEnterGateway: () => {},
++    levitate: () => {},
++    goldArmor: () => false,
++    effect: () => {},
++    insomnia: () => 0,
++    difficulty: () => 'normal',
++    isCreative: () => false,
++    spawnEnv: () => ({}),
++    blockLight: () => 0,
++    consume: () => true,
++    playerMoving: () => false,
++    sneaking: () => false,
++    wearingGold: () => false,
++    heldItem: () => '',
++    onVibration: () => {},
++    onProjectileHit: () => {},
++    spawnStructureEntity: () => {},
++    particles: e.particles,
++  });
++  e.vehicles = new VehicleManager(scene, {
++    getCell: (x: number, y: number, z: number) => e.getCell(x, y, z),
++    getBlock: (x: number, y: number, z: number) => e.getBlock(x, y, z),
++    setBlock: (x: number, y: number, z: number, id: number, state = 0) => e.setBlock(x, y, z, id, state),
++    drop: () => {},
++    dropStack: () => {},
++    containerAt: () => null,
++    takeDrop: () => null,
++    explode: () => {},
++    emit: () => {},
++    mobs: () => [],
++    setRider: () => {},
++    placeRider: () => {},
++    sound: () => {},
++    command: () => '',
++  });
++  e.w121 = new World121(e);
++  e.gameplay = e.createGameplay();
++  return e;
++}
++
++
++export const memLocalStorage = (globalThis as any).localStorage as Storage & { clear(): void };
+diff --git a/scripts/perf/bench-worker-pool.ts b/scripts/perf/bench-worker-pool.ts
+new file mode 100644
+index 0000000..6e37730
+--- /dev/null
++++ b/scripts/perf/bench-worker-pool.ts
+@@ -0,0 +1,104 @@
++/**
++ * End-to-end chunk pipeline benchmark: the real src/world/chunk.worker.ts (generate → fluid halo → mesh → pack → transfer)
++ * in W Node worker_threads, dispatched like Engine.dispatch (spiral priority, 4×4 tile affinity, one job per worker).
++ * Usage: npx tsx scripts/perf/bench-worker-pool.ts [workers=2] [radius=5] [seed=849281] [dimension=overworld] [cx0=0] [cz0=0]
++ * POLICY=spread hands an idle worker the queued chunk farthest from the other workers' current chunks instead of the
++ * engine's 4x4-tile affinity (an experiment; the engine keeps the affinity).
++ * PEERS=0 skips connecting the workers to each other (the engine connects them, see Engine constructor), e.g. to run
++ * against a tree whose worker does not know peer ports.
++ * Prints wall time, per-job medians and a SHA-256 over every returned chunk's block data and packed mesh (sorted by key),
++ * so two builds can be compared for identical output.
++ */
++import { Worker, MessageChannel } from 'node:worker_threads';
++import { createHash } from 'node:crypto';
++import { performance } from 'node:perf_hooks';
++import { workerAffinity, workerCacheSizes } from '../../src/game/performance';
++
++const W = Number(process.argv[2] ?? 2), R = Number(process.argv[3] ?? 5);
++const seed = process.argv[4] ?? '849281', dimension = process.argv[5] ?? 'overworld';
++const cx0 = Number(process.argv[6] ?? 0), cz0 = Number(process.argv[7] ?? 0);
++const tiles: number[][] = Array.from({ length: 4096 }, (_, i) => [i % 7, i % 5, i % 3, i % 11, i % 13, i % 17]);
++const queue: string[] = [];
++for (let r = 0; r <= R + 1; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
++  if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
++  queue.push(`${cx0 + dx},${cz0 + dz}`);
++}
++const cache = workerCacheSizes(R);
++// Bundle the worker once (like the game's inline worker) so the timing does not include per-thread TypeScript transpiling.
++import { build } from 'esbuild';
++import { mkdtempSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { fileURLToPath } from 'node:url';
++const outfile = join(mkdtempSync(join(tmpdir(), 'bench-worker-')), 'worker.mjs');
++await build({ entryPoints: [fileURLToPath(new URL('./worker-shim.ts', import.meta.url))], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error' });
++const shim = new URL('file://' + outfile);
++// Wait until every worker has loaded its module before starting the clock.
++const ready = async (w: Worker) => new Promise<void>((res, rej) => { w.once('online', () => res()); w.once('error', rej); });
++const results = new Map<string, Buffer[]>();
++const jobMs: number[] = [];
++const slots = Array.from({ length: W }, () => ({ w: new Worker(shim), busy: false, sent: false, at: 0 }));
++await Promise.all(slots.map(s => ready(s.w)));
++const t0 = performance.now();
++await new Promise<void>((resolve, reject) => {
++  let done = 0;
++  if (process.env.PEERS !== '0') for (let i = 0; i < W; i++) for (let j = i + 1; j < W; j++) {
++    const ch = new MessageChannel();
++    slots[i].w.postMessage({ peer: ch.port1 }, [ch.port1]);
++    slots[j].w.postMessage({ peer: ch.port2 }, [ch.port2]);
++  }
++  const dispatch = () => {
++    for (let wi = 0; wi < W; wi++) {
++      const s = slots[wi];
++      if (s.busy || !queue.length) continue;
++      let next = -1;
++      if (process.env.POLICY === 'spread') {
++        // Among the next few chunks, the one farthest from what the other workers are generating right now.
++        let best = -1;
++        for (let i = 0; i < Math.min(queue.length, 13); i++) {
++          const [x, z] = queue[i].split(',').map(Number);
++          let d = 1e9;
++          for (const o of slots) if (o.busy && (o as any).key) { const [ox, oz] = (o as any).key.split(',').map(Number); d = Math.min(d, Math.max(Math.abs(ox - x), Math.abs(oz - z))); }
++          if (d > best) { best = d; next = i; }
++        }
++      } else {
++        for (let i = 0; i < Math.min(queue.length, 13); i++) {
++          const [x, z] = queue[i].split(',').map(Number);
++          if (workerAffinity(x, z, W) === wi) { next = i; break; }
++        }
++      }
++      if (next < 0) next = 0;
++      const [key] = queue.splice(next, 1);
++      const [cx, cz] = key.split(',').map(Number);
++      const sideOnly = (cx - cx0) ** 2 + (cz - cz0) ** 2 > (R + 0.5) ** 2;
++      s.busy = true; s.at = performance.now(); (s as any).key = key;
++      s.w.postMessage({ key, cx, cz, version: 0, epoch: 1, multiface: [], sideOnly, seed, dimension, edits: [], structures: true,
++        tiles: s.sent ? undefined : tiles, cache: s.sent ? undefined : cache });
++      s.sent = true;
++    }
++  };
++  for (const s of slots) {
++    s.w.on('error', reject);
++    s.w.on('message', (m: any) => {
++      if (m.type === 'error') { reject(new Error(m.message)); return; }
++      jobMs.push(performance.now() - s.at);
++      const parts: Buffer[] = [Buffer.from(m.data), Buffer.from(m.mapTop), Buffer.from(JSON.stringify([m.multiface, m.structEnts, m.genMaxY, m.minY, m.maxY, m.sideOnly ?? false]))];
++      for (const pm of [m.solid, m.water]) for (const k of Object.keys(pm).sort()) {
++        const v = pm[k];
++        parts.push(Buffer.from(k));
++        if (ArrayBuffer.isView(v)) parts.push(Buffer.from(v.buffer, v.byteOffset, v.byteLength)); else parts.push(Buffer.from(JSON.stringify(v)));
++      }
++      results.set(m.key, parts);
++      s.busy = false;
++      if (++done === results.size && queue.length === 0 && slots.every(x => !x.busy)) { for (const x of slots) x.w.terminate(); resolve(); return; }
++      dispatch();
++    });
++  }
++  dispatch();
++});
++const wall = performance.now() - t0;
++const h = createHash('sha256');
++for (const k of [...results.keys()].sort()) { h.update(k); for (const p of results.get(k)!) h.update(p); }
++const s = [...jobMs].sort((a, b) => a - b);
++console.log(JSON.stringify({ workers: W, peers: process.env.PEERS !== '0' && W > 1, radius: R, seed, dimension, jobs: results.size, wallMs: Math.round(wall),
++  sumJobMs: Math.round(jobMs.reduce((a, b) => a + b, 0)), jobMedianMs: +s[s.length >> 1].toFixed(1), jobP90Ms: +s[Math.floor(s.length * 0.9)].toFixed(1), sha256: h.digest('hex') }));
+diff --git a/scripts/perf/sim-worker-policies.ts b/scripts/perf/sim-worker-policies.ts
+new file mode 100644
+index 0000000..bc5e7ff
+--- /dev/null
++++ b/scripts/perf/sim-worker-policies.ts
+@@ -0,0 +1,60 @@
++/**
++ * Worker-pool scheduling simulator used to choose the Task A fix (results in REPORT.md): W Terrain instances stand in for
++ * W chunk workers; jobs (generate the chunk + its 8 neighbours for the fluid halo, like world/chunk.worker.ts) are handed
++ * to the worker that becomes free first (clock = measured CPU time of its jobs), preferring that worker's affinity
++ * (`tile4` = game/performance.ts workerAffinity, `tile8`, `sector` = angle around the player) within the next 13 chunks.
++ * With `share`, results a worker computed reach the others when its job ends (Terrain.takeSharedResults /
++ * addSharedResults, as the MessageChannel peers do). MOVE=n DIR=x|z|xz walks the player 2 chunks n times after loading.
++ * Usage: npx tsx scripts/perf/sim-worker-policies.ts [workers=3] [radius=6] [tile4|tile8|sector] [share|noshare]
++ */
++import '../../src/game/content';
++import '../../src/game/content121';
++import { Terrain } from '../../src/world/terrain';
++import { workerCacheSizes } from '../../src/game/performance';
++const [W, R, policy, share] = [Number(process.argv[2] ?? 3), Number(process.argv[3] ?? 6), process.argv[4] ?? 'tile4', process.argv[5] === 'share'];
++const seed = '849281';
++const cs = workerCacheSizes(R); Terrain.BASE_CHUNK_CACHE = cs.base; Terrain.DECO_CACHE = cs.deco;
++const MOVE = Number(process.env.MOVE ?? 0), DIR = process.env.DIR ?? 'x';
++let pcx = 0, pcz = 0; const done = new Set<string>();
++let queue: [number, number][] = [];
++const refill = () => { const c: [number, number, number][] = []; for (let dz = -R - 1; dz <= R + 1; dz++) for (let dx = -R - 1; dx <= R + 1; dx++) { if (dx * dx + dz * dz > (R + 1.5) ** 2) continue; const k = (pcx + dx) + ',' + (pcz + dz); if (!done.has(k)) { done.add(k); c.push([pcx + dx, pcz + dz, dx * dx + dz * dz]); } } c.sort((a, b) => a[2] - b[2]); queue = c.map(([x, z]) => [x, z]); };
++refill();
++const aff = (cx: number, cz: number): number => {
++  cx -= pcx; cz -= pcz;
++  if (policy === 'tile8') { cx += pcx; cz += pcz; return (Math.imul((cx >> 3) * 73856093 ^ (cz >> 3) * 19349663, 0x9e3779b1) >>> 0) % W; }
++  if (policy === 'tile4') { cx += pcx; cz += pcz; }
++  if (policy === 'tile4') return (Math.imul((cx >> 2) * 73856093 ^ (cz >> 2) * 19349663, 0x9e3779b1) >>> 0) % W;
++  if (policy === 'sector') { const a = Math.atan2(cz + 0.5, cx + 0.5); return Math.min(W - 1, Math.floor((a + Math.PI) / (2 * Math.PI) * W)); }
++  return 0;
++};
++const ts = Array.from({ length: W }, () => new Terrain(seed, 'overworld', { vanilla: true }));
++if (share) ts.forEach(t => t.setResultSharing(true));
++const clock = new Array(W).fill(0); let steals = 0; let bytes = 0;
++const inbox: any[][] = Array.from({ length: W }, () => []);
++let step = 0; let loadWall = 0;
++for (;;) {
++  if (!queue.length) {
++    if (step === 0) loadWall = Math.max(...clock);
++    if (step++ >= MOVE) break;
++    const m = Math.max(...clock); clock.fill(m);
++    if (DIR === 'x') pcx += 2; else if (DIR === 'z') pcz += 2; else { pcx += 2; pcz += 2; }
++    refill(); continue;
++  }
++  let wi = 0; for (let i = 1; i < W; i++) if (clock[i] < clock[wi]) wi = i;
++  let next = -1;
++  for (let i = 0; i < Math.min(queue.length, 13); i++) if (aff(queue[i][0], queue[i][1]) === wi) { next = i; break; }
++  if (next < 0) { next = 0; steals++; }
++  const [[cx, cz]] = queue.splice(next, 1);
++  const t = ts[wi]; const a = performance.now();
++  // results that arrived before this job starts
++  for (const m of inbox[wi].filter(m => m.at <= clock[wi])) t.addSharedResults(structuredClone(m.r));
++  inbox[wi] = inbox[wi].filter(m => m.at > clock[wi]);
++  t.generate(cx, cz);
++  if ((cx - pcx) ** 2 + (cz - pcz) ** 2 <= (R + 0.5) ** 2) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (dx || dz) t.generate(cx + dx, cz + dz);
++  t.structTags.clear();
++  clock[wi] += performance.now() - a;
++  const r = t.takeSharedResults();
++  if (r) { for (let j = 0; j < W; j++) if (j !== wi) inbox[j].push({ at: clock[wi], r }); for (const [, e] of r.base) bytes += e.data.byteLength; for (const [, , w] of r.deco) bytes += w._packedPos.byteLength + w._packedId.byteLength; }
++}
++console.log(JSON.stringify({ W, R, policy, share, MOVE, DIR, loadWall: Math.round(loadWall), wallMs: Math.round(Math.max(...clock)), sumMs: Math.round(clock.reduce((a, b) => a + b)), steals, MBshared: +(bytes / 1048576).toFixed(1),
++  base: ts.map(t => t.baseChunkComputations), deco: ts.map(t => t.decoStats.calls) }));
+diff --git a/scripts/perf/worker-seq.ts b/scripts/perf/worker-seq.ts
+new file mode 100644
+index 0000000..c5a3564
+--- /dev/null
++++ b/scripts/perf/worker-seq.ts
+@@ -0,0 +1,31 @@
++/**
++ * Single-threaded run of the real chunk worker (src/world/chunk.worker.ts) over a spiral, for CPU profiling:
++ *   node --cpu-prof --import tsx scripts/perf/worker-seq.ts [radius=4] [seed=849281] [dimension=overworld]
++ * Prints per-job median, total and a SHA-256 over the returned block data + packed meshes.
++ */
++import { createHash } from 'node:crypto';
++import { performance } from 'node:perf_hooks';
++import { workerCacheSizes } from '../../src/game/performance';
++const R = Number(process.argv[2] ?? 4), seed = process.argv[3] ?? '849281', dimension = process.argv[4] ?? 'overworld';
++const g = globalThis as any;
++let last: any;
++g.self = g;
++g.postMessage = (m: unknown) => { last = m; };
++await import('../../src/world/chunk.worker');
++const tiles: number[][] = Array.from({ length: 4096 }, (_, i) => [i % 7, i % 5, i % 3, i % 11, i % 13, i % 17]);
++const h = createHash('sha256'); const ms: number[] = [];
++let first = true; const t0 = performance.now();
++for (let r = 0; r <= R + 1; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
++  if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
++  const a = performance.now();
++  g.onmessage({ data: { key: `${dx},${dz}`, cx: dx, cz: dz, version: 0, epoch: 1, multiface: [], sideOnly: dx * dx + dz * dz > (R + 0.5) ** 2,
++    seed, dimension, edits: [], structures: true, tiles: first ? tiles : undefined, cache: first ? workerCacheSizes(R) : undefined } });
++  first = false;
++  ms.push(performance.now() - a);
++  const m = last; if (m.type === 'error') throw new Error(m.message);
++  h.update(m.key); h.update(Buffer.from(m.data)); h.update(Buffer.from(m.mapTop));
++  for (const pm of [m.solid, m.water]) for (const k of Object.keys(pm).sort()) { const v = pm[k]; h.update(k); h.update(ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : Buffer.from(JSON.stringify(v))); }
++  h.update(JSON.stringify([m.multiface, m.structEnts, m.genMaxY, m.minY, m.maxY]));
++}
++const s = [...ms].sort((a, b) => a - b);
++console.log(JSON.stringify({ radius: R, seed, dimension, jobs: ms.length, totalMs: Math.round(performance.now() - t0), medianMs: +s[s.length >> 1].toFixed(1), sha256: h.digest('hex') }));
+diff --git a/scripts/perf/worker-shim.ts b/scripts/perf/worker-shim.ts
+new file mode 100644
+index 0000000..831cc7c
+--- /dev/null
++++ b/scripts/perf/worker-shim.ts
+@@ -0,0 +1,8 @@
++// Runs src/world/chunk.worker.ts inside a Node worker_thread by providing the `self` it expects (self === globalThis,
++// as in a browser worker, so tooling that probes `self` still sees the real globals).
++import { parentPort } from 'node:worker_threads';
++const g = globalThis as any;
++g.self = g;
++g.postMessage = (m: unknown, t?: Transferable[]) => parentPort!.postMessage(m, t as any);
++parentPort!.on('message', (data) => g.onmessage({ data }));
++await import('../../src/world/chunk.worker');
+diff --git a/scripts/test-save-recovery.ts b/scripts/test-save-recovery.ts
+new file mode 100644
+index 0000000..77bc3e9
+--- /dev/null
++++ b/scripts/test-save-recovery.ts
+@@ -0,0 +1,363 @@
++/**
++ * Save/load robustness tests (Task B):
++ *   1. damaged saves: truncation at many points (with and without a backup generation), wrong types per field, missing
++ *      fields, garbage — the world must still load, keep everything that was intact, and say what it repaired;
++ *   2. writes: an interrupted commit (.tmp newer than the current save), storage-full during the write — the previous save
++ *      must stay readable and the world list must not advertise a save that was not stored;
++ *   3. state that used to be dropped on reload (per-block timers, structure/jigsaw blocks, recipes, attributes, schedules,
++ *      inhabited time, default game mode, shrieker cooldowns, dripleaf timers) must round-trip;
++ *   4. soak: generate terrain -> edit from it -> save -> load into a fresh engine -> compare, many times, with damage
++ *      injected into the stored save every few cycles.
++ * Usage: npx tsx --import ./scripts/soak-worker-register.mjs scripts/test-save-recovery.ts [soakCycles=150]
++ */
++import assert from 'node:assert/strict';
++import { createHeadlessEngine, DEFAULT_WORLD, ID, Storage } from './lib/headless-engine';
++import { salvageJson } from '../src/game/jsonSalvage';
++
++const SOAK_CYCLES = Number(process.argv[2] ?? 150);
++const quiet = console.warn;
++console.warn = () => {}; // recovery paths warn by design; keep the report readable
++const ls = (globalThis as any).localStorage as Storage;
++let passed = 0, failed = 0;
++const fails: string[] = [];
++function check(name: string, cond: boolean, detail?: unknown) {
++  if (cond) passed++;
++  else { failed++; const m = `FAIL: ${name}${detail !== undefined ? ' ' + JSON.stringify(detail).slice(0, 300) : ''}`; fails.push(m); console.log(m); }
++}
++
++// ---------------------------------------------------------------------------------------------------------------------
++// A reference world with progress in many subsystems.
++// ---------------------------------------------------------------------------------------------------------------------
++function buildWorld(id: string) {
++  const e: any = createHeadlessEngine();
++  e.start({ ...DEFAULT_WORLD, id, name: 'Recovery', seed: '123456', mode: 'survival' });
++  e.position.set(12.5, 70, -8.25);
++  e.health = 13; e.xp = 77; e.selected = 3; e.time = 0.4;
++  e.hotbar[0] = { name: 'diamond_pickaxe', count: 1, durability: 900, enchants: { efficiency: 4 } };
++  e.hotbar[2] = { name: 'shulker_box', count: 1, items: [{ name: 'emerald', count: 9 }, null] };
++  e.inventory[5] = { name: 'oak_log', count: 48 };
++  for (let i = 0; i < 400; i++) e.setBlock(i % 40, 60 + (i % 7), Math.floor(i / 40), i % 3 ? ID.stone : ID.oak_planks, 0);
++  e.containers['3,61,3'] = [{ name: 'diamond', count: 5 }, null, { name: 'iron_ingot', count: 20 }];
++  e.furnaces['4,61,4'] = { burn: 100, progress: 50 };
++  e.dimensionStores.nether = { edits: new Map([['5,64,5', ID.netherrack]]), containers: {}, furnaces: {} };
++  e.command('/team add blue'); e.command('/team join blue @s'); e.command('/tag @s add hero');
++  e.command('/scoreboard objectives add k dummy'); e.command('/scoreboard players set @s k 7');
++  e.statistics = { mined: 12, walked: 345 };
++  e.achievements = ['mine_wood'];
++  e.mobs.spawn('cow', 14, -6, false, 70);
++  return e;
++}
++const digest = (e: any) => ({
++  edits: [...e.edits.entries()].sort().join(';'),
++  nether: e.dimensionStores.nether ? [...e.dimensionStores.nether.edits.entries()].sort().join(';') : '',
++  hotbar: JSON.stringify(e.hotbar), inventory: JSON.stringify(e.inventory),
++  containers: JSON.stringify(e.containers), furnaces: JSON.stringify(e.furnaces),
++  pos: e.position.toArray().map((n: number) => +n.toFixed(4)).join(','), health: e.health, xp: e.xp,
++  teams: [...e.teams.keys()].join(','), tags: [...e.playerTags].join(','),
++});
++
++function loadInto(id: string) {
++  const save = Storage.loadSave(id);
++  const e: any = createHeadlessEngine();
++  let threw: unknown;
++  try { e.start(save?.meta ?? { ...DEFAULT_WORLD, id }, save); } catch (err) { threw = err; }
++  let snapOk = true;
++  try { e.snapshot(); } catch { snapOk = false; }
++  return { e, save, threw, snapOk, report: Storage.getLastSaveLoadReport() };
++}
++
++console.log('=== 1. Damaged saves ===');
++const world = buildWorld('w-rec');
++world.save();                                 // generation 1
++world.setBlock(100, 70, 100, ID.gold_block, 0); // newest change, only in generation 2
++world.save();                                 // generation 2 (generation 1 -> .bak)
++const KEY = 'voxel.save.w-rec';
++const goodRaw = ls.getItem(KEY)!;
++const goodBak = ls.getItem(KEY + '.bak');
++check('generations: backup kept after second save', goodBak !== null && goodBak !== goodRaw);
++check('generations: no pending .tmp after a completed save', ls.getItem(KEY + '.tmp') === null);
++const ref = digest(loadInto('w-rec').e);
++check('baseline: intact save loads from main', Storage.getLastSaveLoadReport()?.source === 'main' && Storage.getLastSaveLoadReport()?.repaired.length === 0);
++
++const restore = () => { ls.setItem(KEY, goodRaw); if (goodBak) ls.setItem(KEY + '.bak', goodBak); else ls.removeItem(KEY + '.bak'); ls.removeItem(KEY + '.tmp'); };
++
++// 1a. Truncation at many points.
++const truncRows: string[] = [];
++for (const frac of [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.97, 0.995]) {
++  for (const withBackup of [true, false]) {
++    restore();
++    if (!withBackup) ls.removeItem(KEY + '.bak');
++    ls.setItem(KEY, goodRaw.slice(0, Math.floor(goodRaw.length * frac)));
++    const r = loadInto('w-rec');
++    const d = r.save ? digest(r.e) : undefined;
++    const label = `truncate ${(frac * 100).toFixed(1)}% ${withBackup ? '+backup' : 'no backup'}`;
++    check(`${label}: loads, start ok, snapshot ok`, !!r.save && !r.threw && r.snapOk, { threw: String(r.threw ?? '') });
++    if (withBackup && d) {
++      // Everything older than the last save comes back from the backup; the newest block too when it was before the cut.
++      const editsKept = ref.edits.split(';').filter(x => !x.startsWith('100,70,100')).every(x => d.edits.includes(x));
++      check(`${label}: player data intact (edits/inventory/containers/position)`, editsKept && d.hotbar === ref.hotbar && d.inventory === ref.inventory && d.containers === ref.containers && d.pos === ref.pos, { d: { ...d, edits: d.edits.length } });
++    }
++    truncRows.push(`| ${(frac * 100).toFixed(1)}% | ${withBackup ? 'あり' : 'なし'} | ${r.report?.source}${r.report?.salvaged ? '(salvaged)' : ''} | ${r.save ? 'OK' : 'NG'} | ${d ? d.edits.split(';').filter(Boolean).length : 0}/${ref.edits.split(';').length} | ${d ? (d.hotbar === ref.hotbar ? '一致' : '既定値') : '-'} | ${r.report?.fromBackup.length ?? 0} | ${r.report?.repaired.length ?? 0} |`);
++  }
++}
++console.log('| 切り詰め位置 | バックアップ | 採用世代 | 読込 | 編集ブロック | ホットバー | バックアップ補完 | 修復 |\n|---|---|---|---|---|---|---|---|\n' + truncRows.join('\n'));
++
++// 1b. Wrong types, per field: only that field is lost (it comes from the backup or its default), the rest is intact.
++// `bk` is true when a backup generation exists: a field destroyed in the only copy can only come back as its default.
++const typeCases: [string, (s: any) => void, (d: ReturnType<typeof digest>, e: any, bk: boolean) => boolean][] = [
++  ['entityTags.x=5', s => { s.entityTags = { a: 5 }; }, d => d.edits === ref.edits],
++  ['playerTags=5', s => { s.playerTags = 5; }, d => d.edits === ref.edits && d.tags === ref.tags],
++  ['entities.overworld.mobs=5', s => { s.entities = { overworld: { mobs: 5, vehicles: 'x' } }; }, d => d.edits === ref.edits],
++  ['maps=5', s => { s.maps = 5; }, d => d.edits === ref.edits],
++  ['inventory=null', s => { s.inventory = null; }, (d, _e, bk) => d.edits === ref.edits && d.hotbar === ref.hotbar && (!bk || d.inventory === ref.inventory)],
++  ['position="abc"', s => { s.position = 'abc'; }, (d, _e, bk) => d.edits === ref.edits && (!bk || d.pos === ref.pos)],
++  ['meta=5', s => { s.meta = 5; }, (d, e) => d.edits === ref.edits && e.meta.seed === '123456'],
++  ['meta.seed=42 (number)', s => { s.meta.seed = 42; }, (d, e) => d.edits === ref.edits && e.meta.seed === '123456'],
++  ['hotbar slots garbage', s => { s.hotbar = ['x', 5, { count: 'a' }, s.hotbar[3]]; }, d => d.edits === ref.edits && d.inventory === ref.inventory],
++  ['dimensions.overworld=5', s => { s.dimensions.overworld = 5; }, d => d.edits === ref.edits],
++  ['dimensions.overworld.edits="x"', s => { s.dimensions.overworld.edits = 'x'; }, d => d.edits === ref.edits],
++  ['edits entries partly broken', s => { s.dimensions.overworld.edits.push(['a,b,c', 1], [5, 5], null); }, d => d.edits === ref.edits],
++  ['containers.k=5', s => { s.containers['9,9,9'] = 5; s.dimensions.overworld.containers['9,9,9'] = 5; }, d => d.edits === ref.edits && d.containers === ref.containers],
++  ['furnaces=[]', s => { s.furnaces = []; s.dimensions.overworld.furnaces = []; }, d => d.edits === ref.edits],
++  ['health="x"', s => { s.health = 'x'; }, (d, e) => d.edits === ref.edits && Number.isFinite(e.health)],
++  ['statistics.mined="a"', s => { s.statistics.mined = 'a'; }, (d, e) => d.edits === ref.edits && e.statistics.walked === 345],
++  ['teams.blue=5', s => { s.teams.blue = 5; }, d => d.edits === ref.edits],
++  ['teams=5', s => { s.teams = 5; }, (d, _e, bk) => d.edits === ref.edits && (!bk || d.teams === ref.teams)],
++  ['gamerules="x"', s => { s.gamerules = 'x'; }, d => d.edits === ref.edits],
++  ['w121=5 / gameplay="x"', s => { s.w121 = 5; s.gameplay = 'x'; }, d => d.edits === ref.edits],
++  ['redstoneState=7 / farming=5 / simulation=5', s => { s.redstoneState = 7; s.farming = 5; s.simulation = 5; }, d => d.edits === ref.edits],
++  ['scoreboardObjectives.k.scores=5', s => { s.scoreboardObjectives.k.scores = 5; }, d => d.edits === ref.edits],
++  ['dimension="moon"', s => { s.dimension = 'moon'; }, (d, e) => d.edits === ref.edits && e.dimension === 'overworld'],
++  ['selected=42', s => { s.selected = 42; }, (d, e) => d.edits === ref.edits && e.selected >= 0 && e.selected <= 8],
++  ['velocity=[NaN..] / respawnPoint=5', s => { s.velocity = 'x'; s.respawnPoint = 5; }, d => d.edits === ref.edits],
++  ['every subsystem field=5', s => { for (const k of ['w121', 'gameplay', 'redstoneState', 'farming', 'simulation', 'weatherCycle', 'serverAdmin', 'customBossbars', 'signs', 'banners', 'beacons', 'pots', 'commandBlocks', 'entities', 'paintings', 'armorStands', 'maps', 'itemFrames', 'portalTickets', 'randomSequences', 'customFunctions']) s[k] = 5; }, d => d.edits === ref.edits && d.inventory === ref.inventory],
++];
++for (const [name, mut, ok] of typeCases) {
++  for (const withBackup of [true, false]) {
++    restore();
++    if (!withBackup) ls.removeItem(KEY + '.bak');
++    const s = JSON.parse(goodRaw); mut(s); ls.setItem(KEY, JSON.stringify(s));
++    const r = loadInto('w-rec');
++    check(`type ${name} ${withBackup ? '+backup' : 'no backup'}: loads without throwing`, !!r.save && !r.threw && r.snapOk, { threw: String(r.threw ?? '') });
++    if (r.save && !r.threw) check(`type ${name} ${withBackup ? '+backup' : 'no backup'}: intact data kept`, ok(digest(r.e), r.e, withBackup), digest(r.e));
++    check(`type ${name}: repair reported`, (r.report?.repaired.length ?? 0) + (r.report?.fromBackup.length ?? 0) + r.e.loadRecovery.repaired.length + r.e.loadRecovery.dropped.length > 0);
++  }
++}
++
++// 1c. Missing fields, one at a time: the world loads and the other fields are kept.
++{
++  const base = JSON.parse(goodRaw);
++  let ok = 0, bad: string[] = [];
++  for (const k of Object.keys(base)) {
++    restore(); ls.removeItem(KEY + '.bak');
++    const s = { ...base }; delete s[k]; ls.setItem(KEY, JSON.stringify(s));
++    const r = loadInto('w-rec');
++    const d = r.save ? digest(r.e) : undefined;
++    const keep = !!d && (k === 'dimensions' || k === 'edits' || d.edits === ref.edits) && (k === 'hotbar' || d.hotbar === ref.hotbar);
++    if (r.save && !r.threw && r.snapOk && keep) ok++; else bad.push(k);
++  }
++  check(`missing fields: each of ${Object.keys(base).length} top-level fields removed singly loads and keeps the rest`, bad.length === 0, bad);
++  console.log(`missing-field cases: ${ok}/${Object.keys(base).length} OK`);
++}
++
++// 1d. Garbage.
++for (const [name, raw] of [['empty string', ''], ['"null"', 'null'], ['array', '[1,2,3]'], ['binary junk', '\u0000\u0001garbage{{{'], ['only "{"', '{']] as [string, string][]) {
++  restore();
++  ls.setItem(KEY, raw);
++  const r = loadInto('w-rec');
++  const d = r.save ? digest(r.e) : undefined;
++  check(`garbage ${name}: previous generation loaded from backup`, !!d && r.report?.source === 'backup' && !r.threw && d.hotbar === ref.hotbar, r.report);
++}
++
++console.log('=== 2. Writes ===');
++// 2a. Interrupted commit: the newer complete save sits in .tmp, the current save is older (or damaged).
++restore();
++{
++  const newer = JSON.parse(goodRaw); newer.meta.updated += 1000; newer.health = 7;
++  ls.setItem(KEY + '.tmp', JSON.stringify(newer));
++  let r = loadInto('w-rec');
++  check('interrupted write: newer pending save is used', r.report?.source === 'pending' && r.e.health === 7, r.report);
++  ls.setItem(KEY, goodRaw.slice(0, 100));
++  r = loadInto('w-rec');
++  check('interrupted write + damaged current: pending save is used', r.report?.source === 'pending' && r.e.health === 7, r.report);
++}
++// 2b. Storage full while writing: the previous save stays intact and readable, the list is not touched.
++restore();
++{
++  const realSet = ls.setItem.bind(ls);
++  const listBefore = ls.getItem('voxel.worlds');
++  (ls as any).setItem = (k: string, v: string) => { if (k.startsWith('voxel.save.w-rec')) throw new DOMException('full', 'QuotaExceededError'); realSet(k, v); };
++  const e = loadInto('w-rec').e;
++  e.health = 2;
++  const ok = Storage.saveWorld(e.snapshot());
++  (ls as any).setItem = realSet;
++  check('storage full: saveWorld reports failure', ok === false);
++  check('storage full: previous save untouched', ls.getItem(KEY) === goodRaw);
++  check('storage full: world list not advertising the unsaved state', ls.getItem('voxel.worlds') === listBefore);
++  const r = loadInto('w-rec');
++  check('storage full: previous save still loads intact', r.report?.source === 'main' && r.e.health === world.health);
++}
++// 2c. Only the final replace fails: the complete new save is kept in .tmp and wins on the next load.
++restore();
++{
++  const realSet = ls.setItem.bind(ls);
++  (ls as any).setItem = (k: string, v: string) => { if (k === KEY) throw new DOMException('full', 'QuotaExceededError'); realSet(k, v); };
++  const e = loadInto('w-rec').e;
++  e.health = 3; e.meta.updated = Date.now() + 5000;
++  const ok = Storage.saveWorld(e.snapshot());
++  (ls as any).setItem = realSet;
++  check('replace failed: new save kept in .tmp, reported stored', ok === true && ls.getItem(KEY + '.tmp') !== null && ls.getItem(KEY) === goodRaw);
++  const r = loadInto('w-rec');
++  check('replace failed: next load uses the newer .tmp', r.report?.source === 'pending' && r.e.health === 3, r.report);
++}
++// 2d. A damaged current save is never rotated into the backup (the good backup survives the next save).
++restore();
++{
++  ls.setItem(KEY, goodRaw.slice(0, 500));
++  const r = loadInto('w-rec');
++  r.e.save();
++  check('damaged current not rotated into backup', ls.getItem(KEY + '.bak') === goodBak);
++  const r2 = loadInto('w-rec');
++  check('after recovery the next save is intact', r2.report?.source === 'main' && r2.report.repaired.length === 0);
++}
++// 2e. deleteWorld removes every generation.
++{
++  const tmpE = buildWorld('w-del'); tmpE.save(); tmpE.save();
++  Storage.deleteWorld('w-del');
++  check('deleteWorld removes current/backup/pending', !ls.getItem('voxel.save.w-del') && !ls.getItem('voxel.save.w-del.bak') && !ls.getItem('voxel.save.w-del.tmp'));
++}
++
++console.log('=== 3. State that used to be lost ===');
++{
++  const e: any = buildWorld('w-state');
++  e.litRedstoneOres.set('1,2,3', e.elapsed + 12.5);
++  e.structureBlocks.set('overworld:1,64,1', { mode: 'load', name: 'test:hut', ox: 0, oy: 1, oz: 0, sx: 3, sy: 3, sz: 3, rotation: 'NONE', mirror: 'NONE', integrity: 1, includeEntities: false, powered: false });
++  e.jigsawBlocks.set('overworld:2,64,2', { orientation: 'north_up', pool: 'minecraft:empty', name: 'a', target: 'b', final_state: 'minecraft:air', joint: 'rollable' });
++  e.command('/recipe give @s *');
++  e.command('/attribute @s minecraft:generic.max_health base set 30');
++  e.command('/attribute @s minecraft:generic.movement_speed modifier add boost 0.5 add_multiplied_base');
++  e.scheduledFunctions.push({ name: 'test:tick', ticksLeft: 40 });
++  e.chunkInhabitedTicks.set('overworld:0,0', 1234);
++  e.defaultGamemode = 'creative';
++  (e.gameplay as any).shriekerActiveUntil.set('overworld:5,6,7', (e.gameplay as any).tickCount + 50);
++  (e.farming as any).dripleafTimers.set('overworld:8,9,10', { dim: 'overworld', x: 8, y: 9, z: 10, nextTilt: 2, dueTick: (e.farming as any).ticks + 20 });
++  (e.farming as any).farmlandTimers.set('11,63,12', { x: 11, y: 63, z: 12, dueTick: (e.farming as any).ticks + 1 });
++  e.save();
++  const r = loadInto('w-state');
++  const e2: any = r.e;
++  const lit = e2.litRedstoneOres.get('1,2,3');
++  check('litRedstoneOres (un-light timer) restored', typeof lit === 'number' && Math.abs(lit - e2.elapsed - 12.5) < 1e-6, lit);
++  check('structureBlocks restored', e2.structureBlocks.get('overworld:1,64,1')?.name === 'test:hut');
++  check('jigsawBlocks restored', e2.jigsawBlocks.get('overworld:2,64,2')?.target === 'b');
++  check('unlockedRecipes restored', e2.unlockedRecipes.size === e.unlockedRecipes.size && e.unlockedRecipes.size > 0);
++  check('attributes (base) restored', e2.attributes['generic.max_health'] === 30);
++  check('attributeModifiers restored', e2.attributeModifiers['generic.movement_speed']?.get('boost')?.value === 0.5);
++  check('scheduledFunctions restored', e2.scheduledFunctions.length === 1 && e2.scheduledFunctions[0].ticksLeft === 40);
++  check('chunkInhabitedTicks restored', e2.chunkInhabitedTicks.get('overworld:0,0') === 1234);
++  check('defaultGamemode restored', e2.defaultGamemode === 'creative');
++  check('gameplay shriekerActiveUntil restored', (e2.gameplay as any).shriekerActiveUntil.get('overworld:5,6,7') === (e.gameplay as any).tickCount + 50);
++  check('farming dripleafTimers restored', (e2.farming as any).dripleafTimers.get('overworld:8,9,10')?.nextTilt === 2);
++  check('farming farmlandTimers restored', (e2.farming as any).farmlandTimers.get('11,63,12')?.dueTick === (e.farming as any).ticks + 1);
++  // A different world started afterwards does not inherit them.
++  const e3: any = createHeadlessEngine();
++  e3.start({ ...DEFAULT_WORLD, id: 'w-fresh', name: 'Fresh', seed: '1', mode: 'survival' });
++  check('fresh world: per-world registries start empty', e3.unlockedRecipes.size === 0 && e3.structureBlocks.size === 0 && e3.chunkInhabitedTicks.size === 0 && e3.attributes['generic.max_health'] === 20);
++}
++
++console.log('=== 4. Engine safety net (field isolation) ===');
++{
++  // A field whose restore throws inside a subsystem (not caught by the sanitizer): only that field is dropped.
++  const e: any = buildWorld('w-iso'); e.save();
++  const s = JSON.parse(ls.getItem('voxel.save.w-iso')!);
++  const orig = e.w121.constructor.prototype.load;
++  e.w121.constructor.prototype.load = function (save: any, dim: string) { if (save && save.poison) throw new Error('poisoned w121'); return orig.call(this, save, dim); };
++  s.w121 = { ...s.w121, poison: true };
++  const e2: any = createHeadlessEngine();
++  let threw = false;
++  try { e2.start(s.meta, s); } catch { threw = true; }
++  e.w121.constructor.prototype.load = orig;
++  check('isolation: start() does not throw', !threw);
++  check('isolation: only the poisoned field is dropped', JSON.stringify(e2.loadRecovery.dropped) === '["w121"]', e2.loadRecovery);
++  check('isolation: everything else restored', digest(e2).edits === digest(e).edits && digest(e2).hotbar === digest(e).hotbar && digest(e2).teams === digest(e).teams);
++}
++
++console.log('=== 5. Salvage parser ===');
++{
++  const doc = JSON.stringify({ a: 1, b: [1, 2, { c: 'x"y', d: [true, null] }], e: { f: 'g' }, h: -1.5e-3 });
++  let allOk = true;
++  for (let i = 1; i < doc.length; i++) {
++    const r = salvageJson(doc.slice(0, i));
++    if (!r) continue;
++    // Every salvaged value must be a prefix-consistent subset of the original.
++    const full = JSON.parse(doc);
++    const sub = r.value as any;
++    for (const k of Object.keys(sub)) if (k !== Object.keys(sub).at(-1) && JSON.stringify(sub[k]) !== JSON.stringify(full[k])) allOk = false;
++  }
++  check('salvage: every cut yields a consistent prefix of the document', allOk);
++  check('salvage: complete document unchanged', JSON.stringify(salvageJson(doc)?.value) === doc);
++}
++
++console.log(`=== 6. Soak: generate -> save -> load x ${SOAK_CYCLES} ===`);
++{
++  const id = 'w-soak';
++  let e: any = createHeadlessEngine();
++  e.start({ ...DEFAULT_WORLD, id, name: 'Soak', seed: '849281', mode: 'survival' });
++  e.save();
++  const expected = new Map<string, number>();
++  let mismatches = 0, corruptionsInjected = 0, recoveredFromBackup = 0, chunksGenerated = 0, lostEdits = 0;
++  const t0 = performance.now();
++  const heap: number[] = [];
++  for (let cycle = 0; cycle < SOAK_CYCLES; cycle++) {
++    // Generate a new chunk along a path and build on its surface (edits derived from the generated terrain).
++    const cx = (cycle % 20) - 10, cz = Math.floor(cycle / 20) - 4;
++    const g = e.terrain.generate(cx, cz);
++    chunksGenerated++;
++    for (let k = 0; k < 6; k++) {
++      const lx = (cycle * 7 + k * 5) & 15, lz = (cycle * 3 + k * 11) & 15;
++      let top = -1;
++      for (let ry = 383; ry >= 0; ry--) if ((g.data[ry * 256 + lz * 16 + lx] & 4095) !== 0) { top = ry; break; }
++      const x = cx * 16 + lx, z = cz * 16 + lz, y = (top < 0 ? 0 : top) - 64 + 1;
++      const id2 = [ID.stone, ID.oak_planks, ID.glass, ID.gold_block][k & 3];
++      e.setBlock(x, y, z, id2, 0);
++      expected.set(`${x},${y},${z}`, e.edits.get(`${x},${y},${z}`));
++    }
++    e.inventory[cycle % 27] = { name: 'cobblestone', count: 1 + (cycle % 64) };
++    e.position.set(cx * 16 + 8, 80, cz * 16 + 8);
++    e.save();
++    // Every 10th cycle, damage the stored save in a different way before loading it back.
++    const key = 'voxel.save.' + id;
++    let injected = false;
++    if (cycle % 10 === 9) {
++      const raw = ls.getItem(key)!;
++      const mode = (cycle / 10) % 3;
++      if (mode < 1) ls.setItem(key, raw.slice(0, Math.floor(raw.length * 0.6)));
++      else if (mode < 2) { const s = JSON.parse(raw); s.inventory = 'broken'; s.teams = 9; ls.setItem(key, JSON.stringify(s)); }
++      else ls.setItem(key, '{"meta":');
++      corruptionsInjected++; injected = true;
++    }
++    const r = loadInto(id);
++    if (!r.save || r.threw || !r.snapOk) { mismatches++; continue; }
++    if (r.report && r.report.fromBackup.length) recoveredFromBackup++;
++    // Every edit made so far must be there; after damage, at most this cycle's edits may come from the previous generation.
++    let missing = 0;
++    for (const [k, v] of expected) if (r.e.edits.get(k) !== v) missing++;
++    if (!injected && missing) mismatches++;
++    if (injected) lostEdits += missing;
++    if (injected && process.env.SOAK_DEBUG) console.log(`  cycle ${cycle} damage mode ${Math.floor((cycle / 10) % 3)}: missing ${missing}, report ${JSON.stringify({ ...r.report, fromBackup: r.report?.fromBackup.slice(0, 8), repaired: r.report?.repaired.slice(0, 8) })}, dims ${Object.keys(r.save.dimensions ?? {})}`);
++    if (injected && missing > 6) mismatches++;
++    if (!injected && JSON.stringify(r.e.inventory) !== JSON.stringify(e.inventory)) mismatches++;
++    // Continue from the loaded world (as a player would after reopening it); repair expectations to what was recovered.
++    e = r.e;
++    for (const [k] of expected) { const v = e.edits.get(k); if (v === undefined) expected.delete(k); else expected.set(k, v); }
++    if (cycle % 25 === 0) heap.push(Math.round(process.memoryUsage().heapUsed / 1048576));
++  }
++  const ms = performance.now() - t0;
++  console.log(`soak: ${SOAK_CYCLES} cycles, ${chunksGenerated} chunks generated, ${expected.size} edits tracked, ${corruptionsInjected} damaged saves injected, ${recoveredFromBackup} loads completed from backup, edits rolled back by damage: ${lostEdits}, mismatches: ${mismatches}, ${(ms / 1000).toFixed(1)} s, heap MB ${heap.join(' -> ')}`);
++  check('soak: every intact cycle reloads exactly; damaged cycles lose at most the last save\'s changes', mismatches === 0, { mismatches });
++  check('soak: tracked edits survive to the end', expected.size >= SOAK_CYCLES * 6 - lostEdits - 6 && [...expected].every(([k, v]) => e.edits.get(k) === v));
++}
++
++console.warn = quiet;
++console.log(`save recovery: ${passed} passed, ${failed} failed`);
++if (fails.length) console.log(fails.join('\n'));
++assert.equal(failed, 0);
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 9e976c7..c88fa50 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -82,6 +82,7 @@ import { DecoratedPotMeshes, DEFAULT_SHERDS } from '../systems/pots';
+ import { insertStack, transferOne, transferToBrewingStand, findCrafterRecipe, isShulkerBoxName } from '../systems/automation';
+ import type { MobSave, RaidState } from '../entities/mobs';
+ import { AdaptiveResolution, dataOnlyChunk, uploadBudget, workerAffinity, workerCacheSizes, workerLimit } from './performance';
++import { sanitizeWorldSave, type SaveRepairReport } from './saveSanitize';
+ import { compactIndices } from '../world/meshPacking';
+ import { fluidFlow, fluidOwnHeight } from '../systems/fluids';
+ import { LAYER_FLUID } from '../render/waterPass';
+@@ -1820,6 +1821,15 @@ export class Engine {
+       };
+       this.workers.push(slot);
+     }
++    // Connect every pair of chunk workers so they pass each other the base terrain / decorations they compute
++    // (world/chunk.worker.ts); without it each worker recomputed most of what the others had just generated.
++    if (typeof MessageChannel !== 'undefined') {
++      for (let i = 0; i < this.workers.length; i++) for (let j = i + 1; j < this.workers.length; j++) {
++        const ch = new MessageChannel();
++        this.workers[i].worker.postMessage({ peer: ch.port1 }, [ch.port1]);
++        this.workers[j].worker.postMessage({ peer: ch.port2 }, [ch.port2]);
++      }
++    }
+ 
+     this.resizeObserver = new ResizeObserver(() => this.resize());
+     this.resizeObserver.observe(canvas);
+@@ -1916,7 +1926,64 @@ export class Engine {
+     }
+   }
+ 
++  /**
++   * What the last start() had to repair in its save: fields reset or filtered by saveSanitize, and top-level fields left
++   * at their defaults because restoring them threw (found by isolation, see start()).
++   */
++  loadRecovery: { repaired: string[]; dropped: string[] } = { repaired: [], dropped: [] };
++  /** Set while start() retries a damaged save, so no intermediate state is written over the stored save. */
++  private _suppressSave = false;
++  /** Top-level save fields kept until every other field has been ruled out (the blocks and items of the world). */
++  private static readonly ESSENTIAL_SAVE_FIELDS = new Set(['meta', 'dimension', 'dimensions', 'edits', 'position', 'hotbar', 'inventory', 'containers', 'furnaces']);
++
++  /**
++   * Enters a world, restoring `save`. The save is repaired field by field first (saveSanitize.ts); if restoring it still
++   * throws, the fields responsible are isolated (groups of fields are added back one by one, a failing group is split until
++   * the single failing field is found) and left at their defaults, so one broken entry never costs the whole world.
++   */
+   start(meta: WorldMeta, save?: WorldSave) {
++    const rep: SaveRepairReport = { repaired: [] };
++    const clean = save === undefined ? undefined : sanitizeWorldSave(save, rep, meta);
++    if (save !== undefined && clean === undefined) {
++      console.warn('[engine] Corrupt save passed to start(): expected object, ignoring save');
++      rep.repaired.push('(whole save)');
++    }
++    this.loadRecovery = { repaired: rep.repaired, dropped: [] };
++    if (rep.repaired.length) console.warn(`[engine] Save repaired on load: ${rep.repaired.slice(0, 20).join(', ')}${rep.repaired.length > 20 ? ', …' : ''}`);
++    if (clean === undefined) { this.startFrom(meta, undefined); return; }
++    let firstError: unknown;
++    try { this.startFrom(meta, clean); return; } catch (err) { firstError = err; }
++    console.warn('[engine] Restoring the save failed; isolating the field(s) responsible:', firstError);
++    const all = clean as unknown as Record<string, unknown>;
++    const pick = (keys: Iterable<string>) => { const o: Record<string, unknown> = {}; for (const k of keys) if (k in all) o[k] = all[k]; return o as unknown as WorldSave; };
++    const tryStart = (keys: Iterable<string>) => { try { this.startFrom(meta, pick(keys)); return true; } catch { return false; } };
++    this._suppressSave = true;
++    try {
++      const good = new Set<string>();
++      const dropped: string[] = [];
++      const addGroup = (group: string[]) => {
++        if (!group.length) return;
++        if (tryStart([...good, ...group])) { for (const k of group) good.add(k); return; }
++        if (group.length === 1) { dropped.push(group[0]); return; }
++        const h = group.length >> 1;
++        addGroup(group.slice(0, h));
++        addGroup(group.slice(h));
++      };
++      const keys = Object.keys(all);
++      const essential = keys.filter(k => Engine.ESSENTIAL_SAVE_FIELDS.has(k));
++      const rest = keys.filter(k => !Engine.ESSENTIAL_SAVE_FIELDS.has(k));
++      addGroup(essential);
++      for (let i = 0; i < rest.length; i += 16) addGroup(rest.slice(i, i + 16));
++      this.loadRecovery.dropped = dropped;
++      // Final state: everything that restores cleanly.
++      if (!tryStart(good)) this.startFrom(meta, undefined);
++      console.warn(`[engine] Save restored without: ${dropped.join(', ') || '(none)'}`);
++    } finally {
++      this._suppressSave = false;
++    }
++  }
++
++  private startFrom(meta: WorldMeta, save?: WorldSave) {
+     if (save !== undefined && (!save || typeof save !== 'object' || Array.isArray(save))) { // [進行-R18-T1-5]
+       console.warn('[engine] Corrupt save passed to start(): expected object, ignoring save');
+       save = undefined;
+@@ -2181,6 +2248,7 @@ export class Engine {
+         if (typeof v === 'number' && Number.isFinite(v) && v > 0) this._hopperSuckCd.set(hk, v);
+       }
+     }
++    this.restoreBlockTimersAndRegistries(sTopAny);
+     this._windChargeCooldownUntil = typeof sTopAny?.windChargeCooldown === 'number' && sTopAny.windChargeCooldown > 0 ? this.elapsed + sTopAny.windChargeCooldown : 0; // [112-S5]
+     (this as any)._pearlCooldownUntil = typeof sTopAny?.pearlCooldown === 'number' && sTopAny.pearlCooldown > 0 ? this.elapsed + sTopAny.pearlCooldown : 0; // [112-S5]
+     this.elytra?.load?.(sTopAny?.elytra ?? null);
+@@ -2357,6 +2425,39 @@ export class Engine {
+     this.onScreen('loading');
+   }
+ 
++  /** Restores (or, without a save, resets) the per-world state added to snapshot() together with the field inventory. */
++  private restoreBlockTimersAndRegistries(s: Record<string, any> | undefined) {
++    const obj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
++    const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
++    (this.litRedstoneOres ??= new Map()).clear();
++    if (Array.isArray(s?.litRedstoneOres)) for (const e of s.litRedstoneOres) if (Array.isArray(e) && typeof e[0] === 'string' && num(e[1]) && e[1] > 0) this.litRedstoneOres.set(e[0], this.elapsed + e[1]);
++    this.structureBlocks = new Map(obj(s?.structureBlocks) ? Object.entries(s.structureBlocks).filter(([, v]) => obj(v)).map(([k, v]) => [k, { ...v }]) : []);
++    this.jigsawBlocks = new Map(obj(s?.jigsawBlocks) ? Object.entries(s.jigsawBlocks).filter(([, v]) => obj(v)).map(([k, v]) => [k, { ...v }]) : []);
++    this.unlockedRecipes = new Set(Array.isArray(s?.unlockedRecipes) ? s.unlockedRecipes.filter((r: unknown) => typeof r === 'string') : []);
++    this.attributes = { 'generic.max_health': 20, 'generic.movement_speed': 0.1, 'generic.attack_damage': 1, 'generic.armor': 0 };
++    if (obj(s?.attributes)) for (const [k, v] of Object.entries(s.attributes)) if (num(v)) this.attributes[k] = v;
++    this.attributeModifiers = {};
++    if (obj(s?.attributeModifiers)) {
++      for (const [attr, list] of Object.entries(s.attributeModifiers)) {
++        if (!Array.isArray(list)) continue;
++        const m = new Map<string, { name: string; value: number; op: 'add_value' | 'add_multiplied_base' | 'add_multiplied_total' }>();
++        for (const e of list) {
++          if (!Array.isArray(e) || typeof e[0] !== 'string' || !obj(e[1]) || !num(e[1].value)) continue;
++          const op = e[1].op === 'add_multiplied_base' || e[1].op === 'add_multiplied_total' ? e[1].op : 'add_value';
++          m.set(e[0], { name: typeof e[1].name === 'string' ? e[1].name : e[0], value: e[1].value, op });
++        }
++        if (m.size) this.attributeModifiers[attr] = m;
++      }
++    }
++    this.scheduledFunctions = Array.isArray(s?.scheduledFunctions)
++      ? s.scheduledFunctions.filter((f: unknown) => obj(f) && typeof f.name === 'string' && num(f.ticksLeft)).map((f: { name: string; ticksLeft: number }) => ({ name: f.name, ticksLeft: f.ticksLeft }))
++      : [];
++    (this.chunkInhabitedTicks ??= new Map()).clear();
++    if (obj(s?.chunkInhabitedTicks)) for (const [k, v] of Object.entries(s.chunkInhabitedTicks)) if (num(v) && v > 0) this.chunkInhabitedTicks.set(k, v);
++    const gm = s?.defaultGamemode;
++    this.defaultGamemode = gm === 'creative' || gm === 'adventure' || gm === 'spectator' || gm === 'survival' ? gm : 'survival';
++  }
++
+   private attachDimensionStore(dimension: Dimension) {
+     const store = (this.dimensionStores[dimension] ??= { edits: new TrackedEditMap(), containers: {}, furnaces: {} });
+     this.edits = store.edits;
+@@ -15015,6 +15116,24 @@ const tdef = BLOCKS[t.id];
+     if (this._hopperSuckCd?.size) {
+       pAny.hopperSuckCd = Object.fromEntries([...this._hopperSuckCd.entries()].filter(([, v]) => typeof v === 'number' && Number.isFinite(v) && v > 0));
+     }
++    // Block / world state that used to be lost on reload (seconds left for timers, so they resume where they were).
++    if (this.litRedstoneOres?.size) {
++      const lit: [string, number][] = [];
++      for (const [k, exp] of this.litRedstoneOres) if (Number.isFinite(exp) && exp > this.elapsed) lit.push([k, exp - this.elapsed]);
++      if (lit.length) pAny.litRedstoneOres = lit;
++    }
++    if (this.structureBlocks?.size) pAny.structureBlocks = Object.fromEntries([...this.structureBlocks].map(([k, v]) => [k, { ...v }]));
++    if (this.jigsawBlocks?.size) pAny.jigsawBlocks = Object.fromEntries([...this.jigsawBlocks].map(([k, v]) => [k, { ...v }]));
++    if (this.unlockedRecipes?.size) pAny.unlockedRecipes = [...this.unlockedRecipes];
++    if (this.attributes) pAny.attributes = { ...this.attributes };
++    {
++      const mods: Record<string, [string, { name: string; value: number; op: string }][]> = {};
++      for (const [attr, m] of Object.entries(this.attributeModifiers ?? {})) if (m?.size) mods[attr] = [...m].map(([id, v]) => [id, { ...v }]);
++      if (Object.keys(mods).length) pAny.attributeModifiers = mods;
++    }
++    if (this.scheduledFunctions?.length) pAny.scheduledFunctions = this.scheduledFunctions.map(f => ({ name: f.name, ticksLeft: f.ticksLeft }));
++    if (this.chunkInhabitedTicks?.size) pAny.chunkInhabitedTicks = Object.fromEntries(this.chunkInhabitedTicks);
++    pAny.defaultGamemode = this.defaultGamemode;
+     if (this._windChargeCooldownUntil > this.elapsed) pAny.windChargeCooldown = this._windChargeCooldownUntil - this.elapsed; // [112-S5]
+     const pearlCdRem = ((this as any)._pearlCooldownUntil ?? 0) - this.elapsed;
+     if (pearlCdRem > 0) pAny.pearlCooldown = pearlCdRem; // [112-S5]
+@@ -15081,7 +15200,7 @@ const tdef = BLOCKS[t.id];
+     }
+   }
+ 
+-  save() { if (this.meta.id) { this.onSave(this.snapshot()); this.pushEnderChest(); } }
++  save() { if (this.meta.id && !this._suppressSave) { this.onSave(this.snapshot()); this.pushEnderChest(); } }
+ 
+   /**
+    * The level while the death screen is open. Java's DeathScreen is not a pause screen (Screen.isPauseScreen() is false), so
+diff --git a/src/game/jsonSalvage.ts b/src/game/jsonSalvage.ts
+new file mode 100644
+index 0000000..5047d69
+--- /dev/null
++++ b/src/game/jsonSalvage.ts
+@@ -0,0 +1,116 @@
++/**
++ * Salvages the readable prefix of a damaged JSON document (a save cut off by a crash, a full disk or a partial copy).
++ *
++ * One pass records every position where the text so far is a valid JSON prefix that ends right after a complete value
++ * inside an object or array (after a whole `"key": value` member or array element), together with the brackets that are
++ * still open there. The document is then cut at the last such position, closed with the matching brackets and parsed;
++ * if that still fails (e.g. the damage is not at the end), earlier cut points are tried. Everything before the damage
++ * is kept; members after it are lost and fall back to their defaults (see saveSanitize.ts / storage.loadSave).
++ */
++export interface SalvageResult {
++  value: unknown;
++  /** Characters of the input that were used (the rest was discarded). */
++  usedChars: number;
++}
++
++export function salvageJson(text: string, maxAttempts = 64): SalvageResult | undefined {
++  const n = text.length;
++  // Stack of open containers: '{' or '['. For objects, `expectKey` tracks whether the next token is a key.
++  const stack: string[] = [];
++  const cuts: number[] = [];
++  const cutClosers: string[] = [];
++  let i = 0;
++  const closers = () => {
++    let s = '';
++    for (let k = stack.length - 1; k >= 0; k--) s += stack[k] === '{' ? '}' : ']';
++    return s;
++  };
++  // State machine per container: 0 = expecting value/key or close, 1 = after key (expect ':'), 2 = expecting value after ':',
++  // 3 = after value (expect ',' or close).
++  const state: number[] = [];
++  const valueDone = () => {
++    if (stack.length === 0) return;
++    state[state.length - 1] = 3;
++    cuts.push(i);
++    cutClosers.push(closers());
++  };
++  const skipWs = () => { while (i < n) { const c = text.charCodeAt(i); if (c === 32 || c === 10 || c === 13 || c === 9) i++; else break; } };
++  const readString = (): boolean => {
++    // text[i] === '"'
++    i++;
++    while (i < n) {
++      const c = text.charCodeAt(i);
++      if (c === 92) { i += 2; continue; }
++      if (c === 34) { i++; return true; }
++      i++;
++    }
++    return false;
++  };
++  const readPrimitive = (): boolean => {
++    const start = i;
++    while (i < n) {
++      const c = text[i];
++      if (c === ',' || c === '}' || c === ']' || c === ' ' || c === '\n' || c === '\r' || c === '\t') break;
++      i++;
++    }
++    if (i >= n) return false; // may be cut mid-number/literal
++    const tok = text.slice(start, i);
++    return tok === 'true' || tok === 'false' || tok === 'null' || /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(tok);
++  };
++  scan: while (i < n) {
++    skipWs();
++    if (i >= n) break;
++    const c = text[i];
++    const top = stack.length ? stack[stack.length - 1] : '';
++    const st = state.length ? state[state.length - 1] : -1;
++    if (top === '{' && (st === 0 || st === 4)) {
++      // expecting a key (or '}' when st === 0)
++      if (c === '}' && st === 0) { i++; stack.pop(); state.pop(); valueDone(); continue; }
++      if (c !== '"') break;
++      if (!readString()) break;
++      state[state.length - 1] = 1;
++      continue;
++    }
++    if (top === '{' && st === 1) {
++      if (c !== ':') break;
++      i++;
++      state[state.length - 1] = 2;
++      continue;
++    }
++    if (st === 3) {
++      if (c === ',') { i++; state[state.length - 1] = top === '{' ? 4 : 5; continue; }
++      if ((c === '}' && top === '{') || (c === ']' && top === '[')) { i++; stack.pop(); state.pop(); valueDone(); continue; }
++      break;
++    }
++    // expecting a value: top-level, after ':' (2), array start (0) or after ',' in array (5)
++    if (top === '[' && st === 0 && c === ']') { i++; stack.pop(); state.pop(); valueDone(); continue; }
++    switch (c) {
++      case '{':
++        i++; stack.push('{'); state.push(0);
++        cuts.push(i); cutClosers.push(closers());
++        continue scan;
++      case '[':
++        i++; stack.push('['); state.push(0);
++        cuts.push(i); cutClosers.push(closers());
++        continue scan;
++      case '"':
++        if (!readString()) break scan;
++        valueDone();
++        continue scan;
++      default:
++        if (!readPrimitive()) break scan;
++        valueDone();
++        continue scan;
++    }
++  }
++  if (stack.length === 0 && cuts.length === 0) return undefined;
++  for (let a = cuts.length - 1, tries = 0; a >= 0 && tries < maxAttempts; a--, tries++) {
++    const cut = cuts[a];
++    try {
++      return { value: JSON.parse(text.slice(0, cut) + cutClosers[a]), usedChars: cut };
++    } catch {
++      // try an earlier cut point
++    }
++  }
++  return undefined;
++}
+diff --git a/src/game/saveSanitize.ts b/src/game/saveSanitize.ts
+new file mode 100644
+index 0000000..f9b460a
+--- /dev/null
++++ b/src/game/saveSanitize.ts
+@@ -0,0 +1,355 @@
++/**
++ * Defensive reading of world saves.
++ *
++ * A save is one JSON document with ~150 top-level fields written by Engine.snapshot() and its subsystems. A field with
++ * the wrong type (hand-edited file, storage bit rot, an older/newer build, a truncated write) used to either make
++ * storage.loadSave() reject the whole save or make Engine.start() throw half-way (e.g. `new Set(5)`). The rules here
++ * repair a save field by field instead:
++ *   - every known top-level field has an expected kind; a value of another kind is removed, so the engine falls back to
++ *     that field's default (or, in storage.loadSave, to the same field of the backup generation);
++ *   - the collections that hold the player's progress (edits, inventories, containers, furnaces, dimensions, entities,
++ *     tags, teams, scoreboards) are filtered entry by entry, keeping every valid entry;
++ *   - unknown fields are kept unchanged (newer builds may add fields this build does not know).
++ * Every repair is listed in the report, so tests and the UI can tell what was recovered.
++ */
++import type { WorldMeta, WorldSave } from './types';
++
++export interface SaveRepairReport {
++  /** "field" or "field.sub" paths whose value was replaced by the default (removed) or filtered. */
++  repaired: string[];
++}
++
++type Kind = 'number' | 'int' | 'boolean' | 'string' | 'array' | 'object' | 'vec3' | 'stack' | 'stringArray';
++type Rule = Kind | [Kind, 'nullable'];
++
++/** Expected kind of each top-level field (from Engine.snapshot / SV.savePlayer). Nullable fields may also be null. */
++const FIELD_RULES: Record<string, Rule> = {
++  yaw: 'number', pitch: 'number', time: 'number', health: 'number', hunger: 'number', oxygen: 'number', xp: 'number',
++  selected: 'int', absorption: 'number', enchantSeed: 'number', lastSleepAt: 'number', sleepTimer: 'number',
++  saturation: 'number', exhaustion: 'number', foodTimer: 'number', foodAcc: 'number', foodPtick: 'number', xpV: 'number',
++  shieldCd: 'number', fireTicks: 'number', portalCooldownTicks: 'number', heroTimer: 'number', heroLevel: 'number',
++  randomTickSpeed: 'number', tickRate: 'number', weatherTimer: 'number', portalTicks: 'number', nextMapId: 'int',
++  shriekerWarnings: 'number', shriekerCooldownUntil: 'number', shriekerDecayAt: 'number', shriekerCooldownRem: 'number',
++  shriekerDecayRem: 'number', dismountCooldown: 'number', fallTop: 'number', tickStepRemaining: 'number',
++  tickSprintRemaining: 'number', clockAcc: 'number', sleepTicks: 'number', envLightning: 'number', spawnerTickAcc: 'number',
++  redstoneTimer: 'number', endGatewayBeamTicks: 'number', windFloorAt: 'number', windFloor: 'number', levitationTimer: 'number',
++  stationCursor: 'number', hitFlash: 'number', endGatewayCooldownRem: 'number', endGatewayCooldownTicks: 'number',
++  mountBoostRem: 'number', windChargeCooldown: 'number', pearlCooldown: 'number', riptideTicks: 'number', riptideDmg: 'number',
++  respawnForced: 'boolean', dragonDefeated: 'boolean', seenEndCredits: 'boolean', elytraEquipped: 'boolean',
++  gliding: 'boolean', sleeping: 'boolean', dead: 'boolean', tickFrozen: 'boolean', portalLock: 'boolean', badOmen: 'boolean',
++  thunderLightning: 'boolean',
++  weather: 'string', dimension: 'string', defaultGamemode: 'string',
++  position: 'vec3', velocity: 'vec3', respawnPoint: ['vec3', 'nullable'], worldSpawnPoint: ['vec3', 'nullable'],
++  offhand: ['stack', 'nullable'],
++  achievements: 'stringArray', playerTags: 'stringArray', placedShriekers: 'stringArray', forceloadedChunks: 'stringArray',
++  activePlates: 'stringArray', unlockedRecipes: 'stringArray',
++  edits: 'array', hotbar: 'array', inventory: 'array', armor: 'array', openedEndGateways: 'array', paintings: 'array',
++  armorStands: 'array', maps: 'array', multifaceMasks: 'array', sculkVeinFaces: 'array', commandLogs: 'array',
++  portalTickets: 'array', scheduledFunctions: 'array', litRedstoneOres: 'array',
++  meta: 'object', statistics: 'object', containers: 'object', furnaces: 'object', dimensions: 'object', entities: 'object',
++  crafterDisabled: 'object', notePitches: 'object', spawnerSpecies: 'object', jukeboxTicks: 'object', commandBlocks: 'object',
++  savedStructures: 'object', banners: 'object', signs: 'object', beacons: 'object', pots: 'object', blockEntityData: 'object',
++  gamerules: 'object', entityTags: 'object', scoreboardObjectives: 'object', scoreboardTeamSidebars: 'object',
++  customBossbars: 'object', teams: 'object', weatherCycle: 'object', redstoneState: 'object', w121: 'object',
++  gameplay: 'object', effects: 'object', lecternPages: 'object', itemFrames: 'object', worldBorder: 'object',
++  customFunctions: 'object', randomSequences: 'object', serverAdmin: 'object', debugStickSelectedProp: 'object',
++  farming: 'object', simulation: 'object', hopperSuckCd: 'object', entityExtraData: 'object', titleState: 'object',
++  sculkCatalysts: 'object', structureBlocks: 'object', jigsawBlocks: 'object', attributes: 'object',
++  attributeModifiers: 'object', chunkInhabitedTicks: 'object', elytra: 'object', railStart: 'object',
++  netherRespawn: ['object', 'nullable'], lastDeath: ['object', 'nullable'], dragonRespawn: ['object', 'nullable'],
++  scoreboardSidebarId: ['string', 'nullable'], scoreboardListId: ['string', 'nullable'], scoreboardBelowNameId: ['string', 'nullable'],
++};
++
++const DIMENSIONS = ['overworld', 'nether', 'end'] as const;
++
++const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
++const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
++const isVec3 = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length >= 3 && isNum(v[0]) && isNum(v[1]) && isNum(v[2]);
++
++function kindOk(kind: Kind, v: unknown): boolean {
++  switch (kind) {
++    case 'number': return isNum(v);
++    case 'int': return isNum(v) && Number.isInteger(v);
++    case 'boolean': return typeof v === 'boolean';
++    case 'string': return typeof v === 'string';
++    case 'array': return Array.isArray(v);
++    case 'object': return isObj(v);
++    case 'vec3': return isVec3(v);
++    case 'stack': return isObj(v);
++    case 'stringArray': return Array.isArray(v);
++  }
++}
++
++/** An item stack ({ name, count, ... }) with nested container items sanitized; null when unusable. */
++export function sanitizeStack(v: unknown, path: string, rep: SaveRepairReport): Record<string, unknown> | null {
++  if (v === null || v === undefined) return null;
++  if (!isObj(v) || typeof v.name !== 'string' || v.name === '' || !isNum(v.count) || v.count < 1) {
++    rep.repaired.push(path);
++    return null;
++  }
++  let out = v;
++  if (!Number.isInteger(v.count)) { out = { ...out, count: Math.max(1, Math.floor(v.count)) }; rep.repaired.push(path + '.count'); }
++  if ('items' in v && v.items !== undefined) {
++    if (Array.isArray(v.items)) {
++      const items = sanitizeStackArray(v.items, path + '.items', rep, v.items.length);
++      if (items !== v.items) out = { ...out, items };
++    } else {
++      out = { ...out };
++      delete out.items;
++      rep.repaired.push(path + '.items');
++    }
++  }
++  return out;
++}
++
++/** Slot array: every slot a valid stack or null, padded to `size` (never shortened, so no item is dropped). */
++export function sanitizeStackArray(v: unknown, path: string, rep: SaveRepairReport, size: number): (Record<string, unknown> | null)[] {
++  if (!Array.isArray(v)) {
++    rep.repaired.push(path);
++    return new Array(size).fill(null);
++  }
++  let changed = v.length < size;
++  const out = new Array(Math.max(size, v.length)).fill(null) as (Record<string, unknown> | null)[];
++  for (let i = 0; i < v.length; i++) {
++    const s = sanitizeStack(v[i], `${path}[${i}]`, rep);
++    if (s !== v[i] && !(s === null && v[i] === null)) changed = true;
++    out[i] = s;
++  }
++  return changed ? out : v as (Record<string, unknown> | null)[];
++}
++
++const EDIT_KEY = /^-?\d+,-?\d+,-?\d+$/;
++/** Block edits: [ "x,y,z", cell ] entries with integer coordinates and a finite cell value. */
++export function sanitizeEdits(v: unknown, path: string, rep: SaveRepairReport): [string, number][] | undefined {
++  if (!Array.isArray(v)) { if (v !== undefined) rep.repaired.push(path); return undefined; }
++  let bad = 0;
++  for (let i = 0; i < v.length; i++) {
++    const e = v[i];
++    if (!Array.isArray(e) || typeof e[0] !== 'string' || !EDIT_KEY.test(e[0]) || !isNum(e[1])) bad++;
++  }
++  if (bad === 0) return v as [string, number][];
++  rep.repaired.push(`${path} (${bad} invalid entries removed)`);
++  return v.filter(e => Array.isArray(e) && typeof e[0] === 'string' && EDIT_KEY.test(e[0]) && isNum(e[1])) as [string, number][];
++}
++
++function sanitizeRecord<T>(v: unknown, path: string, rep: SaveRepairReport, entry: (x: unknown, p: string) => T | undefined): Record<string, T> | undefined {
++  if (!isObj(v)) { if (v !== undefined) rep.repaired.push(path); return undefined; }
++  let out: Record<string, T> | undefined;
++  for (const k of Object.keys(v)) {
++    const x = v[k];
++    const y = entry(x, `${path}.${k}`);
++    if (y === x) { if (out) out[k] = y as T; continue; }
++    if (!out) { out = {}; for (const k2 of Object.keys(v)) { if (k2 === k) break; out[k2] = v[k2] as T; } }
++    if (y !== undefined) out[k] = y;
++    else rep.repaired.push(`${path}.${k}`);
++  }
++  return out ?? (v as Record<string, T>);
++}
++
++const numEntry = (x: unknown) => (isNum(x) ? x : undefined);
++const strEntry = (x: unknown) => (typeof x === 'string' ? x : undefined);
++const objEntry = (x: unknown) => (isObj(x) ? x : undefined);
++
++function stringArray(v: unknown, path: string, rep: SaveRepairReport): string[] {
++  if (!Array.isArray(v)) { rep.repaired.push(path); return []; }
++  if (v.every(s => typeof s === 'string')) return v as string[];
++  rep.repaired.push(path);
++  return v.filter(s => typeof s === 'string') as string[];
++}
++
++function sanitizeContainers(v: unknown, path: string, rep: SaveRepairReport) {
++  return sanitizeRecord(v, path, rep, (x, p) => (Array.isArray(x) ? sanitizeStackArray(x, p, rep, x.length) : undefined));
++}
++function sanitizeFurnaces(v: unknown, path: string, rep: SaveRepairReport) {
++  return sanitizeRecord(v, path, rep, x => (isObj(x) && isNum(x.burn) && isNum(x.progress) ? x : undefined));
++}
++
++/** Entity lists of one dimension: arrays of plain objects; a mob/vehicle without a finite position is removed. */
++function sanitizeEntityStore(v: unknown, path: string, rep: SaveRepairReport): Record<string, unknown> | undefined {
++  if (!isObj(v)) { rep.repaired.push(path); return undefined; }
++  let out = v;
++  for (const list of ['mobs', 'vehicles', 'crystals', 'projectiles', 'fallingBlocks', 'primedTnt', 'drops']) {
++    const a = v[list];
++    if (a === undefined) continue;
++    if (!Array.isArray(a)) {
++      out = out === v ? { ...v } : out;
++      out[list] = [];
++      rep.repaired.push(`${path}.${list}`);
++      continue;
++    }
++    const ok = (e: unknown) => isObj(e) && (!('x' in e) || isNum(e.x)) && (!('y' in e) || isNum(e.y)) && (!('z' in e) || isNum(e.z));
++    if (!a.every(ok)) {
++      out = out === v ? { ...v } : out;
++      const kept = a.filter(ok);
++      out[list] = kept;
++      rep.repaired.push(`${path}.${list} (${a.length - kept.length} invalid entries removed)`);
++    }
++  }
++  if (v.populated !== undefined && !Array.isArray(v.populated)) { out = out === v ? { ...v } : out; delete out.populated; rep.repaired.push(`${path}.populated`); }
++  return out;
++}
++
++function sanitizeDimensions(save: Record<string, unknown>, rep: SaveRepairReport) {
++  const dims = save.dimensions;
++  if (dims === undefined) return;
++  if (!isObj(dims)) { delete save.dimensions; rep.repaired.push('dimensions'); return; }
++  const out: Record<string, unknown> = { ...dims };
++  for (const d of DIMENSIONS) {
++    const st = dims[d];
++    if (st === undefined) continue;
++    if (!isObj(st)) { delete out[d]; rep.repaired.push(`dimensions.${d}`); continue; }
++    const s2: Record<string, unknown> = { ...st };
++    const ed = sanitizeEdits(st.edits, `dimensions.${d}.edits`, rep);
++    s2.edits = ed ?? [];
++    s2.containers = sanitizeContainers(st.containers, `dimensions.${d}.containers`, rep) ?? {};
++    s2.furnaces = sanitizeFurnaces(st.furnaces, `dimensions.${d}.furnaces`, rep) ?? {};
++    for (const list of ['pendingItems', 'pendingMobs', 'pendingVehicles', 'pendingProjectiles']) {
++      if (s2[list] !== undefined && !Array.isArray(s2[list])) { delete s2[list]; rep.repaired.push(`dimensions.${d}.${list}`); }
++    }
++    out[d] = s2;
++  }
++  // The active dimension's edits are written twice (dimensions[dim].edits and the top-level edits): when the per-dimension
++  // copy is unusable but the top-level one is fine, keep the player's blocks from the top-level copy.
++  const cur = typeof save.dimension === 'string' ? save.dimension : 'overworld';
++  const curStore = out[cur] as Record<string, unknown> | undefined;
++  const topEdits = Array.isArray(save.edits) ? save.edits as unknown[] : undefined;
++  if (topEdits && topEdits.length && (!curStore || !Array.isArray(curStore.edits) || (curStore.edits as unknown[]).length === 0) && rep.repaired.some(p => p.startsWith(`dimensions.${cur}`))) {
++    out[cur] = { containers: save.containers ?? {}, furnaces: save.furnaces ?? {}, ...(curStore ?? {}), edits: topEdits };
++    rep.repaired.push(`dimensions.${cur}.edits (restored from top-level edits)`);
++  }
++  save.dimensions = out;
++}
++
++/**
++ * Repairs a parsed world save in place of a copy (the input is not modified). Returns undefined only when nothing usable
++ * remains (not an object). `fallbackMeta` (the world list entry) replaces an unusable meta and fills wrong-typed meta fields.
++ */
++export function sanitizeWorldSave(input: unknown, rep: SaveRepairReport = { repaired: [] }, fallbackMeta?: Partial<WorldMeta>): (WorldSave & Record<string, unknown>) | undefined {
++  if (!isObj(input)) return undefined;
++  const save: Record<string, unknown> = { ...input };
++  // meta: keep the save's own values where they have the right type; otherwise the world list's.
++  if (!isObj(save.meta)) {
++    if (save.meta !== undefined || fallbackMeta) rep.repaired.push('meta');
++    if (fallbackMeta) save.meta = { ...fallbackMeta };
++    else delete save.meta;
++  } else if (fallbackMeta) {
++    const m = save.meta;
++    let fixed: Record<string, unknown> | undefined;
++    for (const k of Object.keys(fallbackMeta) as (keyof WorldMeta)[]) {
++      const fv = fallbackMeta[k];
++      if (fv !== undefined && m[k] !== undefined && typeof m[k] !== typeof fv) {
++        (fixed ??= { ...m })[k] = fv;
++        rep.repaired.push(`meta.${k}`);
++      }
++    }
++    if (fixed) save.meta = fixed;
++  }
++  for (const [k, rule] of Object.entries(FIELD_RULES)) {
++    if (!(k in save) || k === 'meta') continue;
++    const v = save[k];
++    const [kind, nullable] = Array.isArray(rule) ? rule : [rule, undefined];
++    if (v === null && nullable) continue;
++    if (!kindOk(kind, v)) { delete save[k]; rep.repaired.push(k); }
++  }
++  if (typeof save.dimension === 'string' && !(DIMENSIONS as readonly string[]).includes(save.dimension)) { delete save.dimension; rep.repaired.push('dimension'); }
++  if (typeof save.selected === 'number' && (save.selected < 0 || save.selected > 8)) { delete save.selected; rep.repaired.push('selected'); }
++  if (typeof save.health === 'number' && save.health < 0) { delete save.health; rep.repaired.push('health'); }
++  // Slots and stacks.
++  // (A missing or removed slot array is left absent: Engine.start then gives the default inventory.)
++  if (Array.isArray(save.hotbar)) save.hotbar = sanitizeStackArray(save.hotbar, 'hotbar', rep, 9);
++  if (Array.isArray(save.inventory)) save.inventory = sanitizeStackArray(save.inventory, 'inventory', rep, 27);
++  if (Array.isArray(save.armor)) save.armor = sanitizeStackArray(save.armor, 'armor', rep, 4);
++  if (isObj(save.offhand)) save.offhand = sanitizeStack(save.offhand, 'offhand', rep);
++  // Blocks and block entities.
++  if ('edits' in save) { const ed = sanitizeEdits(save.edits, 'edits', rep); if (ed) save.edits = ed; else delete save.edits; }
++  if ('containers' in save) { const c = sanitizeContainers(save.containers, 'containers', rep); if (c) save.containers = c; else delete save.containers; }
++  if ('furnaces' in save) { const f = sanitizeFurnaces(save.furnaces, 'furnaces', rep); if (f) save.furnaces = f; else delete save.furnaces; }
++  sanitizeDimensions(save, rep);
++  if (isObj(save.entities)) {
++    const ent = save.entities;
++    const out: Record<string, unknown> = { ...ent };
++    for (const d of Object.keys(ent)) {
++      const s = sanitizeEntityStore(ent[d], `entities.${d}`, rep);
++      if (s === undefined) delete out[d]; else out[d] = s;
++    }
++    save.entities = out;
++  }
++  // Keyed records whose values must have one type.
++  const rec = (k: string, entry: (x: unknown, p: string) => unknown) => {
++    if (!(k in save)) return;
++    const r = sanitizeRecord(save[k], k, rep, entry);
++    if (r === undefined) delete save[k]; else save[k] = r;
++  };
++  rec('statistics', numEntry);
++  rec('crafterDisabled', numEntry);
++  rec('lecternPages', numEntry);
++  rec('jukeboxTicks', numEntry);
++  rec('notePitches', numEntry);
++  rec('chunkInhabitedTicks', numEntry);
++  rec('attributes', numEntry);
++  rec('spawnerSpecies', strEntry);
++  rec('scoreboardTeamSidebars', strEntry);
++  rec('effects', x => (isObj(x) && isNum(x.t) && isNum(x.amp) ? x : undefined));
++  rec('gamerules', x => (typeof x === 'boolean' || isNum(x) || typeof x === 'string' ? x : undefined));
++  rec('entityTags', (x, p) => (Array.isArray(x) ? stringArray(x, p, rep) : undefined));
++  rec('customFunctions', (x, p) => (Array.isArray(x) ? stringArray(x, p, rep) : undefined));
++  for (const k of ['commandBlocks', 'savedStructures', 'banners', 'signs', 'beacons', 'blockEntityData', 'structureBlocks', 'jigsawBlocks', 'itemFrames']) rec(k, objEntry);
++  rec('attributeModifiers', x => (Array.isArray(x) ? x : undefined));
++  rec('pots', x => (Array.isArray(x) || isObj(x) ? x : undefined));
++  rec('teams', (x, p) => {
++    if (!isObj(x)) return undefined;
++    if (x.members === undefined || Array.isArray(x.members)) {
++      const m = x.members === undefined ? [] : stringArray(x.members, p + '.members', rep);
++      return m === x.members ? x : { ...x, members: m };
++    }
++    rep.repaired.push(p + '.members');
++    return { ...x, members: [] };
++  });
++  rec('scoreboardObjectives', (x, p) => {
++    if (!isObj(x)) return undefined;
++    const scores = sanitizeRecord(x.scores, p + '.scores', rep, numEntry) ?? {};
++    return scores === x.scores && typeof x.criteria === 'string' ? x : { ...x, criteria: typeof x.criteria === 'string' ? x.criteria : 'dummy', scores };
++  });
++  rec('customBossbars', (x, p) => {
++    if (!isObj(x)) return undefined;
++    if (x.players === undefined || Array.isArray(x.players)) {
++      const pl = x.players === undefined ? undefined : stringArray(x.players, p + '.players', rep);
++      return pl === x.players ? x : { ...x, players: pl };
++    }
++    rep.repaired.push(p + '.players');
++    return { ...x, players: [] };
++  });
++  for (const k of ['achievements', 'playerTags', 'placedShriekers', 'forceloadedChunks', 'activePlates', 'unlockedRecipes']) {
++    if (Array.isArray(save[k])) save[k] = stringArray(save[k], k, rep);
++  }
++  for (const k of ['openedEndGateways']) {
++    if (Array.isArray(save[k]) && !(save[k] as unknown[]).every(isVec3)) { save[k] = (save[k] as unknown[]).filter(isVec3); rep.repaired.push(k); }
++  }
++  for (const k of ['maps', 'paintings', 'armorStands', 'scheduledFunctions', 'commandLogs']) {
++    if (Array.isArray(save[k]) && !(save[k] as unknown[]).every(isObj)) { save[k] = (save[k] as unknown[]).filter(isObj); rep.repaired.push(k); }
++  }
++  for (const k of ['multifaceMasks', 'sculkVeinFaces', 'portalTickets', 'litRedstoneOres']) {
++    if (Array.isArray(save[k]) && !(save[k] as unknown[]).every(e => Array.isArray(e) && typeof e[0] === 'string')) {
++      save[k] = (save[k] as unknown[]).filter(e => Array.isArray(e) && typeof e[0] === 'string');
++      rep.repaired.push(k);
++    }
++  }
++  if (isObj(save.netherRespawn) && !(isNum(save.netherRespawn.x) && isNum(save.netherRespawn.y) && isNum(save.netherRespawn.z) && isVec3(save.netherRespawn.anchor))) { delete save.netherRespawn; rep.repaired.push('netherRespawn'); }
++  if (isObj(save.lastDeath) && !isVec3(save.lastDeath.pos)) { delete save.lastDeath; rep.repaired.push('lastDeath'); }
++  return save as WorldSave & Record<string, unknown>;
++}
++
++/** Top-level fields that sanitizeWorldSave would remove or repair, without the deep entry checks (for backup merging). */
++export function unusableTopLevelFields(save: Record<string, unknown>): string[] {
++  const out: string[] = [];
++  for (const [k, rule] of Object.entries(FIELD_RULES)) {
++    if (!(k in save)) continue;
++    const v = save[k];
++    const [kind, nullable] = Array.isArray(rule) ? rule : [rule, undefined];
++    if (v === null && nullable) continue;
++    if (!kindOk(kind, v)) out.push(k);
++  }
++  return out;
++}
++
++export const KNOWN_SAVE_FIELDS: readonly string[] = Object.keys(FIELD_RULES);
+diff --git a/src/game/storage.ts b/src/game/storage.ts
+index da03c1d..de175b7 100644
+--- a/src/game/storage.ts
++++ b/src/game/storage.ts
+@@ -1,6 +1,8 @@
+ import { stringifyNbtItemsJson, stringifyNbtTagJson } from './enderSync';
+ import type { NbtItem, NbtItemTag } from './nbt';
+ import { DEFAULT_SETTINGS, type Settings, type WorldMeta, type WorldSave } from './types';
++import { salvageJson } from './jsonSalvage';
++import { sanitizeWorldSave, unusableTopLevelFields, type SaveRepairReport } from './saveSanitize';
+ 
+ const hasOwn = Object.prototype.hasOwnProperty;
+ 
+@@ -2187,49 +2189,220 @@ function isValidWorldSaveObject(parsed: unknown): parsed is ExtendedWorldSave {
+   return true;
+ }
+ 
+-export function loadSave(id: string): ExtendedWorldSave | undefined {
++// ---------------------------------------------------------------------------------------------------------------------
++// Save generations. A world is stored in up to three keys:
++//   voxel.save.<id>       the current save;
++//   voxel.save.<id>.tmp   a complete new save while it is being committed (exists only if a write was interrupted);
++//   voxel.save.<id>.bak   the previous good save (one autosave older).
++// saveWorld writes .tmp first, verifies it, moves the previous good save to .bak and only then replaces the current save,
++// so a failed or interrupted write never leaves the world without a complete save. loadSave reads the newest intact
++// generation; a damaged one is salvaged (readable prefix, see jsonSalvage.ts) and completed from .bak, then repaired field
++// by field (saveSanitize.ts) instead of being discarded.
++// ---------------------------------------------------------------------------------------------------------------------
++
++/** How the last loadSave() obtained its result (for the UI and tests). */
++export interface SaveLoadReport {
++  id: string;
++  /** Generation the save came from: the current save, an interrupted newer write (.tmp) or the backup (.bak). */
++  source: 'main' | 'pending' | 'backup' | 'none';
++  /** The chosen generation was damaged JSON and only its readable prefix was used. */
++  salvaged: boolean;
++  /** Top-level fields taken from the backup generation (missing or unusable in the chosen one). */
++  fromBackup: string[];
++  /** Fields reset to their defaults or filtered (saveSanitize.ts). */
++  repaired: string[];
++}
++let lastLoadReport: SaveLoadReport | null = null;
++export function getLastSaveLoadReport(): SaveLoadReport | null { return lastLoadReport; }
++
++/** Ids whose current save is known to be intact (loaded intact or written by us): only those are rotated into .bak. */
++const intactMain = new Set<string>();
++const pendingKey = (key: string) => key + '.tmp';
++const backupKey = (key: string) => key + '.bak';
++
++function readKey(key: string): string | null {
++  try { return localStorage.getItem(key); } catch { return null; }
++}
++function removeKey(key: string): void {
++  try { localStorage.removeItem(key); } catch { /* ignore */ }
++}
++function writeKey(key: string, value: string): boolean {
++  try { localStorage.setItem(key, value); return true; } catch { return false; }
++}
++
++const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
++function metaUpdated(v: Record<string, unknown>): number {
++  const m = v.meta;
++  return isPlainObject(m) && typeof m.updated === 'number' && Number.isFinite(m.updated) ? m.updated : -Infinity;
++}
++
++interface SaveCandidate { slot: 'main' | 'pending' | 'backup'; value: Record<string, unknown>; salvaged: boolean }
++function parseCandidate(slot: SaveCandidate['slot'], raw: string | null): SaveCandidate | undefined {
++  if (!raw) return undefined;
+   try {
+-    const raw = localStorage.getItem(saveStorageKey(id));
+-    if (!raw) {
+-      if (id === lastSaveId) {
+-        lastSaveId = null;
+-        lastSaveRaw = null;
+-        lastSaveParsed = undefined;
+-        lastSavePlan = null;
+-      }
+-      return undefined;
++    const v: unknown = JSON.parse(raw);
++    return isPlainObject(v) ? { slot, value: v, salvaged: false } : undefined;
++  } catch {
++    const s = salvageJson(raw);
++    return s && isPlainObject(s.value) ? { slot, value: s.value, salvaged: true } : undefined;
++  }
++}
++
++const isPair = (e: unknown) => Array.isArray(e) && e.length >= 2 && typeof e[0] === 'string';
++const isPairArray = (a: unknown[]) => a.length > 0 && a.every(isPair);
++/**
++ * Completes a salvaged (cut-off) save from an older complete one. Only the last member at each nesting level can be cut
++ * short, so members before it are kept as they are; the last one is merged with the backup's value: keyed pair lists
++ * (block edits, ...) are united (the newer entry wins), records recurse, slot arrays take missing slots from the backup.
++ */
++function mergeTruncatedTail(partial: unknown, backup: unknown, depth = 0): unknown {
++  if (backup === undefined) return partial;
++  if (isPlainObject(partial) && isPlainObject(backup)) {
++    const keys = Object.keys(partial);
++    const out: Record<string, unknown> = { ...backup, ...partial };
++    const last = keys[keys.length - 1];
++    if (last !== undefined && depth < 8) out[last] = mergeTruncatedTail(partial[last], backup[last], depth + 1);
++    return out;
++  }
++  if (Array.isArray(partial) && Array.isArray(backup)) {
++    // The element at the cut may itself be a fragment (`[]`, `["x,y,z"]`): it is not an entry.
++    const head = partial.length && !isPair(partial[partial.length - 1]) && isPairArray(backup) ? partial.slice(0, -1) : partial;
++    if (isPairArray(head) || (head.length === 0 && isPairArray(backup))) {
++      const seen = new Set(head.map(e => (e as unknown[])[0] as string));
++      const out = head.slice();
++      for (const e of backup) if (isPair(e) && !seen.has((e as unknown[])[0] as string)) out.push(e);
++      return out;
++    }
++    if (partial.length < backup.length && partial.every(e => e === null || isPlainObject(e)) && backup.every(e => e === null || isPlainObject(e))) {
++      return partial.concat(backup.slice(partial.length));
+     }
+-    if (id === lastSaveId && raw === lastSaveRaw) {
+-      if (lastSaveParsed !== undefined && lastSavePlan !== null) {
++  }
++  return partial;
++}
++
++function worldListMeta(id: string): WorldMeta | undefined {
++  const w = readWorldsSorted().find(x => x.id === id);
++  return w ? { ...w } : undefined;
++}
++
++/** Full recovery path: newest intact generation, else salvaged + completed from the backup; then field repair. */
++function recoverSave(id: string, key: string, mainRaw: string | null): ExtendedWorldSave | undefined {
++  const main = parseCandidate('main', mainRaw);
++  const pending = parseCandidate('pending', readKey(pendingKey(key)));
++  const backup = parseCandidate('backup', readKey(backupKey(key)));
++  const intact = [main, pending].filter((c): c is SaveCandidate => !!c && !c.salvaged).sort((a, b) => metaUpdated(b.value) - metaUpdated(a.value));
++  let chosen: SaveCandidate | undefined = intact[0];
++  // A salvaged newer generation is completed from an intact backup; without its meta (the first member) it was cut off
++  // almost at once and holds nothing worth keeping, so the backup is used as it is.
++  if (!chosen) chosen = [main, pending].find(c => !!c && c.salvaged && (!backup || backup.salvaged || (isPlainObject(c.value.meta) && metaUpdated(c.value) >= metaUpdated(backup.value))));
++  if (!chosen) chosen = backup;
++  if (!chosen) {
++    lastLoadReport = { id, source: 'none', salvaged: false, fromBackup: [], repaired: [] };
++    return undefined;
++  }
++  let value = chosen.value;
++  const fromBackup: string[] = [];
++  const bak = backup && backup !== chosen && !backup.salvaged ? backup.value : undefined;
++  if (bak) {
++    if (chosen.salvaged) {
++      const merged = mergeTruncatedTail(value, bak) as Record<string, unknown>;
++      for (const k of Object.keys(merged)) if (!(k in value)) fromBackup.push(k);
++      const keys = Object.keys(value);
++      if (keys.length && keys[keys.length - 1] in bak) fromBackup.push(keys[keys.length - 1] + ' (merged, cut off)');
++      value = merged;
++    }
++    // Fields with the wrong type: the backup's value, when it is usable, is closer to the truth than the default.
++    const badHere = unusableTopLevelFields(value);
++    if (badHere.length) {
++      const badThere = new Set(unusableTopLevelFields(bak));
++      value = { ...value };
++      for (const k of badHere) if (k in bak && !badThere.has(k)) { value[k] = bak[k]; fromBackup.push(k); }
++    }
++    for (const k of ['position', 'hotbar', 'inventory', 'meta'] as const) {
++      if (!(k in value) && k in bak) { value = { ...value, [k]: bak[k] }; fromBackup.push(k); }
++    }
++  }
++  const rep: SaveRepairReport = { repaired: [] };
++  const save = sanitizeWorldSave(value, rep, worldListMeta(id));
++  if (save && isPlainObject(save.meta)) (save.meta as WorldMeta).id = id;
++  lastLoadReport = { id, source: chosen.slot, salvaged: chosen.salvaged, fromBackup, repaired: rep.repaired };
++  if (chosen.slot !== 'main' || chosen.salvaged) intactMain.delete(id);
++  console.warn(`[storage] World save "${id}" recovered from ${chosen.slot}${chosen.salvaged ? ' (salvaged)' : ''}; from backup: [${fromBackup.join(', ')}]; repaired: [${rep.repaired.slice(0, 20).join(', ')}${rep.repaired.length > 20 ? ', …' : ''}]`);
++  return save as ExtendedWorldSave | undefined;
++}
++
++export function loadSave(id: string): ExtendedWorldSave | undefined {
++  try {
++    const key = saveStorageKey(id);
++    const raw = readKey(key);
++    // Fast path: the current save is intact (and no newer interrupted write is pending).
++    if (raw && readKey(pendingKey(key)) === null) {
++      if (id === lastSaveId && raw === lastSaveRaw && lastSaveParsed !== undefined && lastSavePlan !== null) {
++        lastLoadReport = { id, source: 'main', salvaged: false, fromBackup: [], repaired: [] };
+         return applyClonePlan(lastSaveParsed, lastSavePlan);
+       }
+-      const parsed: unknown = JSON.parse(raw);
+-      if (!isValidWorldSaveObject(parsed)) { // [進行-R18-T1-5]
+-        lastSaveId = null; lastSaveRaw = null; lastSaveParsed = undefined; lastSavePlan = null;
+-        console.warn(`[storage] Corrupt/incomplete world save JSON for "${id}", ignoring save`);
+-        return undefined;
++      let parsed: unknown;
++      try { parsed = JSON.parse(raw); } catch { parsed = undefined; }
++      if (parsed !== undefined && isValidWorldSaveObject(parsed)) {
++        const rep: SaveRepairReport = { repaired: [] };
++        const clean = sanitizeWorldSave(parsed, rep, worldListMeta(id));
++        if (clean && rep.repaired.length === 0) {
++          intactMain.add(id);
++          lastLoadReport = { id, source: 'main', salvaged: false, fromBackup: [], repaired: [] };
++          if (id === lastSaveId && raw === lastSaveRaw) {
++            lastSaveParsed = parsed;
++            const cloned = buildClonePlanAndClone(parsed);
++            lastSavePlan = builtPlanOut;
++            return cloned;
++          }
++          lastSaveId = id;
++          lastSaveRaw = raw;
++          lastSaveParsed = undefined;
++          lastSavePlan = null;
++          return parsed;
++        }
+       }
+-      lastSaveParsed = parsed;
+-      const cloned = buildClonePlanAndClone(parsed);
+-      lastSavePlan = builtPlanOut;
+-      return cloned;
+-    }
+-    const parsed: unknown = JSON.parse(raw); // [進行-R16-T1-4][進行-R18-T1-5]
+-    if (!isValidWorldSaveObject(parsed)) { // [進行-R18-T1-5]
+-      console.warn(`[storage] Corrupt/incomplete world save JSON for "${id}": invalid structure, ignoring save`); // [進行-R18-T1-5]
+-      return undefined; // [進行-R18-T1-5]
+-    }
+-    lastSaveId = id;
+-    lastSaveRaw = raw;
+-    lastSaveParsed = undefined;
+-    lastSavePlan = null;
+-    return parsed as ExtendedWorldSave;
++    } else if (!raw && id === lastSaveId) {
++      lastSaveId = null; lastSaveRaw = null; lastSaveParsed = undefined; lastSavePlan = null;
++    }
++    if (id === lastSaveId) { lastSaveId = null; lastSaveRaw = null; lastSaveParsed = undefined; lastSavePlan = null; }
++    if (!raw && readKey(pendingKey(key)) === null && readKey(backupKey(key)) === null) {
++      lastLoadReport = { id, source: 'none', salvaged: false, fromBackup: [], repaired: [] };
++      return undefined;
++    }
++    return recoverSave(id, key, raw);
+   } catch (err) {
+-    console.warn(`[storage] Corrupt world save JSON for "${id}", ignoring save:`, err); // [進行-R16-T1-4]
++    console.warn(`[storage] World save "${id}" could not be read:`, err);
+     return undefined;
+   }
+ }
+ 
++/**
++ * Commits a serialized save: .tmp (verified) -> previous intact save to .bak -> current save -> drop .tmp.
++ * Returns whether a complete copy of `json` is stored (in the current save, or in .tmp if only the last step failed).
++ */
++function commitSaveJson(id: string, key: string, json: string): boolean {
++  const tmp = pendingKey(key), bak = backupKey(key);
++  let staged = writeKey(tmp, json);
++  if (!staged) {
++    // Out of space: the backup generation is the first thing to give up.
++    removeKey(bak);
++    staged = writeKey(tmp, json);
++  }
++  if (staged && readKey(tmp) !== json) { removeKey(tmp); staged = false; }
++  if (staged && intactMain.has(id)) {
++    const prev = readKey(key);
++    if (prev !== null && !writeKey(bak, prev)) removeKey(bak);
++  }
++  if (writeKey(key, json)) {
++    if (staged) removeKey(tmp);
++    intactMain.add(id);
++    return true;
++  }
++  // The current save is untouched (setItem is all-or-nothing); the staged copy, if any, is newer and complete.
++  return staged;
++}
++
+ export function saveWorld(save: ExtendedWorldSave): boolean {
+   const meta = { ...save.meta };
+   const id = meta.id;
+@@ -2238,8 +2411,10 @@ export function saveWorld(save: ExtendedWorldSave): boolean {
+   try {
+     const res = stringifyWorldSave(save);
+     metaJson = res.metaJson;
+-    localStorage.setItem(saveStorageKey(id), res.saveJson);
+-    ok = true;
++    let json = res.saveJson;
++    // Never replace a save with text that does not read back: fall back to the standard serializer.
++    try { JSON.parse(json); } catch { json = JSON.stringify(save); metaJson = JSON.stringify(save.meta); }
++    ok = commitSaveJson(id, saveStorageKey(id), json);
+     if (lastSaveId !== null && id === lastSaveId) {
+       lastSaveId = null;
+       lastSaveRaw = null;
+@@ -2249,6 +2424,8 @@ export function saveWorld(save: ExtendedWorldSave): boolean {
+   } catch {
+     ok = false;
+   }
++  // The world list only advertises a save that is actually stored.
++  if (!ok) return false;
+   const worlds = readWorldsSorted();
+   const len = worlds.length;
+   let headOnlyUpdate = false;
+@@ -2294,11 +2471,11 @@ export function saveWorld(save: ExtendedWorldSave): boolean {
+ }
+ 
+ export function deleteWorld(id: string): boolean {
+-  try {
+-    localStorage.removeItem(saveStorageKey(id));
+-  } catch {
+-    // ignore
+-  }
++  const key = saveStorageKey(id);
++  removeKey(key);
++  removeKey(pendingKey(key));
++  removeKey(backupKey(key));
++  intactMain.delete(id);
+   if (lastSaveId !== null && id === lastSaveId) {
+     lastSaveId = null;
+     lastSaveRaw = null;
+diff --git a/src/systems/farming.ts b/src/systems/farming.ts
+index b06d64e..31e1cd8 100644
+--- a/src/systems/farming.ts
++++ b/src/systems/farming.ts
+@@ -1633,6 +1633,9 @@ export class Farming {
+       snifferEggTimers: [...this.snifferEggTimers.entries()].map(([k, v]) => [k, { dim: v.dim, x: v.x, y: v.y, z: v.z, dueTick: v.dueTick, boosted: v.boosted, nextStage: v.nextStage }] as [string, { dim: string; x: number; y: number; z: number; dueTick: number; boosted: boolean; nextStage: number }]),
+       kelpAge: [...this.kelpAge.entries()],
+       cocoaSupport: [...this.cocoaSupport.entries()].map(([k, v]) => [k, [v[0], v[1], v[2]] as [number, number, number]]),
++      // Per-block timers (big dripleaf tilt stages, farmland checks): without them a reload left a dripleaf tilted for good.
++      ...(this.dripleafTimers.size ? { dripleafTimers: [...this.dripleafTimers.entries()].map(([k, v]) => [k, { ...v }] as [string, { dim: string; x: number; y: number; z: number; nextTilt: number; dueTick: number }]) } : {}),
++      ...(this.farmlandTimers.size ? { farmlandTimers: [...this.farmlandTimers.entries()].map(([k, v]) => [k, { ...v }] as [string, { x: number; y: number; z: number; dueTick: number }]) } : {}),
+     };
+   }
+ 
+@@ -1646,6 +1649,8 @@ export class Farming {
+     snifferEggTimers?: [string, { dim?: string; x: number; y: number; z: number; dueTick: number; boosted?: boolean; nextStage?: number }][];
+     kelpAge?: [string, number][];
+     cocoaSupport?: [string, [number, number, number]][];
++    dripleafTimers?: [string, { dim?: string; x: number; y: number; z: number; nextTilt: number; dueTick: number }][];
++    farmlandTimers?: [string, { x: number; y: number; z: number; dueTick: number }][];
+   } | null) {
+     this.ticks = typeof data?.ticks === 'number' ? data.ticks : 0;
+     this.acc = typeof data?.acc === 'number' ? data.acc : 0;
+@@ -1693,6 +1698,21 @@ export class Farming {
+         this.cocoaSupport.set(nk, [v[0], v[1], v[2]]);
+       }
+     }
++    this.dripleafTimers.clear();
++    this.farmlandTimers.clear();
++    const fin = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
++    for (const e of Array.isArray(data?.dripleafTimers) ? data!.dripleafTimers! : []) {
++      const [k, v] = Array.isArray(e) ? e : [undefined, undefined];
++      if (typeof k !== 'string' || !v || !fin(v.x) || !fin(v.y) || !fin(v.z) || !fin(v.dueTick) || !fin(v.nextTilt)) continue;
++      const sep = k.indexOf(':');
++      const dim = typeof v.dim === 'string' ? v.dim : (sep >= 0 ? k.slice(0, sep) : 'overworld');
++      this.dripleafTimers.set(sep >= 0 ? k : `${dim}:${k}`, { dim, x: v.x, y: v.y, z: v.z, nextTilt: v.nextTilt, dueTick: v.dueTick });
++    }
++    for (const e of Array.isArray(data?.farmlandTimers) ? data!.farmlandTimers! : []) {
++      const [k, v] = Array.isArray(e) ? e : [undefined, undefined];
++      if (typeof k !== 'string' || !v || !fin(v.x) || !fin(v.y) || !fin(v.z) || !fin(v.dueTick)) continue;
++      this.farmlandTimers.set(k, { x: v.x, y: v.y, z: v.z, dueTick: v.dueTick });
++    }
+   }
+ 
+   /** One game tick (see tick()). */
+diff --git a/src/systems/gameplay.ts b/src/systems/gameplay.ts
+index dc67113..cd1ef41 100644
+--- a/src/systems/gameplay.ts
++++ b/src/systems/gameplay.ts
+@@ -1794,6 +1794,8 @@ export class Gameplay {
+       targets: [...this.targets.entries()],
+       hookHold: [...this.hookHold.entries()],
+       hookAttached: [...this.hookAttached.entries()],
++      // Per-shrieker shrieking cooldown (absolute tickCount, which is saved too).
++      ...(this.shriekerActiveUntil.size ? { shriekerActiveUntil: [...this.shriekerActiveUntil.entries()] } : {}),
+     } as GameplaySave;
+   }
+ 
+@@ -1836,6 +1838,7 @@ export class Gameplay {
+     const sAny = save as unknown as {
+       shriekerWarningLevel?: number; shriekerCooldownUntil?: number; shriekerDecayAt?: number;
+       targets?: [string, number][]; hookHold?: [string, number][]; hookAttached?: [string, boolean][];
++      shriekerActiveUntil?: [string, number][];
+     } | null | undefined;
+     this.shriekerWarningLevel = typeof sAny?.shriekerWarningLevel === 'number' && Number.isFinite(sAny.shriekerWarningLevel) ? Math.max(0, Math.min(4, Math.floor(sAny.shriekerWarningLevel))) : 0; // [100-19]
+     this.shriekerCooldownUntil = typeof sAny?.shriekerCooldownUntil === 'number' && Number.isFinite(sAny.shriekerCooldownUntil) ? sAny.shriekerCooldownUntil : 0;
+@@ -1844,6 +1847,9 @@ export class Gameplay {
+     for (const [k, v] of sAny?.targets ?? []) this.targets.set(normDimKey(k), v);
+     for (const [k, v] of sAny?.hookHold ?? []) this.hookHold.set(normDimKey(k), v);
+     for (const [k, v] of sAny?.hookAttached ?? []) this.hookAttached.set(normDimKey(k), Boolean(v));
++    for (const e of Array.isArray(sAny?.shriekerActiveUntil) ? sAny!.shriekerActiveUntil! : []) {
++      if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'number' && Number.isFinite(e[1])) this.shriekerActiveUntil.set(normDimKey(e[0]), e[1]);
++    }
+     const byVanilla = Object.fromEntries(Object.entries(DIM_ID).map(([k, v]) => [v, k]));
+     for (const [vid, d] of Object.entries(save?.Dimensions ?? {})) {
+       const s = this.store(byVanilla[vid] ?? vid);
+diff --git a/src/world/chunk.worker.ts b/src/world/chunk.worker.ts
+index b74e875..4c9529a 100644
+--- a/src/world/chunk.worker.ts
++++ b/src/world/chunk.worker.ts
+@@ -1,5 +1,5 @@
+ import "../game/content";
+-import { Terrain, HEIGHT, MIN_Y } from "./terrain";
++import { Terrain, HEIGHT, MIN_Y, type SharedTerrainResults } from "./terrain";
+ import { meshChunk, fillFluidBorderFromNeighbors, type MeshData, type MeshExtras } from "./mesher";
+ import { MF_DERIVED } from "./multiface";
+ import { packMesh, emptyPackedMesh, packedTransfers } from "./meshPack";
+@@ -19,8 +19,27 @@ function extendY(m: MeshData, range: [number, number]) {
+   }
+ }
+ 
++// Other chunk workers of the same engine (Engine connects every pair with a MessageChannel). Base chunks and decoration
++// writes one worker computes are passed to the others, which otherwise recompute the same neighbourhood (each chunk's
++// decoration reads base terrain several chunks away). They only fill caches: the generated blocks are unchanged.
++const peers: MessagePort[] = [];
++function shareResults() {
++  if (!terrain || !peers.length) return;
++  const r: SharedTerrainResults | undefined = terrain.takeSharedResults();
++  if (!r) return;
++  // Copied (structured clone), never transferred: the buffers stay in this worker's caches.
++  for (const p of peers) p.postMessage(r);
++}
++
+ self.onmessage = (event: MessageEvent) => {
+   const m = event.data;
++  if (m && m.peer) {
++    const port = m.peer as MessagePort;
++    port.onmessage = (e: MessageEvent) => { try { terrain?.addSharedResults(e.data as SharedTerrainResults); } catch { /* cache fill only */ } };
++    peers.push(port);
++    terrain?.setResultSharing(true);
++    return;
++  }
+   try {
+     if (m.tiles) tiles = m.tiles;
+     if (m.cache) { Terrain.BASE_CHUNK_CACHE = m.cache.base; Terrain.DECO_CACHE = m.cache.deco; }
+@@ -28,6 +47,7 @@ self.onmessage = (event: MessageEvent) => {
+     if (!terrain || seed !== m.seed || dimension !== m.dimension || structFlag !== m.structures) {
+       if (!terrain || seed !== m.seed || dimension !== m.dimension) {
+         terrain = new Terrain(m.seed, m.dimension, { vanilla: true });
++        terrain.setResultSharing(peers.length > 0);
+         seed = m.seed;
+         dimension = m.dimension;
+       }
+@@ -79,6 +99,7 @@ self.onmessage = (event: MessageEvent) => {
+         solid, water, minY: 0, maxY: generated.maxY
+       };
+       self.postMessage(response, [generated.data.buffer, mapTop.buffer] as any);
++      shareResults();
+       return;
+     }
+     // Snapshot reusable terrain buffers before querying decorated neighbour chunks for the 1-block fluid halo.
+@@ -120,7 +141,9 @@ self.onmessage = (event: MessageEvent) => {
+       minY: range[0], maxY: range[1]
+     };
+     self.postMessage(response, [generated.data.buffer, mapTop.buffer, ...packedTransfers(solid), ...packedTransfers(water)] as any);
++    shareResults();
+   } catch (error) {
+     self.postMessage({ type: "error", key: m.key, epoch: m.epoch, message: String(error) });
++    shareResults();
+   }
+ };
+diff --git a/src/world/terrain.ts b/src/world/terrain.ts
+index ec13e6e..e69a8a3 100644
+--- a/src/world/terrain.ts
++++ b/src/world/terrain.ts
+@@ -602,6 +602,16 @@ function uniY(minY: number, maxY: number, u: number): number {
+   return Math.floor(minY + (maxY - minY + 1) * u);
+ }
+ 
++/** A generated base chunk (noise + aquifers + surface + carvers) as kept in Terrain's base-chunk cache. */
++export type BaseChunkEntry = { data: Uint16Array; colH: Int16Array; wgSurf: Int16Array; wgOcean: Int16Array; minRow: number; maxRow: number };
++/** Block writes of one chunk's vanilla decoration at one decoration level (Terrain.vanillaDecorationWrites). */
++export type DecoWrites = { _packedPos: Int32Array; _packedId: Uint16Array; _secIds?: Uint8Array; _secOffs?: Int32Array; _chunkOffs?: Int32Array; _packedExtra?: Map<number, number>; faces?: Map<number, number>; entities?: StructureEntity[] };
++/**
++ * Results one Terrain computed that another Terrain of the same seed and dimension can reuse (chunk workers pass them to
++ * each other, see world/chunk.worker.ts). Keys are the cache keys ((cx + 2^20) * 2^21 + (cz + 2^20)).
++ */
++export type SharedTerrainResults = { seed: string; dimension: string; base: [number, BaseChunkEntry][]; deco: [number, number, DecoWrites][] };
++
+ export class Terrain {
+   seed: number;
+   seed64: bigint;
+@@ -610,9 +620,11 @@ export class Terrain {
+   private _strongholdResolved = new Map<number, [number, number]>();
+   private _vanillaCtx?: VanillaWorldgenContext;
+   private _surfaceYCache = new Map<number, number>();
+-  private _baseChunkCache = new Map<number, { data: Uint16Array; colH: Int16Array; wgSurf: Int16Array; wgOcean: Int16Array; minRow: number; maxRow: number }>();
++  private _baseChunkCache = new Map<number, BaseChunkEntry>();
+   private _lastBaseKey = -1;
+-  private _lastBaseEntry?: { data: Uint16Array; colH: Int16Array; wgSurf: Int16Array; wgOcean: Int16Array; minRow: number; maxRow: number };
++  private _lastBaseEntry?: BaseChunkEntry;
++  /** Entries computed since the last takeSharedResults() (only while sharing is on, see setResultSharing). */
++  private _shareOut?: { base: [number, BaseChunkEntry][]; deco: [number, number, DecoWrites][] };
+   private _owHKx?: Int32Array;
+   private _owHKz?: Int32Array;
+   private _owHVal?: Int16Array;
+@@ -624,6 +636,8 @@ export class Terrain {
+   private _inBeardLookup = false;
+   private _canPlaceCache = new Map<string, boolean>();
+   public useVanillaWorldgen: boolean;
++  /** World seed as text (the 64-bit seed), identifying results that can be shared (addSharedResults). */
++  private readonly seedKey: string;
+   noise: Noise;
+   dimension: Dimension;
+   private _gen?: OverworldGen;
+@@ -669,6 +683,7 @@ export class Terrain {
+   constructor(seed: string | number | bigint, dimension: Dimension = 'overworld', opts?: { vanilla?: boolean }) {
+     this.useVanillaWorldgen = Boolean(opts?.vanilla);
+     this.seed64 = toSeedLong(seed);
++    this.seedKey = String(this.seed64);
+     this.seed = hashSeed(String(seed));
+     this.noise = new Noise(this.seed);
+     this.dimension = dimension;
+@@ -2339,6 +2354,7 @@ export class Terrain {
+     }
+     }
+     const entry = { data, colH, wgSurf, wgOcean, minRow, maxRow };
++    if (this._shareOut !== undefined) this._shareOut.base.push([k, entry]);
+     if (this._baseChunkCache.size >= Terrain.BASE_CHUNK_CACHE) {
+       const firstKey = this._baseChunkCache.keys().next().value;
+       if (firstKey !== undefined) this._baseChunkCache.delete(firstKey);
+@@ -2856,6 +2872,47 @@ export class Terrain {
+    *   level 0: the chunk decorated on the bare (noise + surface + carvers) region;
+    *   level k: decorated on the region after the level k-1 decorations of every chunk within 2 that precedes it.
+    */
++  /**
++   * Result sharing between Terrains of the same world (the chunk workers). A chunk's decoration reads the base terrain
++   * and the neighbours' decorations several chunks away, so every worker used to recompute most of the neighbourhood
++   * the others had just computed (3 workers did ~3x the work of one). With sharing on, newly computed base chunks and
++   * decoration writes are collected for takeSharedResults(), and addSharedResults() fills this Terrain's caches with
++   * another Terrain's results. Both are pure functions of (seed, dimension, chunk, level), so only recomputation is
++   * skipped: the generated blocks are the same with or without sharing, in any order.
++   */
++  setResultSharing(on: boolean): void {
++    this._shareOut = on ? (this._shareOut ?? { base: [], deco: [] }) : undefined;
++  }
++  /** Results computed since the previous call (undefined when none). The buffers stay in this Terrain's caches: copy, never transfer them. */
++  takeSharedResults(): SharedTerrainResults | undefined {
++    const out = this._shareOut;
++    if (out === undefined || (out.base.length === 0 && out.deco.length === 0)) return undefined;
++    this._shareOut = { base: [], deco: [] };
++    return { seed: this.seedKey, dimension: this.dimension, base: out.base, deco: out.deco };
++  }
++  /** Adds results another Terrain computed for the same seed and dimension; entries already cached here are kept. */
++  addSharedResults(r: SharedTerrainResults): number {
++    if (r.seed !== this.seedKey || r.dimension !== this.dimension || !this.useVanillaWorldgen) return 0;
++    let added = 0;
++    for (const [k, e] of r.base) {
++      if (this._baseChunkCache.has(k)) continue;
++      if (this._baseChunkCache.size >= Terrain.BASE_CHUNK_CACHE) {
++        const firstKey = this._baseChunkCache.keys().next().value;
++        if (firstKey !== undefined) this._baseChunkCache.delete(firstKey);
++        if (firstKey === this._lastBaseKey) { this._lastBaseKey = -1; this._lastBaseEntry = undefined; }
++      }
++      this._baseChunkCache.set(k, e);
++      added++;
++    }
++    for (const [level, k, w] of r.deco) {
++      const cache = (this._decoLevels[level] ??= new Map());
++      if (cache.has(k)) continue;
++      while (cache.size >= Terrain.DECO_CACHE) { const first = cache.keys().next().value; if (first === undefined) break; cache.delete(first); }
++      cache.set(k, w);
++      added++;
++    }
++    return added;
++  }
+   /** Release all cached chunk buffers and memoized structure/biome maps (e.g. on full chunk unload / world switch). */
+   clearCaches(): void {
+     this._baseChunkCache.clear();
+@@ -3120,6 +3177,7 @@ export class Terrain {
+     }
+     while (cache.size >= Terrain.DECO_CACHE) { const first = cache.keys().next().value; if (first === undefined) break; cache.delete(first); }
+     cache.set(k, w);
++    if (this._shareOut !== undefined && !seqRank) this._shareOut.deco.push([level, k, w]);
+     return w;
+   }
+   /** Exact vanilla structure entities (villagers, mansion mobs, elder guardians, chest_minecarts, armor_stands, etc.) for chunk (cx, cz). */
