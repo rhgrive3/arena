@@ -1,0 +1,143 @@
+PASS  XP totals: L5=55, L16=352, L17=394, L30=1395, L31=1507, L32=1628
+PASS  XP per level: 0→7, 15→37, 16→42, 30→112, 31→121
+PASS  level from XP is the inverse of the totals at every boundary
+PASS  the old √ curve is gone (100 XP is level 7, not 10)
+PASS  spending 3 levels keeps the bar fraction (L30 half → L27 half)
+PASS  old saves (level² points) keep their level on migration
+PASS  death drops 7 XP per level, capped at 100
+PASS  bread: +5 food, +6 saturation (capped by food)
+PASS  steak at 18 food: food 20, saturation min(12.8, 20)
+PASS  golden carrot has the biggest saturation (14.4) and honey the smallest per point
+PASS  exhaustion > 4 burns 1 saturation first (food untouched)
+PASS  with 0 saturation exhaustion takes 1 food point
+PASS  fast regeneration (full food + saturation): heals min(sat,6)/6 HP every 10 ticks (1.5 HP for sat=5->4 in 1 s) and burns min(sat,6) exhaustion
+PASS  slow regeneration (food ≥ 18): +1 HP every 80 ticks, costing 6 exhaustion (→ −1 food)
+PASS  food below 18: no natural regeneration
+PASS  starvation on Normal: −1 HP / 4 s but never below 1 HP
+PASS  starvation on Easy stops at 10 HP
+PASS  starvation on Hard kills
+PASS  peaceful: +1 HP per second and food refills
+PASS  sprinting costs 0.1 exhaustion per metre (10 m ≈ 1.0)
+PASS  swimming costs 0.01 per metre
+PASS  Hunger II drains 0.005 × 2 levels exhaustion per tick (10 s ≈ 2.0)
+PASS  cannot sprint at ≤ 6 food
+PASS  creative mode ignores exhaustion
+PASS  a landed attack costs 0.1 exhaustion
+PASS  shield arc: front blocked, behind not, exactly sideways not (180° half-plane)
+PASS  arc follows yaw (facing +X: attacker at +X is in front)
+PASS  hit angle: front 0°, right +90°, left −90°, behind ±180°
+PASS  shield wear: only hits ≥ 3 damage it, for 1 + floor(damage)
+PASS  shield needs a 5-tick (0.25 s) warm-up: a hit at 0.1 s goes through
+PASS  after the warm-up a frontal melee hit is fully blocked (6 durability)
+PASS  a blocked hit under 3 damage costs no durability
+PASS  attacks from behind and from the side hit the player
+PASS  attacks without a position (potions, magic) and piercing arrows ignore the shield
+PASS  fall, magic and drowning bypass the shield
+PASS  arrows and explosions from the front are blocked (explosions entirely, Java ≥ 1.19.4)
+PASS  an explosion behind the player hurts
+PASS  no attacking while the shield is raised
+PASS  an axe hit is blocked once and disables the shield for 5 s
+PASS  while disabled, hits go through and the shield cannot be raised
+PASS  after 5 seconds the shield works again
+PASS  an axe cannot disable a shield during its warm-up
+PASS  warden / vindicator / piglin brute count as shield breakers
+PASS  main hand passes (sword) → the off-hand torch is placed
+PASS  main hand acts first (cobblestone placed, torch untouched)
+PASS  empty main hand: the off-hand stack is used up and the slot empties
+PASS  sword in the main hand + shield in the off-hand → the shield is raised from the off-hand
+PASS  food the player cannot eat (full hunger) passes to the off-hand shield
+PASS  arrow choice follows inventory order, not arrow type
+PASS  an off-hand arrow stack is used before the inventory
+PASS  Infinity keeps normal arrows and the shot cannot be picked up again
+PASS  Infinity does not save spectral arrows
+PASS  a normal shot consumes one arrow and can be recovered
+PASS  a Piercing III crossbow fires an arrow with pierce 3
+PASS  the totem works from the off-hand
+PASS  …and from the main hand
+PASS  Frost Walker I freezes water under and around the walker (radius 3)
+PASS  water covered by a block is not frozen
+PASS  Frost Walker II reaches radius 4
+PASS  frosted ice ages 0‥3 and melts back into water in daylight
+PASS  in the dark frosted ice does not melt
+PASS  without the enchantment nothing freezes
+PASS  lethal damage kills and drops the inventory
+PASS  Curse of Vanishing items are destroyed, everything else is dropped
+PASS  death empties every slot and resets the XP bar, dropping 7 XP per level
+PASS  picked-up orbs add their XP back
+PASS  visibility: normal 1.0, sneaking 0.8, invisible & naked 0.07, invisible in full armour 0.7
+PASS  night vision: constant for 10+ s, flickers afterwards, off at 0; water fog extends
+PASS  a zombie 6 blocks away notices a normal player but not an invisible one (range 16 × 0.07 ≈ 1.1)
+PASS  Piercing I: the arrow passes through exactly two mobs (pierce + 1)
+PASS  a normal arrow stops in the first mob and is not recoverable
+PASS  an arrow that sticks in a block stays stuck and recoverable (JE 1.21.1 AbstractArrow)
+PASS  Infinity / creative arrows (no recover) leave nothing behind
+PASS  the host sees which projectile hit (position + pierce) so the shield can judge it
+PASS  a shield-blocked arrow is deflected: it keeps flying, reversed, as a player arrow
+PASS  comparator reads cauldron water level 0‥3 and lava as 3
+PASS  comparator reads composter fill stages 0‥8
+PASS  comparator reads the disc in a jukebox (cat = 2, 5 = 15, empty = 0)
+PASS  music discs map to 1‥15 (13=1 … 11=11 … 5=15) and all exist as items
+PASS  comparator reads the lectern page: 1 → 1, 3 of 5 → 8, 5 of 5 → 15
+PASS  a one-page book reads 15; an empty lectern 0
+PASS  comparator reads an end portal frame with an eye (15) and without (0)
+PASS  inventory fullness: full chest 15, one item 1
+PASS  a solid block between comparator and container lets it read through
+PASS  …but not through glass
+PASS  side inputs only take redstone power, never container contents
+PASS  a powered repeater facing the side locks the repeater
+PASS  a locked repeater ignores its input (stays off)
+PASS  when the lock goes away the repeater catches up with its input
+PASS  a locked repeater holds its ON state after the input is removed
+PASS  …and turns off once unlocked
+PASS  plain redstone dust on the side does not lock (only repeaters / comparators do)
+PASS  blocks with block entities / hard-coded immovables never move (24 checked)
+PASS  ordinary blocks still get pushed
+PASS  shulker boxes break instead of moving
+PASS  push limit stays 12 blocks (12 moves, 13 does not)
+PASS  a fresh map is centred on a 128-block grid cell (x=100 → centre 128)
+PASS  scale-1 maps cover 256 blocks (grid 256, centre offset 64)
+PASS  a fresh map fills in a disc (r = 64 blocks) around the player at once (changes cascade across columns like Java)
+PASS  unexplored pixels outside the radius stay empty
+PASS  water gets its own colour and depth shading
+PASS  moving to a new spot paints new ground (the map grows while you walk)
+PASS  nether maps show Java's dirt/stone noise instead of terrain, with half the radius
+PASS  locked maps are copies that never change again
+PASS  zooming out makes a new, larger-scale map (Java 1.21.1 MapItemSavedData.scaled clears pixels)
+PASS  maps survive a save / load round trip
+PASS  using an empty map turns one into a filled map centred like Java (x=100 → 128)
+PASS  only the map in the selected slot is updated while walking (the one in the bag is not)
+PASS  a map in the off-hand is updated too
+PASS  cartography: paper zooms out into a new map
+PASS  cartography: a glass pane locks it
+PASS  locked maps cannot be zoomed
+PASS  an empty map duplicates (same map id)
+PASS  legacy label maps are converted to real map data
+PASS  loom adds a dyed layer (banner stack of 2 splits, dye consumed)
+PASS  creeper charge needs its banner-pattern item
+PASS  with the pattern item it works and the item is NOT consumed (Java)
+PASS  a banner holds at most six layers
+PASS  layer order is kept bottom → top with each dye colour
+PASS  patterned banners do not stack with plain ones
+PASS  addLayer validates dye and pattern ids
+PASS  banner base colour is painted first (white = #f9fffe)
+PASS  each layer is drawn on its own canvas in its dye colour, in order (red → blue → lime)
+PASS  and composited onto the banner in order (3 drawImage calls)
+PASS  42 patterns are defined and every one draws without error
+PASS  a new book and quill has one blank page; pages can be added up to 100
+PASS  page text is capped at 1024 characters
+PASS  pages can be deleted (but never the last one)
+PASS  signing needs a title
+PASS  signing makes a written book (original) with the title cut to 16 chars
+PASS  a written book can no longer be edited
+PASS  copying needs a book and quill
+PASS  copy: generation 1, consumes one book and quill
+PASS  a copy can be copied again (gen 2) but a copy of a copy cannot
+PASS  lectern page is clamped to the book and remembered per lectern
+PASS  water bucket fills a cauldron to 3 and returns an empty bucket
+PASS  a glass bottle takes one layer (3 → 2) and becomes a water bottle
+PASS  water bottles add layers up to 3, then do nothing
+PASS  a bucket empties a full cauldron into a water bucket
+PASS  an empty cauldron gives no water
+PASS  lava fills the cauldron (comparator reads 3)
+
+141/141 fidelity checks passed

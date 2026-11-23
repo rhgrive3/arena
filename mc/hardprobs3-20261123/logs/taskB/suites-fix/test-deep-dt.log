@@ -1,0 +1,55 @@
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1439:6:
+      1439 │       case 29: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1408:6:
+      1408 │       case 29: // ender_chest portal particles [99-12]
+           ╵       ~~~~
+
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1445:6:
+      1445 │       case 30: // respawn_anchor ambient sound & particles when ...
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1427:6:
+      1427 │       case 30: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+PASS: SA コマンド /give・/clear・/enchant・/effect
+PASS: SB コマンド /gamemode・/difficulty・/time・/weather
+PASS: SC コマンド /tp・/summon・/kill・/damage
+PASS: SD コマンド /setblock・/fill・/clone
+PASS: SE コマンド /scoreboard・/team・/tag
+PASS: SF コマンド /say・/me・/msg・/title・/tellraw
+PASS: SG コマンド /xp・/attribute・/gamerule
+PASS: SH コマンド /particle・/playsound・/stopsound
+PASS: SI コマンド /advancement・/function・/reload
+PASS: SJ コマンド /ride・/spectate・/spreadplayers
+PASS: SK コマンド /debug・/tick・/perf
+PASS: SL メイス落下ボーナス・Heavy Core・Wind Burst（SL クロスボウ/トライデント重複置換）
+PASS: SM コンジット42ブロック完全フレーム・active/hunting判定（SM トーテム重複置換）
+PASS: SN 名札・リード・鞍
+PASS: SO 看板・吊り看板のテキスト表示
+PASS: SP 模様入り本棚（chiseled_bookshelf）コンパレータ信号（SP 絵画/ケーキ重複置換）
+PASS: SQ ターゲットブロック命中精度信号・調律されたスカルクセンサー（SQ ドア重複置換）
+PASS: SR 氷・雪・粉雪・霜
+PASS: SS ハチミツブロック・スライムブロック・クモの巣・足場
+PASS: ST 銅のドア・トラップドア・銅の格子（1.21全酸化/錆止め）（ST 銅電球重複置換）
+PASS: SU アメジストの欠片・望遠鏡・遮光ガラス
+PASS: SV リカバリーコンパス・残響の欠片・レコード5（SV スカルク重複置換）
+PASS: SW エンドポータルフレーム・エンダーアイ・エンドゲートウェイ（SW ネザーポータル重複置換）
+PASS: SX ブレイズ・ガスト・ストライダー・ホグリン
+PASS: SY ドラウンド・ガーディアン・エルダーガーディアン
+PASS: SZ 死亡メッセージとキープインベントリ・ハードコア
+PASS: SWEEP-5 怪しい砂・怪しい砂利とブラシ（考古学）
+PASS: SWEEP-6 グローベリーと洞窟のツタ
+PASS: SWEEP-7 怪しいシチュー
+PASS: SWEEP-8 スノーゴーレム
+TOTAL: 30/30 PASS

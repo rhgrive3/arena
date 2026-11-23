@@ -1,0 +1,15 @@
+# reconstruction of the pre-hardprobs2-taskC tree (base-model-r46) used to build the version-1 save fixture:
+#   cp -r <base-model-c tree> wOld && cd wOld && patch -R -p1 < mc/hardprobs2-20261123/logs/taskC/src.diff
+
+patching file scripts/model-audit/audit.ts
+patching file scripts/model-audit/vanillaBake.ts
+patching file src/game/blockState.ts
+patching file src/game/engine.ts
+patching file src/game/survival.ts
+patching file src/world/mesher.ts
+patching file src/world/shapes.ts
+patching file src/world/vanillaBlockModels.ts
+
+# the restored placement code:
+270:    if (def.name === 'hopper') return normal.y !== 0 ? 0 : normal.x > 0 ? 2 : normal.x < 0 ? 5 : normal.z > 0 ? 3 : 1;
+300:  if (def.shape === 'door') return [2, 1, 0, 3][facingForYaw(yaw)];

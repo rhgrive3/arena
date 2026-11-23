@@ -1,0 +1,470 @@
+diff base-worldgen-a/docs/world-generation.sha256 wA/docs/world-generation.sha256
+--- base-worldgen-a/docs/world-generation.sha256	2026-11-23 00:00:00.000000000 +0000
++++ taskA/docs/world-generation.sha256	2026-11-23 13:59:03.772952280 +0000
+@@ -1,6 +1,6 @@
+ bb6157245ce1b2f7514976ed55d19af46149bc832d4e24ce13967247f7ed93c3  src/world/terrain.ts
+ 368c59ad0436b7922b90d0d416dda4a3bbc86c1b6ffdcd31755895135405c521  src/world/dungeons.ts
+-20969da9ec59d079dc5e12f51d637864a6ee2c1e83a656b60cbc03ad3e796478  src/world/vanillaDecoration.ts
++1aa596c568333036dbd0901c7a2a75aaf8d51881cf872ee20a4da2710a92c365  src/world/vanillaDecoration.ts
+ 061cb23bbf16cdf94ff18bbba8b61f69b339eff4be32af4de2fcdc3f469eb168  src/world/deepslate/worldgen/Carvers.ts
+ 8f08aab8ae9b739d49548b286cf685178d1fa40d87643940e682984c4069e5b6  src/world/struct/nbtStructure.ts
+ d6496dc467285dbe892e7bcbbf983ad7e8cc29c01b284d3fb1c329ca588ca04b  src/world/struct/vanillaJigsaw.ts
+diff base-worldgen-a/scripts/hardprobs3/gendiff.ts wA/scripts/hardprobs3/gendiff.ts
+--- base-worldgen-a/scripts/hardprobs3/gendiff.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskA/scripts/hardprobs3/gendiff.ts	2026-11-23 13:11:10.066117186 +0000
+@@ -0,0 +1,110 @@
++// Generation dump / diff for hardprobs3 (tasks B and C): shows exactly which generated cells a change moves.
++//   dump: npx tsx scripts/hardprobs3/gendiff.ts dump <seed> <overworld|nether|end> <x0> <x1> <z0> <z1> <out.bin>
++//   cmp : npx tsx scripts/hardprobs3/gendiff.ts cmp <a.bin> <b.bin> <out.json>
++// A dump holds the raw 16-bit cells of every chunk in the range plus the tree's id -> name table, so two dumps made by
++// different trees can be compared by block name even when the id tables differ. `cmp` prints the number of differing
++// cells and groups them by "<name before>[state] -> <name after>[state]".
++import fs from 'node:fs';
++import path from 'node:path';
++import { createHash } from 'node:crypto';
++
++const SRC = process.env.SRC_ROOT ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src');
++const mode = process.argv[2];
++
++if (mode === 'dump') {
++  const [, , , seed, dim, x0, x1, z0, z1, out] = process.argv;
++  const { BLOCKS, ALL_BLOCKS } = await import(SRC + '/game/data.ts') as any;
++  await import(SRC + '/game/content.ts');
++  try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++  const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++  const t = new Terrain(seed, dim as any, { vanilla: true });
++  const X0 = +x0, X1 = +x1, Z0 = +z0, Z1 = +z1;
++  const chunks: Uint16Array[] = [];
++  const h = createHash('sha256');
++  const t0 = Date.now();
++  for (let cx = X0; cx <= X1; cx++) for (let cz = Z0; cz <= Z1; cz++) {
++    const d = t.generate(cx, cz).data as Uint16Array;
++    const copy = new Uint16Array(d.length);
++    copy.set(d as any);
++    chunks.push(copy);
++    h.update(Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength));
++  }
++  const names: Record<string, string> = {};
++  for (const b of ALL_BLOCKS) if (b) names[String(b.id)] = b.name;
++  void BLOCKS;
++  let headerText = JSON.stringify({ seed, dim, X0, X1, Z0, Z1, len: chunks[0].length, count: chunks.length, names, sha256: h.digest('hex'), ms: Date.now() - t0 }) + '\n';
++  if ((4 + headerText.length) % 2 !== 0) headerText += ' '; // keep the 16-bit body 2-byte aligned
++  const header = Buffer.from(headerText);
++  const body = Buffer.concat(chunks.map(c => Buffer.from(c.buffer, c.byteOffset, c.byteLength)));
++  const lenBuf = Buffer.alloc(4);
++  lenBuf.writeUInt32LE(header.length, 0);
++  fs.writeFileSync(out, Buffer.concat([lenBuf, header, body]));
++  console.log(JSON.stringify({ out, seed, dim, chunks: chunks.length, sha256: JSON.parse(header.toString()).sha256, ms: JSON.parse(header.toString()).ms }));
++} else if (mode === 'cmp') {
++  const [, , , aPath, bPath, out] = process.argv;
++  const read = (p: string) => {
++    const buf = fs.readFileSync(p);
++    const hl = buf.readUInt32LE(0);
++    const head = JSON.parse(buf.subarray(4, 4 + hl).toString());
++    const body = new Uint16Array(buf.buffer, buf.byteOffset + 4 + hl, (buf.length - 4 - hl) / 2);
++    return { head, body };
++  };
++  const A = read(aPath), B = read(bPath);
++  if (A.body.length !== B.body.length) throw new Error('dumps cover different ranges');
++  const label = (names: Record<string, string>, cell: number) => {
++    const id = cell & 4095, st = (cell >>> 12) & 15;
++    return `${names[String(id)] ?? ('#' + id)}[${st}]`;
++  };
++  const groups = new Map<string, number>();
++  let diff = 0;
++  for (let i = 0; i < A.body.length; i++) {
++    if (A.body[i] === B.body[i]) continue;
++    diff++;
++    const k = `${label(A.head.names, A.body[i])} -> ${label(B.head.names, B.body[i])}`;
++    groups.set(k, (groups.get(k) ?? 0) + 1);
++  }
++  // Counts of every door cell in each dump, by name, so "how many doors are there at all" is on the record too.
++  const doorCount = (d: { head: any; body: Uint16Array }) => {
++    const per = new Map<string, number>();
++    for (let i = 0; i < d.body.length; i++) {
++      const n = d.head.names[String(d.body[i] & 4095)];
++      if (n && n.includes('_door') && !n.startsWith('open_')) per.set(n, (per.get(n) ?? 0) + 1);
++    }
++    return Object.fromEntries([...per].sort());
++  };
++  const res = {
++    a: { path: aPath, sha256: A.head.sha256, seed: A.head.seed, dim: A.head.dim, range: [A.head.X0, A.head.X1, A.head.Z0, A.head.Z1], chunks: A.head.count },
++    b: { path: bPath, sha256: B.head.sha256 },
++    cells: A.body.length,
++    diff,
++    groups: Object.fromEntries([...groups].sort((x, y) => y[1] - x[1])),
++    doorsA: doorCount(A), doorsB: doorCount(B),
++  };
++  if (out) fs.writeFileSync(out, JSON.stringify(res, null, 1));
++  console.log(JSON.stringify(res));
++} else if (mode === 'scan') {
++  // scan: npx tsx scripts/hardprobs3/gendiff.ts scan <seed> <dim> <x0> <x1> <z0> <z1>
++  // Prints the chunks that generate door cells, so a diff range can be chosen where doors actually occur.
++  const [, , , seed, dim, x0, x1, z0, z1] = process.argv;
++  const { ALL_BLOCKS } = await import(SRC + '/game/data.ts') as any;
++  await import(SRC + '/game/content.ts');
++  try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++  const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++  const names: Record<string, string> = {};
++  for (const b of ALL_BLOCKS) if (b) names[String(b.id)] = b.name;
++  const t = new Terrain(seed, dim as any, { vanilla: true });
++  const hits: any[] = [];
++  for (let cx = +x0; cx <= +x1; cx++) for (let cz = +z0; cz <= +z1; cz++) {
++    const d = t.generate(cx, cz).data as Uint16Array;
++    const per = new Map<string, number>();
++    for (let i = 0; i < d.length; i++) {
++      const n = names[String(d[i] & 4095)];
++      if (n && n.includes('_door') && !n.startsWith('open_')) per.set(n, (per.get(n) ?? 0) + 1);
++    }
++    if (per.size) hits.push({ cx, cz, doors: Object.fromEntries([...per].sort()) });
++  }
++  console.log(JSON.stringify({ seed, dim, range: [+x0, +x1, +z0, +z1], chunksWithDoors: hits.length, hits }));
++} else {
++  console.error('usage: gendiff.ts dump <seed> <dim> <x0> <x1> <z0> <z1> <out.bin> | cmp <a.bin> <b.bin> [out.json] | scan <seed> <dim> <x0> <x1> <z0> <z1>');
++  process.exit(2);
++}
+diff base-worldgen-a/scripts/hardprobs3/speed.sh wA/scripts/hardprobs3/speed.sh
+--- base-worldgen-a/scripts/hardprobs3/speed.sh	1970-01-01 00:00:00.000000000 +0000
++++ taskA/scripts/hardprobs3/speed.sh	2026-11-23 13:04:21.670102581 +0000
+@@ -0,0 +1,21 @@
++#!/usr/bin/env bash
++# Generation speed, base tree vs this tree, same range, alternating runs (hardprobs3 task A, the ±10% constraint).
++#   BASE=<base tree>/src FIX=<tree>/src OUT=<file.tsv> [ROUNDS=2] scripts/hardprobs3/speed.sh <seed>...
++# Each run is a fresh process dumping -8..7 x -8..7 (256 chunks) with scripts/parity/residual/gen.mts; `ms` is the
++# generation time it reports (Terrain.generate of every chunk, decoration included). Order: base, fix, base, fix, ...
++set -u
++BASE=${BASE:?}; FIX=${FIX:?}; OUT=${OUT:?}; ROUNDS=${ROUNDS:-2}
++ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
++cd "$ROOT"
++printf 'seed\tround\ttree\tms\trawSha\n' > "$OUT"
++for seed in "$@"; do
++  for round in $(seq 1 "$ROUNDS"); do
++    for tree in base fix; do
++      src=$BASE; [ "$tree" = fix ] && src=$FIX
++      j=$(SRC_ROOT="$src" npx tsx scripts/parity/residual/gen.mts "$seed" -8 7 -8 7 /tmp/speed-$$.bin)
++      ms=$(echo "$j" | sed -n 's/.*"ms":\([0-9]*\).*/\1/p'); sha=$(echo "$j" | sed -n 's/.*"rawSha":"\([0-9a-f]*\)".*/\1/p')
++      printf '%s\t%s\t%s\t%s\t%s\n' "$seed" "$round" "$tree" "$ms" "$sha" | tee -a "$OUT"
++    done
++  done
++done
++rm -f /tmp/speed-$$.bin /tmp/speed-$$.bin.json
+diff base-worldgen-a/scripts/hardprobs3/taskA-measure.sh wA/scripts/hardprobs3/taskA-measure.sh
+--- base-worldgen-a/scripts/hardprobs3/taskA-measure.sh	1970-01-01 00:00:00.000000000 +0000
++++ taskA/scripts/hardprobs3/taskA-measure.sh	2026-11-23 13:04:03.694101938 +0000
+@@ -0,0 +1,26 @@
++#!/usr/bin/env bash
++# Residual measurement of one tree against the vanilla regenerations (hardprobs3 task A).
++#   VAN_DIR=<dir holding t<seed>r1..r6>  SRC=<tree>/src  OUT=<outdir>  scripts/hardprobs3/taskA-measure.sh <seed>...
++# For each seed: dumps the clone's -8..7 x -8..7 range with scripts/parity/residual/gen.mts and classifies it against
++# the six vanilla worlds with scripts/parity/residual/residual.mjs (noise / stable, the 15 pair diffs = the floor, and
++# the leave-one-out stable diff for the clone and for the left-out vanilla run) -- once on the raw worlds (res-<seed>) and
++# once with FLUID_TICK_NORMALIZE=1 (res-<seed>-fn: fluid that started to flow while the server held the chunks counts as
++# the air it was at the end of generation).
++set -u
++VAN=${VAN_DIR:?set VAN_DIR}
++SRC=${SRC:?set SRC}
++OUT=${OUT:?set OUT}
++ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
++mkdir -p "$OUT"
++cd "$ROOT"
++for seed in "$@"; do
++  worlds=""
++  for r in 1 2 3 4 5 6; do worlds="${worlds:+$worlds,}$VAN/t${seed}r${r}/world"; done
++  if [ ! -f "$OUT/res-$seed.json" ] || [ ! -f "$OUT/res-$seed-fn.json" ]; then
++    SRC_ROOT="$SRC" npx tsx scripts/parity/residual/gen.mts "$seed" -8 7 -8 7 "$OUT/clone-$seed.bin" | tee "$OUT/clone-$seed.gen.json"
++    [ -f "$OUT/res-$seed.json" ] || CACHE_DIR="$VAN/.residualcache" node scripts/parity/residual/residual.mjs "$OUT/clone-$seed.bin" "$worlds" "$OUT/res-$seed" | tee "$OUT/res-$seed.summary.json"
++    FLUID_TICK_NORMALIZE=1 CACHE_DIR="$VAN/.residualcache" node scripts/parity/residual/residual.mjs "$OUT/clone-$seed.bin" "$worlds" "$OUT/res-$seed-fn" | tee "$OUT/res-$seed-fn.summary.json"
++    gzip -f "$OUT"/res-$seed*-diffs.tsv
++    rm -f "$OUT/clone-$seed.bin"
++  fi
++done
+diff base-worldgen-a/scripts/parity/residual/README.md wA/scripts/parity/residual/README.md
+--- base-worldgen-a/scripts/parity/residual/README.md	2026-11-23 00:00:00.000000000 +0000
++++ taskA/scripts/parity/residual/README.md	2026-11-23 13:59:17.246220440 +0000
+@@ -13,3 +13,14 @@
+ | `chunkdiff.mjs` / `diffpairs.mjs` | 2 つのダンプのチャンク別差／ブロック対別差 |
+ | `ordercmp.mts <seed> <order.log>` | 記録した本家の装飾順と、クローンの順序規則（r56 のユークリッド・タイブレーク／リング＋x 優先／x 優先のみ）を、距離 2 以内のチャンク対ごとに比較 |
+ | `seeds56.mts` | 56 シード（1..56）× 原点付近 4×4 チャンクを 2 回生成し、ハッシュの一致（決定性）を確認 |
++
++## hardprobs3 での追加
++
++| ツール／設定 | 用途 |
++|---|---|
++| `DECO_SCAN_TRACE=<placed feature>` | `environment_scan` の入力位置と結果（`[scan] chunk cx,cz#pass name in x,y,z` / `out ... hit y steps n / miss / blocked / oob`）を出す。本家エージェントの `S` 行に対応。`DECO_SCAN_CHUNKS=cx,cz;...` でチャンクを絞り、`DECO_SCAN_BLOCKS=1` で入力位置の装飾時点のブロック名も出す。`[trace]` / `[scan]` 行には同じチャンクの何回目の装飾か（`#pass`）が付く。既定は未設定で出力不変 |
++| `scancmp.mjs <vanilla order.log> <clone log> <out.json>` | チャンクごとに、本家の `S`（試行位置）・`F d0`（地物呼び出し）の列とクローンの `[scan]`・`[trace]` の列を比べ、最初に食い違う位置を出す |
++| `firstdiv.mjs <vanilla order.log> <clone log> <no-feature world> <cx,cz;...>` | 食い違うチャンクで、両者が分かれる試行と、その走査列の本家（地物なしワールド）のブロックを出す |
++| `residual.mjs` の `FLUID_TICK_NORMALIZE=1` | 本家側で流れ始めている流体（level 1..15）を、生成直後の状態（空気）として数える。サーバーは forceload したチャンクを保存までの間ティックするため、流水・流溶岩はクローンの生成直後のダンプには原理的に現れない |
++| `DECO_CACHE=<n>` | 装飾結果のキャッシュ上限（既定 96）。`DECO_SEQ_FILE` の再生は 484 チャンクを扱うので `100000` を指定しないと再計算が爆発する（結果は同じ） |
++| `../../hardprobs3/taskA-measure.sh`、`speed.sh` | 4 シード × 本家 6 本の分類（生値と流体正規化）と、交互の生成時間計測 |
+diff base-worldgen-a/scripts/parity/residual/firstdiv.mjs wA/scripts/parity/residual/firstdiv.mjs
+--- base-worldgen-a/scripts/parity/residual/firstdiv.mjs	1970-01-01 00:00:00.000000000 +0000
++++ taskA/scripts/parity/residual/firstdiv.mjs	2026-11-23 13:02:16.397496728 +0000
+@@ -0,0 +1,35 @@
++// For each chunk whose placement sequence differs, find the attempt where vanilla and the clone first part ways and
++// print the scan column there: the clone's decoration-time block at the input (DECO_SCAN_BLOCKS trace) and its outcome,
++// and vanilla's blocks in the feature-free world (terrain + carvers + structures only) along the scan.
++//   node firstdiv.mjs <vanilla order.log> <clone trace log> <vanilla no-feature world> <chunk,...>
++import fs from 'node:fs';
++const { chunkBlocks } = await import(new URL('../anvil.mjs', import.meta.url).href);
++const [vanLog, cloLog, nofeat, chunksArg] = process.argv.slice(2);
++const vanText = fs.readFileSync(vanLog, 'utf8').split('\n'), cloText = fs.readFileSync(cloLog, 'utf8').split('\n');
++for (const ch of chunksArg.split(';')) {
++  const [cx, cz] = ch.split(',').map(Number);
++  const van = [], vf = [];
++  for (const l of vanText) {
++    let m = /^S \S*\{x=(-?\d+), y=(-?\d+), z=(-?\d+)\}/.exec(l);
++    if (m && (+m[1] >> 4) === cx && (+m[3] >> 4) === cz) { van.push([+m[1], +m[2], +m[3]]); continue; }
++    m = /^F \S+ d0 \S*\{x=(-?\d+), y=(-?\d+), z=(-?\d+)\} (true|false)/.exec(l);
++    if (m && (+m[1] >> 4) === cx && (+m[3] >> 4) === cz) vf.push([+m[1], +m[2], +m[3], van.length - 1]);
++  }
++  const clo = [], cOut = [], cIn = [], cf = []; const tag = `chunk ${ch}#1 `;
++  for (const l of cloText) {
++    if (!l.includes(tag)) continue;
++    let m = / in (-?\d+),(-?\d+),(-?\d+)(?: (\S+))?$/.exec(l); if (m && l.startsWith('[scan]')) { clo.push([+m[1], +m[2], +m[3]]); cIn.push(m[4]); continue; }
++    m = / out (-?\d+),(-?\d+),(-?\d+) (.*)$/.exec(l); if (m) { cOut[clo.length - 1] = m[4]; continue; }
++    m = /^\[trace\] .* @ (-?\d+),(-?\d+),(-?\d+) -> (\S+)/.exec(l); if (m) cf.push([+m[1], +m[2], +m[3], clo.length - 1]);
++  }
++  let d = 0; while (d < van.length && d < clo.length && van[d].join() === clo[d].join()) d++;
++  // the attempt that parts them: the last attempt before d whose feature call differs between the two
++  const vCalls = new Set(vf.filter(f => f[3] < d).map(f => f[3])), cCalls = new Set(cf.filter(f => f[3] < d).map(f => f[3]));
++  let j = -1; for (let i = d - 1; i >= 0; i--) if (vCalls.has(i) !== cCalls.has(i)) { j = i; break; }
++  if (j < 0) j = Math.max(...[...vCalls, ...cCalls, -1]);
++  const [x, y, z] = clo[j] ?? van[j] ?? [0, 0, 0];
++  const v = chunkBlocks(nofeat + '/region', cx, cz);
++  const colV = []; for (let k = -1; k <= 13; k++) { const yy = y + k; colV.push(v.names[v.ids[(yy + 64) * 256 + (z & 15) * 16 + (x & 15)]].replace('minecraft:', '')); }
++  console.log(`chunk ${ch}: first differing attempt ${d}; parting attempt ${j} at ${x},${y},${z}: vanilla feature call ${vCalls.has(j)}, clone ${cCalls.has(j)} (clone input block ${cIn[j]}, outcome ${cOut[j]})`);
++  console.log(`   vanilla (no features) column y${y - 1}..y${y + 13}: ${colV.join(' ')}`);
++}
+diff base-worldgen-a/scripts/parity/residual/residual.mjs wA/scripts/parity/residual/residual.mjs
+--- base-worldgen-a/scripts/parity/residual/residual.mjs	2026-11-23 00:00:00.000000000 +0000
++++ taskA/scripts/parity/residual/residual.mjs	2026-11-23 13:03:46.872701793 +0000
+@@ -22,14 +22,21 @@
+ const worlds = worldsArg.split(',');
+ const CACHE = process.env.CACHE_DIR ?? '.residualcache';
+ fs.mkdirSync(CACHE, { recursive: true });
++// FLUID_TICK_NORMALIZE=1 (hardprobs3): the server keeps force-loaded chunks ticking while the worlds are saved, so water and
++// lava sources start to flow before the save. A flowing fluid cell (level 1..15) was air (or a replaceable plant) when
++// generation finished; with this option such cells count as air on the vanilla side, so the comparison is between two
++// freshly generated worlds. Off by default (the raw numbers are what earlier rounds reported).
++const FLUID_NORM = !!process.env.FLUID_TICK_NORMALIZE;
++const FLOWING = /^minecraft:(water|lava)\[.*level=([1-9]|1[0-5])(,|\])/;
+ function loadWorld(w) {
+-  const key = w.replace(/[\/]/g, '_') + `_${a}_${b}_${c}_${d}`; const cf = CACHE + '/' + key;
++  const key = w.replace(/[\/]/g, '_') + `_${a}_${b}_${c}_${d}` + (FLUID_NORM ? '_fluidnorm' : ''); const cf = CACHE + '/' + key;
+   let arr, names;
+   if (fs.existsSync(cf + '.bin')) { arr = new Uint16Array(fs.readFileSync(cf + '.bin').buffer.slice(0)); names = JSON.parse(fs.readFileSync(cf + '.json', 'utf8')); }
+   else {
+     const loc = new Map(); names = []; arr = new Uint16Array(cl.length); let k = 0;
+     for (let cx = a; cx <= b; cx++) for (let cz = c; cz <= d; cz++) {
+-      const v = chunkBlocks(w + '/region', cx, cz); if (!v) throw new Error('missing ' + cx + ',' + cz + ' ' + w);
++      const v = chunkBlocks(w + '/region', cx, cz, FLUID_NORM); if (!v) throw new Error('missing ' + cx + ',' + cz + ' ' + w);
++      if (FLUID_NORM) v.names = v.names.map(n => FLOWING.test(n) ? 'minecraft:air' : n.replace(/\[.*$/, ''));
+       if (v.status !== 'minecraft:full') throw new Error('not full ' + cx + ',' + cz + ' ' + w);
+       const m = v.names.map(n => { n = norm(n); let q = loc.get(n); if (q === undefined) { q = names.length; names.push(n); loc.set(n, q); } return q; });
+       for (let i = 0; i < H; i++) arr[k * H + i] = m[v.ids[i]];
+diff base-worldgen-a/scripts/parity/residual/scancmp.mjs wA/scripts/parity/residual/scancmp.mjs
+--- base-worldgen-a/scripts/parity/residual/scancmp.mjs	1970-01-01 00:00:00.000000000 +0000
++++ taskA/scripts/parity/residual/scancmp.mjs	2026-11-23 11:14:34.171047333 +0000
+@@ -0,0 +1,106 @@
++// Compares, per chunk, the placement attempts of one placed feature between vanilla and the clone (hardprobs3 task A).
++//   node scancmp.mjs <vanilla order.log> <clone gen log> <out.json>
++// Vanilla side: the agent's `S <BlockPos>` lines (EnvironmentScanPlacement.getPositions input, i.e. the position a
++// placement attempt reached after count / in_square / height_range) and its `F <class> d<depth> <pos> <result>` lines
++// (Feature.place). Clone side: the `[scan] chunk cx,cz <name> in x,y,z` / `out ...` lines of
++// vanillaDecoration.environment_scan (DECO_SCAN_TRACE) and the `[trace] chunk cx,cz <name> @ x,y,z -> ok` lines
++// (DECO_TRACE). Attempts are attributed to a chunk by their own x / z, which is safe here because `in_square` keeps a
++// position inside its own chunk; vanilla's log interleaves worker threads and does not tag S lines with one.
++// Prints, per chunk: the number of attempts on each side, the index of the first attempt that differs, and the
++// surrounding entries, plus the same for the actual feature calls.
++import fs from 'node:fs';
++
++const [vanPath, clonePath, outPath] = process.argv.slice(2);
++const key = (cx, cz) => cx + ',' + cz;
++
++// ---- vanilla
++const vanScan = new Map(), vanFeat = new Map();
++{
++  const re = /^S \S*\{x=(-?\d+), y=(-?\d+), z=(-?\d+)\}/;
++  const reF = /^F (\S+) d(\d+) \S*\{x=(-?\d+), y=(-?\d+), z=(-?\d+)\} (true|false)/;
++  for (const line of fs.readFileSync(vanPath, 'utf8').split('\n')) {
++    let m = re.exec(line);
++    if (m) {
++      const x = +m[1], y = +m[2], z = +m[3], k = key(x >> 4, z >> 4);
++      (vanScan.get(k) ?? vanScan.set(k, []).get(k)).push([x, y, z]);
++      continue;
++    }
++    m = reF.exec(line);
++    if (m && m[2] === '0') { // depth 0 = the placed feature's own Feature.place
++      const x = +m[3], y = +m[4], z = +m[5], k = key(x >> 4, z >> 4);
++      (vanFeat.get(k) ?? vanFeat.set(k, []).get(k)).push([x, y, z, m[6] === 'true']);
++    }
++  }
++}
++// ---- clone
++// A chunk is decorated more than once in a replay run (the warm pass of gen.mts, then every neighbour's region), and each
++// decoration prints one contiguous run of lines for that chunk. Runs are collected separately and de-duplicated, so a
++// chunk counts as matching when any of its runs equals vanilla's sequence; `runs` records how many distinct ones there were.
++const cloScan = new Map(), cloFeat = new Map();
++{
++  const re = /^\[scan\] chunk (-?\d+),(-?\d+)#(\d+) \S+ in (-?\d+),(-?\d+),(-?\d+)/;
++  const reT = /^\[trace\] chunk (-?\d+),(-?\d+)#(\d+) \S+ @ (-?\d+),(-?\d+),(-?\d+) -> (true|false|undefined)/;
++  const push = (map, k, entry, tag) => {
++    let st = map.get(k);
++    if (!st) { st = { runs: [], cur: null, curTag: null }; map.set(k, st); }
++    if (st.curTag !== tag) { st.cur = []; st.runs.push(st.cur); st.curTag = tag; }
++    st.cur.push(entry);
++  };
++  // The two streams interleave (a feature call happens in the middle of the scan sequence), so each kind keeps its own
++  // run counter: a new run starts only when that kind's chunk changes.
++  for (const line of fs.readFileSync(clonePath, 'utf8').split('\n')) {
++    let m = re.exec(line), kind = 's';
++    if (!m) { m = reT.exec(line); kind = 'f'; }
++    if (!m) continue;
++    // the trace tags each line with the chunk and the decoration pass, so passes never run together
++    const k = key(+m[1], +m[2]);
++    const tag = kind + '#' + m[3];
++    if (kind === 's') push(cloScan, k, [+m[4], +m[5], +m[6]], tag);
++    else push(cloFeat, k, [+m[4], +m[5], +m[6], m[7] === 'true'], tag);
++  }
++}
++const sigOf = (rows) => JSON.stringify(rows);
++const distinctRuns = (map, k) => {
++  const st = map.get(k);
++  if (!st) return [];
++  const seen = new Map();
++  for (const r of st.runs) seen.set(sigOf(r), r);
++  return [...seen.values()];
++};
++
++const eq = (a, b) => a.length === b.length && a.every((v, i) => v.every((c, j) => c === b[i][j]));
++const firstDiff = (a, b) => { const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) if (!a[i].every((c, j) => c === b[i][j])) return i; return a.length === b.length ? -1 : n; };
++const chunks = [...new Set([...vanScan.keys(), ...cloScan.keys(), ...vanFeat.keys(), ...cloFeat.keys()])]
++  .filter(k => { const [cx, cz] = k.split(',').map(Number); return cx >= -8 && cx <= 7 && cz >= -8 && cz <= 7; })
++  .sort();
++const rows = [];
++for (const k of chunks) {
++  const vs = vanScan.get(k) ?? [], vf = vanFeat.get(k) ?? [];
++  const sRuns = distinctRuns(cloScan, k), fRuns = distinctRuns(cloFeat, k);
++  const pick = (runs, v) => {
++    if (!runs.length) return { rows: [], diff: v.length ? 0 : -1 };
++    let best = { rows: runs[0], diff: firstDiff(v, runs[0]) };
++    for (const r of runs) { const d = firstDiff(v, r); if (d === -1) return { rows: r, diff: -1 }; if (d > best.diff) best = { rows: r, diff: d }; }
++    return best;
++  };
++  const sb = pick(sRuns, vs), fb = pick(fRuns, vf);
++  const cs = sb.rows, cf = fb.rows, sd = sb.diff, fd = fb.diff;
++  rows.push({
++    chunk: k, scanV: vs.length, scanC: cs.length, scanFirstDiff: sd, scanRuns: sRuns.length,
++    featV: vf.length, featC: cf.length, featFirstDiff: fd, featRuns: fRuns.length,
++    scanSame: sd === -1, featSame: fd === -1,
++    scanAround: sd === -1 ? undefined : { v: vs.slice(Math.max(0, sd - 1), sd + 3), c: cs.slice(Math.max(0, sd - 1), sd + 3) },
++    featAround: fd === -1 ? undefined : { v: vf.slice(Math.max(0, fd - 1), fd + 3), c: cf.slice(Math.max(0, fd - 1), fd + 3) },
++  });
++}
++const res = {
++  chunks: rows.length,
++  scanIdentical: rows.filter(r => r.scanSame).length,
++  featIdentical: rows.filter(r => r.featSame).length,
++  scanDiffering: rows.filter(r => !r.scanSame).map(r => r.chunk),
++  featDiffering: rows.filter(r => !r.featSame).map(r => r.chunk),
++  rows,
++};
++if (outPath) fs.writeFileSync(outPath, JSON.stringify(res, null, 1));
++console.log(JSON.stringify({ chunks: res.chunks, scanIdentical: res.scanIdentical, featIdentical: res.featIdentical, scanDiffering: res.scanDiffering, featDiffering: res.featDiffering }));
++for (const r of rows.filter(x => !x.scanSame || !x.featSame).slice(0, 12)) console.log(JSON.stringify(r));
+diff base-worldgen-a/src/world/vanillaDecoration.ts wA/src/world/vanillaDecoration.ts
+--- base-worldgen-a/src/world/vanillaDecoration.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskA/src/world/vanillaDecoration.ts	2026-11-23 12:59:55.664394775 +0000
+@@ -1540,6 +1540,11 @@
+ 
+ type PlaceStepFn = (ctx: DecoContext, r: R, x: number, y: number, z: number, top: string, out: (x: number, y: number, z: number) => void) => void;
+ let _biomePassed = false;
++/** Measurement only (DECO_SCAN_TRACE): the placed feature + chunk currently being decorated, and whether to trace it. */
++let _scanTrace = false;
++let _scanTraceTag = '';
++/** Measurement only: how often each chunk has been decorated in this process, so a trace reader can split the passes. */
++const _tracePass = new Map<string, number>();
+ const compiledPlacementCache = new WeakMap<object, PlaceStepFn>();
+ function compilePlacementStep(mods: any[], i: number): PlaceStepFn {
+   if (i >= mods.length) return (_ctx, _r, x, y, z, _top, out) => { out(x, y, z); };
+@@ -1721,14 +1726,18 @@
+       return (ctx, r, x, y, z, top, out) => {
+         const reg = ctx.reg;
+         let cy = y;
+-        if (!allowed(reg, x, cy, z)) return;
++        // Measurement only (DECO_SCAN_TRACE, hardprobs3 task A): the input position of every scan, i.e. the vanilla
++        // `S` line of scripts/parity/residual/orderlog-agent (EnvironmentScanPlacement.getPositions). Off by default.
++        if (_scanTrace) console.log(`[scan] ${_scanTraceTag} in ${x},${y},${z} ${process.env.DECO_SCAN_BLOCKS ? nameOf(reg.get(x, y, z)) : ''}`.trimEnd());
++        if (!allowed(reg, x, cy, z)) { if (_scanTrace) console.log(`[scan] ${_scanTraceTag} out ${x},${y},${z} blocked`); return; }
+         for (let s = 0; s < maxSteps; s++) {
+-          if (target(reg, x, cy, z)) { next(ctx, r, x, cy, z, top, out); return; }
++          if (target(reg, x, cy, z)) { if (_scanTrace) console.log(`[scan] ${_scanTraceTag} out ${x},${y},${z} hit ${cy} steps ${s}`); next(ctx, r, x, cy, z, top, out); return; }
+           cy += dir;
+-          if (cy < reg.minBuildY || cy >= reg.maxBuildY) return;
++          if (cy < reg.minBuildY || cy >= reg.maxBuildY) { if (_scanTrace) console.log(`[scan] ${_scanTraceTag} out ${x},${y},${z} oob ${cy}`); return; }
+           if (!allowed(reg, x, cy, z)) break;
+         }
+-        if (target(reg, x, cy, z)) next(ctx, r, x, cy, z, top, out);
++        if (target(reg, x, cy, z)) { if (_scanTrace) console.log(`[scan] ${_scanTraceTag} out ${x},${y},${z} hit ${cy} steps end`); next(ctx, r, x, cy, z, top, out); }
++        else if (_scanTrace) console.log(`[scan] ${_scanTraceTag} out ${x},${y},${z} miss ${cy}`);
+       };
+     }
+     case 'noise_based_count': {
+@@ -3299,7 +3308,9 @@
+   for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) for (let l = 0; l < 8; l++) {
+     if (!at(i, j, l)) continue;
+     const px = x0 + i, py = y1 + l, pz = z0 + j;
+-    if (!inTag('features_cannot_replace', reg.get(px, py, pz))) reg.set(px, py, pz, l >= 4 ? AIR : fluid);
++    // LakeFeature (ect of 1.21.1) writes the upper half with its static CAVE_AIR (`ect.a` = dga.nc), not Blocks.AIR
++    // (hardprobs3 task A); CAVE_AIR is turned back into air when the decoration is taken into the chunk.
++    if (!inTag('features_cannot_replace', reg.get(px, py, pz))) reg.set(px, py, pz, l >= 4 ? CAVE_AIR : fluid);
+   }
+   const barrier = provideState(cfg.barrier, r, reg, x0, y1, z0);
+   if (!isAir(cellId(barrier))) {
+@@ -5389,6 +5400,10 @@
+ 
+ /** Decorates chunk (cx, cz) inside `reg` (whose centre must be this chunk). Returns nothing; writes are in reg.writes. */
+ const TRACE = typeof process !== 'undefined' && process.env?.DECO_TRACE ? new Set(process.env.DECO_TRACE.split(',')) : undefined;
++/** Measurement only (hardprobs3 task A): placed features whose `environment_scan` inputs are printed. */
++const SCAN_TRACE = typeof process !== 'undefined' && process.env?.DECO_SCAN_TRACE ? new Set(process.env.DECO_SCAN_TRACE.split(',')) : undefined;
++/** Measurement only: restrict DECO_SCAN_TRACE to these chunks, as `cx,cz;cx,cz;...` (a whole range is far too much output). */
++const SCAN_TRACE_CHUNKS = typeof process !== 'undefined' && process.env?.DECO_SCAN_CHUNKS ? new Set(process.env.DECO_SCAN_CHUNKS.split(';')) : undefined;
+ const END_FEATURE_STEPS: string[][] = [
+   ['end_island_decorated'], [], [], [], ['end_spike', 'end_gateway_return'], [], [], [], [], ['chorus_plant'], ['end_platform']
+ ];
+@@ -5473,10 +5488,20 @@
+       if (resolved !== null) {
+         const rFn = resolved.fn, rCfg = resolved.config;
+         const doTrace = Boolean(TRACE && TRACE.has(name));
++        _scanTrace = Boolean(SCAN_TRACE && SCAN_TRACE.has(name) && (!SCAN_TRACE_CHUNKS || SCAN_TRACE_CHUNKS.has(`${cx},${cz}`)));
++        let passTag = '';
++        if (doTrace || _scanTrace) {
++          const pk = `${cx},${cz}|${name}`;
++          const pass = (_tracePass.get(pk) ?? 0) + 1;
++          _tracePass.set(pk, pass);
++          passTag = `chunk ${cx},${cz}#${pass} ${name}`;
++          _scanTraceTag = passTag;
++        }
+         placementPositions(pf.placement ?? [], 0, ctx, r, cx * 16, reg.minBuildY, cz * 16, name, (x, y, z) => {
+           const ok = rFn(rCfg, ctx, r, x, y, z);
+-          if (doTrace) console.log(`[trace] chunk ${cx},${cz} ${name} @ ${x},${y},${z} -> ${ok}`);
++          if (doTrace) console.log(`[trace] ${passTag} @ ${x},${y},${z} -> ${ok}`);
+         });
++        _scanTrace = false;
+       } else {
+         placementPositions(pf.placement ?? [], 0, ctx, r, cx * 16, reg.minBuildY, cz * 16, name, () => {});
+       }
+diff base-worldgen-a/src/world/vanillaMineshaft.ts wA/src/world/vanillaMineshaft.ts
+--- base-worldgen-a/src/world/vanillaMineshaft.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskA/src/world/vanillaMineshaft.ts	2026-11-23 12:59:01.251232206 +0000
+@@ -202,7 +202,9 @@
+     const B = this.box;
+     this.generateBox(lv, cb, B.minX, B.minY + 1, B.minZ, B.maxX, Math.min(B.minY + 3, B.maxY), B.maxZ, CAVE_AIR(lv), CAVE_AIR(lv), false);
+     for (const e of this.entrances) this.generateBox(lv, cb, e.minX, e.maxY - 2, e.minZ, e.maxX, e.maxY, e.maxZ, CAVE_AIR(lv), CAVE_AIR(lv), false);
+-    this.generateUpperHalfSphere(lv, cb, B.minX, B.minY + 4, B.minZ, B.maxX, B.maxY, B.maxZ, 0, false);
++    // MineShaftRoom.postProcess (elv$d.a(dds, ddq, duz, ayw, ejj, dcd, jd) of 1.21.1) hollows the dome with
++    // StructurePiece.CAVE_AIR (`getstatic elv$d.e` = ejv.e) as well, not Blocks.AIR (hardprobs3 task A).
++    this.generateUpperHalfSphere(lv, cb, B.minX, B.minY + 4, B.minZ, B.maxX, B.maxY, B.maxZ, CAVE_AIR(lv), false);
+   }
+ }
+ 

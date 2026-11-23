@@ -1,0 +1,55 @@
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1439:6:
+      1439 │       case 29: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1408:6:
+      1408 │       case 29: // ender_chest portal particles [99-12]
+           ╵       ~~~~
+
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1445:6:
+      1445 │       case 30: // respawn_anchor ambient sound & particles when ...
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1427:6:
+      1427 │       case 30: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+PASS: OA observer／comparator／repeater のレッドストーン timing（パルス長、コンテナからのコンパレータ出力）
+PASS: OB piston／sticky piston のブロック押し引き（12ブロック上限、スライム／ハチミツとの相互作用）
+PASS: OC dispenser／dropper／hopper のアイテム搬送（発射、排出、ホッパー転送速度）
+PASS: OD detector／powered／activator rail＋minecart の移動
+PASS: OE doors／trapdoors／fence gates／iron door（レッドストーン開閉）
+PASS: OF beds＋respawn anchor＋lodestone（スポーン設定、アンカーのチャージ、コンパスの指針）
+PASS: OG armor の装備／ダメージ軽減／耐久値（ヘルメット／チェストプレート／レギンス／ブーツ、防具値）
+PASS: OH potion effects の持続時間／増幅、splash・lingering の適用
+PASS: OI food と hunger／saturation（食事、空腹の減少、満腹度の回復値）
+PASS: OJ fishing rod と釣りloot（釣れるまでの時間、宝／ゴミのテーブルが存在すること）
+PASS: OK villager trading（エメラルド経済、職業サイトブロック、補充）
+PASS: OL raids と patrols／bad omen（襲撃ウェーブ、不吉な予感、巡回スポーンのフラグ）
+PASS: OM advancements のトリガー（inventory_changed、placed_block などが存在すること）
+PASS: ON statistics と scoreboard（統計トラッキング、スコアボードの objectives／criteria）
+PASS: OO commands：teleport／summon／give／gamemode（コマンド解析＋実行）
+PASS: OP jukebox／music discs／note block（ディスク挿入、音程、レッドストーン出力）
+PASS: OQ ender chest／shulker box のインベントリ（永続化、色バリエーション）
+PASS: OR crossbow＋firework rockets（装填、マルチショット、ロケット飛行時間）
+PASS: OS elytra flight（滑空、耐久値減少、ロケットブースト）
+PASS: OT totem of undying（死亡回避、効果付与）
+PASS: OU shield blocking（ダメージ軽減、耐久値、斧による無効化）
+PASS: OV bow／trident の戦闘（引き絞り時間、loyalty／riptide／channeling のフラグ）
+PASS: OW experience levels／enchanting costs（経験値オーブ、レベル曲線、金床コスト上限39）
+PASS: OX death／respawn／hardcore フラグ（リスポーン画面、keepInventory ゲーメルール）
+PASS: OY gamerules（doDaylightCycle、mobGriefing、keepInventory、doMobSpawning）
+PASS: OZ difficulty と game modes（peaceful／easy／normal／hard、survival／creative／adventure／spectator）
+PASS: SWEEP-1 Java 1.21 XP level-up curve boundary (lvl 16 -> 39, lvl 31 -> 112)
+PASS: SWEEP-2 Crafter 1.21.1 block & disabled-slot recipe matching
+PASS: SWEEP-3 Heavy Core & Mace 1.21.1 registration & durability (500)
+PASS: SWEEP-4 Breeze Rod, Wind Charge & Wind Burst 1.21.1 parity
+TOTAL: 30/30 PASS

@@ -1,0 +1,903 @@
+diff base-model-c/scripts/hardprobs3/gendiff.ts wC/scripts/hardprobs3/gendiff.ts
+--- base-model-c/scripts/hardprobs3/gendiff.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskC/scripts/hardprobs3/gendiff.ts	2026-11-23 10:17:18.232357052 +0000
+@@ -0,0 +1,110 @@
++// Generation dump / diff for hardprobs3 (tasks B and C): shows exactly which generated cells a change moves.
++//   dump: npx tsx scripts/hardprobs3/gendiff.ts dump <seed> <overworld|nether|end> <x0> <x1> <z0> <z1> <out.bin>
++//   cmp : npx tsx scripts/hardprobs3/gendiff.ts cmp <a.bin> <b.bin> <out.json>
++// A dump holds the raw 16-bit cells of every chunk in the range plus the tree's id -> name table, so two dumps made by
++// different trees can be compared by block name even when the id tables differ. `cmp` prints the number of differing
++// cells and groups them by "<name before>[state] -> <name after>[state]".
++import fs from 'node:fs';
++import path from 'node:path';
++import { createHash } from 'node:crypto';
++
++const SRC = process.env.SRC_ROOT ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src');
++const mode = process.argv[2];
++
++if (mode === 'dump') {
++  const [, , , seed, dim, x0, x1, z0, z1, out] = process.argv;
++  const { BLOCKS, ALL_BLOCKS } = await import(SRC + '/game/data.ts') as any;
++  await import(SRC + '/game/content.ts');
++  try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++  const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++  const t = new Terrain(seed, dim as any, { vanilla: true });
++  const X0 = +x0, X1 = +x1, Z0 = +z0, Z1 = +z1;
++  const chunks: Uint16Array[] = [];
++  const h = createHash('sha256');
++  const t0 = Date.now();
++  for (let cx = X0; cx <= X1; cx++) for (let cz = Z0; cz <= Z1; cz++) {
++    const d = t.generate(cx, cz).data as Uint16Array;
++    const copy = new Uint16Array(d.length);
++    copy.set(d as any);
++    chunks.push(copy);
++    h.update(Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength));
++  }
++  const names: Record<string, string> = {};
++  for (const b of ALL_BLOCKS) if (b) names[String(b.id)] = b.name;
++  void BLOCKS;
++  let headerText = JSON.stringify({ seed, dim, X0, X1, Z0, Z1, len: chunks[0].length, count: chunks.length, names, sha256: h.digest('hex'), ms: Date.now() - t0 }) + '\n';
++  if ((4 + headerText.length) % 2 !== 0) headerText += ' '; // keep the 16-bit body 2-byte aligned
++  const header = Buffer.from(headerText);
++  const body = Buffer.concat(chunks.map(c => Buffer.from(c.buffer, c.byteOffset, c.byteLength)));
++  const lenBuf = Buffer.alloc(4);
++  lenBuf.writeUInt32LE(header.length, 0);
++  fs.writeFileSync(out, Buffer.concat([lenBuf, header, body]));
++  console.log(JSON.stringify({ out, seed, dim, chunks: chunks.length, sha256: JSON.parse(header.toString()).sha256, ms: JSON.parse(header.toString()).ms }));
++} else if (mode === 'cmp') {
++  const [, , , aPath, bPath, out] = process.argv;
++  const read = (p: string) => {
++    const buf = fs.readFileSync(p);
++    const hl = buf.readUInt32LE(0);
++    const head = JSON.parse(buf.subarray(4, 4 + hl).toString());
++    const body = new Uint16Array(buf.buffer, buf.byteOffset + 4 + hl, (buf.length - 4 - hl) / 2);
++    return { head, body };
++  };
++  const A = read(aPath), B = read(bPath);
++  if (A.body.length !== B.body.length) throw new Error('dumps cover different ranges');
++  const label = (names: Record<string, string>, cell: number) => {
++    const id = cell & 4095, st = (cell >>> 12) & 15;
++    return `${names[String(id)] ?? ('#' + id)}[${st}]`;
++  };
++  const groups = new Map<string, number>();
++  let diff = 0;
++  for (let i = 0; i < A.body.length; i++) {
++    if (A.body[i] === B.body[i]) continue;
++    diff++;
++    const k = `${label(A.head.names, A.body[i])} -> ${label(B.head.names, B.body[i])}`;
++    groups.set(k, (groups.get(k) ?? 0) + 1);
++  }
++  // Counts of every door cell in each dump, by name, so "how many doors are there at all" is on the record too.
++  const doorCount = (d: { head: any; body: Uint16Array }) => {
++    const per = new Map<string, number>();
++    for (let i = 0; i < d.body.length; i++) {
++      const n = d.head.names[String(d.body[i] & 4095)];
++      if (n && n.includes('_door') && !n.startsWith('open_')) per.set(n, (per.get(n) ?? 0) + 1);
++    }
++    return Object.fromEntries([...per].sort());
++  };
++  const res = {
++    a: { path: aPath, sha256: A.head.sha256, seed: A.head.seed, dim: A.head.dim, range: [A.head.X0, A.head.X1, A.head.Z0, A.head.Z1], chunks: A.head.count },
++    b: { path: bPath, sha256: B.head.sha256 },
++    cells: A.body.length,
++    diff,
++    groups: Object.fromEntries([...groups].sort((x, y) => y[1] - x[1])),
++    doorsA: doorCount(A), doorsB: doorCount(B),
++  };
++  if (out) fs.writeFileSync(out, JSON.stringify(res, null, 1));
++  console.log(JSON.stringify(res));
++} else if (mode === 'scan') {
++  // scan: npx tsx scripts/hardprobs3/gendiff.ts scan <seed> <dim> <x0> <x1> <z0> <z1>
++  // Prints the chunks that generate door cells, so a diff range can be chosen where doors actually occur.
++  const [, , , seed, dim, x0, x1, z0, z1] = process.argv;
++  const { ALL_BLOCKS } = await import(SRC + '/game/data.ts') as any;
++  await import(SRC + '/game/content.ts');
++  try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++  const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++  const names: Record<string, string> = {};
++  for (const b of ALL_BLOCKS) if (b) names[String(b.id)] = b.name;
++  const t = new Terrain(seed, dim as any, { vanilla: true });
++  const hits: any[] = [];
++  for (let cx = +x0; cx <= +x1; cx++) for (let cz = +z0; cz <= +z1; cz++) {
++    const d = t.generate(cx, cz).data as Uint16Array;
++    const per = new Map<string, number>();
++    for (let i = 0; i < d.length; i++) {
++      const n = names[String(d[i] & 4095)];
++      if (n && n.includes('_door') && !n.startsWith('open_')) per.set(n, (per.get(n) ?? 0) + 1);
++    }
++    if (per.size) hits.push({ cx, cz, doors: Object.fromEntries([...per].sort()) });
++  }
++  console.log(JSON.stringify({ seed, dim, range: [+x0, +x1, +z0, +z1], chunksWithDoors: hits.length, hits }));
++} else {
++  console.error('usage: gendiff.ts dump <seed> <dim> <x0> <x1> <z0> <z1> <out.bin> | cmp <a.bin> <b.bin> [out.json] | scan <seed> <dim> <x0> <x1> <z0> <z1>');
++  process.exit(2);
++}
+diff base-model-c/scripts/hardprobs3/run-suites.sh wC/scripts/hardprobs3/run-suites.sh
+--- base-model-c/scripts/hardprobs3/run-suites.sh	1970-01-01 00:00:00.000000000 +0000
++++ taskC/scripts/hardprobs3/run-suites.sh	2026-11-23 10:12:22.632168396 +0000
+@@ -0,0 +1,29 @@
++#!/usr/bin/env bash
++# Runs the 26 existing suites that touch doors / hoppers / glass panes (the set hardprobs2 task C-5 used) and writes
++# <outdir>/summary.tsv with one line per suite: name, exit code, wall time, and the suite's own summary line.
++#   scripts/hardprobs3/run-suites.sh <outdir>
++set -u
++OUT="${1:?usage: run-suites.sh <outdir>}"
++mkdir -p "$OUT"
++ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
++cd "$ROOT"
++SUITES="
++test-4domains-parity test-deep-an test-deep-bz test-deep-dd test-deep-di test-deep-dj test-deep-dl test-deep-dn
++test-deep-dp test-deep-dr test-deep-dt test-fidelity test-gameplay test-graphics-ui test-jigsaw-structures
++test-living-world test-m3-stations test-m5-redstone test-model-audit test-redstone-100-wiki test-redstone
++test-redstone2 test-round-1-13 test-structures test-vanilla-e2e-integration test-vanilla-parity-strict
++"
++: > "$OUT/summary.tsv"
++for s in $SUITES; do
++  f="scripts/$s.ts"
++  if [ ! -f "$f" ]; then printf '%s\t-\t-\tMISSING\n' "$s" >> "$OUT/summary.tsv"; continue; fi
++  t0=$(date +%s)
++  npx tsx "$f" > "$OUT/$s.log" 2>&1
++  rc=$?
++  t1=$(date +%s)
++  line=$(grep -aiE 'Summary:|TOTAL:|passed|PASS=|SUMMARY' "$OUT/$s.log" | tail -1 | tr -d '\r' | sed 's/\t/ /g')
++  printf '%s\t%d\t%ds\t%s\n' "$s" "$rc" "$((t1 - t0))" "$line" >> "$OUT/summary.tsv"
++  printf '%-32s rc=%d %3ds %s\n' "$s" "$rc" "$((t1 - t0))" "$line"
++done
++fails=$(awk -F'\t' '$2 != 0' "$OUT/summary.tsv" | wc -l)
++echo "suites with non-zero exit: $fails"
+diff base-model-c/scripts/hardprobs3/save-migrate-browser.mjs wC/scripts/hardprobs3/save-migrate-browser.mjs
+--- base-model-c/scripts/hardprobs3/save-migrate-browser.mjs	1970-01-01 00:00:00.000000000 +0000
++++ taskC/scripts/hardprobs3/save-migrate-browser.mjs	2026-11-23 10:32:01.955864874 +0000
+@@ -0,0 +1,75 @@
++// End-to-end check of the old-save conversion in the real engine (hardprobs3 task C-2).
++//   npx vite build && PLAYWRIGHT_DIR=<dir holding node_modules/playwright> \
++//     node scripts/hardprobs3/save-migrate-browser.mjs dist/index.html <fixture.json> [out.json]
++// The fixture is the version-1 save scripts/hardprobs3/save-migrate-test.ts writes. The page is the built app, so this
++// exercises Engine.start() itself: the conversion hook, the version marker written by Engine.snapshot(), and a second
++// load of that snapshot (which must convert nothing). Prints one JSON object; `pass` must be true.
++import { createRequire } from 'node:module';
++// The project has its own node_modules, so resolve Playwright the way the other browser scripts in this repo do:
++// from PLAYWRIGHT_DIR / NODE_PATH, falling back to a bare import.
++const req = createRequire(process.env.PLAYWRIGHT_DIR ? process.env.PLAYWRIGHT_DIR + '/x.js' : import.meta.url);
++const { chromium } = req('playwright');
++import fs from 'node:fs';
++
++const dist = process.argv[2];
++const fixturePath = process.argv[3];
++const outPath = process.argv[4];
++const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
++
++const browser = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
++const page = await browser.newPage({ viewport: { width: 320, height: 180 }, deviceScaleFactor: 1 });
++const errors = [];
++page.on('pageerror', e => errors.push('pageerror: ' + String(e.stack ?? e).slice(0, 400)));
++page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 300)); });
++await page.goto('file://' + (dist.startsWith('/') ? dist : process.cwd() + '/' + dist));
++await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
++
++const out = await page.evaluate(async (save) => {
++  const g = window.__game;
++  g.setSettings({ ...g.settings, distance: 2, quality: 'low', adaptiveResolution: false, touch: false });
++  const keys = save.edits.map(e => e[0]);
++  const before = Object.fromEntries(save.edits);
++  // ---- 1. load the version-1 save
++  g.start(save.meta, save);
++  await new Promise(r => setTimeout(r, 1500));
++  const migration = JSON.parse(JSON.stringify(g.blockStateMigration ?? null));
++  const afterLoad = {};
++  for (const k of keys) {
++    const [x, y, z] = k.split(',').map(Number);
++    afterLoad[k] = g.edits.get(k) ?? null;
++    void x; void y; void z;
++  }
++  // ---- 2. snapshot: the version marker must be the current one
++  const snap = g.snapshot();
++  const snapVersion = snap.blockStateVersion ?? null;
++  const snapEdits = Object.fromEntries(snap.dimensions.overworld.edits);
++  // ---- 3. load that snapshot again: nothing may be converted a second time
++  g.start(snap.meta, JSON.parse(JSON.stringify(snap)));
++  await new Promise(r => setTimeout(r, 1500));
++  const migration2 = JSON.parse(JSON.stringify(g.blockStateMigration ?? null));
++  const afterReload = {};
++  for (const k of keys) afterReload[k] = g.edits.get(k) ?? null;
++  return { before, afterLoad, snapVersion, snapEdits, migration, migration2, keys };
++}, fixture);
++
++const changed = out.keys.filter(k => out.before[k] !== out.afterLoad[k]);
++const unstable = out.keys.filter(k => out.afterLoad[k] !== out.afterReload?.[k] && out.afterReload !== undefined);
++const reloadChanged = out.keys.filter(k => out.afterLoad[k] !== out.snapEdits[k]);
++const res = {
++  dist,
++  errorCount: errors.length,
++  errors: errors.slice(0, 10),
++  convertedOnFirstLoad: changed.length,
++  migrationOnFirstLoad: out.migration,
++  snapshotBlockStateVersion: out.snapVersion,
++  snapshotMatchesLoadedEdits: reloadChanged.length === 0,
++  migrationOnSecondLoad: out.migration2,
++  unstableCellsAfterReload: unstable.length,
++  samples: changed.slice(0, 8).map(k => ({ key: k, before: out.before[k], after: out.afterLoad[k] })),
++};
++res.pass = res.errorCount === 0 && res.convertedOnFirstLoad > 0 && res.snapshotBlockStateVersion === 2
++  && res.snapshotMatchesLoadedEdits && res.migrationOnSecondLoad === null && res.unstableCellsAfterReload === 0;
++console.log(JSON.stringify(res, null, 1));
++if (outPath) fs.writeFileSync(outPath, JSON.stringify({ ...res, detail: out }, null, 1));
++await browser.close();
++process.exit(res.pass ? 0 : 1);
+diff base-model-c/scripts/hardprobs3/save-migrate-test.ts wC/scripts/hardprobs3/save-migrate-test.ts
+--- base-model-c/scripts/hardprobs3/save-migrate-test.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskC/scripts/hardprobs3/save-migrate-test.ts	2026-11-23 10:30:58.201405295 +0000
+@@ -0,0 +1,236 @@
++// Old-save conversion test for hardprobs3 task C-2.
++//   OLD_SRC_ROOT=<pre-hardprobs2-taskC tree>/src ASSETS=<client assets> [SRC_ROOT=<tree>/src] \
++//     npx tsx scripts/hardprobs3/save-migrate-test.ts <out.json> [fixture.json]
++// The fixture is built with the *real* pre-fix code: `OLD_SRC_ROOT` is the tree the previous delivery changed
++// (base-model-r46, reconstructed by reverse-applying hardprobs2 logs/taskC/src.diff), and its own
++// `blockState.stateForPlacement` produces the door and hopper states a player placed back then.
++// Checks, all by numbers:
++//   1. every player-placed door / hopper of the fixture converts to the state the current placement code produces;
++//   2. the converted cells render like vanilla 1.21.1 (the model-audit comparator, so geometry + UV, not a screenshot);
++//   3. a door that generation puts at the same position (the player only opened it) is left alone;
++//   4. no cell of any other block changes;
++//   5. the conversion is idempotent: running it again on the converted save changes nothing, and a save written with
++//      the current version is not converted at all.
++import fs from 'node:fs';
++import path from 'node:path';
++import { VanillaModels } from '../model-audit/vanillaBake';
++import { compare, shift, pct, type Face } from '../model-audit/compare';
++
++const SRC = process.env.SRC_ROOT ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src');
++const OLD = process.env.OLD_SRC_ROOT!;
++const ASSETS = process.env.ASSETS!;
++const OUT = process.argv[2];
++const FIXTURE_OUT = process.argv[3];
++
++const { BLOCKS, ID } = await import(SRC + '/game/data.ts') as any;
++await import(SRC + '/game/content.ts');
++try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++const { meshChunk } = await import(SRC + '/world/mesher.ts') as any;
++const { tilesFor, atlasTiles } = await import(SRC + '/textures/atlas.ts') as any;
++const { stateForPlacement } = await import(SRC + '/game/blockState.ts') as any;
++const { selectionBoxes, doorEdge } = await import(SRC + '/world/shapes.ts') as any;
++const { Terrain, MIN_Y, HEIGHT } = await import(SRC + '/world/terrain.ts') as any;
++const { SAVE_BLOCKSTATE_VERSION, SAVE_BLOCKSTATE_VERSION_HINGE, migrateEdits, affectedByV1toV2 } = await import(SRC + '/game/saveMigrate.ts') as any;
++// the pre-fix placement code, loaded from its own tree (a second module graph, its own registry)
++const oldMod = await import(OLD + '/game/data.ts') as any;
++await import(OLD + '/game/content.ts');
++try { await import(OLD + '/game/content121.ts'); } catch { /* optional */ }
++const { stateForPlacement: oldStateForPlacement } = await import(OLD + '/game/blockState.ts') as any;
++const VM = new VanillaModels(ASSETS);
++
++const SEED = '849281';
++const report: any = { src: SRC, old: OLD, seed: SEED, versions: { current: SAVE_BLOCKSTATE_VERSION, reservedForHinge: SAVE_BLOCKSTATE_VERSION_HINGE } };
++
++// ---- the fixture -----------------------------------------------------------------------------------------------
++// A patch of plain generated terrain to place into, found by generation (so "no other block changes" is measured against
++// a real world), plus the generated door the player opened.
++const terrain = new Terrain(SEED, 'overworld', { vanilla: true });
++const chunkCache = new Map<string, Uint16Array>();
++const genCellAt = (x: number, y: number, z: number): number | undefined => {
++  if (y < MIN_Y || y >= MIN_Y + HEIGHT) return undefined;
++  const cx = x >> 4, cz = z >> 4, k = cx + ',' + cz;
++  let d = chunkCache.get(k);
++  if (d === undefined) { d = terrain.generate(cx, cz).data as Uint16Array; chunkCache.set(k, d); }
++  return d[(y - MIN_Y) * 256 + ((z & 15) << 4) + (x & 15)];
++};
++
++const YAW: Record<string, number> = { north: 0, east: -Math.PI / 2, south: Math.PI, west: Math.PI / 2 };
++const DOOR_TYPES = ['oak_door', 'iron_door', 'copper_door', 'bamboo_door'];
++// The five hopper facings, each with the face normal a player must click to get it (vanilla HopperBlock: facing = the
++// opposite of the clicked face, down when the clicked face is horizontal-facing-up/down).
++const HOPPER_CLICKS: [string, { x: number; y: number; z: number }][] = [
++  ['down', { x: 0, y: 1, z: 0 }], ['north', { x: 0, y: 0, z: 1 }], ['south', { x: 0, y: 0, z: -1 }],
++  ['west', { x: 1, y: 0, z: 0 }], ['east', { x: -1, y: 0, z: 0 }],
++];
++/** Blocks that the conversion must not touch, one per state it can take here. */
++const OTHERS: [string, number][] = [
++  ['stone', 0], ['oak_planks', 0], ['crafting_table', 0], ['oak_log', 0], ['oak_log', 1], ['oak_log', 2],
++  ['oak_stairs', 0], ['oak_stairs', 5], ['oak_slab', 0], ['oak_slab', 1], ['oak_trapdoor', 0], ['oak_trapdoor', 12],
++  ['glass_pane', 0], ['glass_pane', 1], ['chest', 0], ['chest', 3], ['furnace', 1], ['dispenser', 0], ['dispenser', 5],
++  ['observer', 0], ['dropper', 5], ['piston', 4], ['barrel', 0], ['barrel', 5], ['white_bed', 0], ['ladder', 1],
++  ['iron_bars', 0], ['torch', 0], ['lever', 2], ['repeater', 1], ['comparator', 2], ['pointed_dripstone', 1],
++];
++
++const BASE_X = 400, BASE_Y = 80, BASE_Z = 400;  // high, flat air above the surface of this seed
++const edits: [string, number][] = [];
++const expect: { key: string; kind: string; label: string; before: number; after: number }[] = [];
++let cursor = 0;
++const nextPos = (): [number, number, number] => { const p: [number, number, number] = [BASE_X + (cursor % 16) * 2, BASE_Y + Math.floor(cursor / 16) * 3, BASE_Z]; cursor++; return p; };
++
++// 1. doors a player placed with the pre-fix code
++for (const name of DOOR_TYPES) {
++  const oldId = oldMod.ID[name], newId = ID[name];
++  for (const facing of ['north', 'east', 'south', 'west']) {
++    for (const open of [false, true]) {
++      const [x, y, z] = nextPos();
++      const oldSt = oldStateForPlacement(oldMod.BLOCKS[oldId], YAW[facing], { x: 0, y: 1, z: 0 }, 0, 0) | (open ? 8 : 0);
++      const newSt = stateForPlacement(BLOCKS[newId], YAW[facing], { x: 0, y: 1, z: 0 }, 0, 0) | (open ? 8 : 0);
++      for (const half of [0, 4]) {
++        const key = `${x},${y + (half ? 1 : 0)},${z}`;
++        edits.push([key, newId | (((oldSt | half) & 15) << 12)]);
++        expect.push({ key, kind: 'door-placed', label: `${name} ${facing} ${half ? 'upper' : 'lower'} open=${open}`, before: newId | (((oldSt | half) & 15) << 12), after: newId | (((newSt | half) & 15) << 12) });
++      }
++    }
++  }
++}
++// 2. hoppers a player placed with the pre-fix code
++for (const [clicked, normal] of HOPPER_CLICKS) {
++  const [x, y, z] = nextPos();
++  const oldSt = oldStateForPlacement(oldMod.BLOCKS[oldMod.ID.hopper], 0, normal, 0, 0);
++  const newSt = stateForPlacement(BLOCKS[ID.hopper], 0, normal, 0, 0);
++  const key = `${x},${y},${z}`;
++  edits.push([key, ID.hopper | ((oldSt & 15) << 12)]);
++  expect.push({ key, kind: 'hopper-placed', label: `hopper clicked ${clicked}`, before: ID.hopper | ((oldSt & 15) << 12), after: ID.hopper | ((newSt & 15) << 12) });
++}
++// 3. the generated door the player only opened (template code, must stay as it is)
++const GEN_DOOR: [number, number, number] = [223, -23, 333];
++{
++  const lo = genCellAt(GEN_DOOR[0], GEN_DOOR[1], GEN_DOOR[2])!;
++  const hi = genCellAt(GEN_DOOR[0], GEN_DOOR[1] + 1, GEN_DOOR[2])!;
++  for (const [dy, cell] of [[0, lo], [1, hi]] as [number, number][]) {
++    const opened = (cell & 4095) | ((((cell >>> 12) & 15) | 8) << 12);
++    const key = `${GEN_DOOR[0]},${GEN_DOOR[1] + dy},${GEN_DOOR[2]}`;
++    edits.push([key, opened]);
++    expect.push({ key, kind: 'door-generated-opened', label: `generated ${BLOCKS[cell & 4095]?.name} ${dy ? 'upper' : 'lower'} opened`, before: opened, after: opened });
++  }
++}
++// 4. everything else must be untouched
++for (const [name, st] of OTHERS) {
++  const id = ID[name];
++  if (id === undefined) continue;
++  const [x, y, z] = nextPos();
++  const key = `${x},${y},${z}`;
++  const cell = id | ((st & 15) << 12);
++  edits.push([key, cell]);
++  expect.push({ key, kind: 'other', label: `${name}[${st}]`, before: cell, after: cell });
++}
++
++const fixture = {
++  meta: { id: 'hardprobs3-c2-fixture', name: 'hardprobs3 C-2 fixture', seed: SEED, mode: 'creative', difficulty: 'normal', hardcore: false, structures: true, bonus: false, cheats: true, created: 0, updated: 0, playTime: 0, gen: 6 },
++  // no `blockStateVersion` key: this is what a pre-hardprobs2 save looks like
++  position: [BASE_X, BASE_Y + 2, BASE_Z] as [number, number, number], yaw: 0, pitch: 0, time: 0.3, dimension: 'overworld',
++  edits, inventory: [], hotbar: [], health: 20, hunger: 20, xp: 0, selected: 0, statistics: {}, achievements: [],
++  dimensions: { overworld: { edits, containers: {}, furnaces: {} } },
++};
++if (FIXTURE_OUT) fs.writeFileSync(FIXTURE_OUT, JSON.stringify(fixture));
++report.fixture = { cells: edits.length, doorsPlaced: expect.filter(e => e.kind === 'door-placed').length, hoppersPlaced: expect.filter(e => e.kind === 'hopper-placed').length, generatedDoorCells: expect.filter(e => e.kind === 'door-generated-opened').length, others: expect.filter(e => e.kind === 'other').length };
++
++// ---- run the conversion ----------------------------------------------------------------------------------------
++const map = new Map<string, number>(edits);
++const stats = migrateEdits(1, map, genCellAt);
++report.stats = stats;
++const wrong = expect.filter(e => map.get(e.key) !== e.after);
++report.cellCheck = {
++  total: expect.length,
++  ok: expect.length - wrong.length,
++  wrong: wrong.map(e => ({ ...e, got: map.get(e.key) })),
++  byKind: Object.fromEntries(['door-placed', 'hopper-placed', 'door-generated-opened', 'other'].map(k => {
++    const rows = expect.filter(e => e.kind === k);
++    return [k, { n: rows.length, ok: rows.filter(e => map.get(e.key) === e.after).length, changed: rows.filter(e => map.get(e.key) !== e.before).length }];
++  })),
++};
++console.log('cells', JSON.stringify(report.cellCheck.byKind), 'wrong', wrong.length);
++
++// idempotence: convert the already-converted map again (as version 2 and as version 1)
++const again = new Map(map);
++const statsV2 = migrateEdits(SAVE_BLOCKSTATE_VERSION, again, genCellAt);
++let changedByV2 = 0;
++for (const [k, v] of again) if (map.get(k) !== v) changedByV2++;
++// and the hard case: if the same version-1 step ran twice by mistake, how many cells would move? (it must be refused by
++// the version marker — this number is only here to show the marker is what prevents it)
++const twice = new Map(map);
++migrateEdits(1, twice, genCellAt);
++let changedByRerun = 0;
++for (const [k, v] of twice) if (map.get(k) !== v) changedByRerun++;
++report.idempotence = { rerunAtCurrentVersion: { changed: changedByV2, stats: statsV2 }, rerunOfTheVersion1Step: { changed: changedByRerun } };
++console.log('idempotence', JSON.stringify(report.idempotence.rerunAtCurrentVersion.changed === 0), 'rerun of the v1 step would move', changedByRerun);
++
++// ---- rendering of the converted cells against vanilla 1.21.1 ---------------------------------------------------
++const tileNames: string[] = atlasTiles().map((t: { name: string }) => t.name);
++const tiles: number[][] = [];
++for (let i = 0; i < 4096; i++) tiles.push(BLOCKS[i] ? tilesFor(i) : [0, 0, 0, 0, 0, 0]);
++const H = 384;
++const padded = new Uint16Array(18 * H * 18);
++const pidx = (lx: number, wy: number, lz: number) => ((wy - MIN_Y) * 18 + lz) * 18 + lx;
++const LX = 8, LZ = 8, WY = 70, BX = LX - 1, BZ = LZ - 1;
++function cloneFaces(cells: [number, number, number, number][]): Face[] {
++  padded.fill(0);
++  for (const [lx, wy, lz, c] of cells) padded[pidx(lx, wy, lz)] = c;
++  const m = meshChunk(padded, MIN_Y + H - 1, tiles).solid;
++  const out: Face[] = [];
++  for (let q = 0; q < m.position.length / 12; q++) {
++    const pos: number[][] = [], uv: number[][] = [];
++    for (let k = 0; k < 4; k++) {
++      const v = q * 4 + k;
++      pos.push([m.position[v * 3], m.position[v * 3 + 1], m.position[v * 3 + 2]]);
++      uv.push([m.uv[v * 2] * 16, (1 - m.uv[v * 2 + 1]) * 16]);
++    }
++    out.push({ n: [m.normal[q * 12], m.normal[q * 12 + 1], m.normal[q * 12 + 2]].map(Math.round), pos, uv, tex: tileNames[m.tile[q * 4]] ?? String(m.tile[q * 4]) });
++  }
++  return out;
++}
++const EDGE_NAME = ['-Z', '-X', '+Z', '+X'];
++const renderRows: any[] = [];
++for (const name of DOOR_TYPES) {
++  const id = ID[name];
++  for (const facing of ['north', 'east', 'south', 'west']) for (const open of [false, true]) {
++    const st = stateForPlacement(BLOCKS[id], YAW[facing], { x: 0, y: 1, z: 0 }, 0, 0) | (open ? 8 : 0);
++    const before = oldStateForPlacement(oldMod.BLOCKS[oldMod.ID[name]], YAW[facing], { x: 0, y: 1, z: 0 }, 0, 0) | (open ? 8 : 0);
++    for (const [tag, state] of [['before', before], ['after', st]] as [string, number][]) {
++      const C = cloneFaces([[LX, WY, LZ, (state & 15) << 12 | id], [LX, WY + 1, LZ, ((state | 4) & 15) << 12 | id]]);
++      for (const half of ['lower', 'upper']) {
++        const dy = half === 'lower' ? 0 : 1;
++        const V = shift(VM.bakeState(name, { facing, half, hinge: 'left', open: String(open), powered: 'false' }), BX, WY + dy, BZ);
++        const Ch = C.filter(f => { const cy = f.pos.reduce((a, p) => a + p[1], 0) / 4 - f.n[1] * 1e-3; return cy >= WY + dy && cy < WY + dy + 1; });
++        const r = compare(V, Ch, t => t);
++        renderRows.push({ block: name, facing, open, half, when: tag, state, iou: pct(r.iou), match: pct(r.match), edge: EDGE_NAME[doorEdge(state)] });
++      }
++    }
++  }
++}
++for (const [clicked, normal] of HOPPER_CLICKS) {
++  const before = oldStateForPlacement(oldMod.BLOCKS[oldMod.ID.hopper], 0, normal, 0, 0);
++  const after = stateForPlacement(BLOCKS[ID.hopper], 0, normal, 0, 0);
++  const vFacing = clicked; // HOPPER_CLICKS is keyed by the resulting vanilla `facing`
++  for (const [tag, state] of [['before', before], ['after', after]] as [string, number][]) {
++    const C = cloneFaces([[LX, WY, LZ, (state & 15) << 12 | ID.hopper]]);
++    const V = shift(VM.bakeState('hopper', { facing: vFacing, enabled: 'true' }), BX, WY, BZ);
++    const r = compare(V, C, t => t);
++    renderRows.push({ block: 'hopper', facing: vFacing, clicked, when: tag, state, iou: pct(r.iou), match: pct(r.match) });
++  }
++}
++const agg = (when: string, block?: string) => {
++  const rows = renderRows.filter(r => r.when === when && (block ? (block === 'hopper' ? r.block === 'hopper' : r.block !== 'hopper') : true));
++  return { states: rows.length, exact: rows.filter(r => r.match > 99.9999).length, minMatch: Math.min(...rows.map(r => r.match)), maxMatch: Math.max(...rows.map(r => r.match)) };
++};
++report.render = { rows: renderRows, doorsBefore: agg('before', 'door'), doorsAfter: agg('after', 'door'), hoppersBefore: agg('before', 'hopper'), hoppersAfter: agg('after', 'hopper') };
++console.log('render doors', JSON.stringify(report.render.doorsBefore), '->', JSON.stringify(report.render.doorsAfter));
++console.log('render hoppers', JSON.stringify(report.render.hoppersBefore), '->', JSON.stringify(report.render.hoppersAfter));
++
++// collision edge of a converted door vs vanilla DoorBlock.getShape (the same ring the audit uses)
++report.collision = renderRows.filter(r => r.block !== 'hopper' && r.half === 'lower').map(r => ({ facing: r.facing, open: r.open, when: r.when, edge: r.edge }));
++void selectionBoxes; void affectedByV1toV2;
++if (OUT) fs.writeFileSync(OUT, JSON.stringify(report, null, 1));
++const pass = wrong.length === 0 && changedByV2 === 0 && report.render.doorsAfter.exact === report.render.doorsAfter.states && report.render.hoppersAfter.exact === report.render.hoppersAfter.states;
++console.log(pass ? 'SAVE MIGRATION TEST PASS' : 'SAVE MIGRATION TEST FAIL');
++process.exit(pass ? 0 : 1);
+diff base-model-c/scripts/model-audit/compare.ts wC/scripts/model-audit/compare.ts
+--- base-model-c/scripts/model-audit/compare.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskC/scripts/model-audit/compare.ts	2026-11-23 10:30:35.342454038 +0000
+@@ -0,0 +1,66 @@
++// Shared face rasteriser / comparator of the model audits (scripts/model-audit/audit.ts, placement.ts, faces.ts).
++// Extracted unchanged from audit.ts (hardprobs3): both face sets are rasterised on the 1/16 grid of each face plane and
++// compared cell by cell — geometry IoU = |V ∩ C| / |V ∪ C|, texel agreement over the common cells, overall match over the
++// union. The clone's uv is 0..1 per tile with v up; vanilla's is in texels with v down.
++import type { BakedFace } from './vanillaBake';
++
++export type Face = { n: number[]; pos: number[][]; uv: number[][]; tex: string };
++export interface CompareResult {
++  vCells: number; cCells: number; inter: number; union: number;
++  iou: number; texAgree: number; texelAgree: number; match: number;
++  cloneOnly: number; vanillaOnly: number; coincidentCloneCells: number;
++}
++
++const RES = 16;
++/** Raster cells of a face: key -> {tex, u, v} (texel at the cell centre). */
++export function raster(faces: Face[], into: Map<string, { tex: string; u: number; v: number }[]>) {
++  for (const f of faces) {
++    const a = f.n[0] ? 0 : f.n[1] ? 1 : 2, s = f.n[a] > 0 ? '+' : '-';
++    const [b, c] = a === 0 ? [1, 2] : a === 1 ? [0, 2] : [0, 1];
++    const plane = Math.round(f.pos[0][a] * RES * 2) / 2;
++    const bs = f.pos.map(p => p[b]), cs = f.pos.map(p => p[c]);
++    const b0 = Math.round(Math.min(...bs) * RES), b1 = Math.round(Math.max(...bs) * RES), c0 = Math.round(Math.min(...cs) * RES), c1 = Math.round(Math.max(...cs) * RES);
++    if (b1 <= b0 || c1 <= c0) continue; // zero-area
++    // affine map position -> uv from three consecutive vertices
++    const P0 = f.pos[0], P1 = f.pos[1], P2 = f.pos[2];
++    const e1 = [P1[b] - P0[b], P1[c] - P0[c]], e2 = [P2[b] - P1[b], P2[c] - P1[c]];
++    const det = e1[0] * e2[1] - e1[1] * e2[0];
++    for (let i = b0; i < b1; i++) for (let j = c0; j < c1; j++) {
++      const pb = (i + 0.5) / RES - P0[b], pc = (j + 0.5) / RES - P0[c];
++      const sP = (pb * e2[1] - pc * e2[0]) / det, tP = (e1[0] * pc - e1[1] * pb) / det;
++      const u = f.uv[0][0] + sP * (f.uv[1][0] - f.uv[0][0]) + tP * (f.uv[2][0] - f.uv[1][0]);
++      const v = f.uv[0][1] + sP * (f.uv[1][1] - f.uv[0][1]) + tP * (f.uv[2][1] - f.uv[1][1]);
++      const k = `${a}${s}|${plane}|${i}|${j}`;
++      const e = { tex: f.tex, u: Math.floor(u + 1e-6), v: Math.floor(v + 1e-6) };
++      const arr = into.get(k); if (arr) arr.push(e); else into.set(k, [e]);
++    }
++  }
++}
++
++export function compare(V: Face[], C: Face[], texAlias: (t: string) => string): CompareResult {
++  const rv = new Map<string, { tex: string; u: number; v: number }[]>(), rc = new Map<string, { tex: string; u: number; v: number }[]>();
++  raster(V, rv); raster(C, rc);
++  let inter = 0, union = 0, texelOk = 0, texOk = 0, dupC = 0;
++  for (const [k, vs] of rv) {
++    union++;
++    const cs = rc.get(k);
++    if (!cs) continue;
++    inter++;
++    if (cs.length > 1) dupC++;
++    const v = vs[0];
++    if (cs.some(c => texAlias(c.tex) === v.tex)) texOk++;
++    if (cs.some(c => texAlias(c.tex) === v.tex && c.u === v.u && c.v === v.v)) texelOk++;
++  }
++  for (const [k, cs] of rc) if (!rv.has(k)) { union++; if (cs.length > 1) dupC++; }
++  return { vCells: rv.size, cCells: rc.size, inter, union, iou: inter / union, texAgree: inter ? texOk / inter : 1, texelAgree: inter ? texelOk / inter : 1, match: texelOk / union, cloneOnly: rc.size - inter, vanillaOnly: rv.size - inter, coincidentCloneCells: dupC };
++}
++
++/** Vanilla faces whose cullface side has an opaque full block are not drawn (Block.shouldRenderFace). */
++export const culled = (faces: BakedFace[], full: Set<string>) => faces.filter(f => !f.cull || !full.has(f.cull));
++export const shift = (faces: BakedFace[], dx: number, dy: number, dz: number): Face[] =>
++  faces.map(f => ({ n: f.n, pos: f.pos.map(p => [p[0] + dx, p[1] + dy, p[2] + dz]), uv: f.uv, tex: f.tex }));
++export const pct = (x: number) => +(100 * x).toFixed(2);
++export const sum = (rows: { inter: number; union: number; match: number; texelAgree: number }[]) => {
++  const t = rows.reduce((a, r) => ({ inter: a.inter + r.inter, union: a.union + r.union, ok: a.ok + r.match * r.union, tex: a.tex + r.texelAgree * r.inter }), { inter: 0, union: 0, ok: 0, tex: 0 });
++  return { states: rows.length, iou: pct(t.inter / t.union), texelAgree: pct(t.tex / Math.max(1, t.inter)), match: pct(t.ok / t.union), exact: rows.filter(r => r.match > 0.999999).length };
++};
+diff base-model-c/scripts/model-audit/faces.ts wC/scripts/model-audit/faces.ts
+--- base-model-c/scripts/model-audit/faces.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskC/scripts/model-audit/faces.ts	2026-11-23 09:57:22.264588009 +0000
+@@ -0,0 +1,118 @@
++// Per-face diagnosis of the state -> model mapping for full cubes (hardprobs3 task C-1).
++//   ASSETS=<dir containing assets/minecraft> [SRC_ROOT=<tree>/src] npx tsx scripts/model-audit/faces.ts <out.json> [block[:prop=val,...] ...]
++// For each audited block the six faces are compared separately with the same rasterisation as scripts/model-audit/audit.ts
++// (1/16 grid per face plane, texture name + texel (u, v) per cell), so a face whose UV is rotated shows up on its own line.
++// Default blocks: the four calibration cubes of hardprobs2 task C plus the three log axes.
++import path from 'node:path';
++import { VanillaModels, type BakedFace } from './vanillaBake';
++
++const SRC = process.env.SRC_ROOT ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src');
++const ASSETS = process.env.ASSETS!;
++const OUT = process.argv[2];
++const SPECS = process.argv.slice(3).length ? process.argv.slice(3)
++  : ['stone', 'oak_planks', 'crafting_table', 'oak_log:axis=y', 'oak_log:axis=x', 'oak_log:axis=z', 'sand', 'glass', 'oak_leaves:persistent=true,distance=7'];
++const { BLOCKS, ID } = await import(SRC + '/game/data.ts') as any;
++await import(SRC + '/game/content.ts');
++try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++const { meshChunk } = await import(SRC + '/world/mesher.ts') as any;
++const { tilesFor, atlasTiles } = await import(SRC + '/textures/atlas.ts') as any;
++const { paletteEntryToCell } = await import(SRC + '/world/struct/nbtStructure.ts') as any;
++const VM = new VanillaModels(ASSETS);
++
++const MIN_Y = -64, H = 384, RES = 16;
++const tileNames: string[] = atlasTiles().map((t: { name: string }) => t.name);
++const tiles: number[][] = [];
++for (let i = 0; i < 4096; i++) tiles.push(BLOCKS[i] ? tilesFor(i) : [0, 0, 0, 0, 0, 0]);
++const padded = new Uint16Array(18 * H * 18);
++const idx = (lx: number, wy: number, lz: number) => ((wy - MIN_Y) * 18 + lz) * 18 + lx;
++const LX = 8, LZ = 8, WY = 70, BX = LX - 1, BZ = LZ - 1;
++type Face = { n: number[]; pos: number[][]; uv: number[][]; tex: string };
++
++function cloneFaces(cell: number): Face[] {
++  padded.fill(0);
++  padded[idx(LX, WY, LZ)] = cell;
++  const m = meshChunk(padded, MIN_Y + H - 1, tiles).solid;
++  const out: Face[] = [];
++  for (let q = 0; q < m.position.length / 12; q++) {
++    const pos: number[][] = [], uv: number[][] = [];
++    for (let k = 0; k < 4; k++) {
++      const v = q * 4 + k;
++      pos.push([m.position[v * 3], m.position[v * 3 + 1], m.position[v * 3 + 2]]);
++      uv.push([m.uv[v * 2] * 16, (1 - m.uv[v * 2 + 1]) * 16]);
++    }
++    out.push({ n: [m.normal[q * 12], m.normal[q * 12 + 1], m.normal[q * 12 + 2]].map(Math.round), pos, uv, tex: tileNames[m.tile[q * 4]] ?? String(m.tile[q * 4]) });
++  }
++  return out;
++}
++/** Raster cells of a face set, keyed by plane cell; `side` is the face's world direction 0..5 (down, up, north, south, west, east). */
++function raster(faces: Face[]): Map<string, { tex: string; u: number; v: number; side: number }[]> {
++  const into = new Map<string, { tex: string; u: number; v: number; side: number }[]>();
++  for (const f of faces) {
++    const a = f.n[0] ? 0 : f.n[1] ? 1 : 2, s = f.n[a] > 0 ? '+' : '-';
++    const side = a === 1 ? (f.n[1] > 0 ? 1 : 0) : a === 2 ? (f.n[2] > 0 ? 3 : 2) : (f.n[0] > 0 ? 5 : 4);
++    const [b, c] = a === 0 ? [1, 2] : a === 1 ? [0, 2] : [0, 1];
++    const plane = Math.round(f.pos[0][a] * RES * 2) / 2;
++    const bs = f.pos.map(p => p[b]), cs = f.pos.map(p => p[c]);
++    const b0 = Math.round(Math.min(...bs) * RES), b1 = Math.round(Math.max(...bs) * RES), c0 = Math.round(Math.min(...cs) * RES), c1 = Math.round(Math.max(...cs) * RES);
++    if (b1 <= b0 || c1 <= c0) continue;
++    const P0 = f.pos[0], P1 = f.pos[1], P2 = f.pos[2];
++    const e1 = [P1[b] - P0[b], P1[c] - P0[c]], e2 = [P2[b] - P1[b], P2[c] - P1[c]];
++    const det = e1[0] * e2[1] - e1[1] * e2[0];
++    for (let i = b0; i < b1; i++) for (let j = c0; j < c1; j++) {
++      const pb = (i + 0.5) / RES - P0[b], pc = (j + 0.5) / RES - P0[c];
++      const sP = (pb * e2[1] - pc * e2[0]) / det, tP = (e1[0] * pc - e1[1] * pb) / det;
++      const u = f.uv[0][0] + sP * (f.uv[1][0] - f.uv[0][0]) + tP * (f.uv[2][0] - f.uv[1][0]);
++      const v = f.uv[0][1] + sP * (f.uv[1][1] - f.uv[0][1]) + tP * (f.uv[2][1] - f.uv[1][1]);
++      const k = `${a}${s}|${plane}|${i}|${j}`;
++      const e = { tex: f.tex, u: Math.floor(u + 1e-6), v: Math.floor(v + 1e-6), side };
++      const arr = into.get(k); if (arr) arr.push(e); else into.set(k, [e]);
++    }
++  }
++  return into;
++}
++const SIDE = ['down', 'up', 'north', 'south', 'west', 'east'];
++const shift = (faces: BakedFace[], dx: number, dy: number, dz: number): Face[] => faces.map(f => ({ n: f.n, pos: f.pos.map(p => [p[0] + dx, p[1] + dy, p[2] + dz]), uv: f.uv, tex: f.tex }));
++const report: Record<string, any> = {};
++for (const spec of SPECS) {
++  const [name, propStr] = spec.split(':');
++  const id = ID[name];
++  if (id === undefined) { report[spec] = { error: 'unknown block' }; continue; }
++  const props: Record<string, string> = {};
++  for (const kv of (propStr ?? '').split(',').filter(Boolean)) { const [k, v] = kv.split('='); props[k] = v; }
++  const cell = paletteEntryToCell({ Name: 'minecraft:' + name, Properties: props }, 0);
++  const rc = raster(cloneFaces(cell));
++  const rv = raster(shift(VM.bakeState(name, props), BX, WY, BZ));
++  const per: Record<string, { cells: number; texelOk: number; texOk: number; sampleVanilla?: string; sampleClone?: string; orient?: string }> = {};
++  for (const s of SIDE) per[s] = { cells: 0, texelOk: 0, texOk: 0 };
++  // Per face, the texel of each raster cell, so the UV orientation can be read off as gradients.
++  const grid: Record<string, Map<string, { u: number; v: number }>[]> = {};
++  for (const s of SIDE) grid[s] = [new Map(), new Map()]; // [vanilla, clone]
++  for (const [k, vs] of rv) {
++    const v = vs[0], p = per[SIDE[v.side]];
++    p.cells++;
++    const parts = k.split('|');
++    grid[SIDE[v.side]][0].set(parts[2] + ',' + parts[3], { u: v.u, v: v.v });
++    const cs = rc.get(k);
++    if (!cs) continue;
++    grid[SIDE[v.side]][1].set(parts[2] + ',' + parts[3], { u: cs[0].u, v: cs[0].v });
++    if (cs.some(c => c.tex === v.tex)) p.texOk++;
++    if (cs.some(c => c.tex === v.tex && c.u === v.u && c.v === v.v)) p.texelOk++;
++    else if (!p.sampleVanilla) { p.sampleVanilla = `${k} ${v.tex} (${v.u},${v.v})`; p.sampleClone = `${cs[0].tex} (${cs[0].u},${cs[0].v})`; }
++  }
++  // Orientation signature: how the texel (u, v) moves when the raster cell steps by +1 along each in-plane axis.
++  const sig = (g: Map<string, { u: number; v: number }>) => {
++    const keys = [...g.keys()].map(k => k.split(',').map(Number));
++    if (!keys.length) return '-';
++    const i0 = Math.min(...keys.map(k => k[0])), j0 = Math.min(...keys.map(k => k[1]));
++    const at = (i: number, j: number) => g.get(i + ',' + j);
++    const o = at(i0, j0), di = at(i0 + 1, j0), dj = at(i0, j0 + 1);
++    if (!o || !di || !dj) return '?';
++    return `u:(${di.u - o.u},${dj.u - o.u}) v:(${di.v - o.v},${dj.v - o.v}) at0:(${o.u},${o.v})`;
++  };
++  for (const s of SIDE) if (per[s].cells) per[s].orient = `V ${sig(grid[s][0])} || C ${sig(grid[s][1])}`;
++  report[spec] = { cell, per };
++  const line = SIDE.map(s => `${s} ${per[s].cells ? Math.round(1000 * per[s].texelOk / per[s].cells) / 10 : '-'}%`).join('  ');
++  console.log(spec.padEnd(34), line);
++  for (const s of SIDE) if (per[s].cells && per[s].texelOk !== per[s].cells) console.log('   ', s.padEnd(6), per[s].orient);
++}
++if (OUT) (await import('node:fs')).writeFileSync(OUT, JSON.stringify(report, null, 1));
+diff base-model-c/src/game/engine.ts wC/src/game/engine.ts
+--- base-model-c/src/game/engine.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskC/src/game/engine.ts	2026-11-23 10:27:08.788364837 +0000
+@@ -17,6 +17,7 @@
+ import { NaturalSpawner, SPAWN_CATEGORIES, mobCap, categoryOf } from '../entities/spawning';
+ import { blockId, blockState, doubleChestPartner, facingForYaw, hasFullBottomFace, hasFullTopFace, isAttachable, isAxisBlock, isDirectional, isHorizontalFacing, isSlabBlock, canWaterlog, isWaterloggedAt, makeCell, setWaterloggedAt, stateForPlacement } from './blockState'; // [S131-52][S132-63]
+ import { collisionBoxes, collisionBoxesAt, intersectsBox, selectionBoxes, isThinFloorBlock } from '../world/shapes';
++import { SAVE_BLOCKSTATE_VERSION, affectedByV1toV2, migrateEdits, type MigrationStats } from './saveMigrate';
+ import { traceVoxelRay } from '../world/raycast';
+ import { tilesFor, atlasTiles, handTileCanvas, blockFaceCanvases, setNeedleItemState, needleFrame, needleCanvas, needleFramesFor } from '../textures/atlas'; // [S126-9]
+ import { needleAngle } from '../textures/pixelArt';
+@@ -917,6 +918,8 @@
+   ops = new Set<string>(['Steve']);
+   whitelist = new Set<string>(['Steve']);
+   whitelistEnabled = false;
++  /** hardprobs3 task C-2: what the last save load converted (null when the save was already current). */
++  blockStateMigration: { from: number; to: number; perDimension: Record<string, MigrationStats> } | null = null;
+   autoSaveEnabled = true;
+   idleTimeoutMinutes = 0;
+   jfrProfiling = false;
+@@ -2011,6 +2014,41 @@
+       this.netherRespawn = null;
+       for (const ds of Object.values(this.dimensionStores)) ds.edits.clear();
+     }
++    // hardprobs3 task C-2: one-shot conversion of pre-hardprobs2 block states in the saved edits (game/saveMigrate.ts).
++    // Only player / command edits are stored in a save, and an edit that sits where generation puts the same block is an
++    // interaction with the generated one, so it is left alone (the generated cell is read back from the seed here).
++    const savedBsv = typeof (save as unknown as { blockStateVersion?: unknown } | undefined)?.blockStateVersion === 'number'
++      ? (save as unknown as { blockStateVersion: number }).blockStateVersion : 1;
++    this.blockStateMigration = null;
++    if (save && !legacyTerrain && savedBsv < SAVE_BLOCKSTATE_VERSION) {
++      const stats: Record<string, MigrationStats> = {};
++      for (const dimension of ['overworld', 'nether', 'end'] as const) {
++        const ds = this.dimensionStores[dimension];
++        if (!ds) continue;
++        let affected = false;
++        ds.edits.forEach((cell) => { if (!affected && affectedByV1toV2(cell)) affected = true; });
++        if (!affected) continue;
++        const terrainFor = new Terrain(this.meta.seed, dimension, { vanilla: true });
++        const cache = new Map<string, Uint16Array>();
++        const genCellAt = (x: number, y: number, z: number): number | undefined => {
++          if (y < MIN_Y || y >= MIN_Y + HEIGHT) return undefined;
++          const cx = x >> 4, cz = z >> 4, k = cx + ',' + cz;
++          let d = cache.get(k);
++          if (d === undefined) {
++            try { d = terrainFor.generate(cx, cz).data as Uint16Array; } catch { return undefined; }
++            cache.set(k, d);
++          }
++          return d[(y - MIN_Y) * 256 + ((z & 15) << 4) + (x & 15)];
++        };
++        stats[dimension] = migrateEdits(savedBsv, ds.edits, genCellAt);
++      }
++      this.blockStateMigration = { from: savedBsv, to: SAVE_BLOCKSTATE_VERSION, perDimension: stats };
++      const totals = Object.values(stats).reduce((a, v) => a + v.doorsConverted + v.hoppersConverted, 0);
++      if (totals > 0 || Object.keys(stats).length > 0) {
++        console.info(`[engine] save block-state format ${savedBsv} -> ${SAVE_BLOCKSTATE_VERSION}: ` +
++          Object.entries(stats).map(([d, v]) => `${d} doors ${v.doorsConverted}/+${v.doorsKeptGenerated} kept, hoppers ${v.hoppersConverted}/+${v.hoppersKeptGenerated} kept`).join('; '));
++      }
++    }
+     this.rebuildEditBuckets(); // [91-19] restore lightningRods & farming tracking after clearChunks()
+     this.entityStores = save?.entities ? structuredClone(save.entities) : {};
+     this.crafterDisabled = { ...(save?.crafterDisabled ?? {}) };
+@@ -14812,6 +14850,7 @@
+     }
+     const payload: WorldSave & { worldSpawnPoint?: [number, number, number] | null } = {
+       meta: { ...this.meta, updated: Date.now() },
++      blockStateVersion: SAVE_BLOCKSTATE_VERSION, // hardprobs3 task C-2
+       position: this.position.toArray() as [number, number, number],
+       yaw: this.input.yaw,
+       pitch: this.input.pitch,
+diff base-model-c/src/game/saveMigrate.ts wC/src/game/saveMigrate.ts
+--- base-model-c/src/game/saveMigrate.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskC/src/game/saveMigrate.ts	2026-11-23 10:26:24.508363253 +0000
+@@ -0,0 +1,109 @@
++/**
++ * Block-state format version of a world save, and the one-shot conversion of older saves (hardprobs3 task C-2).
++ *
++ * Only the cells a player (or a command) changed are stored in a save — `WorldSave.edits` and
++ * `WorldSave.dimensions[dim].edits`. World generation and structure templates are recomputed from the seed on load and are
++ * therefore never part of a save, so a conversion that touches only `edits` cannot change a generated block.
++ *
++ * Versions
++ *  1  Saves written before hardprobs2 task C. The *placement* paths used their own state codes:
++ *       - door facing: `[2, 1, 0, 3][facingForYaw]`, i.e. 180° away from the template code the game now uses everywhere
++ *         (`['north','west','south','east']`), so such a door is drawn and collides on the opposite edge of its cell.
++ *       - hopper facing: 0 = down and 5 = +X, while the shared directional code (templates, /setblock, redstone) and now
++ *         the mesher and the item transfer use 0 = +X and 5 = down, so those two facings were swapped.
++ *  2  hardprobs2 task C onwards: one door code and one hopper code (this is what `SAVE_BLOCKSTATE_VERSION` writes).
++ *  3  Reserved for hardprobs3 task B (the `hinge=right` twin block ids). A version 2 save needs no cell conversion for
++ *     task B — a door without a hinge is a `hinge=left` door, which keeps the base id — so a tree that carries both
++ *     changes can declare version 3 and register an empty step for it. Task B and task C therefore never claim the same
++ *     number: C owns 2, B owns 3.
++ *
++ * An edit of a door or hopper that sits exactly where generation puts one of the same kind is *not* a placement: the
++ * player can only have opened or closed that generated door (a door cannot be placed into an occupied cell), so such an
++ * edit keeps its template code and is left alone. `genCellAt` supplies the generated cell; without it the conversion
++ * reports `genUnavailable` and converts nothing, so a save is never corrupted by guessing.
++ */
++import { BLOCKS, ID } from './data';
++
++export const SAVE_BLOCKSTATE_VERSION = 2;
++/** The version reserved for the hardprobs3 task B hinge split (see the note above). */
++export const SAVE_BLOCKSTATE_VERSION_HINGE = 3;
++
++export interface MigrationStats {
++  from: number;
++  to: number;
++  scanned: number;
++  doorsConverted: number;
++  hoppersConverted: number;
++  doorsKeptGenerated: number;
++  hoppersKeptGenerated: number;
++  genUnavailable: number;
++  samples: { key: string; before: number; after: number; block: string }[];
++}
++
++export const emptyStats = (from: number, to: number): MigrationStats => ({
++  from, to, scanned: 0, doorsConverted: 0, hoppersConverted: 0, doorsKeptGenerated: 0, hoppersKeptGenerated: 0, genUnavailable: 0, samples: [],
++});
++
++/** Version 1 -> 2 for one cell. Returns the new cell, or the same value when nothing changes. */
++export function convertCellV1toV2(cell: number): number {
++  const id = cell & 4095, st = (cell >>> 12) & 15;
++  const def = BLOCKS[id];
++  if (!def) return cell;
++  if (def.shape === 'door') {
++    // the old placement code is the template code turned by 180°; bit 2 (half) and bit 3 (open) are unchanged
++    return id | ((((st & 3) + 2) & 3 | (st & 12)) << 12);
++  }
++  if (id === (ID.hopper | 0)) {
++    // down and +X were swapped; 1 (+Z), 2 (-X) and 3 (-Z) agreed already
++    if (st === 0) return id | (5 << 12);
++    if (st === 5) return id | (0 << 12);
++    return cell;
++  }
++  return cell;
++}
++
++/** True when this cell is a door or a hopper, i.e. a cell version 1 -> 2 may touch. */
++export function affectedByV1toV2(cell: number): boolean {
++  const id = cell & 4095;
++  const def = BLOCKS[id];
++  return !!def && (def.shape === 'door' || id === (ID.hopper | 0));
++}
++
++/**
++ * Converts one dimension's edit map in place from `from` to `SAVE_BLOCKSTATE_VERSION`.
++ * `edits` is any map of `"x,y,z" -> cell`; `genCellAt` returns the cell world generation puts at that position, or
++ * `undefined` when it cannot be computed (then nothing is converted at that position).
++ */
++export function migrateEdits(
++  from: number,
++  edits: { forEach(cb: (cell: number, key: string) => void): void; set(key: string, cell: number): void },
++  genCellAt?: (x: number, y: number, z: number) => number | undefined,
++  stats: MigrationStats = emptyStats(from, SAVE_BLOCKSTATE_VERSION),
++): MigrationStats {
++  if (from >= SAVE_BLOCKSTATE_VERSION) return stats;
++  const todo: [string, number][] = [];
++  edits.forEach((cell, key) => {
++    stats.scanned++;
++    if (affectedByV1toV2(cell)) todo.push([key, cell]);
++  });
++  for (const [key, cell] of todo) {
++    const parts = key.split(',');
++    const x = Number(parts[0]), y = Number(parts[1]), z = Number(parts[2]);
++    const id = cell & 4095, def = BLOCKS[id];
++    const isDoor = def?.shape === 'door';
++    if (!genCellAt) { stats.genUnavailable++; continue; }
++    const gen = genCellAt(x, y, z);
++    if (gen === undefined) { stats.genUnavailable++; continue; }
++    if ((gen & 4095) === id) {
++      // generation already puts this very block here: the edit is an interaction with the generated one, not a placement
++      if (isDoor) stats.doorsKeptGenerated++; else stats.hoppersKeptGenerated++;
++      continue;
++    }
++    const next = convertCellV1toV2(cell);
++    if (next === cell) continue;
++    edits.set(key, next);
++    if (isDoor) stats.doorsConverted++; else stats.hoppersConverted++;
++    if (stats.samples.length < 16) stats.samples.push({ key, before: cell, after: next, block: def?.name ?? String(id) });
++  }
++  return stats;
++}
+diff base-model-c/src/game/types.ts wC/src/game/types.ts
+--- base-model-c/src/game/types.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskC/src/game/types.ts	2026-11-23 10:27:08.800334061 +0000
+@@ -93,6 +93,8 @@
+ }
+ export interface WorldSave {
+   meta: WorldMeta;
++  /** Block-state format version of the stored edits (hardprobs3 task C-2, game/saveMigrate.ts). Absent = version 1. */
++  blockStateVersion?: number;
+   position: [number,number,number];
+   yaw: number;
+   pitch: number;
+diff base-model-c/src/world/mesher.ts wC/src/world/mesher.ts
+--- base-model-c/src/world/mesher.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskC/src/world/mesher.ts	2026-11-23 09:57:29.328665260 +0000
+@@ -1265,7 +1265,10 @@
+       const nx = d === 0 ? sign : 0, ny = d === 1 ? sign : 0, nz = d === 2 ? sign : 0;
+       const wind = LUT_WIND[id] === 1 ? 0.13 : LUT_LIGHT[id] >= 10 ? 1 : (aoKey & SUBMERGED) !== 0 ? 0.5 : 0;
+       const logAxis = LUT_BARK[id] === 1 ? (state & 3) : 0;
+-      const rotUv = logAxis === 1 ? (d === 0 || d === 2) : logAxis === 2 ? (d === 1) : (d === 0);
++      // The UV layout of a greedy face follows vanilla's default face UV (BlockElement.uvsByFace baked by FaceBakery):
++      // the x faces take the swapped layout, the z faces the plain one, and the y faces their own layout (the `d === 1` case below).
++      // A pillar lying along x or z rotates the UV of some of its faces on top of that, as cube_column_horizontal does.
++      const rotUv = logAxis === 1 ? (d === 0 || d === 2) : logAxis === 2 ? false : (d === 0);
+ 
+       if (tinted && (r > 1 || g > 1 || b > 1)) out.cOver = true;
+       if (out.vCount + 4 > out.capV) out.ensureV(4);
+@@ -1282,7 +1285,33 @@
+       const wv = wind === 0 ? subEmissive : wind;
+       ow[start] = wv; ow[start + 1] = wv; ow[start + 2] = wv; ow[start + 3] = wv;
+ 
+-      if (rotUv) {
++      if (d === 1) {
++        // y faces. Vanilla's default UV is u = x, v = z on the up face and u = x, v = 16 − z on the down face, which with
++        // the vertex order below is `top`/`bottom` here; the layout used before hardprobs3 C-1 (`q90`) was 90° off.
++        // A pillar along x shows both y faces 90° rotated, one along z only its down face, rotated 180° (`b180`).
++        const q90 = logAxis === 1, b180 = logAxis === 2 && sign < 0;
++        if (q90 && sign < 0) {        // bottom, 90°
++          ouv[uvOff] = w; ouv[uvOff + 1] = h;
++          ouv[uvOff + 2] = 0; ouv[uvOff + 3] = h;
++          ouv[uvOff + 4] = 0; ouv[uvOff + 5] = 0;
++          ouv[uvOff + 6] = w; ouv[uvOff + 7] = 0;
++        } else if (q90) {             // top, 90°
++          ouv[uvOff] = 0; ouv[uvOff + 1] = 0;
++          ouv[uvOff + 2] = w; ouv[uvOff + 3] = 0;
++          ouv[uvOff + 4] = w; ouv[uvOff + 5] = h;
++          ouv[uvOff + 6] = 0; ouv[uvOff + 7] = h;
++        } else if (sign < 0 && !b180) { // bottom, vanilla
++          ouv[uvOff] = h; ouv[uvOff + 1] = 0;
++          ouv[uvOff + 2] = h; ouv[uvOff + 3] = w;
++          ouv[uvOff + 4] = 0; ouv[uvOff + 5] = w;
++          ouv[uvOff + 6] = 0; ouv[uvOff + 7] = 0;
++        } else {                      // top (vanilla), and the 180° bottom of a pillar along z
++          ouv[uvOff] = 0; ouv[uvOff + 1] = w;
++          ouv[uvOff + 2] = 0; ouv[uvOff + 3] = 0;
++          ouv[uvOff + 4] = h; ouv[uvOff + 5] = 0;
++          ouv[uvOff + 6] = h; ouv[uvOff + 7] = w;
++        }
++      } else if (rotUv) {
+         ouv[uvOff] = h; ouv[uvOff + 1] = 0;
+         ouv[uvOff + 2] = h; ouv[uvOff + 3] = w;
+         ouv[uvOff + 4] = 0; ouv[uvOff + 5] = w;

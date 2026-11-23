@@ -1,0 +1,19 @@
+  M5-1 measured: wire1=15, wire15=1, wire16=0
+PASS: M5-1 Redstone Signal Attenuation (15 -> 0 across 15 wire blocks)
+  M5-2 measured: after1tick=0, afterDelay=15
+PASS: M5-2 RS Tick Propagation (Repeater 4-tick delay)
+  M5-3 measured: stickyPulledBack=true, obsidianBlocked=true
+PASS: M5-3 Piston Push Limit 12, Obsidian Immovable & Sticky Retract
+  M5-4 measured: observer_pulse=15
+PASS: M5-4 Observer Front Change -> Pulse 15
+  M5-5 measured: subtract(15-14)=1
+PASS: M5-5 Comparator Compare vs Subtract Mode
+  M5-6 measured: locked_output_held=15
+PASS: M5-6 Repeater Lock (side powered repeater holds state)
+  M5-7 measured: hopperMoved=1, obsidianBlastRes=1200
+PASS: M5-7 Hopper Transfer, Fluids & Explosion Resistance
+  M5-8 measured: daylight=12 -> normal=12, inverted=3
+PASS: M5-8 Daylight Detector (normal vs inverted)
+  M5-9 measured: tripwire_hook_present=true
+PASS: M5-9 Tripwire Hook & Pressed Tripwire
+M5_PASS=9/9

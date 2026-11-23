@@ -1,0 +1,572 @@
+Compiled from "SourceFile"
+public class elv$d extends elv$c {
+  private final java.util.List<ejj> b;
+
+  public elv$d(int, ayw, int, int, elw$a);
+    Code:
+       0: aload_0
+       1: getstatic     #29                 // Field eki.c:Leki;
+       4: iload_1
+       5: aload         5
+       7: new           #31                 // class ejj
+      10: dup
+      11: iload_3
+      12: bipush        50
+      14: iload         4
+      16: iload_3
+      17: bipush        7
+      19: iadd
+      20: aload_2
+      21: bipush        6
+      23: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+      28: iadd
+      29: bipush        54
+      31: aload_2
+      32: bipush        6
+      34: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+      39: iadd
+      40: iload         4
+      42: bipush        7
+      44: iadd
+      45: aload_2
+      46: bipush        6
+      48: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+      53: iadd
+      54: invokespecial #39                 // Method ejj."<init>":(IIIIII)V
+      57: invokespecial #42                 // Method elv$c."<init>":(Leki;ILelw$a;Lejj;)V
+      60: aload_0
+      61: invokestatic  #48                 // Method com/google/common/collect/Lists.newLinkedList:()Ljava/util/LinkedList;
+      64: putfield      #50                 // Field b:Ljava/util/List;
+      67: aload_0
+      68: aload         5
+      70: putfield      #53                 // Field a:Lelw$a;
+      73: return
+
+  public elv$d(ub);
+    Code:
+       0: aload_0
+       1: getstatic     #29                 // Field eki.c:Leki;
+       4: aload_1
+       5: invokespecial #66                 // Method elv$c."<init>":(Leki;Lub;)V
+       8: aload_0
+       9: invokestatic  #48                 // Method com/google/common/collect/Lists.newLinkedList:()Ljava/util/LinkedList;
+      12: putfield      #50                 // Field b:Ljava/util/List;
+      15: getstatic     #69                 // Field ejj.a:Lcom/mojang/serialization/Codec;
+      18: invokeinterface #75,  1           // InterfaceMethod com/mojang/serialization/Codec.listOf:()Lcom/mojang/serialization/Codec;
+      23: getstatic     #80                 // Field up.a:Lup;
+      26: aload_1
+      27: ldc           #82                 // String Entrances
+      29: bipush        11
+      31: invokevirtual #87                 // Method ub.c:(Ljava/lang/String;I)Luh;
+      34: invokeinterface #91,  3           // InterfaceMethod com/mojang/serialization/Codec.parse:(Lcom/mojang/serialization/DynamicOps;Ljava/lang/Object;)Lcom/mojang/serialization/DataResult;
+      39: getstatic     #94                 // Field elv.b:Lorg/slf4j/Logger;
+      42: dup
+      43: invokestatic  #100                // Method java/util/Objects.requireNonNull:(Ljava/lang/Object;)Ljava/lang/Object;
+      46: pop
+      47: invokedynamic #121,  0            // InvokeDynamic #0:accept:(Lorg/slf4j/Logger;)Ljava/util/function/Consumer;
+      52: invokeinterface #127,  2          // InterfaceMethod com/mojang/serialization/DataResult.resultOrPartial:(Ljava/util/function/Consumer;)Ljava/util/Optional;
+      57: aload_0
+      58: getfield      #50                 // Field b:Ljava/util/List;
+      61: dup
+      62: invokestatic  #100                // Method java/util/Objects.requireNonNull:(Ljava/lang/Object;)Ljava/lang/Object;
+      65: pop
+      66: invokedynamic #139,  0            // InvokeDynamic #1:accept:(Ljava/util/List;)Ljava/util/function/Consumer;
+      71: invokevirtual #145                // Method java/util/Optional.ifPresent:(Ljava/util/function/Consumer;)V
+      74: return
+
+  public void a(ejv, ejw, ayw);
+    Code:
+       0: aload_0
+       1: invokevirtual #151                // Method g:()I
+       4: istore        4
+       6: aload_0
+       7: getfield      #155                // Field f:Lejj;
+      10: invokevirtual #158                // Method ejj.e:()I
+      13: iconst_3
+      14: isub
+      15: iconst_1
+      16: isub
+      17: istore        6
+      19: iload         6
+      21: ifgt          27
+      24: iconst_1
+      25: istore        6
+      27: iconst_0
+      28: istore        5
+      30: iload         5
+      32: aload_0
+      33: getfield      #155                // Field f:Lejj;
+      36: invokevirtual #164                // Method ejj.d:()I
+      39: if_icmpge     198
+      42: iload         5
+      44: aload_3
+      45: aload_0
+      46: getfield      #155                // Field f:Lejj;
+      49: invokevirtual #164                // Method ejj.d:()I
+      52: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+      57: iadd
+      58: istore        5
+      60: iload         5
+      62: iconst_3
+      63: iadd
+      64: aload_0
+      65: getfield      #155                // Field f:Lejj;
+      68: invokevirtual #164                // Method ejj.d:()I
+      71: if_icmple     77
+      74: goto          198
+      77: aload_1
+      78: aload_2
+      79: aload_3
+      80: aload_0
+      81: getfield      #155                // Field f:Lejj;
+      84: invokevirtual #167                // Method ejj.h:()I
+      87: iload         5
+      89: iadd
+      90: aload_0
+      91: getfield      #155                // Field f:Lejj;
+      94: invokevirtual #170                // Method ejj.i:()I
+      97: aload_3
+      98: iload         6
+     100: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+     105: iadd
+     106: iconst_1
+     107: iadd
+     108: aload_0
+     109: getfield      #155                // Field f:Lejj;
+     112: invokevirtual #173                // Method ejj.j:()I
+     115: iconst_1
+     116: isub
+     117: getstatic     #178                // Field ji.c:Lji;
+     120: iload         4
+     122: invokestatic  #181                // Method elv.a:(Lejv;Lejw;Layw;IIILji;I)Lelv$c;
+     125: astore        7
+     127: aload         7
+     129: ifnull        192
+     132: aload         7
+     134: invokevirtual #184                // Method elv$c.f:()Lejj;
+     137: astore        8
+     139: aload_0
+     140: getfield      #50                 // Field b:Ljava/util/List;
+     143: new           #31                 // class ejj
+     146: dup
+     147: aload         8
+     149: invokevirtual #167                // Method ejj.h:()I
+     152: aload         8
+     154: invokevirtual #170                // Method ejj.i:()I
+     157: aload_0
+     158: getfield      #155                // Field f:Lejj;
+     161: invokevirtual #173                // Method ejj.j:()I
+     164: aload         8
+     166: invokevirtual #187                // Method ejj.k:()I
+     169: aload         8
+     171: invokevirtual #190                // Method ejj.l:()I
+     174: aload_0
+     175: getfield      #155                // Field f:Lejj;
+     178: invokevirtual #173                // Method ejj.j:()I
+     181: iconst_1
+     182: iadd
+     183: invokespecial #39                 // Method ejj."<init>":(IIIIII)V
+     186: invokeinterface #194,  2          // InterfaceMethod java/util/List.add:(Ljava/lang/Object;)Z
+     191: pop
+     192: iinc          5, 4
+     195: goto          30
+     198: iconst_0
+     199: istore        5
+     201: iload         5
+     203: aload_0
+     204: getfield      #155                // Field f:Lejj;
+     207: invokevirtual #164                // Method ejj.d:()I
+     210: if_icmpge     369
+     213: iload         5
+     215: aload_3
+     216: aload_0
+     217: getfield      #155                // Field f:Lejj;
+     220: invokevirtual #164                // Method ejj.d:()I
+     223: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+     228: iadd
+     229: istore        5
+     231: iload         5
+     233: iconst_3
+     234: iadd
+     235: aload_0
+     236: getfield      #155                // Field f:Lejj;
+     239: invokevirtual #164                // Method ejj.d:()I
+     242: if_icmple     248
+     245: goto          369
+     248: aload_1
+     249: aload_2
+     250: aload_3
+     251: aload_0
+     252: getfield      #155                // Field f:Lejj;
+     255: invokevirtual #167                // Method ejj.h:()I
+     258: iload         5
+     260: iadd
+     261: aload_0
+     262: getfield      #155                // Field f:Lejj;
+     265: invokevirtual #170                // Method ejj.i:()I
+     268: aload_3
+     269: iload         6
+     271: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+     276: iadd
+     277: iconst_1
+     278: iadd
+     279: aload_0
+     280: getfield      #155                // Field f:Lejj;
+     283: invokevirtual #197                // Method ejj.m:()I
+     286: iconst_1
+     287: iadd
+     288: getstatic     #199                // Field ji.d:Lji;
+     291: iload         4
+     293: invokestatic  #181                // Method elv.a:(Lejv;Lejw;Layw;IIILji;I)Lelv$c;
+     296: astore        7
+     298: aload         7
+     300: ifnull        363
+     303: aload         7
+     305: invokevirtual #184                // Method elv$c.f:()Lejj;
+     308: astore        8
+     310: aload_0
+     311: getfield      #50                 // Field b:Ljava/util/List;
+     314: new           #31                 // class ejj
+     317: dup
+     318: aload         8
+     320: invokevirtual #167                // Method ejj.h:()I
+     323: aload         8
+     325: invokevirtual #170                // Method ejj.i:()I
+     328: aload_0
+     329: getfield      #155                // Field f:Lejj;
+     332: invokevirtual #197                // Method ejj.m:()I
+     335: iconst_1
+     336: isub
+     337: aload         8
+     339: invokevirtual #187                // Method ejj.k:()I
+     342: aload         8
+     344: invokevirtual #190                // Method ejj.l:()I
+     347: aload_0
+     348: getfield      #155                // Field f:Lejj;
+     351: invokevirtual #197                // Method ejj.m:()I
+     354: invokespecial #39                 // Method ejj."<init>":(IIIIII)V
+     357: invokeinterface #194,  2          // InterfaceMethod java/util/List.add:(Ljava/lang/Object;)Z
+     362: pop
+     363: iinc          5, 4
+     366: goto          201
+     369: iconst_0
+     370: istore        5
+     372: iload         5
+     374: aload_0
+     375: getfield      #155                // Field f:Lejj;
+     378: invokevirtual #201                // Method ejj.f:()I
+     381: if_icmpge     540
+     384: iload         5
+     386: aload_3
+     387: aload_0
+     388: getfield      #155                // Field f:Lejj;
+     391: invokevirtual #201                // Method ejj.f:()I
+     394: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+     399: iadd
+     400: istore        5
+     402: iload         5
+     404: iconst_3
+     405: iadd
+     406: aload_0
+     407: getfield      #155                // Field f:Lejj;
+     410: invokevirtual #201                // Method ejj.f:()I
+     413: if_icmple     419
+     416: goto          540
+     419: aload_1
+     420: aload_2
+     421: aload_3
+     422: aload_0
+     423: getfield      #155                // Field f:Lejj;
+     426: invokevirtual #167                // Method ejj.h:()I
+     429: iconst_1
+     430: isub
+     431: aload_0
+     432: getfield      #155                // Field f:Lejj;
+     435: invokevirtual #170                // Method ejj.i:()I
+     438: aload_3
+     439: iload         6
+     441: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+     446: iadd
+     447: iconst_1
+     448: iadd
+     449: aload_0
+     450: getfield      #155                // Field f:Lejj;
+     453: invokevirtual #173                // Method ejj.j:()I
+     456: iload         5
+     458: iadd
+     459: getstatic     #203                // Field ji.e:Lji;
+     462: iload         4
+     464: invokestatic  #181                // Method elv.a:(Lejv;Lejw;Layw;IIILji;I)Lelv$c;
+     467: astore        7
+     469: aload         7
+     471: ifnull        534
+     474: aload         7
+     476: invokevirtual #184                // Method elv$c.f:()Lejj;
+     479: astore        8
+     481: aload_0
+     482: getfield      #50                 // Field b:Ljava/util/List;
+     485: new           #31                 // class ejj
+     488: dup
+     489: aload_0
+     490: getfield      #155                // Field f:Lejj;
+     493: invokevirtual #167                // Method ejj.h:()I
+     496: aload         8
+     498: invokevirtual #170                // Method ejj.i:()I
+     501: aload         8
+     503: invokevirtual #173                // Method ejj.j:()I
+     506: aload_0
+     507: getfield      #155                // Field f:Lejj;
+     510: invokevirtual #167                // Method ejj.h:()I
+     513: iconst_1
+     514: iadd
+     515: aload         8
+     517: invokevirtual #190                // Method ejj.l:()I
+     520: aload         8
+     522: invokevirtual #197                // Method ejj.m:()I
+     525: invokespecial #39                 // Method ejj."<init>":(IIIIII)V
+     528: invokeinterface #194,  2          // InterfaceMethod java/util/List.add:(Ljava/lang/Object;)Z
+     533: pop
+     534: iinc          5, 4
+     537: goto          372
+     540: iconst_0
+     541: istore        5
+     543: iload         5
+     545: aload_0
+     546: getfield      #155                // Field f:Lejj;
+     549: invokevirtual #201                // Method ejj.f:()I
+     552: if_icmpge     711
+     555: iload         5
+     557: aload_3
+     558: aload_0
+     559: getfield      #155                // Field f:Lejj;
+     562: invokevirtual #201                // Method ejj.f:()I
+     565: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+     570: iadd
+     571: istore        5
+     573: iload         5
+     575: iconst_3
+     576: iadd
+     577: aload_0
+     578: getfield      #155                // Field f:Lejj;
+     581: invokevirtual #201                // Method ejj.f:()I
+     584: if_icmple     590
+     587: goto          711
+     590: aload_1
+     591: aload_2
+     592: aload_3
+     593: aload_0
+     594: getfield      #155                // Field f:Lejj;
+     597: invokevirtual #187                // Method ejj.k:()I
+     600: iconst_1
+     601: iadd
+     602: aload_0
+     603: getfield      #155                // Field f:Lejj;
+     606: invokevirtual #170                // Method ejj.i:()I
+     609: aload_3
+     610: iload         6
+     612: invokeinterface #36,  2           // InterfaceMethod ayw.a:(I)I
+     617: iadd
+     618: iconst_1
+     619: iadd
+     620: aload_0
+     621: getfield      #155                // Field f:Lejj;
+     624: invokevirtual #173                // Method ejj.j:()I
+     627: iload         5
+     629: iadd
+     630: getstatic     #205                // Field ji.f:Lji;
+     633: iload         4
+     635: invokestatic  #181                // Method elv.a:(Lejv;Lejw;Layw;IIILji;I)Lelv$c;
+     638: astore        7
+     640: aload         7
+     642: ifnull        705
+     645: aload         7
+     647: invokevirtual #206                // Method ejv.f:()Lejj;
+     650: astore        8
+     652: aload_0
+     653: getfield      #50                 // Field b:Ljava/util/List;
+     656: new           #31                 // class ejj
+     659: dup
+     660: aload_0
+     661: getfield      #155                // Field f:Lejj;
+     664: invokevirtual #187                // Method ejj.k:()I
+     667: iconst_1
+     668: isub
+     669: aload         8
+     671: invokevirtual #170                // Method ejj.i:()I
+     674: aload         8
+     676: invokevirtual #173                // Method ejj.j:()I
+     679: aload_0
+     680: getfield      #155                // Field f:Lejj;
+     683: invokevirtual #187                // Method ejj.k:()I
+     686: aload         8
+     688: invokevirtual #190                // Method ejj.l:()I
+     691: aload         8
+     693: invokevirtual #197                // Method ejj.m:()I
+     696: invokespecial #39                 // Method ejj."<init>":(IIIIII)V
+     699: invokeinterface #194,  2          // InterfaceMethod java/util/List.add:(Ljava/lang/Object;)Z
+     704: pop
+     705: iinc          5, 4
+     708: goto          543
+     711: return
+
+  public void a(dds, ddq, duz, ayw, ejj, dcd, jd);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: aload         5
+       4: invokevirtual #222                // Method a:(Ldcx;Lejj;)Z
+       7: ifeq          11
+      10: return
+      11: aload_0
+      12: aload_1
+      13: aload         5
+      15: aload_0
+      16: getfield      #155                // Field f:Lejj;
+      19: invokevirtual #167                // Method ejj.h:()I
+      22: aload_0
+      23: getfield      #155                // Field f:Lejj;
+      26: invokevirtual #170                // Method ejj.i:()I
+      29: iconst_1
+      30: iadd
+      31: aload_0
+      32: getfield      #155                // Field f:Lejj;
+      35: invokevirtual #173                // Method ejj.j:()I
+      38: aload_0
+      39: getfield      #155                // Field f:Lejj;
+      42: invokevirtual #187                // Method ejj.k:()I
+      45: aload_0
+      46: getfield      #155                // Field f:Lejj;
+      49: invokevirtual #170                // Method ejj.i:()I
+      52: iconst_3
+      53: iadd
+      54: aload_0
+      55: getfield      #155                // Field f:Lejj;
+      58: invokevirtual #190                // Method ejj.l:()I
+      61: invokestatic  #230                // Method java/lang/Math.min:(II)I
+      64: aload_0
+      65: getfield      #155                // Field f:Lejj;
+      68: invokevirtual #197                // Method ejj.m:()I
+      71: getstatic     #233                // Field e:Ldtc;
+      74: getstatic     #233                // Field e:Ldtc;
+      77: iconst_0
+      78: invokevirtual #236                // Method a:(Ldds;Lejj;IIIIIILdtc;Ldtc;Z)V
+      81: aload_0
+      82: getfield      #50                 // Field b:Ljava/util/List;
+      85: invokeinterface #240,  1          // InterfaceMethod java/util/List.iterator:()Ljava/util/Iterator;
+      90: astore        8
+      92: aload         8
+      94: invokeinterface #246,  1          // InterfaceMethod java/util/Iterator.hasNext:()Z
+      99: ifeq          163
+     102: aload         8
+     104: invokeinterface #250,  1          // InterfaceMethod java/util/Iterator.next:()Ljava/lang/Object;
+     109: checkcast     #31                 // class ejj
+     112: astore        9
+     114: aload_0
+     115: aload_1
+     116: aload         5
+     118: aload         9
+     120: invokevirtual #167                // Method ejj.h:()I
+     123: aload         9
+     125: invokevirtual #190                // Method ejj.l:()I
+     128: iconst_2
+     129: isub
+     130: aload         9
+     132: invokevirtual #173                // Method ejj.j:()I
+     135: aload         9
+     137: invokevirtual #187                // Method ejj.k:()I
+     140: aload         9
+     142: invokevirtual #190                // Method ejj.l:()I
+     145: aload         9
+     147: invokevirtual #197                // Method ejj.m:()I
+     150: getstatic     #233                // Field e:Ldtc;
+     153: getstatic     #233                // Field e:Ldtc;
+     156: iconst_0
+     157: invokevirtual #236                // Method a:(Ldds;Lejj;IIIIIILdtc;Ldtc;Z)V
+     160: goto          92
+     163: aload_0
+     164: aload_1
+     165: aload         5
+     167: aload_0
+     168: getfield      #155                // Field f:Lejj;
+     171: invokevirtual #167                // Method ejj.h:()I
+     174: aload_0
+     175: getfield      #155                // Field f:Lejj;
+     178: invokevirtual #170                // Method ejj.i:()I
+     181: iconst_4
+     182: iadd
+     183: aload_0
+     184: getfield      #155                // Field f:Lejj;
+     187: invokevirtual #173                // Method ejj.j:()I
+     190: aload_0
+     191: getfield      #155                // Field f:Lejj;
+     194: invokevirtual #187                // Method ejj.k:()I
+     197: aload_0
+     198: getfield      #155                // Field f:Lejj;
+     201: invokevirtual #190                // Method ejj.l:()I
+     204: aload_0
+     205: getfield      #155                // Field f:Lejj;
+     208: invokevirtual #197                // Method ejj.m:()I
+     211: getstatic     #233                // Field e:Ldtc;
+     214: iconst_0
+     215: invokevirtual #253                // Method a:(Ldds;Lejj;IIIIIILdtc;Z)V
+     218: return
+
+  public void a(int, int, int);
+    Code:
+       0: aload_0
+       1: iload_1
+       2: iload_2
+       3: iload_3
+       4: invokespecial #261                // Method elv$c.a:(III)V
+       7: aload_0
+       8: getfield      #50                 // Field b:Ljava/util/List;
+      11: invokeinterface #240,  1          // InterfaceMethod java/util/List.iterator:()Ljava/util/Iterator;
+      16: astore        4
+      18: aload         4
+      20: invokeinterface #246,  1          // InterfaceMethod java/util/Iterator.hasNext:()Z
+      25: ifeq          52
+      28: aload         4
+      30: invokeinterface #250,  1          // InterfaceMethod java/util/Iterator.next:()Ljava/lang/Object;
+      35: checkcast     #31                 // class ejj
+      38: astore        5
+      40: aload         5
+      42: iload_1
+      43: iload_2
+      44: iload_3
+      45: invokevirtual #264                // Method ejj.a:(III)Lejj;
+      48: pop
+      49: goto          18
+      52: return
+
+  protected void a(ekh, ub);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: aload_2
+       3: invokespecial #267                // Method elv$c.a:(Lekh;Lub;)V
+       6: getstatic     #69                 // Field ejj.a:Lcom/mojang/serialization/Codec;
+       9: invokeinterface #75,  1           // InterfaceMethod com/mojang/serialization/Codec.listOf:()Lcom/mojang/serialization/Codec;
+      14: getstatic     #80                 // Field up.a:Lup;
+      17: aload_0
+      18: getfield      #50                 // Field b:Ljava/util/List;
+      21: invokeinterface #270,  3          // InterfaceMethod com/mojang/serialization/Codec.encodeStart:(Lcom/mojang/serialization/DynamicOps;Ljava/lang/Object;)Lcom/mojang/serialization/DataResult;
+      26: getstatic     #94                 // Field elv.b:Lorg/slf4j/Logger;
+      29: dup
+      30: invokestatic  #100                // Method java/util/Objects.requireNonNull:(Ljava/lang/Object;)Ljava/lang/Object;
+      33: pop
+      34: invokedynamic #121,  0            // InvokeDynamic #0:accept:(Lorg/slf4j/Logger;)Ljava/util/function/Consumer;
+      39: invokeinterface #127,  2          // InterfaceMethod com/mojang/serialization/DataResult.resultOrPartial:(Ljava/util/function/Consumer;)Ljava/util/Optional;
+      44: aload_2
+      45: invokedynamic #279,  0            // InvokeDynamic #2:accept:(Lub;)Ljava/util/function/Consumer;
+      50: invokevirtual #145                // Method java/util/Optional.ifPresent:(Ljava/util/function/Consumer;)V
+      53: return
+
+  private static void a(ub, uy);
+    Code:
+       0: aload_0
+       1: ldc           #82                 // String Entrances
+       3: aload_1
+       4: invokevirtual #283                // Method ub.a:(Ljava/lang/String;Luy;)Luy;
+       7: pop
+       8: return
+}

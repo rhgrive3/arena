@@ -1,0 +1,16 @@
+=== Minecraft 1.21 Vanilla E2E Integration Suite ===
+  [PASS] 1a. meshChunk renders solid geometry for waterlogged slab/stairs/fence AND renders water quads in mesh.water
+  [PASS] 1b. meshChunk 3D corner stairs generate distinct vertex count (3 sub-boxes) compared to 2 unconnected straight stairs
+  [PASS] 2a. SV.useItem with water_bucket on waterloggable block sets waterlogged state bit and gives empty bucket
+  [PASS] 2b. SV.useItem with empty bucket on waterlogged block clears waterlogged bit and gives water_bucket
+  [PASS] 3a. SV.getContainerSlots(engine) returns 54 combined slots for a Double Chest and reflects partner items at index 27+8=35
+  [PASS] 3b. SV.containerPut and SV.containerTake synchronize changes back to both underlying 27-slot chest halves
+  [PASS] 3c. Stations.tsx calls SV.getContainerSlots(engine) so Double Chests render all 54 slots in UI
+  [PASS] 4. Terrain.generate(cx, cz) generates Stronghold rooms & 12 End Portal Frames at outer ring strongholds
+  [PASS] 5. Pillager Outpost watchtower & camp rotate in 4 directions based on outpostRotation(t.seed, p.x, p.z)
+  [PASS] 6. grandVillage builds blueprint-specific architectural features (smoker, blast_furnace, stonecutter, cartography_table, loom, fletching_table, lectern, brewing_stand)
+  [PASS] 7. grandMansion E2E places multi-tier chest shelves (>= 40 chests), full libraries (>= 120 bookshelves), >= 8 iron_door blocks, and roof caps on asymmetric exterior bays
+  [PASS] 8a. MobManager.spawn successfully spawns cod, ender_dragon, trader_llama, illusioner, and giant with 3D meshes and vanilla HP
+  [PASS] 8b. MobManager.steer passes { openDoors: true } to findPath for door-opening humanoid mobs (villager, vindicator, pillager, evoker)
+
+=== E2E Integration Summary: 13 passed, 0 failed ===

@@ -1,0 +1,2082 @@
+{
+ "src": "/home/user/wC/src",
+ "old": "/home/user/wOld/src",
+ "seed": "849281",
+ "versions": {
+  "current": 2,
+  "reservedForHinge": 3
+ },
+ "fixture": {
+  "cells": 103,
+  "doorsPlaced": 64,
+  "hoppersPlaced": 5,
+  "generatedDoorCells": 2,
+  "others": 32
+ },
+ "stats": {
+  "from": 1,
+  "to": 2,
+  "scanned": 103,
+  "doorsConverted": 64,
+  "hoppersConverted": 2,
+  "doorsKeptGenerated": 2,
+  "hoppersKeptGenerated": 0,
+  "genUnavailable": 0,
+  "samples": [
+   {
+    "key": "400,80,400",
+    "before": 8484,
+    "after": 292,
+    "block": "oak_door"
+   },
+   {
+    "key": "400,81,400",
+    "before": 24868,
+    "after": 16676,
+    "block": "oak_door"
+   },
+   {
+    "key": "402,80,400",
+    "before": 41252,
+    "after": 33060,
+    "block": "oak_door"
+   },
+   {
+    "key": "402,81,400",
+    "before": 57636,
+    "after": 49444,
+    "block": "oak_door"
+   },
+   {
+    "key": "404,80,400",
+    "before": 4388,
+    "after": 12580,
+    "block": "oak_door"
+   },
+   {
+    "key": "404,81,400",
+    "before": 20772,
+    "after": 28964,
+    "block": "oak_door"
+   },
+   {
+    "key": "406,80,400",
+    "before": 37156,
+    "after": 45348,
+    "block": "oak_door"
+   },
+   {
+    "key": "406,81,400",
+    "before": 53540,
+    "after": 61732,
+    "block": "oak_door"
+   },
+   {
+    "key": "408,80,400",
+    "before": 292,
+    "after": 8484,
+    "block": "oak_door"
+   },
+   {
+    "key": "408,81,400",
+    "before": 16676,
+    "after": 24868,
+    "block": "oak_door"
+   },
+   {
+    "key": "410,80,400",
+    "before": 33060,
+    "after": 41252,
+    "block": "oak_door"
+   },
+   {
+    "key": "410,81,400",
+    "before": 49444,
+    "after": 57636,
+    "block": "oak_door"
+   },
+   {
+    "key": "412,80,400",
+    "before": 12580,
+    "after": 4388,
+    "block": "oak_door"
+   },
+   {
+    "key": "412,81,400",
+    "before": 28964,
+    "after": 20772,
+    "block": "oak_door"
+   },
+   {
+    "key": "414,80,400",
+    "before": 45348,
+    "after": 37156,
+    "block": "oak_door"
+   },
+   {
+    "key": "414,81,400",
+    "before": 61732,
+    "after": 53540,
+    "block": "oak_door"
+   }
+  ]
+ },
+ "cellCheck": {
+  "total": 103,
+  "ok": 103,
+  "wrong": [],
+  "byKind": {
+   "door-placed": {
+    "n": 64,
+    "ok": 64,
+    "changed": 64
+   },
+   "hopper-placed": {
+    "n": 5,
+    "ok": 5,
+    "changed": 2
+   },
+   "door-generated-opened": {
+    "n": 2,
+    "ok": 2,
+    "changed": 0
+   },
+   "other": {
+    "n": 32,
+    "ok": 32,
+    "changed": 0
+   }
+  }
+ },
+ "idempotence": {
+  "rerunAtCurrentVersion": {
+   "changed": 0,
+   "stats": {
+    "from": 2,
+    "to": 2,
+    "scanned": 0,
+    "doorsConverted": 0,
+    "hoppersConverted": 0,
+    "doorsKeptGenerated": 0,
+    "hoppersKeptGenerated": 0,
+    "genUnavailable": 0,
+    "samples": []
+   }
+  },
+  "rerunOfTheVersion1Step": {
+   "changed": 66
+  }
+ },
+ "render": {
+  "rows": [
+   {
+    "block": "oak_door",
+    "facing": "north",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 2,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "north",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 2,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "north",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 0,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "north",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 0,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "north",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 10,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "north",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 10,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "north",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 8,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "north",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 8,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "east",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 1,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "east",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 1,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "east",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 3,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "east",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 3,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "east",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 9,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "east",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 9,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "east",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 11,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "east",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 11,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "south",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 0,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "south",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 0,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "south",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 2,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "south",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 2,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "south",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 8,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "south",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 8,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "south",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 10,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "south",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 10,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "west",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 3,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "west",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 3,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "west",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 1,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "west",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 1,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "oak_door",
+    "facing": "west",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 11,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "west",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 11,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "west",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 9,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "oak_door",
+    "facing": "west",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 9,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "north",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 2,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "north",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 2,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "north",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 0,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "north",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 0,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "north",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 10,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "north",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 10,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "north",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 8,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "north",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 8,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "east",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 1,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "east",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 1,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "east",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 3,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "east",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 3,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "east",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 9,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "east",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 9,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "east",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 11,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "east",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 11,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "south",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 0,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "south",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 0,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "south",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 2,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "south",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 2,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "south",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 8,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "south",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 8,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "south",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 10,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "south",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 10,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "west",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 3,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "west",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 3,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "west",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 1,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "west",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 1,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "iron_door",
+    "facing": "west",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 11,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "west",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 11,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "west",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 9,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "iron_door",
+    "facing": "west",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 9,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "north",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 2,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "north",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 2,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "north",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 0,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "north",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 0,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "north",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 10,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "north",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 10,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "north",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 8,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "north",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 8,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "east",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 1,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "east",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 1,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "east",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 3,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "east",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 3,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "east",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 9,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "east",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 9,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "east",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 11,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "east",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 11,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "south",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 0,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "south",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 0,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "south",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 2,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "south",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 2,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "south",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 8,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "south",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 8,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "south",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 10,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "south",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 10,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "west",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 3,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "west",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 3,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "west",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 1,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "west",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 1,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "copper_door",
+    "facing": "west",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 11,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "west",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 11,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "west",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 9,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "copper_door",
+    "facing": "west",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 9,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "north",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 2,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "north",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 2,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "north",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 0,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "north",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 0,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "north",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 10,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "north",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 10,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "north",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 8,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "north",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 8,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "east",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 1,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "east",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 1,
+    "iou": 0,
+    "match": 0,
+    "edge": "+X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "east",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 3,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "east",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 3,
+    "iou": 100,
+    "match": 100,
+    "edge": "-X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "east",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 9,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "east",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 9,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "east",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 11,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "east",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 11,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "south",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 0,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "south",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 0,
+    "iou": 0,
+    "match": 0,
+    "edge": "+Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "south",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 2,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "south",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 2,
+    "iou": 100,
+    "match": 100,
+    "edge": "-Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "south",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 8,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "south",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 8,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "south",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 10,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "south",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 10,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "west",
+    "open": false,
+    "half": "lower",
+    "when": "before",
+    "state": 3,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "west",
+    "open": false,
+    "half": "upper",
+    "when": "before",
+    "state": 3,
+    "iou": 0,
+    "match": 0,
+    "edge": "-X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "west",
+    "open": false,
+    "half": "lower",
+    "when": "after",
+    "state": 1,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "west",
+    "open": false,
+    "half": "upper",
+    "when": "after",
+    "state": 1,
+    "iou": 100,
+    "match": 100,
+    "edge": "+X"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "west",
+    "open": true,
+    "half": "lower",
+    "when": "before",
+    "state": 11,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "west",
+    "open": true,
+    "half": "upper",
+    "when": "before",
+    "state": 11,
+    "iou": 0,
+    "match": 0,
+    "edge": "-Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "west",
+    "open": true,
+    "half": "lower",
+    "when": "after",
+    "state": 9,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "bamboo_door",
+    "facing": "west",
+    "open": true,
+    "half": "upper",
+    "when": "after",
+    "state": 9,
+    "iou": 100,
+    "match": 100,
+    "edge": "+Z"
+   },
+   {
+    "block": "hopper",
+    "facing": "down",
+    "clicked": "down",
+    "when": "before",
+    "state": 0,
+    "iou": 86.24,
+    "match": 46.79
+   },
+   {
+    "block": "hopper",
+    "facing": "down",
+    "clicked": "down",
+    "when": "after",
+    "state": 5,
+    "iou": 100,
+    "match": 100
+   },
+   {
+    "block": "hopper",
+    "facing": "north",
+    "clicked": "north",
+    "when": "before",
+    "state": 3,
+    "iou": 100,
+    "match": 100
+   },
+   {
+    "block": "hopper",
+    "facing": "north",
+    "clicked": "north",
+    "when": "after",
+    "state": 3,
+    "iou": 100,
+    "match": 100
+   },
+   {
+    "block": "hopper",
+    "facing": "south",
+    "clicked": "south",
+    "when": "before",
+    "state": 1,
+    "iou": 100,
+    "match": 100
+   },
+   {
+    "block": "hopper",
+    "facing": "south",
+    "clicked": "south",
+    "when": "after",
+    "state": 1,
+    "iou": 100,
+    "match": 100
+   },
+   {
+    "block": "hopper",
+    "facing": "west",
+    "clicked": "west",
+    "when": "before",
+    "state": 2,
+    "iou": 100,
+    "match": 100
+   },
+   {
+    "block": "hopper",
+    "facing": "west",
+    "clicked": "west",
+    "when": "after",
+    "state": 2,
+    "iou": 100,
+    "match": 100
+   },
+   {
+    "block": "hopper",
+    "facing": "east",
+    "clicked": "east",
+    "when": "before",
+    "state": 5,
+    "iou": 86.24,
+    "match": 46.79
+   },
+   {
+    "block": "hopper",
+    "facing": "east",
+    "clicked": "east",
+    "when": "after",
+    "state": 0,
+    "iou": 100,
+    "match": 100
+   }
+  ],
+  "doorsBefore": {
+   "states": 64,
+   "exact": 0,
+   "minMatch": 0,
+   "maxMatch": 0
+  },
+  "doorsAfter": {
+   "states": 64,
+   "exact": 64,
+   "minMatch": 100,
+   "maxMatch": 100
+  },
+  "hoppersBefore": {
+   "states": 5,
+   "exact": 3,
+   "minMatch": 46.79,
+   "maxMatch": 100
+  },
+  "hoppersAfter": {
+   "states": 5,
+   "exact": 5,
+   "minMatch": 100,
+   "maxMatch": 100
+  }
+ },
+ "collision": [
+  {
+   "facing": "north",
+   "open": false,
+   "when": "before",
+   "edge": "-Z"
+  },
+  {
+   "facing": "north",
+   "open": false,
+   "when": "after",
+   "edge": "+Z"
+  },
+  {
+   "facing": "north",
+   "open": true,
+   "when": "before",
+   "edge": "+X"
+  },
+  {
+   "facing": "north",
+   "open": true,
+   "when": "after",
+   "edge": "-X"
+  },
+  {
+   "facing": "east",
+   "open": false,
+   "when": "before",
+   "edge": "+X"
+  },
+  {
+   "facing": "east",
+   "open": false,
+   "when": "after",
+   "edge": "-X"
+  },
+  {
+   "facing": "east",
+   "open": true,
+   "when": "before",
+   "edge": "+Z"
+  },
+  {
+   "facing": "east",
+   "open": true,
+   "when": "after",
+   "edge": "-Z"
+  },
+  {
+   "facing": "south",
+   "open": false,
+   "when": "before",
+   "edge": "+Z"
+  },
+  {
+   "facing": "south",
+   "open": false,
+   "when": "after",
+   "edge": "-Z"
+  },
+  {
+   "facing": "south",
+   "open": true,
+   "when": "before",
+   "edge": "-X"
+  },
+  {
+   "facing": "south",
+   "open": true,
+   "when": "after",
+   "edge": "+X"
+  },
+  {
+   "facing": "west",
+   "open": false,
+   "when": "before",
+   "edge": "-X"
+  },
+  {
+   "facing": "west",
+   "open": false,
+   "when": "after",
+   "edge": "+X"
+  },
+  {
+   "facing": "west",
+   "open": true,
+   "when": "before",
+   "edge": "-Z"
+  },
+  {
+   "facing": "west",
+   "open": true,
+   "when": "after",
+   "edge": "+Z"
+  },
+  {
+   "facing": "north",
+   "open": false,
+   "when": "before",
+   "edge": "-Z"
+  },
+  {
+   "facing": "north",
+   "open": false,
+   "when": "after",
+   "edge": "+Z"
+  },
+  {
+   "facing": "north",
+   "open": true,
+   "when": "before",
+   "edge": "+X"
+  },
+  {
+   "facing": "north",
+   "open": true,
+   "when": "after",
+   "edge": "-X"
+  },
+  {
+   "facing": "east",
+   "open": false,
+   "when": "before",
+   "edge": "+X"
+  },
+  {
+   "facing": "east",
+   "open": false,
+   "when": "after",
+   "edge": "-X"
+  },
+  {
+   "facing": "east",
+   "open": true,
+   "when": "before",
+   "edge": "+Z"
+  },
+  {
+   "facing": "east",
+   "open": true,
+   "when": "after",
+   "edge": "-Z"
+  },
+  {
+   "facing": "south",
+   "open": false,
+   "when": "before",
+   "edge": "+Z"
+  },
+  {
+   "facing": "south",
+   "open": false,
+   "when": "after",
+   "edge": "-Z"
+  },
+  {
+   "facing": "south",
+   "open": true,
+   "when": "before",
+   "edge": "-X"
+  },
+  {
+   "facing": "south",
+   "open": true,
+   "when": "after",
+   "edge": "+X"
+  },
+  {
+   "facing": "west",
+   "open": false,
+   "when": "before",
+   "edge": "-X"
+  },
+  {
+   "facing": "west",
+   "open": false,
+   "when": "after",
+   "edge": "+X"
+  },
+  {
+   "facing": "west",
+   "open": true,
+   "when": "before",
+   "edge": "-Z"
+  },
+  {
+   "facing": "west",
+   "open": true,
+   "when": "after",
+   "edge": "+Z"
+  },
+  {
+   "facing": "north",
+   "open": false,
+   "when": "before",
+   "edge": "-Z"
+  },
+  {
+   "facing": "north",
+   "open": false,
+   "when": "after",
+   "edge": "+Z"
+  },
+  {
+   "facing": "north",
+   "open": true,
+   "when": "before",
+   "edge": "+X"
+  },
+  {
+   "facing": "north",
+   "open": true,
+   "when": "after",
+   "edge": "-X"
+  },
+  {
+   "facing": "east",
+   "open": false,
+   "when": "before",
+   "edge": "+X"
+  },
+  {
+   "facing": "east",
+   "open": false,
+   "when": "after",
+   "edge": "-X"
+  },
+  {
+   "facing": "east",
+   "open": true,
+   "when": "before",
+   "edge": "+Z"
+  },
+  {
+   "facing": "east",
+   "open": true,
+   "when": "after",
+   "edge": "-Z"
+  },
+  {
+   "facing": "south",
+   "open": false,
+   "when": "before",
+   "edge": "+Z"
+  },
+  {
+   "facing": "south",
+   "open": false,
+   "when": "after",
+   "edge": "-Z"
+  },
+  {
+   "facing": "south",
+   "open": true,
+   "when": "before",
+   "edge": "-X"
+  },
+  {
+   "facing": "south",
+   "open": true,
+   "when": "after",
+   "edge": "+X"
+  },
+  {
+   "facing": "west",
+   "open": false,
+   "when": "before",
+   "edge": "-X"
+  },
+  {
+   "facing": "west",
+   "open": false,
+   "when": "after",
+   "edge": "+X"
+  },
+  {
+   "facing": "west",
+   "open": true,
+   "when": "before",
+   "edge": "-Z"
+  },
+  {
+   "facing": "west",
+   "open": true,
+   "when": "after",
+   "edge": "+Z"
+  },
+  {
+   "facing": "north",
+   "open": false,
+   "when": "before",
+   "edge": "-Z"
+  },
+  {
+   "facing": "north",
+   "open": false,
+   "when": "after",
+   "edge": "+Z"
+  },
+  {
+   "facing": "north",
+   "open": true,
+   "when": "before",
+   "edge": "+X"
+  },
+  {
+   "facing": "north",
+   "open": true,
+   "when": "after",
+   "edge": "-X"
+  },
+  {
+   "facing": "east",
+   "open": false,
+   "when": "before",
+   "edge": "+X"
+  },
+  {
+   "facing": "east",
+   "open": false,
+   "when": "after",
+   "edge": "-X"
+  },
+  {
+   "facing": "east",
+   "open": true,
+   "when": "before",
+   "edge": "+Z"
+  },
+  {
+   "facing": "east",
+   "open": true,
+   "when": "after",
+   "edge": "-Z"
+  },
+  {
+   "facing": "south",
+   "open": false,
+   "when": "before",
+   "edge": "+Z"
+  },
+  {
+   "facing": "south",
+   "open": false,
+   "when": "after",
+   "edge": "-Z"
+  },
+  {
+   "facing": "south",
+   "open": true,
+   "when": "before",
+   "edge": "-X"
+  },
+  {
+   "facing": "south",
+   "open": true,
+   "when": "after",
+   "edge": "+X"
+  },
+  {
+   "facing": "west",
+   "open": false,
+   "when": "before",
+   "edge": "-X"
+  },
+  {
+   "facing": "west",
+   "open": false,
+   "when": "after",
+   "edge": "+X"
+  },
+  {
+   "facing": "west",
+   "open": true,
+   "when": "before",
+   "edge": "-Z"
+  },
+  {
+   "facing": "west",
+   "open": true,
+   "when": "after",
+   "edge": "+Z"
+  }
+ ]
+}

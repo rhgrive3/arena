@@ -1,0 +1,64 @@
+PASS  01 lever switches dust on
+PASS  02 lever off clears dust
+PASS  03 dust signal decays one per block
+PASS  04 dust gap breaks the signal
+PASS  05 dust powers a lamp
+PASS  06 lamp turns off with the lever
+PASS  07 redstone block is a constant source
+PASS  08 repeater is a diode (no output backwards)
+PASS  09 repeater restores 15 and delays
+PASS  10 repeater delay index 4 waits 8 ticks
+PASS  11 repeater sends power into stone
+PASS  12 two repeaters in series invert nothing
+PASS  13 NOT gate (torch inverter) off input -> on output
+PASS  14 NOT gate inverts an on input
+PASS  15 double inverter = buffer (on input gives on output)
+PASS  16 OR gate: either lever lights the lamp
+PASS  17 OR gate is off when both inputs are off
+PASS  18 NOR gate: lamp only when both inputs are off
+PASS  19 OR junction of three dust lines
+PASS  20 NAND gate output high when an input is off
+PASS  21 XNOR twin torches agree
+PASS  22 torch powers the block above it
+PASS  23 comparator compares equal signals
+PASS  24 comparator side signal suppresses compare mode
+PASS  25 comparator subtract mode outputs the difference
+PASS  26 comparator reads container fill level
+PASS  27 comparator passes a full-strength signal
+PASS  28 lever powers a door (mechanism)
+PASS  29 button powers its block once
+PASS  30 pressure plate powers a lamp
+PASS  31 clock: repeater feedback loop oscillates
+PASS  32 RS latch holds state after input is released
+PASS  33 observer emits a pulse when its watched block changes
+PASS  34 observer stays quiet when nothing changes
+PASS  35 piston pushes a block up
+PASS  36 piston retracts when power is removed
+PASS  37 piston refuses obsidian
+PASS  38 piston pushes a line of twelve
+PASS  39 sticky piston pulls the block back
+PASS  40 piston pushes a movable block into place and preserves its state
+PASS  41 dispenser fires on the rising edge only
+PASS  42 dropper fires when repowered
+PASS  43 hopper transfers while unpowered with an eight-tick cooldown
+PASS  44 powered hopper is locked
+PASS  45 powered rail switches state
+PASS  46 TNT ignites once when powered
+PASS  47 note block plays on the rising edge
+PASS  48 daylight detector feeds a lamp
+PASS  49 target block powers a lamp
+PASS  50 iron door is opened by redstone
+PASS  51 trapdoor is opened by redstone
+PASS  52 button press and release
+PASS  53 lever toggles both ways
+PASS  54 torch on a powered block goes out (inverter core)
+PASS  55 unpowered off-torch lights again
+PASS  56 redstone block does not power through the block it sits under
+PASS  57 quasi-connectivity: piston powered from the block above only after a block update (BUD)
+PASS  58 piston head is removed and sticky piston pulls a slime block with its passenger
+PASS  59 honey and slime do not stick to each other
+PASS  60 copper bulb toggles on each rising edge
+PASS  61 inverted daylight detector outputs at night
+PASS  62 crafter fires once per pulse
+
+62/62 redstone device checks passed

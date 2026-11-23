@@ -1,0 +1,611 @@
+Compiled from "SourceFile"
+public abstract class ebe<C extends eax> {
+  public static final ebe<eba> a;
+
+  public static final ebe<eba> b;
+
+  public static final ebe<eav> c;
+
+  protected static final dtc d;
+
+  protected static final dtc e;
+
+  protected static final epe f;
+
+  protected static final epe g;
+
+  protected java.util.Set<epd> h;
+
+  private final com.mojang.serialization.MapCodec<ebc<C>> i;
+
+  private static <C extends eax, F extends ebe<C>> F a(java.lang.String, F);
+    Code:
+       0: getstatic     #49                 // Field lt.N:Ljz;
+       3: aload_0
+       4: aload_1
+       5: invokestatic  #54                 // InterfaceMethod jz.a:(Ljz;Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Object;
+       8: checkcast     #2                  // class ebe
+      11: areturn
+
+  public ebe(com.mojang.serialization.Codec<C>);
+    Code:
+       0: aload_0
+       1: invokespecial #64                 // Method java/lang/Object."<init>":()V
+       4: aload_0
+       5: getstatic     #69                 // Field epf.c:Lepc;
+       8: invokestatic  #75                 // Method com/google/common/collect/ImmutableSet.of:(Ljava/lang/Object;)Lcom/google/common/collect/ImmutableSet;
+      11: putfield      #77                 // Field h:Ljava/util/Set;
+      14: aload_0
+      15: aload_1
+      16: ldc           #79                 // String config
+      18: invokeinterface #85,  2           // InterfaceMethod com/mojang/serialization/Codec.fieldOf:(Ljava/lang/String;)Lcom/mojang/serialization/MapCodec;
+      23: aload_0
+      24: invokedynamic #103,  0            // InvokeDynamic #0:apply:(Lebe;)Ljava/util/function/Function;
+      29: invokedynamic #114,  0            // InvokeDynamic #1:apply:()Ljava/util/function/Function;
+      34: invokevirtual #120                // Method com/mojang/serialization/MapCodec.xmap:(Ljava/util/function/Function;Ljava/util/function/Function;)Lcom/mojang/serialization/MapCodec;
+      37: putfield      #122                // Field i:Lcom/mojang/serialization/MapCodec;
+      40: return
+
+  public ebc<C> a(C);
+    Code:
+       0: new           #105                // class ebc
+       3: dup
+       4: aload_0
+       5: aload_1
+       6: invokespecial #130                // Method ebc."<init>":(Lebe;Leax;)V
+       9: areturn
+
+  public com.mojang.serialization.MapCodec<ebc<C>> c();
+    Code:
+       0: aload_0
+       1: getfield      #122                // Field i:Lcom/mojang/serialization/MapCodec;
+       4: areturn
+
+  public int d();
+    Code:
+       0: iconst_4
+       1: ireturn
+
+  protected boolean a(eaz, C, duy, java.util.function.Function<jd, jm<ddw>>, dyk, double, double, double, double, double, dux, ebe$a);
+    Code:
+       0: aload_3
+       1: invokevirtual #142                // Method duy.f:()Ldcd;
+       4: astore        18
+       6: aload         18
+       8: invokevirtual #146                // Method dcd.b:()I
+      11: i2d
+      12: dstore        19
+      14: aload         18
+      16: invokevirtual #148                // Method dcd.c:()I
+      19: i2d
+      20: dstore        21
+      22: ldc2_w        #149                // double 16.0d
+      25: dload         12
+      27: ldc2_w        #151                // double 2.0d
+      30: dmul
+      31: dadd
+      32: dstore        23
+      34: dload         6
+      36: dload         19
+      38: dsub
+      39: invokestatic  #158                // Method java/lang/Math.abs:(D)D
+      42: dload         23
+      44: dcmpl
+      45: ifgt          62
+      48: dload         10
+      50: dload         21
+      52: dsub
+      53: invokestatic  #158                // Method java/lang/Math.abs:(D)D
+      56: dload         23
+      58: dcmpl
+      59: ifle          64
+      62: iconst_0
+      63: ireturn
+      64: aload         18
+      66: invokevirtual #170                // Method dcd.d:()I
+      69: istore        25
+      71: aload         18
+      73: invokevirtual #172                // Method dcd.e:()I
+      76: istore        26
+      78: dload         6
+      80: dload         12
+      82: dsub
+      83: invokestatic  #177                // Method ayo.a:(D)I
+      86: iload         25
+      88: isub
+      89: iconst_1
+      90: isub
+      91: iconst_0
+      92: invokestatic  #181                // Method java/lang/Math.max:(II)I
+      95: istore        27
+      97: dload         6
+      99: dload         12
+     101: dadd
+     102: invokestatic  #177                // Method ayo.a:(D)I
+     105: iload         25
+     107: isub
+     108: bipush        15
+     110: invokestatic  #184                // Method java/lang/Math.min:(II)I
+     113: istore        28
+     115: dload         8
+     117: dload         14
+     119: dsub
+     120: invokestatic  #177                // Method ayo.a:(D)I
+     123: iconst_1
+     124: isub
+     125: aload_1
+     126: invokevirtual #186                // Method eaz.a:()I
+     129: iconst_1
+     130: iadd
+     131: invokestatic  #181                // Method java/lang/Math.max:(II)I
+     134: istore        29
+     136: aload_3
+     137: invokevirtual #190                // Method duy.y:()Z
+     140: ifeq          147
+     143: iconst_0
+     144: goto          149
+     147: bipush        7
+     149: istore        30
+     151: dload         8
+     153: dload         14
+     155: dadd
+     156: invokestatic  #177                // Method ayo.a:(D)I
+     159: iconst_1
+     160: iadd
+     161: aload_1
+     162: invokevirtual #186                // Method eaz.a:()I
+     165: aload_1
+     166: invokevirtual #191                // Method eaz.b:()I
+     169: iadd
+     170: iconst_1
+     171: isub
+     172: iload         30
+     174: isub
+     175: invokestatic  #184                // Method java/lang/Math.min:(II)I
+     178: istore        31
+     180: dload         10
+     182: dload         12
+     184: dsub
+     185: invokestatic  #177                // Method ayo.a:(D)I
+     188: iload         26
+     190: isub
+     191: iconst_1
+     192: isub
+     193: iconst_0
+     194: invokestatic  #181                // Method java/lang/Math.max:(II)I
+     197: istore        32
+     199: dload         10
+     201: dload         12
+     203: dadd
+     204: invokestatic  #177                // Method ayo.a:(D)I
+     207: iload         26
+     209: isub
+     210: bipush        15
+     212: invokestatic  #184                // Method java/lang/Math.min:(II)I
+     215: istore        33
+     217: iconst_0
+     218: istore        34
+     220: new           #10                 // class jd$a
+     223: dup
+     224: invokespecial #192                // Method jd$a."<init>":()V
+     227: astore        35
+     229: new           #10                 // class jd$a
+     232: dup
+     233: invokespecial #192                // Method jd$a."<init>":()V
+     236: astore        36
+     238: iload         27
+     240: istore        37
+     242: iload         37
+     244: iload         28
+     246: if_icmpgt     471
+     249: aload         18
+     251: iload         37
+     253: invokevirtual #195                // Method dcd.a:(I)I
+     256: istore        38
+     258: iload         38
+     260: i2d
+     261: ldc2_w        #196                // double 0.5d
+     264: dadd
+     265: dload         6
+     267: dsub
+     268: dload         12
+     270: ddiv
+     271: dstore        39
+     273: iload         32
+     275: istore        41
+     277: iload         41
+     279: iload         33
+     281: if_icmpgt     465
+     284: aload         18
+     286: iload         41
+     288: invokevirtual #199                // Method dcd.b:(I)I
+     291: istore        42
+     293: iload         42
+     295: i2d
+     296: ldc2_w        #196                // double 0.5d
+     299: dadd
+     300: dload         10
+     302: dsub
+     303: dload         12
+     305: ddiv
+     306: dstore        43
+     308: dload         39
+     310: dload         39
+     312: dmul
+     313: dload         43
+     315: dload         43
+     317: dmul
+     318: dadd
+     319: dconst_1
+     320: dcmpl
+     321: iflt          327
+     324: goto          459
+     327: new           #201                // class org/apache/commons/lang3/mutable/MutableBoolean
+     330: dup
+     331: iconst_0
+     332: invokespecial #204                // Method org/apache/commons/lang3/mutable/MutableBoolean."<init>":(Z)V
+     335: astore        45
+     337: iload         31
+     339: istore        46
+     341: iload         46
+     343: iload         29
+     345: if_icmple     459
+     348: iload         46
+     350: i2d
+     351: ldc2_w        #196                // double 0.5d
+     354: dsub
+     355: dload         8
+     357: dsub
+     358: dload         14
+     360: ddiv
+     361: dstore        47
+     363: aload         17
+     365: aload_1
+     366: dload         39
+     368: dload         47
+     370: dload         43
+     372: iload         46
+     374: invokeinterface #208,  9          // InterfaceMethod ebe$a.shouldSkip:(Leaz;DDDI)Z
+     379: ifeq          385
+     382: goto          453
+     385: aload         16
+     387: iload         37
+     389: iload         46
+     391: iload         41
+     393: invokevirtual #211                // Method dux.b:(III)Z
+     396: ifeq          406
+     399: aload_2
+     400: invokestatic  #214                // Method b:(Leax;)Z
+     403: ifeq          453
+     406: aload         16
+     408: iload         37
+     410: iload         46
+     412: iload         41
+     414: invokevirtual #217                // Method dux.a:(III)V
+     417: aload         35
+     419: iload         38
+     421: iload         46
+     423: iload         42
+     425: invokevirtual #220                // Method jd$a.d:(III)Ljd$a;
+     428: pop
+     429: iload         34
+     431: aload_0
+     432: aload_1
+     433: aload_2
+     434: aload_3
+     435: aload         4
+     437: aload         16
+     439: aload         35
+     441: aload         36
+     443: aload         5
+     445: aload         45
+     447: invokevirtual #223                // Method a:(Leaz;Leax;Lduy;Ljava/util/function/Function;Ldux;Ljd$a;Ljd$a;Ldyk;Lorg/apache/commons/lang3/mutable/MutableBoolean;)Z
+     450: ior
+     451: istore        34
+     453: iinc          46, -1
+     456: goto          341
+     459: iinc          41, 1
+     462: goto          277
+     465: iinc          37, 1
+     468: goto          242
+     471: iload         34
+     473: ireturn
+
+  protected boolean a(eaz, C, duy, java.util.function.Function<jd, jm<ddw>>, dux, jd$a, jd$a, dyk, org.apache.commons.lang3.mutable.MutableBoolean);
+    Code:
+       0: aload_3
+       1: aload         6
+       3: invokevirtual #276                // Method duy.a_:(Ljd;)Ldtc;
+       6: astore        10
+       8: aload         10
+      10: getstatic     #281                // Field dga.i:Ldfy;
+      13: invokevirtual #286                // Method dtc.a:(Ldfy;)Z
+      16: ifne          30
+      19: aload         10
+      21: getstatic     #289                // Field dga.fl:Ldfy;
+      24: invokevirtual #286                // Method dtc.a:(Ldfy;)Z
+      27: ifeq          35
+      30: aload         9
+      32: invokevirtual #292                // Method org/apache/commons/lang3/mutable/MutableBoolean.setTrue:()V
+      35: aload_0
+      36: aload_2
+      37: aload         10
+      39: invokevirtual #295                // Method a:(Leax;Ldtc;)Z
+      42: ifne          54
+      45: aload_2
+      46: invokestatic  #214                // Method b:(Leax;)Z
+      49: ifne          54
+      52: iconst_0
+      53: ireturn
+      54: aload_0
+      55: aload_1
+      56: aload_2
+      57: aload         6
+      59: aload         8
+      61: invokevirtual #298                // Method a:(Leaz;Leax;Ljd;Ldyk;)Ldtc;
+      64: astore        11
+      66: aload         11
+      68: ifnonnull     73
+      71: iconst_0
+      72: ireturn
+      73: aload_3
+      74: aload         6
+      76: aload         11
+      78: iconst_0
+      79: invokevirtual #301                // Method duy.a:(Ljd;Ldtc;Z)Ldtc;
+      82: pop
+      83: aload         8
+      85: invokeinterface #303,  1          // InterfaceMethod dyk.a:()Z
+      90: ifeq          110
+      93: aload         11
+      95: invokevirtual #307                // Method dtc.u:()Lepe;
+      98: invokevirtual #311                // Method epe.c:()Z
+     101: ifne          110
+     104: aload_3
+     105: aload         6
+     107: invokevirtual #314                // Method duy.e:(Ljd;)V
+     110: aload         9
+     112: invokevirtual #317                // Method org/apache/commons/lang3/mutable/MutableBoolean.isTrue:()Z
+     115: ifeq          180
+     118: aload         7
+     120: aload         6
+     122: getstatic     #322                // Field ji.a:Lji;
+     125: invokevirtual #325                // Method jd$a.a:(Lkh;Lji;)Ljd$a;
+     128: pop
+     129: aload_3
+     130: aload         7
+     132: invokevirtual #276                // Method duy.a_:(Ljd;)Ldtc;
+     135: getstatic     #328                // Field dga.j:Ldfy;
+     138: invokevirtual #286                // Method dtc.a:(Ldfy;)Z
+     141: ifeq          180
+     144: aload_1
+     145: aload         4
+     147: aload_3
+     148: aload         7
+     150: aload         11
+     152: invokevirtual #307                // Method dtc.u:()Lepe;
+     155: invokevirtual #311                // Method epe.c:()Z
+     158: ifne          165
+     161: iconst_1
+     162: goto          166
+     165: iconst_0
+     166: invokevirtual #331                // Method eaz.a:(Ljava/util/function/Function;Lduy;Ljd;Z)Ljava/util/Optional;
+     169: aload_3
+     170: aload         7
+     172: invokedynamic #343,  0            // InvokeDynamic #2:accept:(Lduy;Ljd$a;)Ljava/util/function/Consumer;
+     177: invokevirtual #349                // Method java/util/Optional.ifPresent:(Ljava/util/function/Consumer;)V
+     180: iconst_1
+     181: ireturn
+
+  private dtc a(eaz, C, jd, dyk);
+    Code:
+       0: aload_3
+       1: invokevirtual #354                // Method jd.v:()I
+       4: aload_2
+       5: getfield      #357                // Field eax.g:Ldzs;
+       8: aload_1
+       9: invokeinterface #362,  2          // InterfaceMethod dzs.a:(Ldzv;)I
+      14: if_icmpgt     24
+      17: getstatic     #364                // Field g:Lepe;
+      20: invokevirtual #367                // Method epe.g:()Ldtc;
+      23: areturn
+      24: aload         4
+      26: new           #15                 // class dyr$e
+      29: dup
+      30: aload_3
+      31: invokevirtual #369                // Method jd.u:()I
+      34: aload_3
+      35: invokevirtual #354                // Method jd.v:()I
+      38: aload_3
+      39: invokevirtual #372                // Method jd.w:()I
+      42: invokespecial #374                // Method dyr$e."<init>":(III)V
+      45: dconst_0
+      46: invokeinterface #377,  4          // InterfaceMethod dyk.a:(Ldyr$b;D)Ldtc;
+      51: astore        5
+      53: aload         5
+      55: ifnonnull     77
+      58: aload_2
+      59: invokestatic  #214                // Method b:(Leax;)Z
+      62: ifeq          75
+      65: aload_2
+      66: getfield      #380                // Field eax.h:Leay;
+      69: invokevirtual #384                // Method eay.e:()Ldtc;
+      72: goto          76
+      75: aconst_null
+      76: areturn
+      77: aload_2
+      78: invokestatic  #214                // Method b:(Leax;)Z
+      81: ifeq          93
+      84: aload_2
+      85: aload         5
+      87: invokestatic  #387                // Method b:(Leax;Ldtc;)Ldtc;
+      90: goto          95
+      93: aload         5
+      95: areturn
+
+  private static dtc b(eax, dtc);
+    Code:
+       0: aload_1
+       1: getstatic     #390                // Field dga.a:Ldfy;
+       4: invokevirtual #286                // Method dtc.a:(Ldfy;)Z
+       7: ifeq          18
+      10: aload_0
+      11: getfield      #380                // Field eax.h:Leay;
+      14: invokevirtual #392                // Method eay.b:()Ldtc;
+      17: areturn
+      18: aload_1
+      19: getstatic     #395                // Field dga.G:Ldfy;
+      22: invokevirtual #286                // Method dtc.a:(Ldfy;)Z
+      25: ifeq          63
+      28: aload_0
+      29: getfield      #380                // Field eax.h:Leay;
+      32: invokevirtual #397                // Method eay.c:()Ldtc;
+      35: astore_2
+      36: aload_2
+      37: getstatic     #403                // Field dts.C:Ldtt;
+      40: invokevirtual #406                // Method dtc.b:(Lduf;)Z
+      43: ifeq          61
+      46: aload_2
+      47: getstatic     #403                // Field dts.C:Ldtt;
+      50: iconst_1
+      51: invokestatic  #412                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+      54: invokevirtual #415                // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      57: checkcast     #283                // class dtc
+      60: areturn
+      61: aload_2
+      62: areturn
+      63: aload_1
+      64: getstatic     #418                // Field dga.H:Ldfy;
+      67: invokevirtual #286                // Method dtc.a:(Ldfy;)Z
+      70: ifeq          81
+      73: aload_0
+      74: getfield      #380                // Field eax.h:Leay;
+      77: invokevirtual #420                // Method eay.d:()Ldtc;
+      80: areturn
+      81: aload_1
+      82: areturn
+
+  public abstract boolean a(eaz, C, duy, java.util.function.Function<jd, jm<ddw>>, ayw, dyk, dcd, dux);
+
+  public abstract boolean a(C, ayw);
+
+  protected boolean a(C, dtc);
+    Code:
+       0: aload_2
+       1: aload_1
+       2: getfield      #428                // Field eax.i:Ljq;
+       5: invokevirtual #431                // Method dtc.a:(Ljq;)Z
+       8: ireturn
+
+  protected static boolean a(dcd, double, double, int, int, float);
+    Code:
+       0: aload_0
+       1: invokevirtual #146                // Method dcd.b:()I
+       4: i2d
+       5: dstore        8
+       7: aload_0
+       8: invokevirtual #148                // Method dcd.c:()I
+      11: i2d
+      12: dstore        10
+      14: dload_1
+      15: dload         8
+      17: dsub
+      18: dstore        12
+      20: dload_3
+      21: dload         10
+      23: dsub
+      24: dstore        14
+      26: iload         6
+      28: iload         5
+      30: isub
+      31: i2d
+      32: dstore        16
+      34: fload         7
+      36: fconst_2
+      37: fadd
+      38: ldc_w         #433                // float 16.0f
+      41: fadd
+      42: f2d
+      43: dstore        18
+      45: dload         12
+      47: dload         12
+      49: dmul
+      50: dload         14
+      52: dload         14
+      54: dmul
+      55: dadd
+      56: dload         16
+      58: dload         16
+      60: dmul
+      61: dsub
+      62: dload         18
+      64: dload         18
+      66: dmul
+      67: dcmpg
+      68: ifgt          75
+      71: iconst_1
+      72: goto          76
+      75: iconst_0
+      76: ireturn
+
+  private static boolean b(eax);
+    Code:
+       0: aload_0
+       1: getfield      #380                // Field eax.h:Leay;
+       4: invokevirtual #435                // Method eay.a:()Z
+       7: ireturn
+
+  private static void a(duy, jd$a, dtc);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: aload_2
+       3: iconst_0
+       4: invokevirtual #301                // Method duy.a:(Ljd;Ldtc;Z)Ldtc;
+       7: pop
+       8: aload_2
+       9: invokevirtual #307                // Method dtc.u:()Lepe;
+      12: invokevirtual #311                // Method epe.c:()Z
+      15: ifne          23
+      18: aload_0
+      19: aload_1
+      20: invokevirtual #314                // Method duy.e:(Ljd;)V
+      23: return
+
+  static {};
+    Code:
+       0: ldc_w         #438                // String cave
+       3: new           #440                // class ebb
+       6: dup
+       7: getstatic     #444                // Field eba.a:Lcom/mojang/serialization/Codec;
+      10: invokespecial #446                // Method ebb."<init>":(Lcom/mojang/serialization/Codec;)V
+      13: invokestatic  #448                // Method a:(Ljava/lang/String;Lebe;)Lebe;
+      16: putstatic     #450                // Field a:Lebe;
+      19: ldc_w         #452                // String nether_cave
+      22: new           #454                // class ebd
+      25: dup
+      26: getstatic     #444                // Field eba.a:Lcom/mojang/serialization/Codec;
+      29: invokespecial #455                // Method ebd."<init>":(Lcom/mojang/serialization/Codec;)V
+      32: invokestatic  #448                // Method a:(Ljava/lang/String;Lebe;)Lebe;
+      35: putstatic     #457                // Field b:Lebe;
+      38: ldc_w         #459                // String canyon
+      41: new           #461                // class eaw
+      44: dup
+      45: getstatic     #464                // Field eav.a:Lcom/mojang/serialization/Codec;
+      48: invokespecial #465                // Method eaw."<init>":(Lcom/mojang/serialization/Codec;)V
+      51: invokestatic  #448                // Method a:(Ljava/lang/String;Lebe;)Lebe;
+      54: putstatic     #467                // Field c:Lebe;
+      57: getstatic     #390                // Field dga.a:Ldfy;
+      60: invokevirtual #472                // Method dfy.o:()Ldtc;
+      63: putstatic     #474                // Field d:Ldtc;
+      66: getstatic     #477                // Field dga.nc:Ldfy;
+      69: invokevirtual #472                // Method dfy.o:()Ldtc;
+      72: putstatic     #479                // Field e:Ldtc;
+      75: getstatic     #69                 // Field epf.c:Lepc;
+      78: invokevirtual #483                // Method epc.g:()Lepe;
+      81: putstatic     #485                // Field f:Lepe;
+      84: getstatic     #487                // Field epf.e:Lepc;
+      87: invokevirtual #483                // Method epc.g:()Lepe;
+      90: putstatic     #364                // Field g:Lepe;
+      93: return
+}

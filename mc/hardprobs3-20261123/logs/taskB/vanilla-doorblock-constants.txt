@@ -1,0 +1,975 @@
+Compiled from "SourceFile"
+public class die extends dfy {
+  public static final com.mojang.serialization.MapCodec<die> a;
+
+  public static final dtw b;
+
+  public static final dtt c;
+
+  public static final dua<dtx> d;
+
+  public static final dtt e;
+
+  public static final dua<dty> f;
+
+  protected static final float g = 3.0f;
+
+  protected static final exv h;
+
+  protected static final exv i;
+
+  protected static final exv j;
+
+  protected static final exv k;
+
+  private final dtr l;
+
+  public com.mojang.serialization.MapCodec<? extends die> a();
+    Code:
+       0: getstatic     #65                 // Field a:Lcom/mojang/serialization/MapCodec;
+       3: areturn
+
+  protected die(dtr, dtb$d);
+    Code:
+       0: aload_0
+       1: aload_2
+       2: aload_1
+       3: invokevirtual #74                 // Method dtr.g:()Ldnm;
+       6: invokevirtual #77                 // Method dtb$d.a:(Ldnm;)Ldtb$d;
+       9: invokespecial #80                 // Method dfy."<init>":(Ldtb$d;)V
+      12: aload_0
+      13: aload_1
+      14: putfield      #82                 // Field l:Ldtr;
+      17: aload_0
+      18: aload_0
+      19: getfield      #86                 // Field E:Ldtd;
+      22: invokevirtual #89                 // Method dtd.b:()Ldte;
+      25: checkcast     #91                 // class dtc
+      28: getstatic     #93                 // Field b:Ldtw;
+      31: getstatic     #96                 // Field ji.c:Lji;
+      34: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      37: checkcast     #91                 // class dtc
+      40: getstatic     #101                // Field c:Ldtt;
+      43: iconst_0
+      44: invokestatic  #107                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+      47: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      50: checkcast     #91                 // class dtc
+      53: getstatic     #109                // Field d:Ldua;
+      56: getstatic     #114                // Field dtx.a:Ldtx;
+      59: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      62: checkcast     #91                 // class dtc
+      65: getstatic     #116                // Field e:Ldtt;
+      68: iconst_0
+      69: invokestatic  #107                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+      72: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      75: checkcast     #91                 // class dtc
+      78: getstatic     #118                // Field f:Ldua;
+      81: getstatic     #123                // Field dty.b:Ldty;
+      84: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      87: checkcast     #91                 // class dtc
+      90: invokevirtual #126                // Method k:(Ldtc;)V
+      93: return
+
+  public dtr b();
+    Code:
+       0: aload_0
+       1: getfield      #82                 // Field l:Ldtr;
+       4: areturn
+
+  protected exv a(dtc, dcc, jd, exh);
+    Code:
+       0: aload_1
+       1: getstatic     #93                 // Field b:Ldtw;
+       4: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+       7: checkcast     #16                 // class ji
+      10: astore        5
+      12: aload_1
+      13: getstatic     #101                // Field c:Ldtt;
+      16: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      19: checkcast     #103                // class java/lang/Boolean
+      22: invokevirtual #138                // Method java/lang/Boolean.booleanValue:()Z
+      25: ifne          32
+      28: iconst_1
+      29: goto          33
+      32: iconst_0
+      33: istore        6
+      35: aload_1
+      36: getstatic     #109                // Field d:Ldua;
+      39: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      42: getstatic     #140                // Field dtx.b:Ldtx;
+      45: if_acmpne     52
+      48: iconst_1
+      49: goto          53
+      52: iconst_0
+      53: istore        7
+      55: getstatic     #143                // Field die$1.a:[I
+      58: aload         5
+      60: invokevirtual #147                // Method ji.ordinal:()I
+      63: iaload
+      64: tableswitch   { // 1 to 3
+                     1: 120
+                     2: 148
+                     3: 176
+               default: 92
+          }
+      92: iload         6
+      94: ifeq          103
+      97: getstatic     #149                // Field k:Lexv;
+     100: goto          201
+     103: iload         7
+     105: ifeq          114
+     108: getstatic     #151                // Field i:Lexv;
+     111: goto          201
+     114: getstatic     #153                // Field h:Lexv;
+     117: goto          201
+     120: iload         6
+     122: ifeq          131
+     125: getstatic     #153                // Field h:Lexv;
+     128: goto          201
+     131: iload         7
+     133: ifeq          142
+     136: getstatic     #149                // Field k:Lexv;
+     139: goto          201
+     142: getstatic     #155                // Field j:Lexv;
+     145: goto          201
+     148: iload         6
+     150: ifeq          159
+     153: getstatic     #155                // Field j:Lexv;
+     156: goto          201
+     159: iload         7
+     161: ifeq          170
+     164: getstatic     #153                // Field h:Lexv;
+     167: goto          201
+     170: getstatic     #151                // Field i:Lexv;
+     173: goto          201
+     176: iload         6
+     178: ifeq          187
+     181: getstatic     #151                // Field i:Lexv;
+     184: goto          201
+     187: iload         7
+     189: ifeq          198
+     192: getstatic     #155                // Field j:Lexv;
+     195: goto          201
+     198: getstatic     #149                // Field k:Lexv;
+     201: areturn
+
+  protected dtc a(dtc, ji, dtc, dcx, jd, jd);
+    Code:
+       0: aload_1
+       1: getstatic     #118                // Field f:Ldua;
+       4: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+       7: checkcast     #120                // class dty
+      10: astore        7
+      12: aload_2
+      13: invokevirtual #172                // Method ji.o:()Lji$a;
+      16: getstatic     #175                // Field ji$a.b:Lji$a;
+      19: if_acmpne     92
+      22: aload         7
+      24: getstatic     #123                // Field dty.b:Ldty;
+      27: if_acmpne     34
+      30: iconst_1
+      31: goto          35
+      34: iconst_0
+      35: aload_2
+      36: getstatic     #177                // Field ji.b:Lji;
+      39: if_acmpne     46
+      42: iconst_1
+      43: goto          47
+      46: iconst_0
+      47: if_icmpne     92
+      50: aload_3
+      51: invokevirtual #184                // Method dtc.b:()Ldfy;
+      54: instanceof    #2                  // class die
+      57: ifeq          85
+      60: aload_3
+      61: getstatic     #118                // Field f:Ldua;
+      64: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      67: aload         7
+      69: if_acmpeq     85
+      72: aload_3
+      73: getstatic     #118                // Field f:Ldua;
+      76: aload         7
+      78: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      81: checkcast     #91                 // class dtc
+      84: areturn
+      85: getstatic     #189                // Field dga.a:Ldfy;
+      88: invokevirtual #192                // Method dfy.o:()Ldtc;
+      91: areturn
+      92: aload         7
+      94: getstatic     #123                // Field dty.b:Ldty;
+      97: if_acmpne     125
+     100: aload_2
+     101: getstatic     #194                // Field ji.a:Lji;
+     104: if_acmpne     125
+     107: aload_1
+     108: aload         4
+     110: aload         5
+     112: invokevirtual #197                // Method dtc.a:(Ldcz;Ljd;)Z
+     115: ifne          125
+     118: getstatic     #189                // Field dga.a:Ldfy;
+     121: invokevirtual #192                // Method dfy.o:()Ldtc;
+     124: areturn
+     125: aload_0
+     126: aload_1
+     127: aload_2
+     128: aload_3
+     129: aload         4
+     131: aload         5
+     133: aload         6
+     135: invokespecial #199                // Method dfy.a:(Ldtc;Lji;Ldtc;Ldcx;Ljd;Ljd;)Ldtc;
+     138: areturn
+
+  protected void a(dtc, dcw, jd, dco, java.util.function.BiConsumer<cuq, jd>);
+    Code:
+       0: aload         4
+       2: invokevirtual #207                // Method dco.n:()Z
+       5: ifeq          68
+       8: aload_1
+       9: getstatic     #118                // Field f:Ldua;
+      12: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      15: getstatic     #123                // Field dty.b:Ldty;
+      18: if_acmpne     68
+      21: aload_0
+      22: getfield      #82                 // Field l:Ldtr;
+      25: invokevirtual #209                // Method dtr.d:()Z
+      28: ifeq          68
+      31: aload_1
+      32: getstatic     #116                // Field e:Ldtt;
+      35: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      38: checkcast     #103                // class java/lang/Boolean
+      41: invokevirtual #138                // Method java/lang/Boolean.booleanValue:()Z
+      44: ifne          68
+      47: aload_0
+      48: aconst_null
+      49: aload_2
+      50: aload_1
+      51: aload_3
+      52: aload_0
+      53: aload_1
+      54: invokevirtual #213                // Method m:(Ldtc;)Z
+      57: ifne          64
+      60: iconst_1
+      61: goto          65
+      64: iconst_0
+      65: invokevirtual #220                // Method a:(Lbsr;Ldcw;Ldtc;Ljd;Z)V
+      68: aload_0
+      69: aload_1
+      70: aload_2
+      71: aload_3
+      72: aload         4
+      74: aload         5
+      76: invokespecial #222                // Method dfy.a:(Ldtc;Ldcw;Ljd;Ldco;Ljava/util/function/BiConsumer;)V
+      79: return
+
+  public dtc a(dcw, jd, dtc, cmx);
+    Code:
+       0: aload_1
+       1: getfield      #230                // Field dcw.B:Z
+       4: ifne          32
+       7: aload         4
+       9: invokevirtual #234                // Method cmx.f:()Z
+      12: ifne          24
+      15: aload         4
+      17: aload_3
+      18: invokevirtual #236                // Method cmx.d:(Ldtc;)Z
+      21: ifne          32
+      24: aload_1
+      25: aload_2
+      26: aload_3
+      27: aload         4
+      29: invokestatic  #241                // Method dig.b:(Ldcw;Ljd;Ldtc;Lcmx;)V
+      32: aload_0
+      33: aload_1
+      34: aload_2
+      35: aload_3
+      36: aload         4
+      38: invokespecial #243                // Method dfy.a:(Ldcw;Ljd;Ldtc;Lcmx;)Ldtc;
+      41: areturn
+
+  protected boolean a(dtc, ept);
+    Code:
+       0: getstatic     #247                // Field die$1.b:[I
+       3: aload_2
+       4: invokevirtual #250                // Method ept.ordinal:()I
+       7: iaload
+       8: tableswitch   { // 1 to 3
+                     1: 46
+                     2: 46
+                     3: 62
+               default: 36
+          }
+      36: new           #252                // class java/lang/MatchException
+      39: dup
+      40: aconst_null
+      41: aconst_null
+      42: invokespecial #255                // Method java/lang/MatchException."<init>":(Ljava/lang/String;Ljava/lang/Throwable;)V
+      45: athrow
+      46: aload_1
+      47: getstatic     #101                // Field c:Ldtt;
+      50: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      53: checkcast     #103                // class java/lang/Boolean
+      56: invokevirtual #138                // Method java/lang/Boolean.booleanValue:()Z
+      59: goto          63
+      62: iconst_0
+      63: ireturn
+
+  public dtc a(cyd);
+    Code:
+       0: aload_1
+       1: invokevirtual #263                // Method cyd.a:()Ljd;
+       4: astore_2
+       5: aload_1
+       6: invokevirtual #267                // Method cyd.q:()Ldcw;
+       9: astore_3
+      10: aload_2
+      11: invokevirtual #270                // Method jd.v:()I
+      14: aload_3
+      15: invokevirtual #273                // Method dcw.am:()I
+      18: iconst_1
+      19: isub
+      20: if_icmpge     136
+      23: aload_3
+      24: aload_2
+      25: invokevirtual #275                // Method jd.d:()Ljd;
+      28: invokevirtual #279                // Method dcw.a_:(Ljd;)Ldtc;
+      31: aload_1
+      32: invokevirtual #282                // Method dtc.a:(Lcyd;)Z
+      35: ifeq          136
+      38: aload_3
+      39: aload_2
+      40: invokevirtual #286                // Method dcw.C:(Ljd;)Z
+      43: ifne          57
+      46: aload_3
+      47: aload_2
+      48: invokevirtual #275                // Method jd.d:()Ljd;
+      51: invokevirtual #286                // Method dcw.C:(Ljd;)Z
+      54: ifeq          61
+      57: iconst_1
+      58: goto          62
+      61: iconst_0
+      62: istore        4
+      64: aload_0
+      65: invokevirtual #287                // Method o:()Ldtc;
+      68: getstatic     #93                 // Field b:Ldtw;
+      71: aload_1
+      72: invokevirtual #290                // Method cyd.g:()Lji;
+      75: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      78: checkcast     #91                 // class dtc
+      81: getstatic     #109                // Field d:Ldua;
+      84: aload_0
+      85: aload_1
+      86: invokevirtual #293                // Method b:(Lcyd;)Ldtx;
+      89: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      92: checkcast     #91                 // class dtc
+      95: getstatic     #116                // Field e:Ldtt;
+      98: iload         4
+     100: invokestatic  #107                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+     103: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+     106: checkcast     #91                 // class dtc
+     109: getstatic     #101                // Field c:Ldtt;
+     112: iload         4
+     114: invokestatic  #107                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+     117: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+     120: checkcast     #91                 // class dtc
+     123: getstatic     #118                // Field f:Ldua;
+     126: getstatic     #123                // Field dty.b:Ldty;
+     129: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+     132: checkcast     #91                 // class dtc
+     135: areturn
+     136: aconst_null
+     137: areturn
+
+  public void a(dcw, jd, dtc, btn, cuq);
+    Code:
+       0: aload_1
+       1: aload_2
+       2: invokevirtual #275                // Method jd.d:()Ljd;
+       5: aload_3
+       6: getstatic     #118                // Field f:Ldua;
+       9: getstatic     #297                // Field dty.a:Ldty;
+      12: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      15: checkcast     #91                 // class dtc
+      18: iconst_3
+      19: invokevirtual #300                // Method dcw.a:(Ljd;Ldtc;I)Z
+      22: pop
+      23: return
+
+  private dtx b(cyd);
+    Code:
+       0: aload_1
+       1: invokevirtual #267                // Method cyd.q:()Ldcw;
+       4: astore_2
+       5: aload_1
+       6: invokevirtual #263                // Method cyd.a:()Ljd;
+       9: astore_3
+      10: aload_1
+      11: invokevirtual #290                // Method cyd.g:()Lji;
+      14: astore        4
+      16: aload_3
+      17: invokevirtual #275                // Method jd.d:()Ljd;
+      20: astore        5
+      22: aload         4
+      24: invokevirtual #304                // Method ji.i:()Lji;
+      27: astore        6
+      29: aload_3
+      30: aload         6
+      32: invokevirtual #307                // Method jd.a:(Lji;)Ljd;
+      35: astore        7
+      37: aload_2
+      38: aload         7
+      40: invokeinterface #310,  2          // InterfaceMethod dcc.a_:(Ljd;)Ldtc;
+      45: astore        8
+      47: aload         5
+      49: aload         6
+      51: invokevirtual #307                // Method jd.a:(Lji;)Ljd;
+      54: astore        9
+      56: aload_2
+      57: aload         9
+      59: invokeinterface #310,  2          // InterfaceMethod dcc.a_:(Ljd;)Ldtc;
+      64: astore        10
+      66: aload         4
+      68: invokevirtual #312                // Method ji.h:()Lji;
+      71: astore        11
+      73: aload_3
+      74: aload         11
+      76: invokevirtual #307                // Method jd.a:(Lji;)Ljd;
+      79: astore        12
+      81: aload_2
+      82: aload         12
+      84: invokeinterface #310,  2          // InterfaceMethod dcc.a_:(Ljd;)Ldtc;
+      89: astore        13
+      91: aload         5
+      93: aload         11
+      95: invokevirtual #307                // Method jd.a:(Lji;)Ljd;
+      98: astore        14
+     100: aload_2
+     101: aload         14
+     103: invokeinterface #310,  2          // InterfaceMethod dcc.a_:(Ljd;)Ldtc;
+     108: astore        15
+     110: aload         8
+     112: aload_2
+     113: aload         7
+     115: invokevirtual #316                // Method dtc.r:(Ldcc;Ljd;)Z
+     118: ifeq          125
+     121: iconst_m1
+     122: goto          126
+     125: iconst_0
+     126: aload         10
+     128: aload_2
+     129: aload         9
+     131: invokevirtual #316                // Method dtc.r:(Ldcc;Ljd;)Z
+     134: ifeq          141
+     137: iconst_m1
+     138: goto          142
+     141: iconst_0
+     142: iadd
+     143: aload         13
+     145: aload_2
+     146: aload         12
+     148: invokevirtual #316                // Method dtc.r:(Ldcc;Ljd;)Z
+     151: ifeq          158
+     154: iconst_1
+     155: goto          159
+     158: iconst_0
+     159: iadd
+     160: aload         15
+     162: aload_2
+     163: aload         14
+     165: invokevirtual #316                // Method dtc.r:(Ldcc;Ljd;)Z
+     168: ifeq          175
+     171: iconst_1
+     172: goto          176
+     175: iconst_0
+     176: iadd
+     177: istore        16
+     179: aload         8
+     181: invokevirtual #184                // Method dtc.b:()Ldfy;
+     184: instanceof    #2                  // class die
+     187: ifeq          208
+     190: aload         8
+     192: getstatic     #118                // Field f:Ldua;
+     195: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+     198: getstatic     #123                // Field dty.b:Ldty;
+     201: if_acmpne     208
+     204: iconst_1
+     205: goto          209
+     208: iconst_0
+     209: istore        17
+     211: aload         13
+     213: invokevirtual #184                // Method dtc.b:()Ldfy;
+     216: instanceof    #2                  // class die
+     219: ifeq          240
+     222: aload         13
+     224: getstatic     #118                // Field f:Ldua;
+     227: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+     230: getstatic     #123                // Field dty.b:Ldty;
+     233: if_acmpne     240
+     236: iconst_1
+     237: goto          241
+     240: iconst_0
+     241: istore        18
+     243: iload         17
+     245: ifeq          253
+     248: iload         18
+     250: ifeq          258
+     253: iload         16
+     255: ifle          262
+     258: getstatic     #140                // Field dtx.b:Ldtx;
+     261: areturn
+     262: iload         18
+     264: ifeq          272
+     267: iload         17
+     269: ifeq          277
+     272: iload         16
+     274: ifge          281
+     277: getstatic     #114                // Field dtx.a:Ldtx;
+     280: areturn
+     281: aload         4
+     283: invokevirtual #318                // Method ji.j:()I
+     286: istore        19
+     288: aload         4
+     290: invokevirtual #320                // Method ji.l:()I
+     293: istore        20
+     295: aload_1
+     296: invokevirtual #323                // Method cyd.l:()Lexc;
+     299: astore        21
+     301: aload         21
+     303: getfield      #328                // Field exc.c:D
+     306: aload_3
+     307: invokevirtual #331                // Method jd.u:()I
+     310: i2d
+     311: dsub
+     312: dstore        22
+     314: aload         21
+     316: getfield      #333                // Field exc.e:D
+     319: aload_3
+     320: invokevirtual #336                // Method jd.w:()I
+     323: i2d
+     324: dsub
+     325: dstore        24
+     327: iload         19
+     329: ifge          341
+     332: dload         24
+     334: ldc2_w        #337                // double 0.5d
+     337: dcmpg
+     338: iflt          383
+     341: iload         19
+     343: ifle          355
+     346: dload         24
+     348: ldc2_w        #337                // double 0.5d
+     351: dcmpl
+     352: ifgt          383
+     355: iload         20
+     357: ifge          369
+     360: dload         22
+     362: ldc2_w        #337                // double 0.5d
+     365: dcmpl
+     366: ifgt          383
+     369: iload         20
+     371: ifle          389
+     374: dload         22
+     376: ldc2_w        #337                // double 0.5d
+     379: dcmpg
+     380: ifge          389
+     383: getstatic     #140                // Field dtx.b:Ldtx;
+     386: goto          392
+     389: getstatic     #114                // Field dtx.a:Ldtx;
+     392: areturn
+
+  protected bqr a(dtc, dcw, jd, cmx, ewy);
+    Code:
+       0: aload_0
+       1: getfield      #82                 // Field l:Ldtr;
+       4: invokevirtual #359                // Method dtr.c:()Z
+       7: ifne          14
+      10: getstatic     #364                // Field bqr.e:Lbqr;
+      13: areturn
+      14: aload_1
+      15: getstatic     #101                // Field c:Ldtt;
+      18: invokevirtual #367                // Method dtc.a:(Lduf;)Ljava/lang/Object;
+      21: checkcast     #91                 // class dtc
+      24: astore_1
+      25: aload_2
+      26: aload_3
+      27: aload_1
+      28: bipush        10
+      30: invokevirtual #300                // Method dcw.a:(Ljd;Ldtc;I)Z
+      33: pop
+      34: aload_0
+      35: aload         4
+      37: aload_2
+      38: aload_3
+      39: aload_1
+      40: getstatic     #101                // Field c:Ldtt;
+      43: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      46: checkcast     #103                // class java/lang/Boolean
+      49: invokevirtual #138                // Method java/lang/Boolean.booleanValue:()Z
+      52: invokevirtual #370                // Method a:(Lbsr;Ldcw;Ljd;Z)V
+      55: aload_2
+      56: aload         4
+      58: aload_0
+      59: aload_1
+      60: invokevirtual #213                // Method m:(Ldtc;)Z
+      63: ifeq          72
+      66: getstatic     #375                // Field dxz.h:Ljm$c;
+      69: goto          75
+      72: getstatic     #377                // Field dxz.d:Ljm$c;
+      75: aload_3
+      76: invokevirtual #380                // Method dcw.a:(Lbsr;Ljm;Ljd;)V
+      79: aload_2
+      80: getfield      #230                // Field dcw.B:Z
+      83: invokestatic  #383                // Method bqr.a:(Z)Lbqr;
+      86: areturn
+
+  public boolean m(dtc);
+    Code:
+       0: aload_1
+       1: getstatic     #101                // Field c:Ldtt;
+       4: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+       7: checkcast     #103                // class java/lang/Boolean
+      10: invokevirtual #138                // Method java/lang/Boolean.booleanValue:()Z
+      13: ireturn
+
+  public void a(bsr, dcw, dtc, jd, boolean);
+    Code:
+       0: aload_3
+       1: aload_0
+       2: invokevirtual #387                // Method dtc.a:(Ldfy;)Z
+       5: ifeq          26
+       8: aload_3
+       9: getstatic     #101                // Field c:Ldtt;
+      12: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      15: checkcast     #103                // class java/lang/Boolean
+      18: invokevirtual #138                // Method java/lang/Boolean.booleanValue:()Z
+      21: iload         5
+      23: if_icmpne     27
+      26: return
+      27: aload_2
+      28: aload         4
+      30: aload_3
+      31: getstatic     #101                // Field c:Ldtt;
+      34: iload         5
+      36: invokestatic  #107                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+      39: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      42: checkcast     #91                 // class dtc
+      45: bipush        10
+      47: invokevirtual #300                // Method dcw.a:(Ljd;Ldtc;I)Z
+      50: pop
+      51: aload_0
+      52: aload_1
+      53: aload_2
+      54: aload         4
+      56: iload         5
+      58: invokevirtual #370                // Method a:(Lbsr;Ldcw;Ljd;Z)V
+      61: aload_2
+      62: aload_1
+      63: iload         5
+      65: ifeq          74
+      68: getstatic     #375                // Field dxz.h:Ljm$c;
+      71: goto          77
+      74: getstatic     #377                // Field dxz.d:Ljm$c;
+      77: aload         4
+      79: invokevirtual #380                // Method dcw.a:(Lbsr;Ljm;Ljd;)V
+      82: return
+
+  protected void a(dtc, dcw, jd, dfy, jd, boolean);
+    Code:
+       0: aload_2
+       1: aload_3
+       2: invokevirtual #286                // Method dcw.C:(Ljd;)Z
+       5: ifne          41
+       8: aload_2
+       9: aload_3
+      10: aload_1
+      11: getstatic     #118                // Field f:Ldua;
+      14: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      17: getstatic     #123                // Field dty.b:Ldty;
+      20: if_acmpne     29
+      23: getstatic     #177                // Field ji.b:Lji;
+      26: goto          32
+      29: getstatic     #194                // Field ji.a:Lji;
+      32: invokevirtual #307                // Method jd.a:(Lji;)Ljd;
+      35: invokevirtual #286                // Method dcw.C:(Ljd;)Z
+      38: ifeq          45
+      41: iconst_1
+      42: goto          46
+      45: iconst_0
+      46: istore        7
+      48: aload_0
+      49: invokevirtual #287                // Method o:()Ldtc;
+      52: aload         4
+      54: invokevirtual #387                // Method dtc.a:(Ldfy;)Z
+      57: ifne          161
+      60: iload         7
+      62: aload_1
+      63: getstatic     #116                // Field e:Ldtt;
+      66: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      69: checkcast     #103                // class java/lang/Boolean
+      72: invokevirtual #138                // Method java/lang/Boolean.booleanValue:()Z
+      75: if_icmpeq     161
+      78: iload         7
+      80: aload_1
+      81: getstatic     #101                // Field c:Ldtt;
+      84: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      87: checkcast     #103                // class java/lang/Boolean
+      90: invokevirtual #138                // Method java/lang/Boolean.booleanValue:()Z
+      93: if_icmpeq     125
+      96: aload_0
+      97: aconst_null
+      98: aload_2
+      99: aload_3
+     100: iload         7
+     102: invokevirtual #370                // Method a:(Lbsr;Ldcw;Ljd;Z)V
+     105: aload_2
+     106: aconst_null
+     107: iload         7
+     109: ifeq          118
+     112: getstatic     #375                // Field dxz.h:Ljm$c;
+     115: goto          121
+     118: getstatic     #377                // Field dxz.d:Ljm$c;
+     121: aload_3
+     122: invokevirtual #380                // Method dcw.a:(Lbsr;Ljm;Ljd;)V
+     125: aload_2
+     126: aload_3
+     127: aload_1
+     128: getstatic     #116                // Field e:Ldtt;
+     131: iload         7
+     133: invokestatic  #107                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+     136: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+     139: checkcast     #91                 // class dtc
+     142: getstatic     #101                // Field c:Ldtt;
+     145: iload         7
+     147: invokestatic  #107                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+     150: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+     153: checkcast     #91                 // class dtc
+     156: iconst_2
+     157: invokevirtual #300                // Method dcw.a:(Ljd;Ldtc;I)Z
+     160: pop
+     161: return
+
+  protected boolean a(dtc, dcz, jd);
+    Code:
+       0: aload_3
+       1: invokevirtual #394                // Method jd.e:()Ljd;
+       4: astore        4
+       6: aload_2
+       7: aload         4
+       9: invokeinterface #397,  2          // InterfaceMethod dcz.a_:(Ljd;)Ldtc;
+      14: astore        5
+      16: aload_1
+      17: getstatic     #118                // Field f:Ldua;
+      20: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      23: getstatic     #123                // Field dty.b:Ldty;
+      26: if_acmpne     41
+      29: aload         5
+      31: aload_2
+      32: aload         4
+      34: getstatic     #177                // Field ji.b:Lji;
+      37: invokevirtual #400                // Method dtc.d:(Ldcc;Ljd;Lji;)Z
+      40: ireturn
+      41: aload         5
+      43: aload_0
+      44: invokevirtual #387                // Method dtc.a:(Ldfy;)Z
+      47: ireturn
+
+  private void a(bsr, dcw, jd, boolean);
+    Code:
+       0: aload_2
+       1: aload_1
+       2: aload_3
+       3: iload         4
+       5: ifeq          18
+       8: aload_0
+       9: getfield      #82                 // Field l:Ldtr;
+      12: invokevirtual #404                // Method dtr.i:()Lavo;
+      15: goto          25
+      18: aload_0
+      19: getfield      #82                 // Field l:Ldtr;
+      22: invokevirtual #406                // Method dtr.h:()Lavo;
+      25: getstatic     #413                // Field avq.e:Lavq;
+      28: fconst_1
+      29: aload_2
+      30: invokevirtual #417                // Method dcw.E_:()Layw;
+      33: invokeinterface #422,  1          // InterfaceMethod ayw.i:()F
+      38: ldc_w         #423                // float 0.1f
+      41: fmul
+      42: ldc_w         #424                // float 0.9f
+      45: fadd
+      46: invokevirtual #427                // Method dcw.a:(Lbsr;Ljd;Lavo;Lavq;FF)V
+      49: return
+
+  protected dtc a(dtc, dmm);
+    Code:
+       0: aload_1
+       1: getstatic     #93                 // Field b:Ldtw;
+       4: aload_2
+       5: aload_1
+       6: getstatic     #93                 // Field b:Ldtw;
+       9: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      12: checkcast     #16                 // class ji
+      15: invokevirtual #433                // Method dmm.a:(Lji;)Lji;
+      18: invokevirtual #99                 // Method dtc.a:(Lduf;Ljava/lang/Comparable;)Ljava/lang/Object;
+      21: checkcast     #91                 // class dtc
+      24: areturn
+
+  protected dtc a(dtc, dkv);
+    Code:
+       0: aload_2
+       1: getstatic     #440                // Field dkv.a:Ldkv;
+       4: if_acmpne     9
+       7: aload_1
+       8: areturn
+       9: aload_1
+      10: aload_2
+      11: aload_1
+      12: getstatic     #93                 // Field b:Ldtw;
+      15: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      18: checkcast     #16                 // class ji
+      21: invokevirtual #443                // Method dkv.a:(Lji;)Ldmm;
+      24: invokevirtual #446                // Method dtc.a:(Ldmm;)Ldtc;
+      27: getstatic     #109                // Field d:Ldua;
+      30: invokevirtual #367                // Method dtc.a:(Lduf;)Ljava/lang/Object;
+      33: checkcast     #91                 // class dtc
+      36: areturn
+
+  protected long a(dtc, jd);
+    Code:
+       0: aload_2
+       1: invokevirtual #331                // Method jd.u:()I
+       4: aload_2
+       5: aload_1
+       6: getstatic     #118                // Field f:Ldua;
+       9: invokevirtual #134                // Method dtc.c:(Lduf;)Ljava/lang/Comparable;
+      12: getstatic     #123                // Field dty.b:Ldty;
+      15: if_acmpne     22
+      18: iconst_0
+      19: goto          23
+      22: iconst_1
+      23: invokevirtual #450                // Method jd.c:(I)Ljd;
+      26: invokevirtual #270                // Method jd.v:()I
+      29: aload_2
+      30: invokevirtual #336                // Method jd.w:()I
+      33: invokestatic  #455                // Method ayo.b:(III)J
+      36: lreturn
+
+  protected void a(dtd$a<dfy, dtc>);
+    Code:
+       0: aload_1
+       1: iconst_5
+       2: anewarray     #459                // class duf
+       5: dup
+       6: iconst_0
+       7: getstatic     #118                // Field f:Ldua;
+      10: aastore
+      11: dup
+      12: iconst_1
+      13: getstatic     #93                 // Field b:Ldtw;
+      16: aastore
+      17: dup
+      18: iconst_2
+      19: getstatic     #101                // Field c:Ldtt;
+      22: aastore
+      23: dup
+      24: iconst_3
+      25: getstatic     #109                // Field d:Ldua;
+      28: aastore
+      29: dup
+      30: iconst_4
+      31: getstatic     #116                // Field e:Ldtt;
+      34: aastore
+      35: invokevirtual #462                // Method dtd$a.a:([Lduf;)Ldtd$a;
+      38: pop
+      39: return
+
+  public static boolean a(dcw, jd);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: invokevirtual #279                // Method dcw.a_:(Ljd;)Ldtc;
+       5: invokestatic  #467                // Method n:(Ldtc;)Z
+       8: ireturn
+
+  public static boolean n(dtc);
+    Code:
+       0: aload_0
+       1: invokevirtual #184                // Method dtc.b:()Ldfy;
+       4: astore_2
+       5: aload_2
+       6: instanceof    #2                  // class die
+       9: ifeq          31
+      12: aload_2
+      13: checkcast     #2                  // class die
+      16: astore_1
+      17: aload_1
+      18: invokevirtual #469                // Method b:()Ldtr;
+      21: invokevirtual #359                // Method dtr.c:()Z
+      24: ifeq          31
+      27: iconst_1
+      28: goto          32
+      31: iconst_0
+      32: ireturn
+
+  private static com.mojang.datafixers.kinds.App a(com.mojang.serialization.codecs.RecordCodecBuilder$Instance);
+    Code:
+       0: aload_0
+       1: getstatic     #473                // Field dtr.a:Lcom/mojang/serialization/Codec;
+       4: ldc_w         #475                // String block_set_type
+       7: invokeinterface #481,  2          // InterfaceMethod com/mojang/serialization/Codec.fieldOf:(Ljava/lang/String;)Lcom/mojang/serialization/MapCodec;
+      12: invokedynamic #497,  0            // InvokeDynamic #0:apply:()Ljava/util/function/Function;
+      17: invokevirtual #503                // Method com/mojang/serialization/MapCodec.forGetter:(Ljava/util/function/Function;)Lcom/mojang/serialization/codecs/RecordCodecBuilder;
+      20: invokestatic  #506                // Method u:()Lcom/mojang/serialization/codecs/RecordCodecBuilder;
+      23: invokevirtual #510                // Method com/mojang/serialization/codecs/RecordCodecBuilder$Instance.group:(Lcom/mojang/datafixers/kinds/App;Lcom/mojang/datafixers/kinds/App;)Lcom/mojang/datafixers/Products$P2;
+      26: aload_0
+      27: invokedynamic #520,  0            // InvokeDynamic #1:apply:()Ljava/util/function/BiFunction;
+      32: invokevirtual #523                // Method com/mojang/datafixers/Products$P2.apply:(Lcom/mojang/datafixers/kinds/Applicative;Ljava/util/function/BiFunction;)Lcom/mojang/datafixers/kinds/App;
+      35: areturn
+
+  static {};
+    Code:
+       0: invokedynamic #531,  0            // InvokeDynamic #2:apply:()Ljava/util/function/Function;
+       5: invokestatic  #535                // Method com/mojang/serialization/codecs/RecordCodecBuilder.mapCodec:(Ljava/util/function/Function;)Lcom/mojang/serialization/MapCodec;
+       8: putstatic     #65                 // Field a:Lcom/mojang/serialization/MapCodec;
+      11: getstatic     #540                // Field dju.aE:Ldtw;
+      14: putstatic     #93                 // Field b:Ldtw;
+      17: getstatic     #544                // Field dts.u:Ldtt;
+      20: putstatic     #101                // Field c:Ldtt;
+      23: getstatic     #547                // Field dts.be:Ldua;
+      26: putstatic     #109                // Field d:Ldua;
+      29: getstatic     #549                // Field dts.w:Ldtt;
+      32: putstatic     #116                // Field e:Ldtt;
+      35: getstatic     #552                // Field dts.ae:Ldua;
+      38: putstatic     #118                // Field f:Ldua;
+      41: dconst_0
+      42: dconst_0
+      43: dconst_0
+      44: ldc2_w        #553                // double 16.0d
+      47: ldc2_w        #553                // double 16.0d
+      50: ldc2_w        #555                // double 3.0d
+      53: invokestatic  #559                // Method dfy.a:(DDDDDD)Lexv;
+      56: putstatic     #153                // Field h:Lexv;
+      59: dconst_0
+      60: dconst_0
+      61: ldc2_w        #560                // double 13.0d
+      64: ldc2_w        #553                // double 16.0d
+      67: ldc2_w        #553                // double 16.0d
+      70: ldc2_w        #553                // double 16.0d
+      73: invokestatic  #559                // Method dfy.a:(DDDDDD)Lexv;
+      76: putstatic     #151                // Field i:Lexv;
+      79: ldc2_w        #560                // double 13.0d
+      82: dconst_0
+      83: dconst_0
+      84: ldc2_w        #553                // double 16.0d
+      87: ldc2_w        #553                // double 16.0d
+      90: ldc2_w        #553                // double 16.0d
+      93: invokestatic  #559                // Method dfy.a:(DDDDDD)Lexv;
+      96: putstatic     #155                // Field j:Lexv;
+      99: dconst_0
+     100: dconst_0
+     101: dconst_0
+     102: ldc2_w        #555                // double 3.0d
+     105: ldc2_w        #553                // double 16.0d
+     108: ldc2_w        #553                // double 16.0d
+     111: invokestatic  #559                // Method dfy.a:(DDDDDD)Lexv;
+     114: putstatic     #149                // Field k:Lexv;
+     117: return
+}

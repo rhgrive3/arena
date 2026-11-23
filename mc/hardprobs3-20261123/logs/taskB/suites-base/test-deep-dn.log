@@ -1,0 +1,55 @@
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1439:6:
+      1439 │       case 29: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1408:6:
+      1408 │       case 29: // ender_chest portal particles [99-12]
+           ╵       ~~~~
+
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1445:6:
+      1445 │       case 30: // respawn_anchor ambient sound & particles when ...
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1427:6:
+      1427 │       case 30: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+PASS: MA ホッパー・ディスペンサー・ドロッパー（アイテム転送・吸い込み・排出）
+PASS: MB かまど・燻製器・溶鉱炉（燃料・調理時間・経験値）
+PASS: MC チェスト・樽・シュルカーボックス（収納・ラージチェスト・開閉）
+PASS: MD ドア・トラップドア・フェンスゲート（開閉・レッドストーン連動）
+PASS: ME ボタン・レバー・感圧板（信号持続時間・タイミング）
+PASS: MF ピストン・粘着ピストン（押し引き・上限12ブロック・制限）
+PASS: MG オブザーバー・センサー類（オブザーバー・昼光センサー・スカルクセンサー）
+PASS: MH レール・トロッコ（加速・作動・検知レール・トロッコ物理）
+PASS: MI ボート・馬・サドル（騎乗・運搬・速度）
+PASS: MJ ベッド・睡眠・リスポーン地点（睡眠・夜スキップ・リスポーン設定）
+PASS: MK リスポーンアンカー・ロードストーン（チャージ・爆発・追跡）
+PASS: ML ビーコン（効果・段階・範囲・材料）
+PASS: MM コンジット（水中呼吸・範囲・起動条件）
+PASS: MN 砥石（エンチャント解除・修理・経験値返還）
+PASS: MO 石切台（レシピ・効率・変換）
+PASS: MP 音符ブロック・ジュークボックス（音程・ディスク再生）
+PASS: MQ アーマースタンド（ポーズ・装備・表示）
+PASS: MR バナー・盾（模様・盾ブロック・耐久）
+PASS: MS 動物の懐き・繁殖（餌・繁殖条件・子供）
+PASS: MT 弓・クロスボウ・トライデント（遠距離攻撃・チャージ・特性）
+PASS: MU トーテム・盾防御（不死のトーテム発動・ダメージ防止）
+PASS: MV エンダーチェスト・エンダーパール・コーラスフルーツ（転送・テレポート）
+PASS: MW 花火・ロケット花火（エリトラ加速・打ち上げ）
+PASS: MX TNT・爆発（起爆・爆発範囲・連鎖）
+PASS: MY ゴーレム（アイアン・スノーゴーレムの生成と挙動）
+PASS: MZ 行商人・略奪隊（行商人の取引・パトロール出現）
+PASS: SWEEP-1 AX Command Block interactive triggerCommandBlock
+PASS: SWEEP-2 AY Structure Block saveStructure & loadStructure
+PASS: SWEEP-3 Ominous Bottle -> Bad Omen / Trial Omen registration
+PASS: SWEEP-4 Crafter & Heavy Core & Mace 1.21.1 registration
+TOTAL: 30/30 PASS

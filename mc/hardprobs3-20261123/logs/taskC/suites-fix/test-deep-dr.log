@@ -1,0 +1,55 @@
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1439:6:
+      1439 │       case 29: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1408:6:
+      1408 │       case 29: // ender_chest portal particles [99-12]
+           ╵       ~~~~
+
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1445:6:
+      1445 │       case 30: // respawn_anchor ambient sound & particles when ...
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1427:6:
+      1427 │       case 30: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+PASS: QA ポーション効果の詳細（持続時間・増幅・重ね掛け）
+PASS: QB 食料・満腹度（全食料のhunger/saturation）
+PASS: QC 経験値（レベルコスト曲線・オーブ）
+PASS: QD 耐久度・修理（全ツール耐久度・金床コスト）
+PASS: QE 盾（ブロック角度・軽減率・斧無力化5秒）
+PASS: QF エリトラ飛行（滑空・ロケット加速・耐久432）
+PASS: QG 村人取引の詳細（全職業・値引き・補充）
+PASS: QH レイドの波構成（wave 1〜7・旗持ち）
+PASS: QI アドバンスメント・トリガー詳細
+PASS: QJ 統計（全統計項目・customカテゴリ）
+PASS: QK ボスバー（ウィザー・エンダードラゴン体力）
+PASS: QL スコアボード・チーム詳細
+PASS: QM ルートテーブル（weight/rolls・決定性）
+PASS: QN ジュークボックス・音符ブロック
+PASS: QO 天候（雨・雷雨・睡眠スキップ）
+PASS: QP ベッド・リスポーンアンカー
+PASS: QQ TNT詳細（着火・威力・水中挙動）
+PASS: QR 火の延焼（速度・燃焼時間・可燃一覧）
+PASS: QS 水・溶岩の流れ（無限化・流速・泡柱）
+PASS: QT ピストン詳細（12ブロック制限・粘着）
+PASS: QU オブザーバー・コンパレーター・リピーター
+PASS: QV ホッパー・仕分け装置
+PASS: QW かまどの燃料表
+PASS: QX トロッコ・レール（チェスト付きトロッコ、かまどトロッコ、TNTトロッコ、ホッパー付きトロッコ、パワードレール、ディテクターレール、アクティベーターレール）
+PASS: QY ボート・チェスト付きボート・竹いかだ
+PASS: QZ 釣り（釣り竿、エンチャント、宝物/ゴミテーブル、フグ）
+PASS: SWEEP-1 Horse Armor tiers & armor points (leather 3, iron 5, golden 7, diamond 11)
+PASS: SWEEP-2 Froglights (ochre/verdant/pearlescent) & Frogspawn 1.21.1 registration
+PASS: SWEEP-3 Sniffer Egg & Ancient Plants (torchflower / pitcher_plant) registration
+PASS: SWEEP-4 Custom /bossbar command lifecycle (add, set value/max, remove)
+TOTAL: 30/30 PASS

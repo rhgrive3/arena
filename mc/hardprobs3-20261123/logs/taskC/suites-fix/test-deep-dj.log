@@ -1,0 +1,55 @@
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1439:6:
+      1439 │       case 29: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1408:6:
+      1408 │       case 29: // ender_chest portal particles [99-12]
+           ╵       ~~~~
+
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1445:6:
+      1445 │       case 30: // respawn_anchor ambient sound & particles when ...
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1427:6:
+      1427 │       case 30: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+PASS: IA ポーション効果の詳細（全効果の持続時間・増幅・重ね掛けと上書き規則、パーティクル表示）
+PASS: IB 食料・満腹度・隠し満腹度（全食料のhunger/saturation値、腐った肉・クモの目の中毒確率、金のリンゴ・金のニンジンの効果）
+PASS: IC 経験値（レベルコスト曲線、エンチャント・金床・修理のXP消費量、経験値オーブの値とマージ規則）
+PASS: ID 耐久度・修理（全ツールの耐久度、修理コスト計算、金床の累積ペナルティ、修繕との相互作用）
+PASS: IE 盾（ブロック可能な角度・ダメージ軽減率、盾の耐久度消費、斧による無力化5秒、盾のクラフト）
+PASS: IF エリトラ飛行（滑空速度・高度低下率、ロケット加速、花火との併用、耐久度432の消費）
+PASS: IG 村人取引の詳細（全職業の取引テーブル、値引き・値上げ規則、需要と供給、在庫補充のタイミング）
+PASS: IH レイドの波構成（wave 1〜7の敵構成、襲撃者のスポーン位置、村の中心判定、旗持ちの効果）
+PASS: II アドバンスメント・トリガーの詳細（inventory_changed、enter_block、item_used_on_block、placed_block等の発火条件）
+PASS: IJ 統計（全統計項目のカウント条件、minecraft.custom カテゴリ、統計画面の表示）
+PASS: IK ボスバー（ウィザー・エンダードラゴンの体力表示、ボスバーの色・スタイル変更コマンド）
+PASS: IL スコアボード・チームの詳細（criteria一覧、表示スロット、チームの色・衝突規則・死亡メッセージの可視性）
+PASS: IM ルートテーブル（チェスト・モブドロップのweight/rolls、幸運・ドロップ増加の影響、シード固定時の決定性）
+PASS: IN ジュークボックス・音符ブロック（19枚のレコード、音符ブロックの音程調整、レッドストーン入力での演奏）
+PASS: IO 天候（雨・雷雨の発生条件、雷の落雷位置、睡眠によるスキップ、雷雨時の敵スポーン変化）
+PASS: IP ビーコンの詳細（Tier 1〜4の効果範囲、一次・二次効果、ビーコンの起動条件とピラミッド素材）
+PASS: IQ コンジットの詳細（作動条件・効果範囲、酸素供給・暗視効果、敵へのダメージ）
+PASS: IR ベッド・リスポーンアンカー（ベッドの爆発規則、リスポーン地点の設定・解除、アンカーのチャージと爆発）
+PASS: IS TNTの詳細（着火方法、爆発威力・連鎖反応、水中での挙動、TNT付きトロッコ）
+PASS: IT 火の延焼（火の延焼速度・燃焼時間、溶岩からの着火、可燃ブロック一覧、消火方法）
+PASS: IU 水・溶岩の流れ（水源の無限化規則、溶岩の流速、水没ブロック、泡柱の挙動）
+PASS: IV ピストンの詳細（12ブロック制限、粘着ピストンの引き込み、ハチミツ・スライムブロックの押し引き規則）
+PASS: IW オブザーバー・コンパレーター・リピーターの詳細（検出対象、比較・減算モード、遅延1〜4ティック）
+PASS: IX ホッパー・仕分け装置（転送速度、ホッパー付きトロッコ、仕分け回路、アイテムフィルター）
+PASS: IY かまどの燃料表（全燃料の燃焼時間、溶鉱炉・燻製器の速度倍率、経験値の排出）
+PASS: IZ 焚き火の詳細（調理時間・同時調理数、信号の煙の高さ、魂の焚き火、焚き火でのダメージ）
+PASS: SWEEP-1 Trial Spawner & Ominous Trial Spawner states
+PASS: SWEEP-2 Decorated Pot 4-sherd crafting & serialization
+PASS: SWEEP-3 Crafter block & redstone pulse trigger
+PASS: SWEEP-4 Breeze Rod & Wind Charge crafting recipe
+TOTAL: 30/30 PASS

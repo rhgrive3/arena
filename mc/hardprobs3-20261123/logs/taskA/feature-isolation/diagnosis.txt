@@ -1,0 +1,355 @@
+# first parting attempt per chunk, replay of vanilla's recorded order, final tree (scripts/parity/residual/firstdiv.mjs)
+chunk 3,2: first differing attempt 33; parting attempt 32 at 50,3,34: vanilla feature call true, clone true (clone input block air, outcome hit 7 steps end)
+   vanilla (no features) column y2..y16: air air air air air oak_planks cave_air cave_air cave_air air air air air air air
+chunk 4,2: first differing attempt 41; parting attempt 40 at 65,23,38: vanilla feature call true, clone true (clone input block air, outcome hit 27 steps end)
+   vanilla (no features) column y22..y36: air air air air air stone stone stone stone stone stone stone stone stone stone
+chunk 6,0: first differing attempt 28; parting attempt 27 at 103,-7,14: vanilla feature call true, clone true (clone input block air, outcome hit 1 steps end)
+   vanilla (no features) column y-8..y6: air air air air air air air air air deepslate deepslate deepslate deepslate deepslate deepslate
+chunk 6,1: first differing attempt 45; parting attempt 44 at 104,-5,19: vanilla feature call true, clone false (clone input block cave_vines, outcome blocked)
+   vanilla (no features) column y-6..y8: air air air air air deepslate deepslate deepslate deepslate deepslate deepslate deepslate deepslate stone stone
+chunk 7,1: first differing attempt 77; parting attempt 76 at 114,-5,24: vanilla feature call true, clone true (clone input block air, outcome hit -4 steps end)
+   vanilla (no features) column y-6..y8: air air deepslate deepslate deepslate deepslate deepslate deepslate stone stone stone stone stone stone stone
+
+# chunk 4,0 (default order, before the fix): the attempt at 74,9,5
+chunk 4,0: vanilla attempts 125, clone 125, first differing attempt 69
+vanilla feature calls: [[71,24,15,"true"],[72,24,15,"true"],[65,31,10,"true"]]
+clone feature calls (x,y,z,ok,attemptIdx): [[71,24,15,"true",51],[74,11,5,"true",68]]
+66 V [69,248,1] C [69,248,1] clone-outcome: miss 260
+67 V [66,247,7] C [66,247,7] clone-outcome: miss 259
+68 V [74,9,5] C [74,9,5] clone-outcome: hit 12 steps end
+69 V [73,178,11] C [70,-32,12] clone-outcome: blocked
+70 V [64,-41,13] C [73,36,6] clone-outcome: blocked
+71 V [71,185,11] C [69,-54,2] clone-outcome: blocked
+
+# scan column 74,5 (clone no-feature dump normalises cave_air to air; vanilla no-feature / ceiling-only / full run 1)
+14 clone stone          | van-nofeat stone          | van-ceilonly stone            | van-full r1 stone
+13 clone stone          | van-nofeat stone          | van-ceilonly stone            | van-full r1 stone
+12 clone stone          | van-nofeat stone          | van-ceilonly stone            | van-full r1 stone
+11 clone air            | van-nofeat cave_air       | van-ceilonly cave_air         | van-full r1 cave_air
+10 clone air            | van-nofeat cave_air       | van-ceilonly cave_air         | van-full r1 cave_air
+9 clone air            | van-nofeat cave_air       | van-ceilonly cave_air         | van-full r1 cave_air
+8 clone air            | van-nofeat cave_air       | van-ceilonly cave_air         | van-full r1 cave_air
+7 clone air            | van-nofeat cave_air       | van-ceilonly cave_air         | van-full r1 cave_air
+
+# vanilla blocks around it, chunk 4,0, y 5..13 (',' = cave_air, '.' = air): a MineShaftRoom dome
+y 13 ############ ############ ############ ############ ############ ############ ############ ############ ############ ############ ############
+y 12 ############ ############ ############ ############ ############ ############ ############ ############ ############ ############ ############
+y 11 ############ ############ ############ ############ ##,,,,###### #,,,,,,##### ,,,,,,,,#### ,,,,,,,,#### ,,,,,,,,#### ,,,,,,,,#### ,,,,,,,,####
+y 10 #w,,######## #,,,######## ############ #,,,,,,##### ,,,,,,,,#### ,,,,,,,,#### ,,,,,,,,,,,P ,,,,,,,,,,,P ,,,,,,,,,,,P ,,,,,,,,,### ,,,,,,,,,###
+y  9 #,,,######## #,,,######## ###,,####### #,,,,,,##### ,,,,,,,,#### ,,,,,,,,,### ,,,,,,,,,,,F ,,,,,,,,,,,, ,,,,,,,,,,,F ,,,,,,,,,### ,,,,,,,,,###
+y  8 #,,,######## #,,,######## ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,,,F ,,,,,,,,,rr, ,,,,,,,,,,,F ,,,,,,,,,### ,,,,,,,,,###
+y  7 ############ ############ ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,###
+y  6 ############ ############ ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,### ,,,,,,,,,###
+y  5 ############ ############ ############ ############ ############ ############ ############ ############ ############ ############ ############
+(x = 68..79 per block, z = 0..10 blocks left to right; ","=cave_air "."=air)
+
+# vanilla no-feature run: water levels of the 2957 water->air cells, and all flowing water in range
+water->air cells: 2957
+1538 minecraft:water[level=8]
+657 minecraft:water[level=1]
+281 minecraft:water[level=2]
+133 minecraft:water[level=3]
+94 minecraft:water[level=4]
+85 minecraft:water[level=5]
+74 minecraft:water[level=6]
+63 minecraft:water[level=7]
+32 minecraft:water[level=0]
+all vanilla water in range: source 276740 flowing 2925
+
+# cave_air in the vanilla no-feature world (carvers write AIR; only structures write CAVE_AIR)
+below y=50 in 256 chunks: cave_air 9992 air 556378
+mineshaft-ish blocks in chunk 4,0 y0..20: {"oak_fence":4,"rail":2,"cobweb":1,"oak_planks":3}
+cave_air cells in chunk 4,0 y0..20: 788
+
+# mineshaft blocks clone vs vanilla (no-feature runs)
+mineshaft-type blocks below y=50: vanilla 2684 clone 2722 identical position+block 2684
+only vanilla 0 []
+only clone 38 [
+  '8,4,44 oak_log',
+  '8,5,44 oak_log',
+  '56,-5,1 oak_log',
+  '56,-5,15 oak_log',
+  '54,-4,1 oak_log',
+  '56,-4,1 oak_log',
+  '56,-4,15 oak_log',
+  '54,-3,1 oak_log'
+]
+
+# extra clone pillars in the 6,0 patch area (final replay vs vanilla ceiling-only world)
+94 1 5 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+94 1 6 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+94 2 6 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+94 1 7 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+94 1 8 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+94 1 9 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+94 2 9 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+95 2 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+95 2 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+95 -1 7 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+95 0 7 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+95 2 7 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+95 2 8 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+95 1 9 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+95 2 9 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+95 1 15 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+95 2 15 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+96 0 5 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+96 2 5 stone | vanilla moss_block | clone stone | pre-with-props minecraft:stone
+96 2 7 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+96 1 8 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+96 2 8 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+96 2 9 stone | vanilla stone | clone moss_block | pre-with-props minecraft:stone
+96 1 11 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+96 1 12 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+96 2 12 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+96 -1 13 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+96 0 13 air | vanilla cave_vines | clone cave_vines_plant | pre-with-props minecraft:air
+96 1 14 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+96 2 14 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+96 1 16 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+96 1 18 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+96 2 18 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+97 -3 7 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+97 -2 7 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+97 -1 7 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+97 0 7 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+97 0 9 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+97 0 16 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+98 2 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+98 -1 9 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+98 0 9 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+98 -1 15 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+98 0 15 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+99 0 5 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+99 2 6 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+99 -1 13 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+99 0 13 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+99 -1 14 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+99 0 14 air | vanilla cave_vines_plant | clone cave_vines | pre-with-props minecraft:air
+99 -1 16 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+99 0 16 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+100 2 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+100 0 6 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+100 -3 11 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+100 -2 11 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+100 -1 11 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+100 0 11 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+100 -7 13 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+100 -6 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+100 -5 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+100 -4 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+100 -3 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+100 -2 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+100 -1 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+100 0 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+100 -4 18 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+100 -3 18 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+100 -2 18 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+100 -1 18 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+101 2 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+101 -2 8 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+101 -1 8 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+101 0 8 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+101 -2 14 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+101 -1 14 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+101 0 14 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+101 -2 18 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+101 -1 18 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+101 -4 19 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+101 -3 19 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+101 -3 22 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+101 -4 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+101 -3 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+102 -1 5 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+102 0 5 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+102 2 5 stone | vanilla stone | clone moss_block | pre-with-props minecraft:stone
+102 0 10 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+102 -5 11 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+102 -4 11 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+102 -3 11 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+102 -2 11 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+102 -1 11 air | vanilla cave_vines_plant | clone cave_vines | pre-with-props minecraft:air
+102 -2 12 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+102 -1 12 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+102 0 12 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+102 -5 22 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+102 -4 22 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+102 -3 22 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+102 -1 22 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+102 -3 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+102 -2 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+103 -2 6 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+103 -1 6 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 0 6 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 2 6 stone | vanilla moss_block | clone stone | pre-with-props minecraft:stone
+103 -1 8 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+103 0 8 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 -2 10 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+103 -1 10 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 0 10 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -3 13 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+103 -2 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -1 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 0 13 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -5 16 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+103 -4 16 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 -3 16 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 -2 16 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 -1 16 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 0 16 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 -2 17 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+103 -1 17 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 -5 18 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+103 -4 18 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 -3 18 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 -2 18 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+103 -1 18 air | vanilla cave_vines | clone cave_vines_plant | pre-with-props minecraft:air
+103 -3 19 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+103 -2 19 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -2 20 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+103 -4 21 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+103 -3 21 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -5 22 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+103 -4 22 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -3 22 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -6 23 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+103 -5 23 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -4 23 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -3 23 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+103 -2 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+103 -1 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+104 1 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+104 1 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+104 2 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+104 -1 8 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+104 0 8 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+104 0 14 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+104 -2 18 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+104 -1 18 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+104 -5 19 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+104 -4 19 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+104 -3 19 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+104 -2 19 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+104 -3 21 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+104 -2 21 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+104 -3 22 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+104 -2 22 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+104 -2 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+105 0 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+105 1 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+105 1 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+105 -2 7 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+105 -1 7 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+105 0 7 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+105 -5 14 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+105 -4 14 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+105 -7 18 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+105 -6 20 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+105 -5 20 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+105 -4 20 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+105 -3 20 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+105 -2 20 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+105 -2 21 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+105 -5 22 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+105 -4 22 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+105 -3 22 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+105 -2 22 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+105 -3 23 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+106 0 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+106 -1 6 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+106 0 6 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+106 1 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+106 2 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+106 -7 19 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+106 -6 19 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+106 -5 19 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+107 0 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+107 0 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+107 -10 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -9 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -8 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -7 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -6 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -5 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -4 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -3 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -2 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -1 7 air | vanilla air | clone oak_log | pre-with-props minecraft:air
+107 -6 13 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+107 -5 13 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+107 -3 21 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+107 -2 21 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+107 -2 22 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+107 0 22 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+107 -1 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+108 0 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+108 -1 6 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+108 -6 7 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+108 -5 7 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+108 -4 7 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+108 -3 7 air | vanilla cave_vines_plant | clone cave_vines | pre-with-props minecraft:air
+108 -2 20 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+108 0 22 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+108 -1 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+109 0 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+109 0 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+109 -4 7 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+109 -3 7 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+109 -2 7 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+109 -1 7 air | vanilla air | clone cave_vines_plant | pre-with-props minecraft:air
+109 -5 10 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+109 -4 10 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+109 -3 10 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+109 -2 10 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+109 -1 10 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+109 -4 11 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+109 -3 11 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+109 -2 11 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+109 -1 11 air | vanilla cave_vines_plant | clone air | pre-with-props minecraft:air
+109 -6 21 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+109 -4 22 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+109 -4 23 air | vanilla air | clone cave_vines | pre-with-props minecraft:air
+109 -2 23 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+110 -1 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+110 0 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+110 -1 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+110 0 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+110 0 7 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+110 1 7 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+110 0 8 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+110 0 10 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+110 0 11 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+110 1 11 deepslate | vanilla deepslate | clone moss_block | pre-with-props minecraft:deepslate[axis=y]
+110 -7 23 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+111 -1 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+111 0 5 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+111 -1 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+111 0 6 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+111 -1 7 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+111 0 7 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+111 0 8 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+111 -2 9 air | vanilla cave_vines | clone air | pre-with-props minecraft:air
+111 -1 9 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+111 0 9 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+112 -1 7 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+112 0 7 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+112 -1 9 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+112 0 9 deepslate | vanilla moss_block | clone deepslate | pre-with-props minecraft:deepslate[axis=y]
+70 deepslate | vanilla moss_block | clone deepslate
+59 air | vanilla cave_vines_plant | clone air
+42 air | vanilla cave_vines | clone air
+30 air | vanilla air | clone cave_vines_plant
+20 deepslate | vanilla deepslate | clone moss_block
+19 air | vanilla air | clone cave_vines
+10 air | vanilla air | clone oak_log
+3 air | vanilla cave_vines_plant | clone cave_vines
+2 stone | vanilla moss_block | clone stone
+2 stone | vanilla stone | clone moss_block
+2 air | vanilla cave_vines | clone cave_vines_plant
+
+# what is under the extra pillars in vanilla
+107 7 0:oak_planks -1:air -2:air -3:air -4:air -5:air -6:air -7:air -8:air -9:air -10:air -11:deepslate -12:deepslate -13:deepslate
+54 1 4:oak_planks 3:air 2:air 1:air 0:air -1:air -2:air -3:air -4:air -5:deepslate -6:deepslate -7:deepslate -8:deepslate -9:deepslate
+56 1 4:oak_planks 3:air 2:air 1:air 0:air -1:air -2:air -3:air -4:air -5:air -6:deepslate -7:deepslate -8:deepslate -9:deepslate
+56 15 4:oak_planks 3:air 2:air 1:air 0:air -1:air -2:air -3:air -4:air -5:air -6:deepslate -7:deepslate -8:deepslate -9:deepslate
+8 44 6:oak_planks 5:air 4:air 3:stone 2:stone 1:deepslate 0:deepslate -1:deepslate -2:deepslate -3:deepslate -4:deepslate -5:deepslate -6:deepslate -7:deepslate

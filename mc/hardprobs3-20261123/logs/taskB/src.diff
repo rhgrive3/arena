@@ -1,0 +1,1016 @@
+diff base-model-c/docs/world-generation.sha256 wB/docs/world-generation.sha256
+--- base-model-c/docs/world-generation.sha256	2026-11-23 00:00:00.000000000 +0000
++++ taskB/docs/world-generation.sha256	2026-11-23 11:09:59.311797122 +0000
+@@ -2,7 +2,7 @@
+ 0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
+ f4bff05a9306f0c99d016e90f730369599f7f0e71160c5f8b35df5ac7a4bc221  src/world/vanillaDecoration.ts
+ 660d6c90ecb7b8fe26867c52d7c6272d7329baead749e5ec613e487586d4b369  src/world/deepslate/worldgen/Carvers.ts
+-0c75a0aeb23e0533f5c838dc8233c23ea7cc829a1d9efbc956889ccbd24c8f75  src/world/struct/nbtStructure.ts
++38e9de0a33c486ec6b7dad796fe23ae39532b1ef4fd3e9138486628e91d3f18b  src/world/struct/nbtStructure.ts
+ fdf74314922bacca5d9c843cce3436c1fb2532d9eebfc59e4c4e0fed23287f5b  src/world/struct/vanillaJigsaw.ts
+ 95746755593469248666e712b722db76eb5d6bdde51cb736ca380e373c9901db  src/world/struct/vanillaRuleProcessors.ts
+ da8bf7b276986727ee897678b25cf2bec53fead13973a1e1aba75372495a1f4d  src/world/struct/vanillaOceanRuin.ts
+diff base-model-c/scripts/hardprobs3/gendiff.ts wB/scripts/hardprobs3/gendiff.ts
+--- base-model-c/scripts/hardprobs3/gendiff.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskB/scripts/hardprobs3/gendiff.ts	2026-11-23 10:17:18.224602990 +0000
+@@ -0,0 +1,110 @@
++// Generation dump / diff for hardprobs3 (tasks B and C): shows exactly which generated cells a change moves.
++//   dump: npx tsx scripts/hardprobs3/gendiff.ts dump <seed> <overworld|nether|end> <x0> <x1> <z0> <z1> <out.bin>
++//   cmp : npx tsx scripts/hardprobs3/gendiff.ts cmp <a.bin> <b.bin> <out.json>
++// A dump holds the raw 16-bit cells of every chunk in the range plus the tree's id -> name table, so two dumps made by
++// different trees can be compared by block name even when the id tables differ. `cmp` prints the number of differing
++// cells and groups them by "<name before>[state] -> <name after>[state]".
++import fs from 'node:fs';
++import path from 'node:path';
++import { createHash } from 'node:crypto';
++
++const SRC = process.env.SRC_ROOT ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src');
++const mode = process.argv[2];
++
++if (mode === 'dump') {
++  const [, , , seed, dim, x0, x1, z0, z1, out] = process.argv;
++  const { BLOCKS, ALL_BLOCKS } = await import(SRC + '/game/data.ts') as any;
++  await import(SRC + '/game/content.ts');
++  try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++  const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++  const t = new Terrain(seed, dim as any, { vanilla: true });
++  const X0 = +x0, X1 = +x1, Z0 = +z0, Z1 = +z1;
++  const chunks: Uint16Array[] = [];
++  const h = createHash('sha256');
++  const t0 = Date.now();
++  for (let cx = X0; cx <= X1; cx++) for (let cz = Z0; cz <= Z1; cz++) {
++    const d = t.generate(cx, cz).data as Uint16Array;
++    const copy = new Uint16Array(d.length);
++    copy.set(d as any);
++    chunks.push(copy);
++    h.update(Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength));
++  }
++  const names: Record<string, string> = {};
++  for (const b of ALL_BLOCKS) if (b) names[String(b.id)] = b.name;
++  void BLOCKS;
++  let headerText = JSON.stringify({ seed, dim, X0, X1, Z0, Z1, len: chunks[0].length, count: chunks.length, names, sha256: h.digest('hex'), ms: Date.now() - t0 }) + '\n';
++  if ((4 + headerText.length) % 2 !== 0) headerText += ' '; // keep the 16-bit body 2-byte aligned
++  const header = Buffer.from(headerText);
++  const body = Buffer.concat(chunks.map(c => Buffer.from(c.buffer, c.byteOffset, c.byteLength)));
++  const lenBuf = Buffer.alloc(4);
++  lenBuf.writeUInt32LE(header.length, 0);
++  fs.writeFileSync(out, Buffer.concat([lenBuf, header, body]));
++  console.log(JSON.stringify({ out, seed, dim, chunks: chunks.length, sha256: JSON.parse(header.toString()).sha256, ms: JSON.parse(header.toString()).ms }));
++} else if (mode === 'cmp') {
++  const [, , , aPath, bPath, out] = process.argv;
++  const read = (p: string) => {
++    const buf = fs.readFileSync(p);
++    const hl = buf.readUInt32LE(0);
++    const head = JSON.parse(buf.subarray(4, 4 + hl).toString());
++    const body = new Uint16Array(buf.buffer, buf.byteOffset + 4 + hl, (buf.length - 4 - hl) / 2);
++    return { head, body };
++  };
++  const A = read(aPath), B = read(bPath);
++  if (A.body.length !== B.body.length) throw new Error('dumps cover different ranges');
++  const label = (names: Record<string, string>, cell: number) => {
++    const id = cell & 4095, st = (cell >>> 12) & 15;
++    return `${names[String(id)] ?? ('#' + id)}[${st}]`;
++  };
++  const groups = new Map<string, number>();
++  let diff = 0;
++  for (let i = 0; i < A.body.length; i++) {
++    if (A.body[i] === B.body[i]) continue;
++    diff++;
++    const k = `${label(A.head.names, A.body[i])} -> ${label(B.head.names, B.body[i])}`;
++    groups.set(k, (groups.get(k) ?? 0) + 1);
++  }
++  // Counts of every door cell in each dump, by name, so "how many doors are there at all" is on the record too.
++  const doorCount = (d: { head: any; body: Uint16Array }) => {
++    const per = new Map<string, number>();
++    for (let i = 0; i < d.body.length; i++) {
++      const n = d.head.names[String(d.body[i] & 4095)];
++      if (n && n.includes('_door') && !n.startsWith('open_')) per.set(n, (per.get(n) ?? 0) + 1);
++    }
++    return Object.fromEntries([...per].sort());
++  };
++  const res = {
++    a: { path: aPath, sha256: A.head.sha256, seed: A.head.seed, dim: A.head.dim, range: [A.head.X0, A.head.X1, A.head.Z0, A.head.Z1], chunks: A.head.count },
++    b: { path: bPath, sha256: B.head.sha256 },
++    cells: A.body.length,
++    diff,
++    groups: Object.fromEntries([...groups].sort((x, y) => y[1] - x[1])),
++    doorsA: doorCount(A), doorsB: doorCount(B),
++  };
++  if (out) fs.writeFileSync(out, JSON.stringify(res, null, 1));
++  console.log(JSON.stringify(res));
++} else if (mode === 'scan') {
++  // scan: npx tsx scripts/hardprobs3/gendiff.ts scan <seed> <dim> <x0> <x1> <z0> <z1>
++  // Prints the chunks that generate door cells, so a diff range can be chosen where doors actually occur.
++  const [, , , seed, dim, x0, x1, z0, z1] = process.argv;
++  const { ALL_BLOCKS } = await import(SRC + '/game/data.ts') as any;
++  await import(SRC + '/game/content.ts');
++  try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++  const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++  const names: Record<string, string> = {};
++  for (const b of ALL_BLOCKS) if (b) names[String(b.id)] = b.name;
++  const t = new Terrain(seed, dim as any, { vanilla: true });
++  const hits: any[] = [];
++  for (let cx = +x0; cx <= +x1; cx++) for (let cz = +z0; cz <= +z1; cz++) {
++    const d = t.generate(cx, cz).data as Uint16Array;
++    const per = new Map<string, number>();
++    for (let i = 0; i < d.length; i++) {
++      const n = names[String(d[i] & 4095)];
++      if (n && n.includes('_door') && !n.startsWith('open_')) per.set(n, (per.get(n) ?? 0) + 1);
++    }
++    if (per.size) hits.push({ cx, cz, doors: Object.fromEntries([...per].sort()) });
++  }
++  console.log(JSON.stringify({ seed, dim, range: [+x0, +x1, +z0, +z1], chunksWithDoors: hits.length, hits }));
++} else {
++  console.error('usage: gendiff.ts dump <seed> <dim> <x0> <x1> <z0> <z1> <out.bin> | cmp <a.bin> <b.bin> [out.json] | scan <seed> <dim> <x0> <x1> <z0> <z1>');
++  process.exit(2);
++}
+diff base-model-c/scripts/hardprobs3/run-suites.sh wB/scripts/hardprobs3/run-suites.sh
+--- base-model-c/scripts/hardprobs3/run-suites.sh	1970-01-01 00:00:00.000000000 +0000
++++ taskB/scripts/hardprobs3/run-suites.sh	2026-11-23 10:12:17.088332947 +0000
+@@ -0,0 +1,29 @@
++#!/usr/bin/env bash
++# Runs the 26 existing suites that touch doors / hoppers / glass panes (the set hardprobs2 task C-5 used) and writes
++# <outdir>/summary.tsv with one line per suite: name, exit code, wall time, and the suite's own summary line.
++#   scripts/hardprobs3/run-suites.sh <outdir>
++set -u
++OUT="${1:?usage: run-suites.sh <outdir>}"
++mkdir -p "$OUT"
++ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
++cd "$ROOT"
++SUITES="
++test-4domains-parity test-deep-an test-deep-bz test-deep-dd test-deep-di test-deep-dj test-deep-dl test-deep-dn
++test-deep-dp test-deep-dr test-deep-dt test-fidelity test-gameplay test-graphics-ui test-jigsaw-structures
++test-living-world test-m3-stations test-m5-redstone test-model-audit test-redstone-100-wiki test-redstone
++test-redstone2 test-round-1-13 test-structures test-vanilla-e2e-integration test-vanilla-parity-strict
++"
++: > "$OUT/summary.tsv"
++for s in $SUITES; do
++  f="scripts/$s.ts"
++  if [ ! -f "$f" ]; then printf '%s\t-\t-\tMISSING\n' "$s" >> "$OUT/summary.tsv"; continue; fi
++  t0=$(date +%s)
++  npx tsx "$f" > "$OUT/$s.log" 2>&1
++  rc=$?
++  t1=$(date +%s)
++  line=$(grep -aiE 'Summary:|TOTAL:|passed|PASS=|SUMMARY' "$OUT/$s.log" | tail -1 | tr -d '\r' | sed 's/\t/ /g')
++  printf '%s\t%d\t%ds\t%s\n' "$s" "$rc" "$((t1 - t0))" "$line" >> "$OUT/summary.tsv"
++  printf '%-32s rc=%d %3ds %s\n' "$s" "$rc" "$((t1 - t0))" "$line"
++done
++fails=$(awk -F'\t' '$2 != 0' "$OUT/summary.tsv" | wc -l)
++echo "suites with non-zero exit: $fails"
+diff base-model-c/scripts/model-audit/audit.ts wB/scripts/model-audit/audit.ts
+--- base-model-c/scripts/model-audit/audit.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskB/scripts/model-audit/audit.ts	2026-11-23 10:09:10.810602950 +0000
+@@ -11,7 +11,8 @@
+ // Texture identity uses the clone atlas tile names (tilesFor / atlasTiles); vanilla names are `block/<name>` without prefix.
+ import fs from 'node:fs';
+ import path from 'node:path';
+-import { VanillaModels, type BakedFace } from './vanillaBake';
++import { VanillaModels } from './vanillaBake';
++import { compare, culled, shift, pct, sum, type Face } from './compare';
+ 
+ const SRC = process.env.SRC_ROOT ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src');
+ const ASSETS = process.env.ASSETS!;
+@@ -32,7 +33,6 @@
+ const NEIGHBOUR = ID.diamond_block as number;
+ const neighbourTiles = new Set(tiles[NEIGHBOUR]);
+ 
+-type Face = { n: number[]; pos: number[][]; uv: number[][]; tex: string };
+ const padded = new Uint16Array(18 * H * 18);
+ const idx = (lx: number, wy: number, lz: number) => ((wy - MIN_Y) * 18 + lz) * 18 + lx;
+ /** Mesh cells (local x/z 1..16, world y) and return the quads of the target cells (neighbour tiles removed). */
+@@ -55,54 +55,7 @@
+   return out;
+ }
+ 
+-const RES = 16;
+-/** Raster cells of a face: key -> {tex, u, v} (texel at the cell centre). */
+-function raster(faces: Face[], into: Map<string, { tex: string; u: number; v: number }[]>) {
+-  for (const f of faces) {
+-    const a = f.n[0] ? 0 : f.n[1] ? 1 : 2, s = f.n[a] > 0 ? '+' : '-';
+-    const [b, c] = a === 0 ? [1, 2] : a === 1 ? [0, 2] : [0, 1];
+-    const plane = Math.round(f.pos[0][a] * RES * 2) / 2;
+-    const bs = f.pos.map(p => p[b]), cs = f.pos.map(p => p[c]);
+-    const b0 = Math.round(Math.min(...bs) * RES), b1 = Math.round(Math.max(...bs) * RES), c0 = Math.round(Math.min(...cs) * RES), c1 = Math.round(Math.max(...cs) * RES);
+-    if (b1 <= b0 || c1 <= c0) continue; // zero-area
+-    // affine map position -> uv from three consecutive vertices
+-    const P0 = f.pos[0], P1 = f.pos[1], P2 = f.pos[2];
+-    const e1 = [P1[b] - P0[b], P1[c] - P0[c]], e2 = [P2[b] - P1[b], P2[c] - P1[c]];
+-    const det = e1[0] * e2[1] - e1[1] * e2[0];
+-    for (let i = b0; i < b1; i++) for (let j = c0; j < c1; j++) {
+-      const pb = (i + 0.5) / RES - P0[b], pc = (j + 0.5) / RES - P0[c];
+-      const sP = (pb * e2[1] - pc * e2[0]) / det, tP = (e1[0] * pc - e1[1] * pb) / det;
+-      const u = f.uv[0][0] + sP * (f.uv[1][0] - f.uv[0][0]) + tP * (f.uv[2][0] - f.uv[1][0]);
+-      const v = f.uv[0][1] + sP * (f.uv[1][1] - f.uv[0][1]) + tP * (f.uv[2][1] - f.uv[1][1]);
+-      const k = `${a}${s}|${plane}|${i}|${j}`;
+-      const e = { tex: f.tex, u: Math.floor(u + 1e-6), v: Math.floor(v + 1e-6) };
+-      const arr = into.get(k); if (arr) arr.push(e); else into.set(k, [e]);
+-    }
+-  }
+-}
+-function compare(V: Face[], C: Face[], texAlias: (t: string) => string) {
+-  const rv = new Map<string, { tex: string; u: number; v: number }[]>(), rc = new Map<string, { tex: string; u: number; v: number }[]>();
+-  raster(V, rv); raster(C, rc);
+-  let inter = 0, union = 0, texelOk = 0, texOk = 0, dupC = 0;
+-  for (const [k, vs] of rv) {
+-    union++;
+-    const cs = rc.get(k);
+-    if (!cs) continue;
+-    inter++;
+-    if (cs.length > 1) dupC++;
+-    const v = vs[0];
+-    if (cs.some(c => texAlias(c.tex) === v.tex)) texOk++;
+-    if (cs.some(c => texAlias(c.tex) === v.tex && c.u === v.u && c.v === v.v)) texelOk++;
+-  }
+-  for (const [k, cs] of rc) if (!rv.has(k)) { union++; if (cs.length > 1) dupC++; }
+-  return { vCells: rv.size, cCells: rc.size, inter, union, iou: inter / union, texAgree: inter ? texOk / inter : 1, texelAgree: inter ? texelOk / inter : 1, match: texelOk / union, cloneOnly: rc.size - inter, vanillaOnly: rv.size - inter, coincidentCloneCells: dupC };
+-}
+-/** Vanilla faces whose cullface side has an opaque full block are not drawn (Block.shouldRenderFace). */
+-const culled = (faces: BakedFace[], full: Set<string>) => faces.filter(f => !f.cull || !full.has(f.cull));
+-const shift = (faces: BakedFace[], dx: number, dy: number, dz: number): Face[] => faces.map(f => ({ n: f.n, pos: f.pos.map(p => [p[0] + dx, p[1] + dy, p[2] + dz]), uv: f.uv, tex: f.tex }));
+-const pct = (x: number) => +(100 * x).toFixed(2);
+ const report: any = { src: SRC, doors: {}, hopper: {}, panes: {}, calibration: {} };
+-const sum = (rows: any[]) => { const t = rows.reduce((a, r) => ({ inter: a.inter + r.inter, union: a.union + r.union, ok: a.ok + r.match * r.union, tex: a.tex + r.texelAgree * r.inter }), { inter: 0, union: 0, ok: 0, tex: 0 }); return { states: rows.length, iou: pct(t.inter / t.union), texelAgree: pct(t.tex / Math.max(1, t.inter)), match: pct(t.ok / t.union), exact: rows.filter(r => r.match > 0.999999).length }; };
+ const LX = 8, LZ = 8, WY = 70, BX = LX - 1, BZ = LZ - 1;
+ 
+ // ---- 0. calibration: full blocks whose mapping is known to be right (cube faces, uv convention)
+diff base-model-c/scripts/model-audit/compare.ts wB/scripts/model-audit/compare.ts
+--- base-model-c/scripts/model-audit/compare.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskB/scripts/model-audit/compare.ts	2026-11-23 10:09:03.060326008 +0000
+@@ -0,0 +1,66 @@
++// Shared face rasteriser / comparator of the model audits (scripts/model-audit/audit.ts, placement.ts, faces.ts).
++// Extracted unchanged from audit.ts (hardprobs3): both face sets are rasterised on the 1/16 grid of each face plane and
++// compared cell by cell — geometry IoU = |V ∩ C| / |V ∪ C|, texel agreement over the common cells, overall match over the
++// union. The clone's uv is 0..1 per tile with v up; vanilla's is in texels with v down.
++import type { BakedFace } from './vanillaBake';
++
++export type Face = { n: number[]; pos: number[][]; uv: number[][]; tex: string };
++export interface CompareResult {
++  vCells: number; cCells: number; inter: number; union: number;
++  iou: number; texAgree: number; texelAgree: number; match: number;
++  cloneOnly: number; vanillaOnly: number; coincidentCloneCells: number;
++}
++
++const RES = 16;
++/** Raster cells of a face: key -> {tex, u, v} (texel at the cell centre). */
++export function raster(faces: Face[], into: Map<string, { tex: string; u: number; v: number }[]>) {
++  for (const f of faces) {
++    const a = f.n[0] ? 0 : f.n[1] ? 1 : 2, s = f.n[a] > 0 ? '+' : '-';
++    const [b, c] = a === 0 ? [1, 2] : a === 1 ? [0, 2] : [0, 1];
++    const plane = Math.round(f.pos[0][a] * RES * 2) / 2;
++    const bs = f.pos.map(p => p[b]), cs = f.pos.map(p => p[c]);
++    const b0 = Math.round(Math.min(...bs) * RES), b1 = Math.round(Math.max(...bs) * RES), c0 = Math.round(Math.min(...cs) * RES), c1 = Math.round(Math.max(...cs) * RES);
++    if (b1 <= b0 || c1 <= c0) continue; // zero-area
++    // affine map position -> uv from three consecutive vertices
++    const P0 = f.pos[0], P1 = f.pos[1], P2 = f.pos[2];
++    const e1 = [P1[b] - P0[b], P1[c] - P0[c]], e2 = [P2[b] - P1[b], P2[c] - P1[c]];
++    const det = e1[0] * e2[1] - e1[1] * e2[0];
++    for (let i = b0; i < b1; i++) for (let j = c0; j < c1; j++) {
++      const pb = (i + 0.5) / RES - P0[b], pc = (j + 0.5) / RES - P0[c];
++      const sP = (pb * e2[1] - pc * e2[0]) / det, tP = (e1[0] * pc - e1[1] * pb) / det;
++      const u = f.uv[0][0] + sP * (f.uv[1][0] - f.uv[0][0]) + tP * (f.uv[2][0] - f.uv[1][0]);
++      const v = f.uv[0][1] + sP * (f.uv[1][1] - f.uv[0][1]) + tP * (f.uv[2][1] - f.uv[1][1]);
++      const k = `${a}${s}|${plane}|${i}|${j}`;
++      const e = { tex: f.tex, u: Math.floor(u + 1e-6), v: Math.floor(v + 1e-6) };
++      const arr = into.get(k); if (arr) arr.push(e); else into.set(k, [e]);
++    }
++  }
++}
++
++export function compare(V: Face[], C: Face[], texAlias: (t: string) => string): CompareResult {
++  const rv = new Map<string, { tex: string; u: number; v: number }[]>(), rc = new Map<string, { tex: string; u: number; v: number }[]>();
++  raster(V, rv); raster(C, rc);
++  let inter = 0, union = 0, texelOk = 0, texOk = 0, dupC = 0;
++  for (const [k, vs] of rv) {
++    union++;
++    const cs = rc.get(k);
++    if (!cs) continue;
++    inter++;
++    if (cs.length > 1) dupC++;
++    const v = vs[0];
++    if (cs.some(c => texAlias(c.tex) === v.tex)) texOk++;
++    if (cs.some(c => texAlias(c.tex) === v.tex && c.u === v.u && c.v === v.v)) texelOk++;
++  }
++  for (const [k, cs] of rc) if (!rv.has(k)) { union++; if (cs.length > 1) dupC++; }
++  return { vCells: rv.size, cCells: rc.size, inter, union, iou: inter / union, texAgree: inter ? texOk / inter : 1, texelAgree: inter ? texelOk / inter : 1, match: texelOk / union, cloneOnly: rc.size - inter, vanillaOnly: rv.size - inter, coincidentCloneCells: dupC };
++}
++
++/** Vanilla faces whose cullface side has an opaque full block are not drawn (Block.shouldRenderFace). */
++export const culled = (faces: BakedFace[], full: Set<string>) => faces.filter(f => !f.cull || !full.has(f.cull));
++export const shift = (faces: BakedFace[], dx: number, dy: number, dz: number): Face[] =>
++  faces.map(f => ({ n: f.n, pos: f.pos.map(p => [p[0] + dx, p[1] + dy, p[2] + dz]), uv: f.uv, tex: f.tex }));
++export const pct = (x: number) => +(100 * x).toFixed(2);
++export const sum = (rows: { inter: number; union: number; match: number; texelAgree: number }[]) => {
++  const t = rows.reduce((a, r) => ({ inter: a.inter + r.inter, union: a.union + r.union, ok: a.ok + r.match * r.union, tex: a.tex + r.texelAgree * r.inter }), { inter: 0, union: 0, ok: 0, tex: 0 });
++  return { states: rows.length, iou: pct(t.inter / t.union), texelAgree: pct(t.tex / Math.max(1, t.inter)), match: pct(t.ok / t.union), exact: rows.filter(r => r.match > 0.999999).length };
++};
+diff base-model-c/scripts/model-audit/faces.ts wB/scripts/model-audit/faces.ts
+--- base-model-c/scripts/model-audit/faces.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskB/scripts/model-audit/faces.ts	2026-11-23 09:55:07.724296134 +0000
+@@ -0,0 +1,118 @@
++// Per-face diagnosis of the state -> model mapping for full cubes (hardprobs3 task C-1).
++//   ASSETS=<dir containing assets/minecraft> [SRC_ROOT=<tree>/src] npx tsx scripts/model-audit/faces.ts <out.json> [block[:prop=val,...] ...]
++// For each audited block the six faces are compared separately with the same rasterisation as scripts/model-audit/audit.ts
++// (1/16 grid per face plane, texture name + texel (u, v) per cell), so a face whose UV is rotated shows up on its own line.
++// Default blocks: the four calibration cubes of hardprobs2 task C plus the three log axes.
++import path from 'node:path';
++import { VanillaModels, type BakedFace } from './vanillaBake';
++
++const SRC = process.env.SRC_ROOT ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src');
++const ASSETS = process.env.ASSETS!;
++const OUT = process.argv[2];
++const SPECS = process.argv.slice(3).length ? process.argv.slice(3)
++  : ['stone', 'oak_planks', 'crafting_table', 'oak_log:axis=y', 'oak_log:axis=x', 'oak_log:axis=z', 'sand', 'glass', 'oak_leaves:persistent=true,distance=7'];
++const { BLOCKS, ID } = await import(SRC + '/game/data.ts') as any;
++await import(SRC + '/game/content.ts');
++try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++const { meshChunk } = await import(SRC + '/world/mesher.ts') as any;
++const { tilesFor, atlasTiles } = await import(SRC + '/textures/atlas.ts') as any;
++const { paletteEntryToCell } = await import(SRC + '/world/struct/nbtStructure.ts') as any;
++const VM = new VanillaModels(ASSETS);
++
++const MIN_Y = -64, H = 384, RES = 16;
++const tileNames: string[] = atlasTiles().map((t: { name: string }) => t.name);
++const tiles: number[][] = [];
++for (let i = 0; i < 4096; i++) tiles.push(BLOCKS[i] ? tilesFor(i) : [0, 0, 0, 0, 0, 0]);
++const padded = new Uint16Array(18 * H * 18);
++const idx = (lx: number, wy: number, lz: number) => ((wy - MIN_Y) * 18 + lz) * 18 + lx;
++const LX = 8, LZ = 8, WY = 70, BX = LX - 1, BZ = LZ - 1;
++type Face = { n: number[]; pos: number[][]; uv: number[][]; tex: string };
++
++function cloneFaces(cell: number): Face[] {
++  padded.fill(0);
++  padded[idx(LX, WY, LZ)] = cell;
++  const m = meshChunk(padded, MIN_Y + H - 1, tiles).solid;
++  const out: Face[] = [];
++  for (let q = 0; q < m.position.length / 12; q++) {
++    const pos: number[][] = [], uv: number[][] = [];
++    for (let k = 0; k < 4; k++) {
++      const v = q * 4 + k;
++      pos.push([m.position[v * 3], m.position[v * 3 + 1], m.position[v * 3 + 2]]);
++      uv.push([m.uv[v * 2] * 16, (1 - m.uv[v * 2 + 1]) * 16]);
++    }
++    out.push({ n: [m.normal[q * 12], m.normal[q * 12 + 1], m.normal[q * 12 + 2]].map(Math.round), pos, uv, tex: tileNames[m.tile[q * 4]] ?? String(m.tile[q * 4]) });
++  }
++  return out;
++}
++/** Raster cells of a face set, keyed by plane cell; `side` is the face's world direction 0..5 (down, up, north, south, west, east). */
++function raster(faces: Face[]): Map<string, { tex: string; u: number; v: number; side: number }[]> {
++  const into = new Map<string, { tex: string; u: number; v: number; side: number }[]>();
++  for (const f of faces) {
++    const a = f.n[0] ? 0 : f.n[1] ? 1 : 2, s = f.n[a] > 0 ? '+' : '-';
++    const side = a === 1 ? (f.n[1] > 0 ? 1 : 0) : a === 2 ? (f.n[2] > 0 ? 3 : 2) : (f.n[0] > 0 ? 5 : 4);
++    const [b, c] = a === 0 ? [1, 2] : a === 1 ? [0, 2] : [0, 1];
++    const plane = Math.round(f.pos[0][a] * RES * 2) / 2;
++    const bs = f.pos.map(p => p[b]), cs = f.pos.map(p => p[c]);
++    const b0 = Math.round(Math.min(...bs) * RES), b1 = Math.round(Math.max(...bs) * RES), c0 = Math.round(Math.min(...cs) * RES), c1 = Math.round(Math.max(...cs) * RES);
++    if (b1 <= b0 || c1 <= c0) continue;
++    const P0 = f.pos[0], P1 = f.pos[1], P2 = f.pos[2];
++    const e1 = [P1[b] - P0[b], P1[c] - P0[c]], e2 = [P2[b] - P1[b], P2[c] - P1[c]];
++    const det = e1[0] * e2[1] - e1[1] * e2[0];
++    for (let i = b0; i < b1; i++) for (let j = c0; j < c1; j++) {
++      const pb = (i + 0.5) / RES - P0[b], pc = (j + 0.5) / RES - P0[c];
++      const sP = (pb * e2[1] - pc * e2[0]) / det, tP = (e1[0] * pc - e1[1] * pb) / det;
++      const u = f.uv[0][0] + sP * (f.uv[1][0] - f.uv[0][0]) + tP * (f.uv[2][0] - f.uv[1][0]);
++      const v = f.uv[0][1] + sP * (f.uv[1][1] - f.uv[0][1]) + tP * (f.uv[2][1] - f.uv[1][1]);
++      const k = `${a}${s}|${plane}|${i}|${j}`;
++      const e = { tex: f.tex, u: Math.floor(u + 1e-6), v: Math.floor(v + 1e-6), side };
++      const arr = into.get(k); if (arr) arr.push(e); else into.set(k, [e]);
++    }
++  }
++  return into;
++}
++const SIDE = ['down', 'up', 'north', 'south', 'west', 'east'];
++const shift = (faces: BakedFace[], dx: number, dy: number, dz: number): Face[] => faces.map(f => ({ n: f.n, pos: f.pos.map(p => [p[0] + dx, p[1] + dy, p[2] + dz]), uv: f.uv, tex: f.tex }));
++const report: Record<string, any> = {};
++for (const spec of SPECS) {
++  const [name, propStr] = spec.split(':');
++  const id = ID[name];
++  if (id === undefined) { report[spec] = { error: 'unknown block' }; continue; }
++  const props: Record<string, string> = {};
++  for (const kv of (propStr ?? '').split(',').filter(Boolean)) { const [k, v] = kv.split('='); props[k] = v; }
++  const cell = paletteEntryToCell({ Name: 'minecraft:' + name, Properties: props }, 0);
++  const rc = raster(cloneFaces(cell));
++  const rv = raster(shift(VM.bakeState(name, props), BX, WY, BZ));
++  const per: Record<string, { cells: number; texelOk: number; texOk: number; sampleVanilla?: string; sampleClone?: string; orient?: string }> = {};
++  for (const s of SIDE) per[s] = { cells: 0, texelOk: 0, texOk: 0 };
++  // Per face, the texel of each raster cell, so the UV orientation can be read off as gradients.
++  const grid: Record<string, Map<string, { u: number; v: number }>[]> = {};
++  for (const s of SIDE) grid[s] = [new Map(), new Map()]; // [vanilla, clone]
++  for (const [k, vs] of rv) {
++    const v = vs[0], p = per[SIDE[v.side]];
++    p.cells++;
++    const parts = k.split('|');
++    grid[SIDE[v.side]][0].set(parts[2] + ',' + parts[3], { u: v.u, v: v.v });
++    const cs = rc.get(k);
++    if (!cs) continue;
++    grid[SIDE[v.side]][1].set(parts[2] + ',' + parts[3], { u: cs[0].u, v: cs[0].v });
++    if (cs.some(c => c.tex === v.tex)) p.texOk++;
++    if (cs.some(c => c.tex === v.tex && c.u === v.u && c.v === v.v)) p.texelOk++;
++    else if (!p.sampleVanilla) { p.sampleVanilla = `${k} ${v.tex} (${v.u},${v.v})`; p.sampleClone = `${cs[0].tex} (${cs[0].u},${cs[0].v})`; }
++  }
++  // Orientation signature: how the texel (u, v) moves when the raster cell steps by +1 along each in-plane axis.
++  const sig = (g: Map<string, { u: number; v: number }>) => {
++    const keys = [...g.keys()].map(k => k.split(',').map(Number));
++    if (!keys.length) return '-';
++    const i0 = Math.min(...keys.map(k => k[0])), j0 = Math.min(...keys.map(k => k[1]));
++    const at = (i: number, j: number) => g.get(i + ',' + j);
++    const o = at(i0, j0), di = at(i0 + 1, j0), dj = at(i0, j0 + 1);
++    if (!o || !di || !dj) return '?';
++    return `u:(${di.u - o.u},${dj.u - o.u}) v:(${di.v - o.v},${dj.v - o.v}) at0:(${o.u},${o.v})`;
++  };
++  for (const s of SIDE) if (per[s].cells) per[s].orient = `V ${sig(grid[s][0])} || C ${sig(grid[s][1])}`;
++  report[spec] = { cell, per };
++  const line = SIDE.map(s => `${s} ${per[s].cells ? Math.round(1000 * per[s].texelOk / per[s].cells) / 10 : '-'}%`).join('  ');
++  console.log(spec.padEnd(34), line);
++  for (const s of SIDE) if (per[s].cells && per[s].texelOk !== per[s].cells) console.log('   ', s.padEnd(6), per[s].orient);
++}
++if (OUT) (await import('node:fs')).writeFileSync(OUT, JSON.stringify(report, null, 1));
+diff base-model-c/scripts/model-audit/placement.ts wB/scripts/model-audit/placement.ts
+--- base-model-c/scripts/model-audit/placement.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskB/scripts/model-audit/placement.ts	2026-11-23 10:11:39.876908977 +0000
+@@ -0,0 +1,230 @@
++// Player-placement audit of doors (hardprobs3 task B-3 / B-4).
++//   ASSETS=<dir containing assets/minecraft> [SRC_ROOT=<tree>/src] npx tsx scripts/model-audit/placement.ts <out.json>
++// Three parts, all by numbers:
++//   1. hinge rule — every input of vanilla `DoorBlock.getHinge` (`die.b(cyd)` of 1.21.1) is enumerated (facing 4 x the 16
++//      combinations of the four neighbour columns being full blocks x the 4 combinations of the two neighbours being lower
++//      doors x 4 click quadrants = 1024 rows) and the clone's `doors.hingeForPlacement` is compared with an independent
++//      transcription of the bytecode-derived condition written in this script (`vanillaHinge`).
++//   2. placement geometry — the clone's real placement path (`blockState.stateForPlacement` + `doors.clickInCell` +
++//      `doors.hingeForPlacement` + `doors.doorIdForHinge`, i.e. exactly the calls game/engine.ts makes) is run for every
++//      door type x facing 4 x the click quadrant that selects each hinge, both halves are meshed by the real `meshChunk`,
++//      and the faces are compared with the vanilla model of that (facing, half, hinge, open=false). The door is then
++//      opened the way the engine's `toggleDoor` does (bit 3 on both halves) and compared with open=true.
++//      20 x 4 x 2 x 2 x 2 = 640 states.
++//   3. double doors — a second door is placed next to the first; the hinge it gets, the geometry of both leaves and the
++//      collision edges (`shapes.doorEdge`) are checked closed and open.
++import fs from 'node:fs';
++import path from 'node:path';
++import { VanillaModels } from './vanillaBake';
++import { compare, shift, pct, sum, type Face } from './compare';
++
++const SRC = process.env.SRC_ROOT ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src');
++const ASSETS = process.env.ASSETS!;
++const OUT = process.argv[2];
++const { BLOCKS, ID } = await import(SRC + '/game/data.ts') as any;
++await import(SRC + '/game/content.ts');
++try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++const { meshChunk } = await import(SRC + '/world/mesher.ts') as any;
++const { tilesFor, atlasTiles } = await import(SRC + '/textures/atlas.ts') as any;
++const { stateForPlacement } = await import(SRC + '/game/blockState.ts') as any;
++const { selectionBoxes } = await import(SRC + '/world/shapes.ts') as any;
++const doors = await import(SRC + '/game/doors.ts') as any;
++const { hingeForPlacement, clickInCell, doorIdForHinge, isDoorHingeRight, isFullCollisionBlock } = doors;
++const VM = new VanillaModels(ASSETS);
++
++const MIN_Y = -64, H = 384;
++const tileNames: string[] = atlasTiles().map((t: { name: string }) => t.name);
++const tiles: number[][] = [];
++for (let i = 0; i < 4096; i++) tiles.push(BLOCKS[i] ? tilesFor(i) : [0, 0, 0, 0, 0, 0]);
++const padded = new Uint16Array(18 * H * 18);
++const idx = (lx: number, wy: number, lz: number) => ((wy - MIN_Y) * 18 + lz) * 18 + lx;
++const LX = 8, LZ = 8, WY = 70, BX = LX - 1, BZ = LZ - 1; // padded cell (8, 70, 8) is world (7, 70, 7)
++
++function cloneFaces(cells: [number, number, number, number][], skipTiles: Set<number>): Face[] {
++  padded.fill(0);
++  for (const [lx, wy, lz, c] of cells) padded[idx(lx, wy, lz)] = c;
++  const m = meshChunk(padded, MIN_Y + H - 1, tiles).solid;
++  const out: Face[] = [];
++  for (let q = 0; q < m.position.length / 12; q++) {
++    const tile = m.tile[q * 4];
++    if (skipTiles.has(tile)) continue;
++    const pos: number[][] = [], uv: number[][] = [];
++    for (let k = 0; k < 4; k++) {
++      const v = q * 4 + k;
++      pos.push([m.position[v * 3], m.position[v * 3 + 1], m.position[v * 3 + 2]]);
++      uv.push([m.uv[v * 2] * 16, (1 - m.uv[v * 2 + 1]) * 16]);
++    }
++    out.push({ n: [m.normal[q * 12], m.normal[q * 12 + 1], m.normal[q * 12 + 2]].map(Math.round), pos, uv, tex: tileNames[tile] ?? String(tile) });
++  }
++  return out;
++}
++
++const report: any = { src: SRC, hingeRule: {}, placement: {}, doubleDoor: {} };
++
++// ---- 1. the hinge rule, against an independent transcription of the vanilla bytecode -------------------------------
++/**
++ * Independent transcription of `die.b(cyd)` (1.21.1), written from the bytecode listing rather than from doors.ts:
++ *   RIGHT if (leftDoor && !rightDoor) || i > 0 ; LEFT if (rightDoor && !leftDoor) || i < 0 ; otherwise the click test.
++ * `facing` is the template codec (0 north, 1 west, 2 south, 3 east).
++ */
++function vanillaHinge(facing: number, fullL: boolean, fullLA: boolean, fullR: boolean, fullRA: boolean, doorL: boolean, doorR: boolean, hx: number, hz: number): boolean {
++  const i = (fullL ? -1 : 0) + (fullLA ? -1 : 0) + (fullR ? 1 : 0) + (fullRA ? 1 : 0);
++  if ((doorL && !doorR) || i > 0) return true;
++  if ((doorR && !doorL) || i < 0) return false;
++  const STEP_X = [0, -1, 0, 1], STEP_Z = [-1, 0, 1, 0];
++  const dx = STEP_X[facing & 3], dz = STEP_Z[facing & 3];
++  const isLeft = (dx >= 0 || hz >= 0.5) && (dx <= 0 || hz <= 0.5) && (dz >= 0 || hx <= 0.5) && (dz <= 0 || hx >= 0.5);
++  return !isLeft;
++}
++{
++  const CCW = [1, 2, 3, 0], CW = [3, 0, 1, 2];
++  const DX = [0, -1, 0, 1], DZ = [-1, 0, 1, 0];
++  const rows: any[] = [];
++  let agree = 0;
++  for (let facing = 0; facing < 4; facing++) {
++    const lx = DX[CCW[facing]], lz = DZ[CCW[facing]], rx = DX[CW[facing]], rz = DZ[CW[facing]];
++    for (let fm = 0; fm < 16; fm++) for (let dm = 0; dm < 4; dm++) for (const [hx, hz] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]] as [number, number][]) {
++      const fullL = !!(fm & 1), fullLA = !!(fm & 2), fullR = !!(fm & 4), fullRA = !!(fm & 8);
++      const doorL = !!(dm & 1), doorR = !!(dm & 2);
++      const full = (qx: number, _qy: number, qz: number, qy = _qy) =>
++        qx === lx && qz === lz ? (qy === 0 ? fullL : fullLA) : qx === rx && qz === rz ? (qy === 0 ? fullR : fullRA) : false;
++      const lower = (qx: number, _qy: number, qz: number) => (qx === lx && qz === lz ? doorL : qx === rx && qz === rz ? doorR : false);
++      const got = hingeForPlacement(facing, hx, hz, 0, 0, 0, (a: number, b: number, c: number) => full(a, b, c), lower);
++      const want = vanillaHinge(facing, fullL, fullLA, fullR, fullRA, doorL, doorR, hx, hz);
++      if (got === want) agree++; else rows.push({ facing, fm, dm, hx, hz, got, want });
++    }
++  }
++  report.hingeRule = { cases: 4 * 16 * 4 * 4, agree, disagreements: rows };
++  console.log('hinge rule', JSON.stringify({ cases: report.hingeRule.cases, agree, disagree: rows.length }));
++}
++
++// ---- 2. placement geometry (the engine's own call sequence) ---------------------------------------------------------
++const DOORS: string[] = fs.readdirSync(path.join(ASSETS, 'assets/minecraft/blockstates')).filter(f => f.endsWith('_door.json') && !f.includes('trapdoor')).map(f => f.slice(0, -5)).sort();
++const NO_SKIP = new Set<number>();
++const YAW: Record<string, number> = { north: 0, west: Math.PI / 2, south: Math.PI, east: -Math.PI / 2 };
++/** The camera / hit geometry that puts the click at (hx, hz) inside the placed cell: look straight ahead (pitch 0). */
++function placeDoor(def: any, facing: string, hx: number, hz: number, world: Map<string, number>) {
++  const yaw = YAW[facing], pitch = 0, distance = 1;
++  // Choose a camera position so that clickInCell(camX, camZ, yaw, 0, 1, x, z) == (hx, hz).
++  const camX = hx + BX + Math.sin(yaw) * distance, camZ = hz + BZ + Math.cos(yaw) * distance;
++  const [chx, chz] = clickInCell(camX, camZ, yaw, pitch, distance, BX, BZ);
++  const state = stateForPlacement(def, yaw, { x: 0, y: 1, z: 0 }, 0, pitch);
++  const cellAt = (x: number, y: number, z: number) => world.get(`${x},${y},${z}`) ?? 0;
++  const fullAt = (x: number, y: number, z: number) => {
++    const c = cellAt(x, y, z), d = BLOCKS[c & 4095];
++    return !!d && d.solid && isFullCollisionBlock(selectionBoxes(d, (c >>> 12) & 15));
++  };
++  const lowerDoorAt = (x: number, y: number, z: number) => {
++    const c = cellAt(x, y, z), d = BLOCKS[c & 4095];
++    return !!d && d.shape === 'door' && (((c >>> 12) & 15) & 4) === 0;
++  };
++  const id = doorIdForHinge(def.id, hingeForPlacement(state & 3, chx, chz, BX, WY, BZ, fullAt, lowerDoorAt));
++  return { id, state, hinge: isDoorHingeRight(id) ? 'right' : 'left', click: [chx, chz] as [number, number] };
++}
++{
++  // Click quadrants: for each facing, the click that selects hinge=left and the one that selects hinge=right with i = 0.
++  const QUADRANTS: [number, number][] = [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];
++  for (const door of DOORS) {
++    const base = ID[door];
++    if (base === undefined) { report.placement[door] = { error: 'unknown' }; continue; }
++    const def = BLOCKS[base];
++    const rows: any[] = [];
++    for (const facing of ['north', 'east', 'south', 'west']) {
++      // find a quadrant for each hinge
++      const byHinge: Record<string, [number, number]> = {};
++      for (const q of QUADRANTS) {
++        const r = placeDoor(def, facing, q[0], q[1], new Map());
++        byHinge[r.hinge] ??= q;
++      }
++      for (const hinge of ['left', 'right']) {
++        const q = byHinge[hinge];
++        if (!q) { rows.push({ facing, hinge, error: 'no click quadrant yields this hinge' }); continue; }
++        const p = placeDoor(def, facing, q[0], q[1], new Map());
++        for (const open of ['false', 'true']) {
++          const st = p.state | (open === 'true' ? 8 : 0);
++          const cells: [number, number, number, number][] = [[LX, WY, LZ, (st & 15) << 12 | p.id], [LX, WY + 1, LZ, ((st | 4) & 15) << 12 | p.id]];
++          const C = cloneFaces(cells, NO_SKIP);
++          for (const half of ['lower', 'upper']) {
++            const dy = half === 'lower' ? 0 : 1;
++            const V = shift(VM.bakeState(door, { facing, half, hinge, open, powered: 'false' }), BX, WY + dy, BZ);
++            const Ch = C.filter(f => { const cy = f.pos.reduce((a, pt) => a + pt[1], 0) / 4 - f.n[1] * 1e-3; return cy >= WY + dy && cy < WY + dy + 1; });
++            const r = compare(V, Ch, t => t);
++            rows.push({ facing, hinge, open, half, click: p.click.map(v => +v.toFixed(3)), id: p.id, state: st, iou: pct(r.iou), texel: pct(r.texelAgree), match: pct(r.match), inter: r.inter, union: r.union, matchRaw: r.match, texelAgree: r.texelAgree });
++          }
++        }
++      }
++    }
++    const scored = rows.filter(r => r.union !== undefined).map(r => ({ inter: r.inter, union: r.union, match: r.matchRaw, texelAgree: r.texelAgree }));
++    report.placement[door] = { summary: sum(scored), rows: rows.map(r => ({ f: r.facing, hinge: r.hinge, open: r.open, half: r.half, click: r.click, state: r.state, iou: r.iou, texel: r.texel, match: r.match, error: r.error })) };
++    console.log('placement', door, JSON.stringify(report.placement[door].summary));
++  }
++}
++
++// ---- 3. double doors -----------------------------------------------------------------------------------------------
++{
++  const door = 'oak_door';
++  const base = ID[door], def = BLOCKS[base];
++  const EDGE_NAME = ['-Z', '-X', '+Z', '+X'];
++  const { doorEdge } = await import(SRC + '/world/shapes.ts') as any;
++  const out: any[] = [];
++  const DX = [0, -1, 0, 1], DZ = [-1, 0, 1, 0], CW = [3, 0, 1, 2];
++  for (const facing of ['north', 'east', 'south', 'west']) {
++    // First door: pick the click that gives hinge=left. Then place the second door one step clockwise of `facing`
++    // (vanilla: its counter-clockwise neighbour is then a lower door, so it must come out hinge=right).
++    const q = ([[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]] as [number, number][]).find(c => placeDoor(def, facing, c[0], c[1], new Map())!.hinge === 'left')!;
++    const first = placeDoor(def, facing, q[0], q[1], new Map());
++    const f = first.state & 3;
++    const world = new Map<string, number>();
++    world.set(`${BX},${WY},${BZ}`, (first.state & 15) << 12 | first.id);
++    world.set(`${BX},${WY + 1},${BZ}`, ((first.state | 4) & 15) << 12 | first.id);
++    // the second door goes one step clockwise of `facing`, i.e. the first door is its counter-clockwise ("left") neighbour
++    const sx = BX + DX[CW[f]], sz = BZ + DZ[CW[f]];
++    const yaw = YAW[facing], distance = 1;
++    const camX = 0.5 + sx + Math.sin(yaw) * distance, camZ = 0.5 + sz + Math.cos(yaw) * distance;
++    const [chx, chz] = clickInCell(camX, camZ, yaw, 0, distance, sx, sz);
++    const state2 = stateForPlacement(def, yaw, { x: 0, y: 1, z: 0 }, 0, 0);
++    const cellAt = (x: number, y: number, z: number) => world.get(`${x},${y},${z}`) ?? 0;
++    const id2 = doorIdForHinge(def.id, hingeForPlacement(state2 & 3, chx, chz, sx, WY, sz, () => false,
++      (x: number, y: number, z: number) => { const c = cellAt(x, y, z), d = BLOCKS[c & 4095]; return !!d && d.shape === 'door' && ((((c >>> 12) & 15)) & 4) === 0; }));
++    const hinge2 = isDoorHingeRight(id2) ? 'right' : 'left';
++    // geometry of both leaves, closed and open (the engine's toggleDoor sets bit 3 on both halves of each door)
++    const geo: any[] = [];
++    for (const open of ['false', 'true']) {
++      const o = open === 'true' ? 8 : 0;
++      const cells: [number, number, number, number][] = [
++        [LX, WY, LZ, ((first.state | o) & 15) << 12 | first.id], [LX, WY + 1, LZ, ((first.state | o | 4) & 15) << 12 | first.id],
++        [LX + (sx - BX), WY, LZ + (sz - BZ), ((state2 | o) & 15) << 12 | id2], [LX + (sx - BX), WY + 1, LZ + (sz - BZ), ((state2 | o | 4) & 15) << 12 | id2],
++      ];
++      const C = cloneFaces(cells, NO_SKIP);
++      for (const [which, cx, cz, hid, hname, st] of [['first', BX, BZ, first.id, first.hinge, first.state | o], ['second', sx, sz, id2, hinge2, state2 | o]] as any[]) {
++        for (const half of ['lower', 'upper']) {
++          const dy = half === 'lower' ? 0 : 1;
++          const V = shift(VM.bakeState(door, { facing, half, hinge: hname, open, powered: 'false' }), cx, WY + dy, cz);
++          const Ch = C.filter(fq => {
++            const mx = fq.pos.reduce((a, pt) => a + pt[0], 0) / 4 - fq.n[0] * 1e-3;
++            const my = fq.pos.reduce((a, pt) => a + pt[1], 0) / 4 - fq.n[1] * 1e-3;
++            const mz = fq.pos.reduce((a, pt) => a + pt[2], 0) / 4 - fq.n[2] * 1e-3;
++            return mx >= cx && mx < cx + 1 && mz >= cz && mz < cz + 1 && my >= WY + dy && my < WY + dy + 1;
++          });
++          const r = compare(V, Ch, t => t);
++          geo.push({ which, half, open, hinge: hname, iou: pct(r.iou), texel: pct(r.texelAgree), match: pct(r.match), inter: r.inter, union: r.union, matchRaw: r.match, texelAgree: r.texelAgree });
++        }
++      }
++    }
++    const edges = {
++      firstClosed: EDGE_NAME[doorEdge(first.state, first.hinge === 'right')],
++      firstOpen: EDGE_NAME[doorEdge(first.state | 8, first.hinge === 'right')],
++      secondClosed: EDGE_NAME[doorEdge(state2, hinge2 === 'right')],
++      secondOpen: EDGE_NAME[doorEdge(state2 | 8, hinge2 === 'right')],
++    };
++    const geoScored = geo.map((g: any) => ({ inter: g.inter, union: g.union, match: g.matchRaw, texelAgree: g.texelAgree }));
++    out.push({ facing, firstHinge: first.hinge, secondHinge: hinge2, secondPos: [sx, sz], edges, summary: sum(geoScored), geo: geo.map((g: any) => ({ which: g.which, half: g.half, open: g.open, hinge: g.hinge, iou: g.iou, texel: g.texel, match: g.match })) });
++    console.log('doubleDoor', facing, 'hinges', first.hinge, '/', hinge2, JSON.stringify(edges), JSON.stringify(sum(geoScored)));
++  }
++  report.doubleDoor = out;
++}
++
++const placeRows = Object.values(report.placement).flatMap((p: any) => (p.rows ?? []).filter((r: any) => r.match !== undefined));
++report.placementTotal = { states: placeRows.length, exact: placeRows.filter((r: any) => r.match > 99.9999).length };
++console.log('placement total', JSON.stringify(report.placementTotal));
++if (OUT) fs.writeFileSync(OUT, JSON.stringify(report, null, 1));
+diff base-model-c/src/game/content.ts wB/src/game/content.ts
+--- base-model-c/src/game/content.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskB/src/game/content.ts	2026-11-23 10:04:28.084511299 +0000
+@@ -3,6 +3,7 @@
+ import { POTTERY_SHERDS } from '../systems/pots';
+ import { registerExtras } from './extras';
+ import { registerContent121 } from './content121';
++import { registerDoorHinges } from './doors';
+ import { ID, RAW_BLOCKS, ITEMS, ITEM_ID, type BlockDef, type Pattern, type Shape } from "./data";
+ 
+ function addBlock(
+@@ -708,3 +709,6 @@
+ block('waxed_oxidized_copper_bulb_lit', '錆止めされた点灯した酸化した銅の電球', '#8ac49a', 'metal', 3, { tool: 'pickaxe', tier: 2, light: 4, drop: 'waxed_oxidized_copper_bulb', category: 'hidden' });
+ 
+ finalizeOfficial121Blocks();
++
++// hardprobs3 task B: the `hinge=right` twin of every door (see game/doors.ts). Last, so no existing numeric id moves.
++registerDoorHinges();
+diff base-model-c/src/game/data.ts wB/src/game/data.ts
+--- base-model-c/src/game/data.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskB/src/game/data.ts	2026-11-23 10:04:33.427963358 +0000
+@@ -323,6 +323,8 @@
+   if (n === 'piston') return face === 2 ? 'piston_top' : face === 3 ? 'piston_bottom' : 'piston_side';
+   if (n === 'piston_head') return face === 2 || face === 3 ? 'piston_top' : 'piston_side';
+   if (n === 'dispenser' || n === 'dropper' || n === 'observer') return face === 2 || face === 3 ? n + '_top' : face === 4 ? n + '_front' : n + '_side';
++  // hardprobs3 task B: the `hinge=right` twin of a door shows the base door's tiles (no texture is copied).
++  if (n.endsWith('_door_hinge_right')) { const d = n.slice(0, -'_hinge_right'.length); return face === 2 ? d + '_top' : d + '_bottom'; }
+   if (n.endsWith('_door')) { const d = n.replace(/^open_/, ''); return face === 2 ? d + '_top' : d + '_bottom'; }
+   if (n.endsWith('_button')) return n.replace(/_button$/, '_planks');
+   if (n === 'lever') return face === 3 ? 'cobblestone' : 'lever';
+diff base-model-c/src/game/doors.ts wB/src/game/doors.ts
+--- base-model-c/src/game/doors.ts	1970-01-01 00:00:00.000000000 +0000
++++ taskB/src/game/doors.ts	2026-11-23 10:09:45.398915294 +0000
+@@ -0,0 +1,128 @@
++/**
++ * Door hinge (`hinge=left` / `hinge=right`), hardprobs3 task B.
++ *
++ * A cell keeps 12 bits of block id and only 4 bits of state, and a door already spends all four on facing (2), half (1)
++ * and open (1). The hinge is therefore carried by the block id: every `shape: 'door'` block gets a twin whose name ends
++ * in `_hinge_right`. Both halves of one door use the same id, so every existing code path that pairs the halves by
++ * `blockId` keeps working, and the four state bits keep their meaning — a `hinge=left` door is bit-for-bit the cell the
++ * tree produced before this change.
++ *
++ * The twins are registered as INTERNAL_BLOCKS (above the ids official121Blocks hands out) so that no existing numeric id
++ * moves and old saves stay valid. They share the base door's atlas tiles (see data.computeFaceTile), so no texture is
++ * copied; they are `category: 'hidden'` and drop the base door.
++ *
++ * Vanilla reference (1.21.1, official mappings, `net.minecraft.world.level.block.DoorBlock` -> `die`):
++ *   - `getHinge(BlockPlaceContext)` -> `die.b(cyd)`: the rule reproduced in `hingeForPlacement` below.
++ *   - `mirror` -> `die.a(dtc, dkv)` cycles HINGE; `rotate` -> `die.a(dtc, dmm)` only turns FACING.
++ */
++import { ALL_BLOCKS, INTERNAL_BLOCKS, ID, RAW_BLOCKS, type BlockDef } from './data';
++
++export const HINGE_RIGHT_SUFFIX = '_hinge_right';
++
++/** base door id -> right-hinge id, and right-hinge id -> base door id (0 = not a door / no twin). */
++let rightOf: Int32Array = new Int32Array(0);
++let leftOf: Int32Array = new Int32Array(0);
++let registered = false;
++
++/** Doors whose id carries `hinge=right`. Registered once, from the end of content.ts. */
++export function registerDoorHinges(): void {
++  if (registered) return;
++  registered = true;
++  // Ids start above everything ALL_BLOCKS already holds (RAW_BLOCKS plus the INTERNAL_BLOCKS of official121Blocks).
++  let next = RAW_BLOCKS.length;
++  for (const k of Object.keys(INTERNAL_BLOCKS)) next = Math.max(next, Number(k) + 1);
++  const bases: BlockDef[] = [];
++  for (const b of ALL_BLOCKS) {
++    if (b && b.shape === 'door' && b.id > 0 && !b.name.endsWith(HINGE_RIGHT_SUFFIX) && !b.name.startsWith('open_')) bases.push(b);
++  }
++  bases.sort((a, b) => a.id - b.id);
++  const size = next + bases.length;
++  rightOf = new Int32Array(size);
++  leftOf = new Int32Array(size);
++  for (const base of bases) {
++    const id = next++;
++    const def: BlockDef = { ...base, id, name: base.name + HINGE_RIGHT_SUFFIX, category: 'hidden', drop: base.drop ?? base.name };
++    INTERNAL_BLOCKS[id] = def;
++    ID[def.name] = id;
++    ALL_BLOCKS.push(def);
++    rightOf[base.id] = id;
++    leftOf[id] = base.id;
++  }
++}
++
++/** True when this block id is the `hinge=right` twin of a door. */
++export const isDoorHingeRight = (id: number): boolean => id > 0 && id < leftOf.length && leftOf[id] !== 0;
++/** The `hinge=left` (base) id of a door, or the id itself for anything else. */
++export const doorBaseId = (id: number): number => (id > 0 && id < leftOf.length && leftOf[id] !== 0 ? leftOf[id] : id);
++/** The id of the same door with the wanted hinge (falls back to the given id when no twin exists). */
++export function doorIdForHinge(id: number, right: boolean): number {
++  const base = doorBaseId(id);
++  if (!right) return base;
++  const r = base > 0 && base < rightOf.length ? rightOf[base] : 0;
++  return r || base;
++}
++/** `hinge=right` ids in registration order (diagnostics). */
++export function doorHingePairs(): [number, number][] {
++  const out: [number, number][] = [];
++  for (let i = 0; i < rightOf.length; i++) if (rightOf[i]) out.push([i, rightOf[i]]);
++  return out;
++}
++
++/**
++ * Vanilla `DoorBlock.getHinge` (`die.b(cyd)`), by the bytecode of 1.21.1:
++ *
++ *   i = (left full ? -1 : 0) + (leftAbove full ? -1 : 0) + (right full ? 1 : 0) + (rightAbove full ? 1 : 0)
++ *   leftDoor  = the block one step counter-clockwise of `facing` is a DoorBlock (any type) with half = LOWER
++ *   rightDoor = the same one step clockwise
++ *   if ((leftDoor && !rightDoor) || i > 0) return RIGHT;
++ *   if ((rightDoor && !leftDoor) || i < 0) return LEFT;
++ *   return (dx >= 0 || hz >= .5) && (dx <= 0 || hz <= .5) && (dz >= 0 || hx <= .5) && (dz <= 0 || hx >= .5) ? LEFT : RIGHT;
++ *
++ * `facing` is the direction code of the template door codec (0 north, 1 west, 2 south, 3 east); `hx` / `hz` are the click
++ * position inside the clicked cell (0..1); `fullBlock` / `lowerDoorAt` are the two world queries vanilla makes.
++ */
++export function hingeForPlacement(
++  facing: number,
++  hx: number,
++  hz: number,
++  x: number, y: number, z: number,
++  fullBlock: (x: number, y: number, z: number) => boolean,
++  lowerDoorAt: (x: number, y: number, z: number) => boolean,
++): boolean {
++  // Direction vectors of the template codec, and its clockwise / counter-clockwise neighbours (seen from above).
++  const DX = [0, -1, 0, 1], DZ = [-1, 0, 1, 0];          // north, west, south, east
++  const f = facing & 3;
++  const ccw = [1, 2, 3, 0][f], cw = [3, 0, 1, 2][f];      // north -> west (ccw) / east (cw)
++  const lx = x + DX[ccw], lz = z + DZ[ccw];
++  const rx = x + DX[cw], rz = z + DZ[cw];
++  let i = 0;
++  if (fullBlock(lx, y, lz)) i--;
++  if (fullBlock(lx, y + 1, lz)) i--;
++  if (fullBlock(rx, y, rz)) i++;
++  if (fullBlock(rx, y + 1, rz)) i++;
++  const leftDoor = lowerDoorAt(lx, y, lz), rightDoor = lowerDoorAt(rx, y, rz);
++  if ((leftDoor && !rightDoor) || i > 0) return true;     // RIGHT
++  if ((rightDoor && !leftDoor) || i < 0) return false;    // LEFT
++  const dx = DX[f], dz = DZ[f];
++  const left = (dx >= 0 || hz >= 0.5) && (dx <= 0 || hz <= 0.5) && (dz >= 0 || hx <= 0.5) && (dz <= 0 || hx >= 0.5);
++  return !left;
++}
++
++/**
++ * The click position inside the cell the block goes into, as vanilla's `ctx.getClickLocation() - ctx.getClickedPos()`:
++ * the look vector is (-sin yaw · cos pitch, sin pitch, -cos yaw · cos pitch) and `distance` is the hit distance along it.
++ */
++export function clickInCell(camX: number, camZ: number, yaw: number, pitch: number, distance: number, x: number, z: number): [number, number] {
++  const cp = Math.cos(pitch);
++  return [camX - Math.sin(yaw) * cp * distance - x, camZ - Math.cos(yaw) * cp * distance - z];
++}
++
++/** `isCollisionShapeFullBlock`: the collision shape is the whole cube. */
++export function isFullCollisionBlock(boxes: readonly (readonly number[])[]): boolean {
++  if (boxes.length !== 1) return false;
++  const b = boxes[0];
++  return b[0] <= 0 && b[1] <= 0 && b[2] <= 0 && b[3] >= 1 && b[4] >= 1 && b[5] >= 1;
++}
++
++/** The `hinge` property name a door's block state shows (diagnostics / `/setblock` echo). */
++export const doorHingeName = (id: number): 'left' | 'right' => (isDoorHingeRight(id) ? 'right' : 'left');
+diff base-model-c/src/game/engine.ts wB/src/game/engine.ts
+--- base-model-c/src/game/engine.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskB/src/game/engine.ts	2026-11-23 10:09:45.405544165 +0000
+@@ -17,6 +17,7 @@
+ import { NaturalSpawner, SPAWN_CATEGORIES, mobCap, categoryOf } from '../entities/spawning';
+ import { blockId, blockState, doubleChestPartner, facingForYaw, hasFullBottomFace, hasFullTopFace, isAttachable, isAxisBlock, isDirectional, isHorizontalFacing, isSlabBlock, canWaterlog, isWaterloggedAt, makeCell, setWaterloggedAt, stateForPlacement } from './blockState'; // [S131-52][S132-63]
+ import { collisionBoxes, collisionBoxesAt, intersectsBox, selectionBoxes, isThinFloorBlock } from '../world/shapes';
++import { clickInCell, doorIdForHinge, hingeForPlacement, isFullCollisionBlock, isDoorHingeRight } from './doors';
+ import { traceVoxelRay } from '../world/raycast';
+ import { tilesFor, atlasTiles, handTileCanvas, blockFaceCanvases, setNeedleItemState, needleFrame, needleCanvas, needleFramesFor } from '../textures/atlas'; // [S126-9]
+ import { needleAngle } from '../textures/pixelArt';
+@@ -7087,6 +7088,20 @@
+     }
+ 
+     let placeId = id;
++    if (placedDef.shape === 'door') {
++      // hardprobs3 task B: vanilla DoorBlock.getHinge (game/doors.hingeForPlacement) reads the click position inside the
++      // placed cell and the two neighbouring columns; the chosen hinge then rides on the block id.
++      const [hx, hz] = clickInCell(this.camera.position.x, this.camera.position.z, this.input.yaw, this.input.pitch, t.distance, x, z);
++      const fullAt = (qx: number, qy: number, qz: number) => {
++        const c = this.getCell(qx, qy, qz), d = BLOCKS[blockId(c)];
++        return !!d && d.solid && isFullCollisionBlock(collisionBoxes(d, blockState(c)));
++      };
++      const lowerDoorAt = (qx: number, qy: number, qz: number) => {
++        const c = this.getCell(qx, qy, qz), d = BLOCKS[blockId(c)];
++        return !!d && d.shape === 'door' && (blockState(c) & 4) === 0;
++      };
++      placeId = doorIdForHinge(id, hingeForPlacement(state & 3, hx, hz, x, y, z, fullAt, lowerDoorAt));
++    }
+     if (t.normal.y === 0 && placedDef.name.endsWith('_banner') && !placedDef.name.includes('_wall_')) {
+       const wallBanner = placedDef.name.replace(/_banner$/, '_wall_banner');
+       if (ID[wallBanner] !== undefined) {
+@@ -7260,7 +7275,7 @@
+         this.onScreen('sign');
+       }
+       if (bedHead) this.setBlock(bedHead[0], bedHead[1], bedHead[2], id, state | 4);
+-      if (placedDef.shape === 'door') this.setBlock(x, y + 1, z, id, state | 4);
++      if (placedDef.shape === 'door') this.setBlock(x, y + 1, z, placeId, state | 4);
+       if (isDoublePlant) this.setBlock(x, y + 1, z, placeId, 1);
+       if (placeId === ID.small_dripleaf) { // [155-17] place upper half of 2-block tall small_dripleaf
+         const upperWasWater = this.getBlock(x, y + 1, z) === ID.water;
+@@ -11030,7 +11045,9 @@
+       if (integrity < 1 && Math.random() > integrity) continue;
+       const [rx, rz] = transformPos(dx, dz);
+       const tState = this.transformBlockState(bid, blockState(c), rotDeg as 0 | 90 | 180 | 270, mirror);
+-      this.setBlock(x0 + rx, y0 + dy, z0 + rz, bid, tState);
++      // hardprobs3 task B: vanilla DoorBlock.mirror cycles HINGE (rotate does not); the hinge rides on the block id.
++      const tId = mirror !== 'NONE' && BLOCKS[bid]?.shape === 'door' ? doorIdForHinge(bid, !isDoorHingeRight(bid)) : bid;
++      this.setBlock(x0 + rx, y0 + dy, z0 + rz, tId, tState);
+       placed++;
+     }
+     // [35-12] Spawn saved entities when includeEntities is true
+diff base-model-c/src/game/survival.ts wB/src/game/survival.ts
+--- base-model-c/src/game/survival.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskB/src/game/survival.ts	2026-11-23 10:07:25.034908670 +0000
+@@ -15,6 +15,7 @@
+ import type { Engine } from './engine';
+ import { BLOCKS, ID, resolve, type BlockDef } from './data';
+ import { makeCell, blockId, blockState, canWaterlog, isCellWaterlogged, setWaterloggedAt, isWaterloggedAt, usesStateBit3ForWaterlog, doubleChestPartner, WATERLOGGED_BIT, doorStateFromProps } from './blockState'; // [S132-71]
++import { doorIdForHinge } from './doors';
+ import { dimensionBounds, type Stack, type WorldSave, type Screen } from './types';
+ import { blockDrops, FATIGUE_MULTIPLIER, SILK_COUNTED } from '../systems/mining';
+ import { canStartRaid } from '../systems/raid'; // [S122-56]
+@@ -3675,6 +3676,7 @@
+   if (id === undefined) return null;
+   let state = 0;
+   let hasProps = false;
++  let hingeId = id;
+   if (br >= 0 && cleaned.endsWith(']')) {
+     hasProps = true;
+     const inner = cleaned.slice(br + 1, -1).trim();
+@@ -3689,6 +3691,8 @@
+       const props: Record<string, string> = {};
+       for (const pair of inner.split(',')) { const eq = pair.indexOf('='); if (eq > 0) props[pair.slice(0, eq).trim().toLowerCase()] = pair.slice(eq + 1).trim().toLowerCase(); }
+       state = doorStateFromProps(props);
++      // hardprobs3 task B: `hinge` rides on the block id (game/doors.ts).
++      if (props.hinge !== undefined) hingeId = doorIdForHinge(id, props.hinge === 'right');
+     } else if (inner) {
+       for (const pair of inner.split(',')) {
+         const eq = pair.indexOf('=');
+@@ -3721,7 +3725,7 @@
+       }
+     }
+   }
+-  return { name, id, state, hasProps };
++  return { name, id: hingeId, state, hasProps };
+ }
+ 
+ function spawnBlockDrop(e: Engine, x: number, y: number, z: number, curId: number): void {
+diff base-model-c/src/world/mesher.ts wB/src/world/mesher.ts
+--- base-model-c/src/world/mesher.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskB/src/world/mesher.ts	2026-11-23 10:05:12.183854570 +0000
+@@ -7,6 +7,7 @@
+ import { fluidFlow, fluidOwnHeight } from '../systems/fluids';
+ import { packMeshFromBuffers, emptyPackedMesh, type PackedMesh } from './meshPack';
+ import { doorQuads, paneQuads, hopperQuads, type BakedQuad } from './vanillaBlockModels';
++import { isDoorHingeRight } from '../game/doors';
+ 
+ export interface MeshData {
+   position: Float32Array;
+@@ -1968,13 +1969,14 @@
+           if (above !== id) { out.pushQuad(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, 0, 1, 0, 1, 1, tiles[id][2], 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0, false, 1, 1, 1, false, false); out.uvRect(0, 0, 1, 1); }
+           if (below !== id) { out.pushQuad(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, 0, -1, 0, 1, 1, tiles[id][3], 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0, false, 1, 1, 1, false, false); out.uvRect(0, 0, 1, 1); }
+         } else if (b.shape === 'door' || (b.name.startsWith('open_') && b.name.endsWith('_door'))) {
+-          // Vanilla door models (door_{bottom,top}_left[_open], blockstate y rotation) for the template state codec
+-          // (blockState.doorFacingState: 0 north, 1 west, 2 south, 3 east; bit 2 upper; bit 3 open). Textures: bottom = tile 0, top = tile 2.
++          // Vanilla door models (door_{bottom,top}_{left,right}[_open], blockstate y rotation) for the template state codec
++          // (blockState.doorFacingState: 0 north, 1 west, 2 south, 3 east; bit 2 upper; bit 3 open). The hinge is carried by
++          // the block id (game/doors.ts, hardprobs3 task B). Textures: bottom = tile 0, top = tile 2.
+           const below = ly > 0 ? padded[lIdx - STRIDE_Y] : 0;
+           const upper = (state & 4) !== 0 || ((below & 4095) === id && ((below >>> 12) & 4) === 0);
+           const open = (state & 8) !== 0 || b.name.startsWith('open_');
+           DOOR_TEX[0] = tiles[id][0]; DOOR_TEX[1] = tiles[id][2];
+-          emitModelQuads(x, y, z, doorQuads(state, upper, open), DOOR_TEX, sky, blk, padded, lIdx, ly, dimsY);
++          emitModelQuads(x, y, z, doorQuads(state, upper, open, isDoorHingeRight(id) ? 'right' : 'left'), DOOR_TEX, sky, blk, padded, lIdx, ly, dimsY);
+         } else if (b.shape === 'fence') {
+           const tile = tiles[id][0], wall = b.name.endsWith('_wall');
+           if (b.name.endsWith('_fence_gate')) {
+diff base-model-c/src/world/shapes.ts wB/src/world/shapes.ts
+--- base-model-c/src/world/shapes.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskB/src/world/shapes.ts	2026-11-23 10:05:01.419698730 +0000
+@@ -1,5 +1,6 @@
+ import { BLOCKS, type BlockDef } from '../game/data';
+ import { blockId, isSlabBlock } from '../game/blockState';
++import { isDoorHingeRight } from '../game/doors';
+ import { MF_CODES, multifaceBoxes } from './multiface';
+ 
+ export type Bounds = readonly [number, number, number, number, number, number];
+@@ -364,11 +365,14 @@
+ /**
+  * Edge of the block the door leaf occupies (0 -Z, 1 -X, 2 +Z, 3 +X) for a door state in the template codec
+  * (blockState.doorFacingState: bits 0-1 facing 0 north, 1 west, 2 south, 3 east; bit 2 upper; bit 3 open). DoorBlock shapes:
+- * a closed door facing north stands on the +Z edge (box z 13..16); open (hinge left) it turns onto the next edge (-90°).
++ * a closed door facing north stands on the +Z edge (box z 13..16); open it turns onto the next edge, counter-clockwise
++ * for hinge=left and clockwise for hinge=right.
++ * Vanilla `DoorBlock.getShape` (`die.a(dtc, dcc, jd, exh)` of 1.21.1) with SOUTH_AABB z 0..3, NORTH_AABB z 13..16,
++ * WEST_AABB x 13..16, EAST_AABB x 0..3: facing north closed -> NORTH_AABB, open left -> EAST_AABB, open right -> WEST_AABB.
+  */
+-export function doorEdge(state: number): number {
++export function doorEdge(state: number, hingeRight = false): number {
+   const closed = ((state & 3) + 2) & 3;
+-  return state & 8 ? (closed + 3) & 3 : closed;
++  return state & 8 ? (closed + (hingeRight ? 1 : 3)) & 3 : closed;
+ }
+ 
+ type Sixteenths = readonly (readonly number[])[];
+@@ -450,7 +454,7 @@
+     case 'chest': return CHEST;
+     case 'slab': return isSlabBlock(def) ? ((state & 7) === 2 ? FULL : (state & 7) === 1 ? TOP_SLAB : SLAB) : lowBoxes(def.name, state);
+     case 'stairs': return STAIRS[state & 7];
+-    case 'door': return EDGE[doorEdge(state)];
++    case 'door': return EDGE[doorEdge(state, isDoorHingeRight(def.id))];
+     case 'trapdoor': return state & 8 ? EDGE[state & 3] : state & 4 ? TRAPDOOR_TOP : TRAPDOOR;
+     case 'pane': return def.name === 'ladder' || def.name === 'item_frame' || def.name.endsWith('_wall_banner') || def.name.endsWith('_wall_sign') || def.name.endsWith('_wall_hanging_sign') || def.name.endsWith('_coral_wall_fan') ? LADDER[state & 3] : state & 1 ? PANE_X : PANE;
+     case 'fence': return def.name.endsWith('_wall') ? WALL : def.name.endsWith('_fence_gate') ? ((state & 1) ? FENCE_GATE_X : FENCE_GATE_Z) : FENCE;
+diff base-model-c/src/world/struct/nbtStructure.ts wB/src/world/struct/nbtStructure.ts
+--- base-model-c/src/world/struct/nbtStructure.ts	2026-11-23 00:00:00.000000000 +0000
++++ taskB/src/world/struct/nbtStructure.ts	2026-11-23 10:05:25.033040022 +0000
+@@ -10,6 +10,7 @@
+   canWaterlog,
+ } from '../../game/blockState';
+ import { stripNs } from '../../game/nbt';
++import { doorIdForHinge } from '../../game/doors';
+ import { attachOn, doorOn, ladderOn, rsFacing, stairsUp, tag, type Put, type StructHost } from './common';
+ import { VANILLA_STRUCTURES, VANILLA_STRUCTURE_PALETTE, type CompiledStructureEntry } from './vanillaStructures';
+ import {
+@@ -284,6 +285,7 @@
+   };
+ 
+   let state = 0;
++  let hingeId = id;
+ 
+   if (def.shape === 'stairs') {
+     const w = wFromFacing(props.facing) ?? 0;
+@@ -293,6 +295,9 @@
+   } else if (def.shape === 'door') {
+     const w = wFromFacing(props.facing) ?? 0;
+     state = doorOn(w) | (props.half === 'upper' ? 4 : 0) | (props.open === 'true' ? 8 : 0);
++    // hardprobs3 task B: the hinge rides on the block id. A template rotation keeps `hinge` (vanilla DoorBlock.rotate only
++    // turns FACING; only `mirror` cycles HINGE, and templates here are never mirrored).
++    hingeId = doorIdForHinge(id, props.hinge === 'right');
+   } else if (def.shape === 'trapdoor') {
+     const w = wFromFacing(props.facing) ?? 0;
+     state = [0, 3, 2, 1][w] | (props.half === 'top' ? 4 : 0) | (props.open === 'true' ? 8 : 0);
+@@ -332,7 +337,7 @@
+     state = Math.max(0, Math.min(15, Number(props.level) | 0));
+   }
+ 
+-  let cell = makeCell(id, state & 15);
++  let cell = makeCell(hingeId, state & 15);
+   if (props.waterlogged === 'true' && canWaterlog(def) && def.shape !== 'door' && def.shape !== 'trapdoor') {
+     cell = withWaterlogged(cell, true);
+   }

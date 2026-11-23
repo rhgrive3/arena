@@ -1,0 +1,55 @@
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1439:6:
+      1439 │       case 29: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1408:6:
+      1408 │       case 29: // ender_chest portal particles [99-12]
+           ╵       ~~~~
+
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1445:6:
+      1445 │       case 30: // respawn_anchor ambient sound & particles when ...
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1427:6:
+      1427 │       case 30: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+PASS: KA observer（観測者）詳細
+PASS: KB piston・sticky piston（ピストン／粘着ピストン）詳細
+PASS: KC hopper（ホッパー）詳細
+PASS: KD comparator（コンパレーター）詳細
+PASS: KE repeater（リピーター）詳細
+PASS: KF daylight detector（日照センサー）詳細
+PASS: KG sculk sensor（スカルクセンサー）詳細
+PASS: KH target block（ターゲットブロック）詳細
+PASS: KI lightning rod（避雷針）詳細
+PASS: KJ note block（音ブロック）詳細
+PASS: KK jukebox（ジュークボックス）詳細
+PASS: KL bell（鐘）詳細
+PASS: KM tripwire hook（トリップワイヤーフック）詳細
+PASS: KN pressure plate variants（感圧板 各種）詳細
+PASS: KO button variants（ボタン 各種）詳細
+PASS: KP lever（レバー）詳細
+PASS: KQ door・trapdoor・fence gate redstone（ドア／トラップドア／フェンスゲートのレッドストーン挙動）詳細
+PASS: KR TNT ignition（TNTの点火）詳細
+PASS: KS powered rail・detector rail・activator rail（加速／感知／作動レール）詳細
+PASS: KT redstone lamp（レッドストーンランプ）詳細
+PASS: KU dropper・dispenser redstone（ドロッパー／ディスペンサー）詳細
+PASS: KV redstone dust power levels（レッドストーンダストの信号強度）詳細
+PASS: KW calibrated sculk sensor（較正されたスカルクセンサー）詳細
+PASS: KX copper bulb（銅の電球）詳細
+PASS: KY redstone wire connection rules（レッドストーンの接続ルール）詳細
+PASS: KZ hopper minecart・chest minecart（ホッパー付きトロッコ／チェスト付きトロッコ）詳細
+PASS: SWEEP-1 Command Block & Structure Block interactive stations
+PASS: SWEEP-2 Crafter redstone pulse auto-crafting
+PASS: SWEEP-3 Trapped chest redstone signal output
+PASS: SWEEP-4 Redstone torch burnout protection
+TOTAL: 30/30 PASS
