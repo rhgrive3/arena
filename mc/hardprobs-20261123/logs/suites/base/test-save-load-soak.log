@@ -1,0 +1,11 @@
+=== Part 1: Save/Load Round-Trip ===
+/tmp/claude-0/-home-user-arena/15147c95-e8a9-575b-b6c2-3daa051861d7/scratchpad/base/src/game/engine.ts:2340
+    this.extraItemFrames.clear();
+                         ^
+
+TypeError: Cannot read properties of undefined (reading 'clear')
+    at Engine.startFrom (/tmp/claude-0/-home-user-arena/15147c95-e8a9-575b-b6c2-3daa051861d7/scratchpad/base/src/game/engine.ts:2340:26)
+    at Engine.start (/tmp/claude-0/-home-user-arena/15147c95-e8a9-575b-b6c2-3daa051861d7/scratchpad/base/src/game/engine.ts:1970:37)
+    at <anonymous> (/tmp/claude-0/-home-user-arena/15147c95-e8a9-575b-b6c2-3daa051861d7/scratchpad/base/scripts/test-save-load-soak.ts:304:4)
+
+Node.js v22.23.5

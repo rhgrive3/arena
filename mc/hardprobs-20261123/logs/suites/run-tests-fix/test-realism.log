@@ -1,0 +1,18 @@
+PASS  water source spreads exactly 7 blocks on flat ground with falling levels 1..7
+PASS  water falls straight down as a falling column and spreads at the bottom
+PASS  two adjacent sources create an infinite water source (vanilla)
+PASS  removing the source drains the flowing water completely
+PASS  lava is slower and reaches only 3 blocks in the overworld (7 in the Nether)
+PASS  water touching a lava source makes obsidian, touching flowing lava makes cobblestone
+PASS  lava flowing down into water produces stone
+PASS  fluid prefers the direction of the nearest hole (slope search)
+PASS  flowing water washes away plants and torches
+PASS  aquifers: caves contain local water lakes, never hanging walls, lava only deep
+PASS  ore veins: large granite (copper) and tuff (iron) bodies with embedded ore and raw blocks
+PASS  3D cave biomes: lush / dripstone / deep dark form vertical pockets, deep dark only deep
+PASS  cave biome decoration appears in generated chunks (moss, dripstone, sculk)
+PASS  biome zoomer: each block takes the biome of the nearest jittered 4x4 quart cell (ragged vanilla borders)
+PASS  vanilla 1.18+ NoiseRouter caves (cheese + speleothem pillars, spaghetti 3D/2D, noodle, entrances) & World Carvers (cave, canyon, nether_cave)
+PASS  new/rare biomes appear in the world with their signature blocks
+
+16/16 realism checks passed

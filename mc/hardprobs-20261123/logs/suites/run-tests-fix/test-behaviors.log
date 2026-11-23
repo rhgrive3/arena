@@ -1,0 +1,19 @@
+PASS  items: glass bottle, dragon breath, jukebox and 13 music discs exist; old block IDs unchanged
+PASS  mobs climb ladders towards a target above them and step off at the top
+PASS  mobs climb vines
+PASS  spiders scale solid walls while chasing
+PASS  villagers walk to a free bed at night, lie down, and wake at sunrise
+PASS  panicking villagers flee zombies and summon an iron golem when 3+ villagers are near
+PASS  golems are never summoned for fewer than 3 villagers
+FAIL  zombies pick up armour and weapons from the ground; armour reduces damage, weapons add damage
+      zombie has gear
+PASS  ocean monuments get exactly 3 elder guardians; woodland mansions get evokers and vindicators
+FAIL  Ender Dragon spits breath clouds that hurt, shrink, and can be collected with glass bottles
+      a bottle took 0.5 radius
+PASS  every one of the 79 mobs has its own say / hurt / death voice, villagers snore
+PASS  ambient layers: caves, cave biomes, nether, end, forest birds, ocean
+PASS  jukebox discs play looping tunes, loudness depends on distance, and they stop
+      locate('zombie_village') cold=77.8 ms, warm=35.0 ms
+PASS  periodic populateStructures & locate(zombie_village / outpost) never freeze the main thread and persist structure flags
+
+12/14 behaviour checks passed

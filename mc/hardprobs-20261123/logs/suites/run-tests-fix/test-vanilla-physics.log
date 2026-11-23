@@ -1,0 +1,38 @@
+ok   fluid: water spreads 1 block per 5 ticks and reaches exactly 7 blocks
+ok   fluid: flows only towards the nearest drop within the slope find distance (4)
+ok   fluid: two sources over a solid floor make an infinite source; game rule can disable it; lava never does
+ok   fluid: a source in mid-air flows down first and out to its four sides one flow tick later (wiki: Fluid#Spreading)
+ok   fluid: lava viscosity — 30 ticks/block and 3 blocks in the Overworld, 10 ticks/block and 7 blocks in the Nether
+ok   fluid: lava + water reactions (obsidian, cobblestone, stone) also against waterlogged blocks
+ok   waterlogging: a waterlogged block is a water source for its neighbours and for the two-source rule
+ok   waterlogging: water only leaves through non-full faces (bottom slab keeps its floor, stairs keep their back)
+ok   waterlogging: a dry waterloggable block between two sources fills up; flowing water never enters it
+ok   elytra: glide ratio ≈ 10 : 1 looking at the horizon (wiki: 10.06)
+ok   elytra: minimum airspeed ≈ 7.2 m/s at 30° up, slowest sink ≈ 1.5 m/s at 12-15° up, dives are fastest
+ok   elytra: pulling up trades speed for height; sharp turns bleed speed
+ok   firework rocket: ≈ 33.5 m/s boost, lifetime 10·(flight + 1) + rand(6) + rand(7), kinetic wall damage 10·Δv − 3
+ok   lead: slack within 6 blocks, d²·0.4 pull beyond, snaps past 12
+ok   boat: 8 m/s on water, 40 m/s on ice, 72.7 m/s on blue ice, 2 m/s on land
+ok   boat: buoyancy settles the hull 0.366 blocks below the surface; turning accelerates 1°/tick²; seats and boarding rules
+ok   boat (integration): floats on water, picks up exactly two mobs, a full boat refuses the player, the front seat steers
+ok   minecart collisions: velocities average and separate; a furnace cart shoves the train
+ok   fishing: the bobber flies in an arc, splashes down and floats at the water surface
+ok   fishing: bite AI — lured in 100-600 ticks, fish approaches 20-80 ticks, nibbles 20-40 ticks, then escapes
+ok   fishing: reeling during the nibble catches (1 durability); Lure shortens the wait; the hook is lost beyond 32 blocks
+ok   fishing: treasure needs open water (uniform still-water layers below, air above)
+ok   spawning: mob caps 70/10/15/5/5/5/20 scale with loaded chunks ÷ 289
+ok   spawning: monsters fill up to the cap, never within 24 blocks of the player and never beyond 128
+ok   spawning: block light must be 0 (1.18+), daylight blocks surface spawns, the Nether allows light, Peaceful spawns none
+ok   spawning: animals only get a spawn cycle every 400 ticks, need grass and light > 8
+ok   spawning: a lower heightmap raises the rate (why perimeters and sky farms work)
+ok   despawning: instantly beyond 128 blocks, never within 32, 1/800 per tick after 600 idle ticks; animals and persistent mobs stay
+ok   spawning: biome tables, slime chunks (1 in 10, deterministic) and phantoms after 3 sleepless days
+ok   raid: wave tables match Java (pillager/vindicator/ravager/witch/evoker per wave and difficulty, jockeys, bonus wave)
+ok   raid: the bar charges for 300 ticks, then wave 1 spawns 64 blocks out with the horn; the bar tracks raider health
+ok   raid: 300 tick cooldown between waves, victory 40 ticks after the last wave, Hero of the Village, 600 ticks of celebration
+ok   raid: Raid Omen II+ adds a bonus wave; Easy 3 / Hard 7 waves; difficulty is fixed when the raid starts
+ok   raid: defeat when the village dies, raiders beyond 112 blocks leave, Peaceful stops it, 48 000 ticks expire it
+ok   raid (integration): needs a village, 15 s of bar charge, wave 1 = 4-6 raiders with a captain, red boss bar, cooldown refills
+ok   spawning (integration): with the game environment the manager runs the Java spawner — night monsters outside 24 blocks, caps respected
+
+36 / 36 checks passed

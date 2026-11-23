@@ -1,0 +1,18 @@
+Warning: disabling flag --expose_wasm due to conflicting flags
+node:internal/deps/undici/undici:6052
+        mod = await WebAssembly.compile(llhttpWasmData || require_llhttp_wasm());
+        ^
+
+ReferenceError: WebAssembly is not defined
+    at lazyllhttp (node:internal/deps/undici/undici:6052:9)
+    at lib/dispatcher/client-h1.js (node:internal/deps/undici/undici:6098:25)
+    at __require (node:internal/deps/undici/undici:6:50)
+    at lib/dispatcher/client.js (node:internal/deps/undici/undici:7974:21)
+    at __require (node:internal/deps/undici/undici:6:50)
+    at lib/dispatcher/pool.js (node:internal/deps/undici/undici:8437:18)
+    at __require (node:internal/deps/undici/undici:6:50)
+    at lib/dispatcher/agent.js (node:internal/deps/undici/undici:8528:16)
+    at __require (node:internal/deps/undici/undici:6:50)
+    at lib/global.js (node:internal/deps/undici/undici:8631:17)
+
+Node.js v22.23.5

@@ -1,0 +1,21 @@
+PASS  hoe turns unobstructed grass into farmland and refuses obstructed surface
+PASS  coarse dirt and rooted dirt take two passes with a hoe
+PASS  crops stop growing in darkness (light < 9) and grow underground next to a torch
+PASS  growthChance follows the vanilla 3x3 farmland hydration & crowding formula
+PASS  farmland trampling reverts farmland to dirt and pops the crop above
+PASS  blocked tree growth is atomic and 2x2 spruce saplings grow a mega tree
+PASS  bone meal on a mushroom grows a huge mushroom
+PASS  composter fills in 7 layers to state 8 and yields bone meal
+PASS  Fortune increases mature crop yields
+PASS  all 79 mob species have valid spawnable 3D models and stats
+PASS  3D aquatic swimming keeps fish in water columns instead of y=19.4 underground
+PASS  pufferfish inflates and inflicts poison when the player is close; tadpole grows into frog
+PASS  zombie villager is cured into a villager with a golden apple
+PASS  breeding, taming, saddle equipment, leash to fence, wall sight check, and JSON save/load round-trip
+PASS  villagers claim job sites, level up, restock with demand pricing, and raids run waves
+PASS  fishing loot chances, open-water treasure check, and mob hooking
+PASS  minecart detector rail, activator rail dismount, and boat high speed on blue ice
+PASS  crafter grid matching, disabled slot bitmask, balanced hopper insertion, and directional placement
+PASS  3D mob rigs (villager crossed arms/outfits, enderman jaw, shulker lid, warden core/ears, sitting pose), special block shapes, and grass_block top tint
+
+19/19 unified living-world checks passed

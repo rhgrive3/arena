@@ -1,0 +1,281 @@
+
+── 1. Village — meeting point, church, weaponsmith, terraced farm (flat ground) 
+PASS  layout: three houses, a church and a weaponsmith
+PASS  flat ground needs no foundation at all
+PASS  meeting point: a bell hangs under a wooden lintel between two fence posts
+PASS  meeting point: the well holds water inside a mossy cobblestone ring
+PASS  church: bell tower rises 11 blocks, twice the height of the nave
+PASS  church: ladder climbs the whole tower (12 rungs)
+PASS  church: cleric brewing stand, pews and glass pane windows
+PASS  church: its chest uses the village_temple table
+PASS  weaponsmith: lava forge, blast furnace, grindstone, furnace and anvil
+PASS  weaponsmith: the lava is walled in by stone and iron bars (nothing flammable touches it)
+PASS  weaponsmith: its chest uses the village_weaponsmith table
+PASS  houses: each has a two-block door, a bed, a crafting table and a chest
+PASS  houses: the three chests use the village_plains_house table
+PASS  farm: three terraces, each one block higher than the last (段々畑)
+PASS  farm: every terrace has a nine-block irrigation channel
+PASS  farm: hydrated farmland on both sides of the channels, planted with wheat, carrots and potatoes
+PASS  farm: the water is held by log borders and soil (cannot leak down the terraces)
+PASS  farm: a composter stands beside the plots
+PASS  roads: dirt paths link the meeting point with every door
+PASS  lamp posts light the village
+
+── 2. Village — foundations follow the terrain (stone walls / boardwalks) 
+PASS  gentle slope: buildings with a 1–2 block height difference get a stone wall foundation
+PASS  gentle slope: the wall closes every gap between floor and ground with (mossy) cobblestone
+PASS  gentle slope: the floor sits on the highest ground of the footprint
+PASS  steep slope: buildings with 3+ blocks of difference stand on a boardwalk foundation
+PASS  steep slope: oak log stilts reach from the ground to the floor at the low corners
+PASS  steep slope: a plank deck runs along the door side of every stilted building
+PASS  steep slope: wooden stairs lead from the deck down to the ground
+PASS  steep slope: the road never steps more than one block at a time
+PASS  steep slope: raised road sections rest on a stone causeway
+PASS  water: the road crosses on a plank bridge at sea level
+PASS  water: farm terraces over the shore are filled up from the lake bed and still hold their channels
+
+── 3. Stronghold — piece generator (spiral start, corridors, prison, library, portal room) 
+PASS  every stronghold starts with the spiral staircase
+PASS  every stronghold has exactly one portal room
+PASS  every stronghold has 1–2 libraries and at least one prison hall
+PASS  corridors, turns and crossings connect the rooms (12+ pieces each)
+PASS  the portal room is never attached to the start: at least four pieces away
+PASS  pieces never overlap
+PASS  pieces stay inside the generation radius and above the bedrock layers
+PASS  layouts are deterministic per seed and differ between seeds
+PASS  stairs lead to deeper levels in at least one stronghold
+PASS  portal room: 12 end portal frames form the 5×5 ring
+PASS  portal room: every frame faces the centre
+PASS  portal room: eyes are pre-filled at random but the portal is never complete
+PASS  portal room: lava pool under the ring, lava channels along the walls, spawner on the steps
+PASS  portal room: entered through an iron-bar grate, and it holds no chest
+PASS  library: two storeys of bookshelves (100+)
+PASS  library: cobwebs hang between the shelves
+PASS  library: plank gallery with a fence railing and a ladder up to it
+PASS  library: one chest on each floor, both on the stronghold_library table
+PASS  prison hall: cells behind iron bars with two iron doors
+PASS  spiral staircase: eleven half-block steps wind six blocks down around the newel
+PASS  maze: the portal can be reached on foot from the starting staircase
+PASS  maze: both library chests and the prison doors are reachable too
+PASS  maze: every placed piece is connected to the start
+PASS  masonry: stone bricks are mixed with mossy and cracked variants
+PASS  chunk clipping: building chunk by chunk yields the identical stronghold
+PASS  altar chests (chest corridor) use stronghold_corridor
+PASS  store-room chests (room crossing) use stronghold_crossing
+PASS  every stronghold chest is tagged with one of the three stronghold tables
+
+── 4. Woodland mansion — irregular rooms, random links, room types ───────
+PASS  rooms are irregular: single cells and merged double cells on every mansion
+PASS  the room count changes with the seed (16–24 rooms on three floors)
+PASS  every mansion has a chest storage, a jail, a cat statue and a flower garden
+PASS  room plans differ between seeds and repeat for the same seed
+PASS  at least eight different room types occur
+PASS  rooms are linked at random by side doors
+PASS  every room contains the furniture of its type
+PASS  every room opens onto the corridor through a two-block doorway
+PASS  side doors between neighbouring rooms are open
+PASS  all three floors and every room can be reached from the entrance (stairs in the corridor)
+PASS  storage rooms hold rows of chests on the mansion_storage table
+PASS  jail: cells behind iron bars with iron doors
+PASS  cat statue: black wool body, head with ears and a raised tail
+PASS  flower garden: grass floor planted with several kinds of flowers
+PASS  shell: three floors of dark oak with a cobblestone foundation and a pitched roof
+
+── 5. Ancient city — long corridors, barracks, redstone laboratory under the frame 
+PASS  city centre: reinforced deepslate frame, 22 wide and 8 tall, open inside
+PASS  laboratory: lies directly below the frame, sealed from the cavern floor
+PASS  laboratory: redstone experiments (dust, repeater, comparator, piston, lamp, note block, target, lectern …)
+PASS  laboratory: a stairwell behind the frame leads down to its iron door
+PASS  laboratory: with the door shut it cannot be entered; the lever above the door opens it
+PASS  long corridors: two 65-block colonnades paved with deepslate tiles and a wool runner
+PASS  long corridors: deepslate brick pillars every four blocks and soul lanterns under a ruined roof
+PASS  barracks: two halls with bunk beds (six beds below, six wool bunks above, each)
+PASS  barracks: reachable from the city and stocked with an ancient_city chest
+PASS  ice box: packed ice room whose chest uses its own table
+PASS  sculk: veins on the cavern floor with sensors, shriekers and catalysts
+PASS  city chests: corridor and barracks chests use ancient_city (4 chests)
+
+── 6. Bastion remnant — treasure room, hoglin stables, bridge, housing units 
+PASS  the variant is chosen per site and all four occur
+PASS  treasure room: lava pit with a central platform, gold blocks and a spawner
+PASS  treasure room: four bridges cross the lava to the platform
+PASS  treasure room: two chests on the bastion_treasure table
+PASS  hoglin stables: ten pens on soul soil and nylium with hay, under a roof
+PASS  hoglin stables: two chests on the bastion_hoglin_stable table
+PASS  bridge: a high deck spans the lava moat between two gate towers
+PASS  bridge: two chests on the bastion_bridge table
+PASS  housing units: four two-storey houses around a nether wart courtyard
+PASS  housing units: chests on the bastion_other table
+PASS  the four variants are built differently
+PASS  all variants use blackstone masonry with gilded blackstone and basalt
+
+── 7. End ship — dragon head, elytra item frame, Instant Health II brewing stand 
+PASS  a dragon head is mounted on the bow
+PASS  the elytra hangs in an item frame on the stern bulkhead
+PASS  the item frame holds exactly one elytra
+PASS  two treasure chests flank the frame (end_city_treasure)
+PASS  the brewing stand holds two Instant Health II potions
+PASS  the ship floats: a 25-block purpur hull with nothing beneath the keel
+PASS  mast with a crow's nest and end rods
+PASS  the hold is reached by a ladder from the deck; chests, frame and stand are accessible
+PASS  stern cabin with stained glass windows
+
+── 8. Jungle temple — dispenser arrow trap and three-lever combination vault 
+PASS  12×15 mossy cobblestone pyramid with two tiers above ground
+PASS  vines grow on the outer walls
+PASS  three levers sit side by side on the basement wall
+PASS  two sticky pistons hold the vault wall shut
+PASS  tripwire: two hooks face each other across the corridor with string between them
+PASS  dispenser: hidden at the end of the corridor, facing down it, wired to the hook
+PASS  two chests: one behind the trap, one inside the vault (jungle_temple table)
+PASS  the corridor chest is reachable from the entrance, the vault is sealed
+PASS  the wiring is hidden inside the walls
+PASS  redstone: with all levers off the lock rests closed (pistons stay extended)
+PASS  redstone: only the combination ON-OFF-ON retracts the pistons and opens the vault (all 8 combinations tried)
+PASS  redstone: with the vault open the hidden chest can be reached from the corridor
+PASS  redstone: switching the levers back closes the vault again
+PASS  redstone: tripping the wire fires the dispenser down the corridor
+PASS  the dispenser is loaded with 2–14 arrows and nothing else
+
+── 9. Igloo — snow dome, carpet over the trapdoor, basement laboratory ───
+PASS  about half of the igloos have a basement
+PASS  snow block dome, 7 blocks across, with ice windows
+PASS  furnished with a bed, a furnace, a crafting table and a redstone torch
+PASS  white and light gray carpet covers the floor
+PASS  the entrance tunnel leads into the dome
+PASS  a trapdoor is set into the floor and hidden under a carpet
+PASS  a ladder shaft runs from the trapdoor down to the basement
+PASS  basement: brewing stand, cauldron and chest
+PASS  basement: the brewing stand holds a Splash Potion of Weakness
+PASS  basement: the chest uses igloo_chest, which always contains a golden apple
+PASS  basement: two cells behind iron bars hold the villager and the zombie villager
+PASS  basement is only reachable through the hatch (the carpet hides it)
+PASS  igloos without a basement have no trapdoor, ladder or laboratory
+
+── 10. Room-level loot tables ────────────────────────────────────────────
+PASS  18 room tables are defined (stronghold ×3, village ×3, bastion ×4, ancient city ×2, jungle temple ×2 …)
+PASS  every table rolls at least one real item every time
+PASS  at least 85 % of the Wiki entries exist in this game's item registry
+PASS  rolls are deterministic for a chest position
+PASS  stronghold library: only books, paper, maps, compasses and enchanted books
+PASS  stronghold altar chest: ender pearls, iron gear and diamonds — never paper
+PASS  stronghold store room: coal, bread, ingots — no ender pearls
+PASS  desert pyramid TNT chamber: bones, spider eyes, rotten flesh, golden apples, sand
+PASS  mansion storage: leads, name tags, music discs, seeds and the chance of a diamond chestplate
+PASS  village: weaponsmith (iron gear, obsidian), temple (redstone, lapis) and house (potatoes, saplings) differ
+PASS  igloo chest: a golden apple in every roll
+PASS  bastion treasure: always a netherite upgrade template; netherite ingots and ancient debris
+PASS  bastion bridge: always a lodestone
+PASS  bastion stables and housing: saddles/golden carrots vs. pigstep/banner pattern
+PASS  ancient city ice box: only stew, golden carrots, baked potatoes, packed ice and snowballs
+PASS  end city treasure: diamond and iron gear, gold, beetroot seeds
+PASS  fixed contents reference real items
+PASS  the new structure kinds also have a fallback table in EXTRA_LOOT
+
+── 11. Integration with the chunk generator (seed 849281) ────────────────
+PASS  no fixed spawn village / starter cabin: the nearest village is found purely from the seed
+PASS  village: bell, composter and well are generated
+PASS  village: weaponsmith with blast furnace and lava, church with brewing stand
+PASS  village: terraced farmland with water channels
+PASS  loot tag lookup works on a terrain that never generated the chunk (worker-built chunks)
+PASS  procedural village: bell and composter are generated too
+PASS  stronghold: the portal room is generated away from the start, with all 12 frames
+PASS  stronghold: the library is generated with its bookshelves and tagged chests
+PASS  stronghold: /locate points at the starting staircase
+PASS  desert pyramid: the four chests of the hidden chamber are tagged desert_pyramid
+PASS  desert pyramid: a pressure plate in the middle sits above a 3×3 layer of TNT
+PASS  desert pyramid: blue terracotta marks the chamber in the floor above
+PASS  jungle temple: generated in a jungle biome with levers, pistons, tripwire and dispenser
+PASS  jungle temple: chests and dispenser are tagged for loot
+PASS  igloo: generated in a snowy biome as a snow dome with a bed
+PASS  end ship: generated beside the end city with dragon head, elytra frame and brewing stand
+PASS  end ship: tags resolve to the elytra frame, the potion stand and the treasure table
+PASS  end ship: /locate endship points at the ship (1,000+ blocks out on the outer islands)
+PASS  item frame is a registered wall-mounted block
+PASS  woodland mansion: the storage room and the corridor carpet are generated
+PASS  ancient city: frame and laboratory are generated deep underground
+PASS  bastion remnant: generated in the nether with chests on its variant table (bridge)
+
+── 12. Engine glue — chests, brewing stands, dispensers and item frames receive their contents 
+PASS  item frame on the end ship is seeded with the elytra
+FAIL  right-clicking the frame hands over the elytra exactly once
+FAIL  an empty frame accepts the held item
+PASS  brewing stand on the end ship is seeded with two Instant Health II potions
+PASS  ship chest rolls end_city_treasure (no elytra in the chest any more)
+PASS  the same chest always rolls the same loot
+PASS  player-edited positions are never re-seeded (no duplication)
+PASS  stronghold library chest rolls only library loot (books, paper, maps, compasses)
+PASS  enchanted books come out enchanted
+PASS  jungle temple dispenser inventory: nine slots holding arrows
+
+── 13. Vanilla 1.21 parity — generation order, footprint masking, bedrock, rivers, Nether and End dimensions 
+PASS  world spawn is a dry, non-ocean column found by spiral search (no hard-coded spawn)
+PASS  no starter cabin at (-24, -19)
+PASS  terrain around the origin is natural multi-noise relief (the 58-block spawn flattening is gone)
+PASS  footprint masking: zero tree / mushroom / bamboo blocks inside 155 village footprints (+2 buffer)
+PASS  structureFootprints() exposes the village pieces (houses, streets, farms, well) for the vegetation pass
+PASS  village AABB collision: 39 buildings/farms/pens, zero overlaps
+PASS  village streets never overlap a building footprint
+PASS  overworld bedrock: Y -64 solid, -63 > -62 > -61 > -60 thinning gradient, none at -59
+PASS  river: water surface at Y 62 with air above in ≥ 80 % of 296 river columns, no water above sea level
+PASS  river bed is carved down to roughly Y 55‥59 (sand / gravel / clay bottom)
+PASS  nether bedrock floor: Y 0 solid, 1‥4 thinning, none at 5
+PASS  nether bedrock roof: Y 127 solid, 126‥123 thinning, nothing above the roof
+PASS  nether lava sea surface is exactly Y 31 (16 sea + 3 shore columns sampled), no perched lava seas
+PASS  nether is a 3-D multi-layer cavern (open space exists both below and above a mid-height shelf)
+PASS  nether spawn stands on solid ground above the lava sea with head room
+PASS  end pillars: exactly 10, radius 42, heights 76‥103 in steps of 3, radius 2‥5, two caged
+PASS  tallest pillar is obsidian up to Y 103 with a bedrock cap and the crystal fire on it; caged pillar wears iron bars
+PASS  end gateway frame sits on the radius-96 ring at Y 75
+PASS  outer-island arrival is ≥ 1,000 blocks out and lands on end stone
+PASS  void gap: no terrain between radius 120 and 1,000
+PASS  outpost: dark-oak log corner posts run the full ~22-block height
+PASS  outpost: four birch floors (ground, two landings, top room) and cobblestone-stair eaves under the overhang
+PASS  outpost: ladder shaft, top-floor chest, ominous banner and the iron-bar cage
+PASS  outpost: beardifier foundation — no air directly under the tower base
+
+── 14. Vanilla 1.21 exact parity — Mineshaft, Monster Room (Spawner), Zombie Village, Stronghold & Igloo 
+PASS  mineshaft: starts with a 10×10 dirt room (parlor) and grows a multi-piece branching network
+PASS  mineshaft: layouts differ between seeds and include corridors, 5×5 crossings and diagonal staircases
+PASS  mineshaft: pieces never overlap (strict AABB collision check)
+PASS  mineshaft (normal): oak planks/fences, rails, 39+ cobwebs, cave spider spawner and abandoned_mineshaft chests
+PASS  mineshaft (badlands / mesa): dark oak planks, fences and logs with higher rail density
+PASS  monster room (spawner): all four vanilla interior footprints (5×5, 5×7, 7×5, 7×7) generate across chunks
+PASS  monster room (spawner): 75 % mossy cobblestone / 25 % cobblestone floor, cobblestone walls, central spawner and 1–2 simple_dungeon chests
+PASS  monster room (spawner): spawner mob species roll zombie (50%), skeleton (25%) and spider (25%)
+PASS  zombie village: ~2% of villages naturally generate as abandoned zombie villages
+PASS  zombie village: zero doors, zero torches and zero lanterns in the entire village
+PASS  zombie village: cobblestone is weathered to mossy cobblestone, wood/stairs/slabs decay into cobwebs, and windows use brown stained glass
+PASS  zombie village: all 5 biome variants (plains, desert, savanna, snowy, taiga) generate abandoned decay with cobwebs and zero torches/lanterns
+PASS  stronghold: includes five_way_crossing and 4 entry types (open, oak door, iron grate, iron door with button)
+PASS  stronghold duplex library: contains exactly 233 bookshelves, oak fence railings + chandelier, 5 ladder rungs and 2 chests
+PASS  stronghold loot altar (chest_corridor): contains 1 chest on a stone brick altar surrounded by 7 stone_brick_slab blocks
+PASS  igloo: middle shaft varies across all 8 vanilla section counts (2..9 sections, depth 14..35 blocks)
+PASS  igloo basement: polished andesite under red carpet, oak sign at Gig.sign tagged igloo_sign, spruce stairs/slab table and potted cactus
+
+── 15. Multi-template & Jigsaw verification for Trial Chambers, Ruined Portals, Trail Ruins, Ancient City, Jungle Temple & Ocean Ruins 
+PASS  trial chambers: at least 10 distinct room templates and all 4 corridor styles occur across sites
+PASS  trial chambers: full oxidation spectrum of copper blocks, cut copper, chiseled copper, grates and lit bulbs
+PASS  trial chambers: trial spawners, normal & ominous vaults, dispensers, barrels, supply chests, decorated pots and respawn beds
+PASS  trial chambers: chests, barrels and dispensers are tagged with their room loot tables
+PASS  ruined portal: all 13 templates (portal_1..10 + giant_portal_1..3) and all 4 placements occur
+PASS  ruined portal: Overworld uses stone bricks (plain/mossy/cracked/chiseled) while Nether uses blackstone + gilded blackstone
+PASS  ruined portal: chest is tagged ruined_portal and gold block + crying obsidian + netherrack/magma spread are placed
+PASS  trail ruins (seed 1): Jigsaw pieces never overlap and stay inside bounds
+PASS  trail ruins (seed 2): Jigsaw pieces never overlap and stay inside bounds
+PASS  trail ruins (seed 3): Jigsaw pieces never overlap and stay inside bounds
+PASS  trail ruins (seed 4): Jigsaw pieces never overlap and stay inside bounds
+PASS  trail ruins (seed 5): Jigsaw pieces never overlap and stay inside bounds
+PASS  trail ruins (seed 6): Jigsaw pieces never overlap and stay inside bounds
+PASS  trail ruins (seed 7): Jigsaw pieces never overlap and stay inside bounds
+PASS  trail ruins (seed 8): Jigsaw pieces never overlap and stay inside bounds
+PASS  trail ruins: Jigsaw generates roads, halls, cartographer, weaver, smithy, mason and one-room pieces
+PASS  trail ruins: mud bricks, packed mud, coloured terracotta, cobblestones, gravel/dirt fill and suspicious gravel
+PASS  ancient city: all 3 city_center variants and all 7 peripheral module types occur across sites
+PASS  ancient city: chiseled deepslate Warden crest, soul fire braziers, wool sound-insulated cross-walkways and peripheral structures
+PASS  jungle temple: chiseled stone brick relief motifs on exterior/interior walls and entrance stairs
+PASS  jungle temple: beardifier foundation fills down to uneven terrain below the basement
+PASS  ocean ruins (cold): multi-hut cluster (1 large + 3..5 small) of stone bricks (plain/mossy/cracked/chiseled) with suspicious_gravel & ocean_ruin_cold chests
+PASS  ocean ruins (warm): multi-hut cluster (1 large + 3..5 small) of sandstone/cut/chiseled/smooth with suspicious_sand & ocean_ruin_warm chests
+
+247/249 structure checks passed

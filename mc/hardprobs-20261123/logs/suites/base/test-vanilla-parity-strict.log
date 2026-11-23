@@ -1,0 +1,51 @@
+=== 1. STRUCTURES & ARCHITECTURE PARITY ===
+PASS  1.1a Woodland Mansion: MansionGrid drives asymmetric exterior extensions that vary per seed
+PASS  1.2a Woodland Mansion 2x2_b3 (Large Library): contains >= 180 bookshelves
+PASS  1.2b Woodland Mansion 1x2_a9 (Large Chest Room): contains >= 42 chests
+PASS  1.2c Woodland Mansion 2x2_a1 (Large Jail): 4 cells with >= 8 iron_door blocks (4 doors) and >= 24 iron_bars
+PASS  1.3a Woodland Mansion: all secret rooms (secret=true) have their corridor wall completely sealed (no doorway opening)
+PASS  1.3b Woodland Mansion 1x2_a6 (Tree-chopping room): entrance is boarded up with birch_planks
+PASS  1.3c Woodland Mansion: never generates in regular forest or old_growth_birch_forest (dark_forest only)
+PASS  1.4 End City: builds overhanging upside-down purpur_stairs roof eaves (>= 120 inverted stairs) & internal spiral staircases (>= 50 slabs)
+PASS  1.5 Trial Chambers: multi-storey atrium/gallery (height >= 14) with waxed_copper_block, copper_door, copper_trapdoor & oxidized_copper_bulb
+PASS  1.6 Ancient City: spans >= 100x90 blocks with >= 10 peripheral Jigsaw modules while keeping 5 city chests
+PASS  1.7 Bastion Remnant: multi-tier footprint >= 39x26x39 with deep lava basin (minY <= 24)
+PASS  1.8 Strongholds: 128 strongholds across 8 concentric rings (radii 1,280..24,320) and dynamic /locate in outer rings
+PASS  1.9a Nether Fortress /locate: finds nearest regional fortress instead of always returning [32, 48, 32]
+PASS  1.9b End City /locate: finds nearest outer-island End City instead of always returning END_FIRST_CITY
+PASS  1.10 Ocean Monument: exact 58×23×58 exterior dimensions above floor (y >= 39)
+PASS  1.11 Village Blueprints: >= 40 canonical Wiki blueprint IDs registered and assigned to every village building
+PASS  1.12a Pillager Outpost: outpostRotation produces all 4 cardinal rotations (0..3)
+PASS  1.13a Swamp Hut (Witch Hut): contains a potted mushroom in the window
+PASS  1.13b Swamp Hut & Outpost Spawning: populateStructures spawns Witch + Black Cat in Swamp Hut and Iron Golem/Allay in Outpost cage
+PASS  1.14a Buried Treasure: always placed at chunk-local coordinates (9, ~, 9)
+PASS  1.14b Igloo basement: contains infested_stone_bricks hidden under the carpet
+PASS  1.14c Trail Ruins: extended buried street network (>= 14 pieces, span >= 24 blocks)
+
+=== 2. BLOCKS, BLOCKSTATES, SHAPES, WATERLOGGING & DOUBLE CHESTS ===
+PASS  2.1a All 16 colored beds & 16 colored shulker boxes are registered
+PASS  2.1b All 16 stained glass panes, 16 glazed terracotta & 17 candles are registered
+PASS  2.1c All 5 dead coral blocks & 10 coral fans (live + dead) are registered
+PASS  2.1d Copper doors/trapdoors, waxed copper family & oxidized copper bulbs are registered
+PASS  2.1e All 11 wood signs & hanging signs, bamboo mosaic & technical blocks are registered
+PASS  2.2 Waterlogging: supports cell bit & world-coordinate waterlogging on stairs, slabs, chests, fences, iron_bars, lanterns & trapdoors
+PASS  2.3 Stair Corner Shapes: stairShapeAt & stairBoxesAt compute straight, outer_left, outer_right, inner_left, inner_right with 3D corner step boxes
+PASS  2.4 Double Chest: adjacent matching chests pair into a 54-slot Large Chest inventory
+PASS  2.5 Custom 3D Block Models: hopper, cauldron, composter, lectern, stonecutter, bell & chain all have non-cube 3D modelBoxes
+
+=== 3. WORLD GENERATION, 64 BIOMES, END PILLARS & 3D SKY LIGHT ===
+PASS  3.1 All 64 Java Edition 1.21 Biomes: ALL_BIOME_LABELS has 64 biomes and End generator produces the_end, end_highlands, end_midlands, small_end_islands, end_barrens
+PASS  3.2 End Pillars: 2 pillars generate complete iron_bars cages (walls + roof at h+4 + bedrock base)
+PASS  3.3 3D Sky Light BFS: skyLightAt propagates 15 in open sky and decays 14 -> 13 -> 12 laterally under cave overhangs
+
+=== 4. ITEMS, 39 STATUS EFFECTS & 42 ENCHANTMENTS ===
+PASS  4.1 Status Effects: all 39 Java Edition 1.21 effects registered (including luck, unluck, health_boost, dolphins_grace)
+PASS  4.2 Enchantments: official Java 1.21 IDs binding_curse & vanishing_curse resolve in ENCHANT_BY_ID and lvl()
+PASS  4.3 Items: firework_star, lingering potions & mob spawn eggs are registered in item registry
+
+=== 5. MOBS, A* PATHFINDING & REDSTONE 0-TICK / MOVING PISTONS ===
+PASS  5.1 Mob Registry: canonical Java 1.21 mob IDs (cod, ender_dragon, trader_llama, illusioner, giant) are registered
+PASS  5.2 A* Pathfinding: navigates through closed wooden doors when openDoors=true and detours around walls
+PASS  5.3 Redstone 0-Tick & Moving Piston: zeroTickPiston spits block to (x+2) in 0 ticks and movingPistonBox interpolates collision AABB
+
+=== SUMMARY: 40 passed, 0 failed ===

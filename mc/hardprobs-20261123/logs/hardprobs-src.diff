@@ -1,0 +1,178 @@
+--- a/src/world/vanillaDecoration.ts	2026-11-22 21:00:00.000000000 +0000
++++ b/src/world/vanillaDecoration.ts	2026-11-23 00:36:09.153396422 +0000
+@@ -4,7 +4,7 @@
+ 
+ import { BLOCKS, ID } from '../game/data';
+ import { boundedMapSet } from './boundedCache';
+-import { blockId as cellId, blockState as cellState, makeCell } from '../game/blockState';
++import { blockId as cellId, blockState as cellState, makeCell, usesStateBit3ForWaterlog, WATERLOGGED_BIT } from '../game/blockState';
+ import { WorldgenRandom } from './struct/vanillaOreReference';
+ import { BLOCK_PROPS, BLOCK_TAGS, BIOME_FEATURES, CONFIGURED_FEATURES, FEATURE_STEPS, PLACED_FEATURES } from './vanillaFeatureData';
+ import { LegacyRandom, MaterialSystem, NormalNoise, SimplexNoise } from './deepslate/index';
+@@ -4286,12 +4286,26 @@
+ const clampedMapF = (v: number, a: number, b: number, c: number, d: number) => {
+   const t = f32(f32(v - a) / f32(b - a)); return t < 0 ? f32(c) : t > 1 ? f32(d) : f32(f32(c) + f32(t * f32(f32(d) - f32(c))));
+ };
+-/** Tag contents in tag order (HolderSet order) -> random element. */
++/**
++ * Block.defaultBlockState() as a cell. Vanilla BaseCoralPlantTypeBlock (coral, coral fan and coral wall fan, live and dead)
++ * registers WATERLOGGED=true in its default state, so features that place one (CoralFeature: `corals` / `wall_corals`)
++ * put it waterlogged. Here that flag is cell state bit 3; every other block keeps state 0 (its default here).
++ */
++let defaultWaterlogged: Uint8Array | undefined;
++function defaultStateCell(id: number): number {
++  if (defaultWaterlogged === undefined) {
++    defaultWaterlogged = new Uint8Array(4096);
++    for (const d of BLOCKS) if (d && /_coral(_fan|_wall_fan)?$/.test(d.name) && usesStateBit3ForWaterlog(d)) defaultWaterlogged[d.id] = 1;
++  }
++  return id > 0 && id < 4096 && defaultWaterlogged[id] === 1 ? makeCell(id, WATERLOGGED_BIT) : id;
++}
++/** Tag contents in tag order (HolderSet order) -> random element, in its default state (see defaultStateCell). */
+ function randomOfTag(tag: string, r: R): number | undefined {
+   const list = (BLOCK_TAGS as any)[strip(tag.replace('#', ''))] as string[] | undefined;
+   if (!list?.length) return undefined;
+   const n = list[r.nextInt(list.length)];
+-  return B[n];
++  const id = B[n];
++  return id === undefined ? undefined : defaultStateCell(id);
+ }
+ 
+ // BambooFeature -----------------------------------------------------------------------------------------------------
+--- a/src/systems/farming.ts	2026-11-22 21:00:00.000000000 +0000
++++ b/src/systems/farming.ts	2026-11-23 00:56:16.383650179 +0000
+@@ -546,17 +546,24 @@
+       const c = host.getCell(bx, by, bz);
+       return idOf(c) === water || isCellWaterlogged(c) || !!host.isWaterlogged?.(bx, by, bz) || isWaterloggedAt(bx, by, bz);
+     };
+-    if (n.endsWith('_coral_block')) {
+-      return cellWater(x + 1, y, z) || cellWater(x - 1, y, z) || cellWater(x, y + 1, z)
+-        || cellWater(x, y - 1, z) || cellWater(x, y, z + 1) || cellWater(x, y, z - 1);
+-    }
++    const waterAround = () => cellWater(x + 1, y, z) || cellWater(x - 1, y, z) || cellWater(x, y + 1, z)
++      || cellWater(x, y - 1, z) || cellWater(x, y, z + 1) || cellWater(x, y, z - 1);
++    // Vanilla CoralBlock.scanForWater: water fluid on any of the 6 sides.
++    if (n.endsWith('_coral_block')) return waterAround();
++    // Vanilla BaseCoralPlantTypeBlock.scanForWater (coral, coral fan, coral wall fan): WATERLOGGED, or water fluid on any side.
+     const selfCell = host.getCell(x, y, z);
+-    return isCellWaterlogged(selfCell) || !!host.isWaterlogged?.(x, y, z) || isWaterloggedAt(x, y, z);
++    return isCellWaterlogged(selfCell) || !!host.isWaterlogged?.(x, y, z) || isWaterloggedAt(x, y, z) || waterAround();
+   }
+ 
+-  /** [51-4 / 51-6] Schedules vanilla 60..100gt (3..5s) coral decay tick when out of water, or cancels if wet. */
++  /**
++   * [51-4 / 51-6] Schedules vanilla 60..100gt (3..5s) coral decay tick when out of water, or cancels if wet.
++   * Called where vanilla schedules it: when the coral is placed and when a neighbour changes (getStateForPlacement /
++   * onPlace / updateShape; here register() and the waterlogged event). Coral is not randomly ticking and a chunk load
++   * schedules nothing, so generated coral is only checked once something next to it changes.
++   */
+   scheduleCoralCheck(x: number, y: number, z: number) {
+     const c = this.host.getCell(x, y, z);
++    if (c < 0) return; // not loaded: nothing is known about it, and a check scheduled earlier stays pending
+     const id = idOf(c);
+     const dim = this.curDim();
+     const k = this.dimKey(x, y, z, dim);
+@@ -706,11 +713,10 @@
+         !n.startsWith('dead_') &&
+         (n.endsWith('_coral_block') || n.endsWith('_coral') || n.endsWith('_coral_fan') || n.endsWith('_coral_wall_fan'))
+       ) {
++        // Live coral has a dead form (decay via scheduled ticks) but no random tick (vanilla CoralBlock /
++        // BaseCoralPlantTypeBlock are not isRandomlyTicking): it is not added to the random-tick set.
+         const deadId = ID['dead_' + n];
+-        if (deadId !== undefined) {
+-          kind = 17;
+-          Farming.lutDeadCoral[i] = deadId;
+-        }
++        if (deadId !== undefined) Farming.lutDeadCoral[i] = deadId;
+       }
+       if (kind !== 0) {
+         Farming.lutGrows[i] = 1;
+@@ -767,7 +773,6 @@
+           if (lut[id] === 1) {
+             const wx = ox + x;
+             this.growing.addXYZ(key(wx, y, wz), wx, y, wz);
+-            if (id < 2048 && Farming.lutDeadCoral[id] >= 0) this.scheduleCoralCheck(wx, y, wz);
+           } else if (ID.sniffer_egg !== undefined && id === ID.sniffer_egg) {
+             this.scheduleSnifferEgg(ox + x, y, wz);
+           }
+@@ -1767,8 +1772,9 @@
+       for (const [k, t] of this.coralDecayTimers) {
+         if (t.dim !== curDim) continue;
+         if (this.ticks >= t.dueTick) {
+-          this.coralDecayTimers.delete(k);
+           const c = this.host.getCell(t.x, t.y, t.z);
++          if (c < 0) continue; // chunk not loaded: the scheduled tick waits for it, as vanilla keeps it with the chunk
++          this.coralDecayTimers.delete(k);
+           const cid = idOf(c);
+           const deadId = cid > 0 && cid < 2048 ? Farming.lutDeadCoral[cid] : -1;
+           if (deadId >= 0 && !this.isCoralWet(t.x, t.y, t.z, cid)) {
+@@ -2080,11 +2086,6 @@
+         }
+         return;
+       }
+-      case 17: {
+-        // Coral decay is driven by scheduled block ticks (60..100gt); ensure dry coral has a scheduled tick.
+-        this.scheduleCoralCheck(x, y, z);
+-        return;
+-      }
+       case 19: {
+         if (st < 15 && rng() < 0.1 && idOf(this.host.getCell(x, y - 1, z)) === 0) {
+           this.host.setBlock(x, y - 1, z, id, st + 1);
+--- a/docs/world-generation.sha256	2026-11-22 21:00:00.000000000 +0000
++++ b/docs/world-generation.sha256	2026-11-23 00:58:30.732564279 +0000
+@@ -1,6 +1,6 @@
+ 66dc531b8e33285a60629d4755dcd98f58f6f9674611fca1a3701e0a22dbfe9e  src/world/terrain.ts
+ 0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
+-f4bff05a9306f0c99d016e90f730369599f7f0e71160c5f8b35df5ac7a4bc221  src/world/vanillaDecoration.ts
++17b006146ecd4a14ff9494f72b94848cd1372f8e793e3313b07ac2176b8b28f2  src/world/vanillaDecoration.ts
+ 660d6c90ecb7b8fe26867c52d7c6272d7329baead749e5ec613e487586d4b369  src/world/deepslate/worldgen/Carvers.ts
+ 9d50d2e87f5544837080f62a91f7638990ea423b0a531ca760bfeb0e19d6b841  src/world/struct/nbtStructure.ts
+ 47d85f7fe7bc46f6d26b5e8dc2efd3af8fd27759a9eb379e80a0859a5a62de18  src/world/struct/vanillaJigsaw.ts
+--- a/scripts/longsession/inproc-worker.mjs	2026-11-22 21:00:00.000000000 +0000
++++ b/scripts/longsession/inproc-worker.mjs	2026-11-23 00:58:49.003979319 +0000
+@@ -6,11 +6,20 @@
+ export default class InProcWorker {
+   constructor() { this.onmessage = null; this.onerror = null; this.ready = load(); InProcWorker.all.push(this); }
+   postMessage(d) {
++    if (this.terminated) return;
+     this.ready.then(() => setImmediate(() => {
++      if (this.terminated) return;
+       scope.current = this;
+       try { scope.onmessage({ data: d }); } catch (e) { console.error('worker error', e); this.onerror?.(e); }
+     }));
+   }
+-  terminate() {}
++  // Like Worker.terminate(): the worker stops taking messages and is released (the engine replaces busy workers on a world
++  // switch, Engine.replaceStaleWorkers; keeping them in `all` made every save/load cycle look like it retained two workers).
++  terminate() {
++    this.terminated = true;
++    this.onmessage = null; this.onerror = null;
++    const i = InProcWorker.all.indexOf(this);
++    if (i >= 0) InProcWorker.all.splice(i, 1);
++  }
+   static all = [];
+ }
+--- a/scripts/test-save-load-soak.ts	2026-11-22 21:00:00.000000000 +0000
++++ b/scripts/test-save-load-soak.ts	2026-11-23 00:47:26.666405043 +0000
+@@ -276,6 +276,7 @@
+     sound: () => {},
+     command: () => '',
+   });
++  e.extraItemFrames = new Map(); // class-field initialisers do not run under Object.create (same as scripts/lib/headless-engine.ts)
+   e.w121 = new World121(e);
+   e.gameplay = e.createGameplay();
+   return e;
+--- a/HANDOVER.md	2026-11-22 21:00:00.000000000 +0000
++++ b/HANDOVER.md	2026-11-23 02:08:20.647256484 +0000
+@@ -1,4 +1,12 @@
+ # Minecraft 1.21.1 Web クローン 一致度 引き継ぎ（シード 849281）
++## 最新（2026-11-23・難題2件 hardprobs-20261123）
++
++- **サンゴ（実装の誤りを修正）**: バニラの CoralFeature が置くサンゴ・ファン・壁ファンは既定状態 WATERLOGGED=true だが、`vanillaDecoration.ts` の `randomOfTag()` が状態 0 で置いていた → 読み込み 3〜5 秒後にサンゴ礁の植物型サンゴが全滅していた。`randomOfTag()` が既定状態（`defaultStateCell()`、植物型サンゴは状態ビット 3）を返すよう修正。生成の差分はサンゴ植物型の waterlogged ビットだけ（seed 849281 の 7,077 チャンクで 37,034 セル、他のブロック 0）。指定アンカー 4 本は不変。
++  - `farming.ts`: 植物型サンゴの濡れ判定をバニラ `BaseCoralPlantTypeBlock.scanForWater`（waterlogged または 6 方向に水）に。サンゴはランダムティックしない・チャンク読み込みで枯死予約しない（予約は設置と隣接変化のみ）。予約は未ロード中も保持。検証 `scripts/test-coral-decay.ts`（18 項目）。
++  - `docs/world-generation.sha256` の vanillaDecoration.ts 行を更新済み。
++- **セーブ／ロードのヒープ（リークなし、計測側を修正）**: 5,000 回の save→load でエンジン側に増え続ける保持はない（コンテナ棚卸しで増加 0、最適化コンパイラを止めると傾き −0.004 MB/1000 回）。`dimensionStores` の件数はポータル生成のワールド状態で一定。ハーネス `scripts/longsession/inproc-worker.mjs` の `terminate()` が終了済みワーカーを保持していたのを修正。`scripts/test-save-load-soak.ts` はベースで起動時に失敗していた（`extraItemFrames` の初期化漏れ）のを修正。
++- 計測ツール: `scripts/heap/hardprobs/`（coral-soak / saveload-soak / blockdiff / スナップショット差分 / スイート実行）。詳細は GitHub `rhgrive3/arena` ブランチ `ccr-hardprobs-20261123` の `mc/hardprobs-20261123/REPORT.md`。
++
+ ## 最新の修正（2026-11-17・描画/メモリ/エンダードラゴン）
+ 
+ - **ブロックが真っ白になる不具合**: 地形シェーダー（`src/render/environment.ts`）のフラグメント側で `varying float vPortal` の宣言が抜けてコンパイル失敗 → テクスチャ無しのフォールバック素材に切り替わっていた。宣言を追加。影用の深度マテリアルは `USE_MAP` が無い場合にサンプリングしないようにガード。宣言だけで代入されていなかった `vWorldNormal` も頂点シェーダーで代入（面ごとの陰影が効くようになった）。

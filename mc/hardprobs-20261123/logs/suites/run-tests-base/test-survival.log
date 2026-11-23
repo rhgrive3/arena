@@ -1,0 +1,56 @@
+PASS  right-click equips armor into the four slots
+PASS  full diamond gives 20 armor points
+PASS  armor absorbs most of a 10 dmg hit
+PASS  armor loses durability when hit
+PASS  non-armor cannot go into an armor slot
+PASS  fall damage ignores armor
+PASS  raised off-hand shield blocks mob damage and wears down (1 + floor(8))
+PASS  shield does not block fall damage
+PASS  blocking slows movement
+PASS  poison ticks down to 1 HP but never kills
+PASS  regeneration II heals
+PASS  speed II → +40%
+PASS  instant health heals immediately
+PASS  fire resistance negates fire
+PASS  absorption hearts soak damage first
+PASS  milk clears effects
+PASS  HUD lists active effects
+PASS  fully charged sword hit lands (7 + sharpness 3)
+PASS  looting level is passed to the mob manager
+PASS  cooldown resets after the swing
+PASS  spam click is much weaker
+PASS  holding the button does not re-swing until charged
+PASS  mace smash scales with fall distance and cancels the fall
+PASS  bow draws while the button is held
+PASS  releasing fires one charged arrow and uses ammo
+PASS  a short draw is a weak, slow shot
+PASS  crossbow loads after 1.25 s using off-hand arrows
+PASS  loaded crossbow fires (multishot = 3 bolts)
+PASS  trident is thrown
+PASS  loyalty returns the trident with its enchantments
+PASS  drinking a potion applies its effect and leaves a bottle
+PASS  totem of undying prevents death
+PASS  without a totem the player dies
+PASS  15 bookshelves are detected
+PASS  three offers, the best needs level 30
+PASS  enchanting spends 3 levels + 3 lapis and enchants the tool
+PASS  an enchanted item gets no further offers
+PASS  anvil merges only compatible book enchantments and renames
+PASS  anvil consumes the book and levels
+PASS  mending repairs with XP
+PASS  silk touch / fortune hook returns drops
+PASS  grindstone strips enchantments for XP
+PASS  smithing upgrades diamond → netherite keeping enchantments
+PASS  stonecutter cuts a whole stack
+PASS  water + nether wart → awkward potion (uses fuel)
+PASS  night vision → invisibility → splash chain
+PASS  overworld → nether divides coordinates by 8
+PASS  a portal frame is written at the destination
+PASS  nether → overworld multiplies by 8 and builds the return portal
+PASS  a second trip links to the existing nether portal
+PASS  every structure loot table rolls valid items
+PASS  every loot table entry is a real item
+PASS  /effect, /enchant and /xp commands
+PASS  legacy worlds are lifted by 43 blocks
+
+54/54 survival checks passed

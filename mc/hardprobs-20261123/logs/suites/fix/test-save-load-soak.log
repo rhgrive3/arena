@@ -1,0 +1,10 @@
+=== Part 1: Save/Load Round-Trip ===
+Non-persisted runtime fields detected: []
+=== Part 2: Long-Play Soak Test (12,000 ticks, 20 autosaves) ===
+Soak summary: 12000 ticks in 8506.8 ms
+  first tick (terrain warm-up, excluded)=389.1ms
+  tick avg=0.6743ms, p95=0.2119ms, max=729.1233ms
+  autosaves=20, avgSave=0.71ms, maxSaveSize=10.48 KB
+  heap samples (MB): 138.79 -> 154.9 -> 141.09 -> 152.24 -> 141.4 -> 144.75 -> 149.47 -> 152.5 -> 156.07 -> 142.67 -> 146.12 -> 148.86 -> 152.48 -> 154.91 -> 158.3 -> 145.04 -> 148.5 -> 150.85 -> 154.2 -> 156.68
+  final mobs=1, edits=36, time=0.7000
+Save/Load & Soak audit: 25 passed, 0 failed

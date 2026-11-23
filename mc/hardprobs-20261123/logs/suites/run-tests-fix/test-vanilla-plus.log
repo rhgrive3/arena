@@ -1,0 +1,43 @@
+PASS  copper oxidation pre-check constant is 64/1125
+PASS  copper oxidizes through all 4 stages (copper -> exposed -> weathered -> oxidized)
+PASS  lower-stage copper neighbor within 4 blocks aborts oxidation (Wiki rule)
+PASS  honeycomb waxes copper and prevents oxidation
+PASS  axe scrapes wax off first, then steps oxidation back one stage
+PASS  lightning deoxidizes hit copper to stage 0 and steps back neighbor
+PASS  lightning rod radius is 128 blocks in Java Edition
+PASS  closest lightning rod within 128 blocks is selected
+PASS  struck lightning rod emits signal 15 and strongly powers the block below for 8 ticks
+PASS  lightning rod turns off after 8 ticks
+PASS  budding amethyst is piston immovable and amethyst clusters break when pushed
+PASS  amethyst grows to stage 1: small_amethyst_bud
+PASS  amethyst grows to stage 2: medium_amethyst_bud
+PASS  amethyst grows to stage 3: large_amethyst_bud
+PASS  amethyst grows to stage 4: amethyst_cluster
+PASS  budding amethyst drops nothing even with Silk Touch
+PASS  immature amethyst bud drops nothing without Silk Touch and drops itself with Silk Touch
+PASS  amethyst cluster drops 4 shards with pickaxe, 2 without, and up to 16 with Fortune III
+PASS  3-layer amethyst geode generates basalt outer, calcite middle, and budding amethyst inner shell
+PASS  2 snow blocks + carved pumpkin summons snow_golem and clears blocks
+PASS  T-shaped 4 iron blocks + carved pumpkin summons player-created iron_golem and clears all 5 blocks
+PASS  4 soul sand + 3 wither skeleton skulls summons wither with 220-tick warmup and clears all 7 blocks
+PASS  piglin barter timer is 120 ticks and zombification is 300 ticks
+PASS  wearing any golden armor piece makes piglins neutral
+PASS  piglin bartering table rolls Soul Speed enchanted book and Nether materials
+PASS  warden Sonic Boom deals 10 armor-piercing damage reduced only by Resistance (20% per level)
+PASS  lodestone binds compass to dimension and coordinates
+PASS  ominous bottle stores amplifier 0..4 (I..V)
+PASS  suspicious stew encodes exact Java flower effects (oxeye_daisy = 8s regeneration, wither_rose = 8s wither)
+PASS  bundle packs mixed items up to 64 weight units (ender pearls weight 4, cobblestone weight 1)
+PASS  emptying a bundle returns all stored stacks and resets weight to 0
+PASS  chorus flower grows upward into chorus_plant stem and places chorus_flower above
+PASS  T-junction rail flips its 90-degree curve when powered by redstone
+PASS  open trapped_chest powers adjacent wire and strongly powers the block below it
+PASS  /gamerule keepInventory true preserves inventory and XP on death
+PASS  /setblock supports relative ~ coordinates
+PASS  /fill hollow builds a 3x3x3 shell with air inside
+PASS  /clone copies the region preserving hollow interior
+PASS  /summon and /kill @e[type=zombie,distance=..10] work with entity selectors
+PASS  local ^ ^ ^ coordinates advance along the look vector
+PASS  selector parser extracts target, type and maxDistance
+
+41/41 Wiki-verified Vanilla+ checks passed

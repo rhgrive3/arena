@@ -1,0 +1,13 @@
+PASS  All 79 species rasterise identical triangles after rig batching
+PASS  Rig batching cuts mob draw calls 823 → 138 (−83%)
+PASS  Villager profession layer applies layered texture without extra primitive boxes
+PASS  Profession switch swaps layered texture cleanly (no stale meshes)
+PASS  Hurt flash covers batched meshes and restores the batch material
+PASS  Night vision reaches the batched material
+PASS  Removing a mob disposes its baked geometries
+PASS  Packed colour / wind / light stay within one 16-bit step of the mesher output  (max 7.63e-6, float fallbacks 2)
+PASS  Axis-aligned normals decode exactly; others within 1/254  (max 0.00e+0)
+PASS  Tile layers and indices are bit-exact
+PASS  Chunk GPU payload shrinks 7.61 MB → 4.96 MB (−35%)
+
+11 render-optimisation checks passed.

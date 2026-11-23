@@ -1,0 +1,28 @@
+PASS  random ticks: each block ≈ every 4096 / 3 = 1365.3 ticks (68.27 s) at randomTickSpeed 3  — 1360.9 ticks = 68.04 s (29393 hits over 1000 blocks × 40 000 ticks)
+PASS  randomTickSpeed scales the rate (30 → 10×, 0 → none)  — 30: 136.0 ticks, 0: 0 hits
+PASS  every registered block gets random ticks (uniform choice)  — 1000 / 1000 blocks hit
+PASS  wheat on moist farmland: expected 7 / (1/7) random ticks ≈ 55.8 min (Monte Carlo, 49 crops)  — chance 0.1429, mean 58.5 min vs expected 55.8 min
+PASS  beetroots grow with 2/3 × the crop chance (1 random tick in 3 is skipped)  — 0.0962 vs 0.0952
+PASS  nether wart grows with 1/10 per random tick  — 0.0995
+PASS  sapling: 1/7 per random tick per stage (two stages → tree)  — 0.1426 (1/7 = 0.1429)
+PASS  sugar cane: age 0–15, grows one block on the 16th random tick of the top block
+PASS  sugar cane stops at 3 blocks
+PASS  cactus: mean time to grow one block ≈ 16 random ticks ≈ 18.2 min (Monte Carlo, 300 columns)  — 17.6 min
+PASS  bamboo: 1/3 per random tick (light ≥ 9, air above)  — 0.3357
+PASS  sweet berry bush: 1/5 per random tick  — 0.1973
+PASS  cocoa: 1/5 per random tick (ages 0–2)  — 0.1998
+PASS  vine growing down: 1/4 × 1/6 × 1/2 = 1/48 (other directions not modelled)  — 0.0216
+PASS  bamboo stops at 16 blocks
+PASS  rain lasts 12 000–24 000 ticks (mean 18 000)  — 257 spells, 12010–23938, mean 18326
+PASS  clear weather lasts 12 000–180 000 ticks (mean 96 000)  — 257 spells, 12761–179099, mean 97318
+PASS  thunder flag: on 3 600–15 600 ticks, on its own timer; storms only while it rains  — 293 thunder spells, mean 9602
+PASS  /weather clear <t>: when the clear timer ends both flags flip on → thunderstorm (wiki quirk)
+PASS  /weather thunder: default 3 600–15 600 ticks
+PASS  waking up: time 0 (sunrise) of the next day, no healing involved
+PASS  sleeping resets the weather cycle only while it rains (Java)
+PASS  beds: 12 542–23 459 clear, 12 010–23 991 rain, any time in a thunderstorm
+PASS  moon phase = day % 8, one phase per 24 000-tick day  — 0,1,2,3,4,5,6,7,0,1
+PASS  old saves without dayCount fall back to play time / 1200 s; dayCount is stored on the meta
+      before: Math.floor(playTime / 240 % 8) changed every 240 s = 4800 ticks (5 phases per day); now every 1200 s (24 000 ticks)
+
+25/25 random tick / weather / time checks passed
