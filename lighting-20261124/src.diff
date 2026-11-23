@@ -1,0 +1,354 @@
+diff --git a/src/render/environment.ts b/src/render/environment.ts
+index 1cbbe56..02ca3c4 100644
+--- a/src/render/environment.ts
++++ b/src/render/environment.ts
+@@ -321,10 +321,37 @@ export class AtmosphereFx {
+   }
+ }
+ 
+-/** GLSL helpers shared by the terrain and fluid shaders: Java's lightmap brightness curve and block-light colour ramp. */
++/**
++ * GLSL helpers shared by the terrain and fluid shaders.
++ *  • mcLightmap: Java 1.21.1 LightTexture.updateLightTexture for one (sky, block) pair of fractional light levels — the
++ *    sky term scaled by ClientLevel.getSkyDarken (0.2 at night … 1.0 for most of the day), the warm block-light ramp, the
++ *    0.04 pulls towards 0.75, night vision, Brightness 50 % (options.gamma 0.5: lerp half-way to 1 − (1 − c)⁴), all in sRGB.
++ *    `ambient` is DimensionType.ambientLight (Nether 0.1), `forceBright` DimensionSpecialEffects.forceBrightLightmap (End).
++ *  • mcFaceShade: ClientLevel.getShade (up 1.0, down 0.5, north/south 0.8, east/west 0.6; Nether's constant ambient light:
++ *    up / down 0.9).
++ *  • mcBrightness / blockLightColor: the curve and ramp alone (water reflections and foam).
++ */
+ const LIGHT_GLSL = `
+ float mcBrightness(float l) { float g = l / (4.0 - 3.0 * l); float ng = 1.0 - pow(1.0 - g, 4.0); return mix(g, ng, 0.5); }
+ vec3 blockLightColor(float b) { return vec3(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4)) * vec3(1.0, 0.97, 0.9); }
++float mcLevelBrightness(float level, float ambient) { float f = clamp(level / 15.0, 0.0, 1.0); float g = f / (4.0 - 3.0 * f); return g + ambient * (1.0 - g); }
++vec3 mcLightmap(float sky, float blk, float skyDarken, float flash, float ambient, float forceBright, float nightVision, float flicker) {
++  float skyF = flash > 0.5 ? 1.0 : skyDarken * 0.95 + 0.05;
++  vec3 skyCol = mix(vec3(skyDarken, skyDarken, 1.0), vec3(1.0), 0.35);
++  float f7 = mcLevelBrightness(sky, ambient) * skyF;
++  float f8 = mcLevelBrightness(blk, ambient) * flicker;
++  vec3 c = vec3(f8, f8 * ((f8 * 0.6 + 0.4) * 0.6 + 0.4), f8 * (f8 * f8 * 0.6 + 0.4));
++  if (forceBright > 0.5) c = clamp(mix(c, vec3(0.99, 1.12, 1.0), 0.25), 0.0, 1.0);
++  else c = mix(c + skyCol * f7, vec3(0.75), 0.04);
++  if (nightVision > 0.0) { float m = max(c.r, max(c.g, c.b)); if (m < 1.0) c = mix(c, c / max(m, 1e-4), nightVision); }
++  c = clamp(c, 0.0, 1.0);
++  vec3 ng = vec3(1.0) - pow(vec3(1.0) - c, vec3(4.0));
++  c = mix(mix(c, ng, 0.5), vec3(0.75), 0.04);
++  return clamp(c, 0.0, 1.0);
++}
++float mcFaceShade(vec3 n, float nether) {
++  return n.y > 0.5 ? (nether > 0.5 ? 0.9 : 1.0) : n.y < -0.5 ? (nether > 0.5 ? 0.9 : 0.5) : abs(n.z) > 0.5 ? 0.8 : 0.6;
++}
+ `;
+ 
+ export class Environment {
+@@ -379,6 +406,12 @@ export class Environment {
+     uRain: { value: 0 },
+     uHeldLight: { value: new THREE.Vector4(0, 0, 0, 0) },
+     uNight: { value: 0 },
++    /** Java ClientLevel.getSkyDarken: 0.2 (night) … 1.0; it scales the sky term of the lightmap. */
++    uSkyDarken: { value: 1 },
++    /** 1 while a lightning flash lights the sky (LightTexture uses full sky brightness then). */
++    uSkyFlash: { value: 0 },
++    /** How much a sun-facing face loses where the shadow map says the sun is blocked (shader-pack extra; 0 = vanilla). */
++    uShadowK: { value: 0 },
+   };
+   waterUniforms = {
+     uTime: { value: 0 },
+@@ -387,6 +420,7 @@ export class Environment {
+     uNear: { value: 52 },
+     uFar: { value: 120 },
+     uDay: { value: 1 },
++    uSkyDarken: { value: 1 },
+     uSkyTop: { value: new THREE.Color('#5eaee0') },
+     uSkyHorizon: { value: new THREE.Color('#cce4dc') },
+     uUnderwater: { value: 0 },
+@@ -486,15 +520,23 @@ export class Environment {
+         vec2 texelDy = dFdy(vMapUv) * 16.0;
+         float texLod = clamp(0.5 * log2(max(dot(texelDx, texelDx), dot(texelDy, texelDy)) + 0.000001), 0.0, 3.0);
+         if (sampledDiffuseColor.a < mix(0.35, 0.18, texLod / 3.0)) discard;
+-        if (!gl_FrontFacing && isLeafTile) sampledDiffuseColor.rgb *= 0.55;
++        float leafBack = (!gl_FrontFacing && isLeafTile) ? 1.0 : 0.0;
+         sampledDiffuseColor.a = 1.0;`
+       : `vec2 tileOrigin = vec2(mod(floor(vTile + 0.5), 16.0), floor(floor(vTile + 0.5) / 16.0)) * 20.0;
+         vec2 uvFlipped = vec2(fract(vMapUv.x), 1.0 - fract(vMapUv.y));
+         vec2 atlasUV = (tileOrigin + vec2(2.0) + clamp(uvFlipped * 16.0, 0.5, 15.5)) / uAtlasSize;
+         vec4 sampledDiffuseColor = texture2D(map, atlasUV);
+         if (sampledDiffuseColor.a < 0.35) discard;
++        float leafBack = 0.0;
+         sampledDiffuseColor.a = 1.0;`;
+ 
++    // Shadow casters: a leaf block casts one solid shadow (Java leaves dampen light as a whole cube, they have no holes for
++    // light). Alpha-testing its texture here threw sun specks through every hole onto the ground — the blotchy shade under
++    // trees on snow. Other cutouts (plants, rails, glass panes …) keep their exact silhouettes.
++    const depthSnippet = useArray
++      ? sampleSnippet.replace('if (sampledDiffuseColor.a < mix(0.35, 0.18, texLod / 3.0)) discard;', 'if (!isLeafTile && sampledDiffuseColor.a < mix(0.35, 0.18, texLod / 3.0)) discard;')
++      : sampleSnippet;
++
+     this.material.onBeforeCompile = (shader: any) => {
+       Object.assign(shader.uniforms, this.uniforms);
+       shader.vertexShader =
+@@ -519,7 +561,7 @@ export class Environment {
+       );
+       shader.fragmentShader =
+         (useArray ? 'uniform mediump sampler2DArray uAtlasArray; uniform sampler2D uTileFlags; uniform float uTileCount;\n' : '') +
+-        'varying float vTile; varying vec2 vLight; varying vec3 vWorldPos; varying vec3 vWorldNormal; varying float vEmit; varying float vSub; varying float vPortal; uniform vec2 uAtlasSize; uniform float uTime; uniform float uDay; uniform float uDim; uniform float uRain; uniform vec4 uHeldLight; uniform float uNight;\n' +
++        'varying float vTile; varying vec2 vLight; varying vec3 vWorldPos; varying vec3 vWorldNormal; varying float vEmit; varying float vSub; varying float vPortal; uniform vec2 uAtlasSize; uniform float uTime; uniform float uDay; uniform float uDim; uniform float uRain; uniform vec4 uHeldLight; uniform float uNight; uniform float uSkyDarken; uniform float uSkyFlash; uniform float uShadowK;\n' +
+         LIGHT_GLSL +
+         shader.fragmentShader;
+       // Shadow filtering. The include has to be expanded here: at onBeforeCompile time the source still says
+@@ -535,39 +577,47 @@ export class Environment {
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <map_fragment>',
+         `${sampleSnippet}
+-        float faceShade = vWorldNormal.y > 0.5 ? 1.0 : vWorldNormal.y < -0.5 ? 0.52 : abs(vWorldNormal.z) > 0.5 ? 0.80 : 0.62;
+-        sampledDiffuseColor.rgb = clamp(sampledDiffuseColor.rgb * faceShade, 0.0, 1.0);
+-        if (uRain > 0.01) sampledDiffuseColor.rgb *= mix(1.0, 0.88, uRain);
+         diffuseColor *= sampledDiffuseColor;`,
+       );
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <lights_fragment_end>',
+         `#include <lights_fragment_end>
+-        // Java lightmap curve (LightTexture.getBrightness, Brightness 50 %) on the smoothly interpolated light levels.
+-        float skyB = mcBrightness(clamp(vLight.x, 0.0, 1.0));
+-        float outdoorFloor = vLight.x > 0.02 ? 0.28 : 0.0;
+-        float skyMask = mix(uDim > 0.5 ? 0.45 : max(skyB, outdoorFloor), 1.0, uNight * 0.85);
+-        float dayLevel = mix(uDim > 0.5 ? 0.58 : mix(0.18, 1.0, uDay), 1.0, uNight * 0.9);
++        // ---- Java 1.21 block lighting (ModelBlockRenderer smooth lighting + LightTexture), evaluated in sRGB like the game:
++        //   colour = texture × tint × AO (vertex colour, stored linear) → sRGB, × face shade × lightmap(sky, block).
++        // The scene's hemisphere / sun lights (kept for mobs and items) do not light the terrain; only the shadow map is used,
++        // as a mild shader-pack extra: a face turned to the sun but blocked from it loses uShadowK of its brightness.
++        float mcNether = (uDim > 0.5 && uDim < 1.5) ? 1.0 : 0.0;
++        // Leaf interiors are drawn as the back faces of the cluster's outer quads; Java (Fancy leaves) shows the inner face
++        // of the neighbouring leaf there: the opposite direction's shade and the AO of a corner between leaves (≈ 0.6).
++        vec3 mcN = leafBack > 0.5 ? -vWorldNormal : vWorldNormal;
++        float mcShade = mcFaceShade(mcN, mcNether) * (leafBack > 0.5 ? 0.6 : 1.0);
+         float flicker = 0.965 + 0.035 * sin(uTime * 3.1 + (vWorldPos.x + vWorldPos.z) * 0.15) * sin(uTime * 7.3 + vWorldPos.y);
+-        float heldDist = length(vWorldPos - uHeldLight.xyz);
+-        float heldGlow = uHeldLight.w * pow(clamp(1.0 - heldDist / 11.0, 0.0, 1.0), 1.7);
+-        float blockVal = max(mcBrightness(clamp(vLight.y, 0.0, 1.0)) * flicker, heldGlow);
+-        reflectedLight.directDiffuse *= skyMask;
+-        float caveMin = max(uDim > 1.5 ? 0.26 : uDim > 0.5 ? 0.45 : 0.055, 0.78 * uNight);
+-        float skyLit = max(skyMask * dayLevel, caveMin);
+-        reflectedLight.indirectDiffuse *= skyLit;
+-        // Torch light: Java's warm block-light ramp, faded where daylight already lights the surface (additive like the lightmap).
+-        totalEmissiveRadiance += diffuseColor.rgb * blockLightColor(blockVal) * (1.0 - 0.55 * clamp(skyMask * dayLevel, 0.0, 1.0)) * 1.1;
++        // Held light sources (dynamic light, not in Java): a block-light level that falls by 1 per block from the hand.
++        float heldLevel = uHeldLight.w > 0.0 ? uHeldLight.w * 15.0 - length(vWorldPos - uHeldLight.xyz) : 0.0;
++        float skyLevel = uDim > 0.5 ? 0.0 : clamp(vLight.x, 0.0, 1.0) * 15.0;
++        float blkLevel = max(clamp(vLight.y, 0.0, 1.0) * 15.0, heldLevel);
++        vec3 mcLm = mcLightmap(skyLevel, blkLevel, uDim > 0.5 ? 0.2 : uSkyDarken, uDim > 0.5 ? 0.0 : uSkyFlash, mcNether * 0.1, uDim > 1.5 ? 1.0 : 0.0, uNight, 1.5 * flicker);
++        float sunVis = 1.0;
++        #if NUM_DIR_LIGHTS > 0
++        {
++          float nl = dot(normal, directionalLights[0].direction);
++          float facing = smoothstep(0.02, 0.2, nl);
++          vec3 sunFull = BRDF_Lambert(diffuseColor.rgb) * directionalLights[0].color * max(nl, 0.0);
++          if (facing > 0.0) sunVis = mix(1.0, clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) / max(1e-6, dot(sunFull, vec3(1.0))), 0.0, 1.0), facing);
++        }
++        #endif
++        vec3 mcLit = sRGBTransferOETF(vec4(clamp(diffuseColor.rgb, 0.0, 1.0), 1.0)).rgb * mcShade * mcLm * (1.0 - uShadowK * (1.0 - sunVis));
++        reflectedLight.directDiffuse = vec3(0.0);
++        reflectedLight.indirectDiffuse = sRGBTransferEOTF(vec4(clamp(mcLit, 0.0, 1.0), 1.0)).rgb;
+         // Emissive texels of light sources (torch flames, glowstone, lanterns, sea lanterns …) glow like a shader pack's emissive map.
+         if (vEmit > 0.5) { float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); totalEmissiveRadiance += diffuseColor.rgb * smoothstep(0.42, 0.78, lum) * 0.95; }
+         // Under water: sunlight caustics dance over sky-lit faces (shader-pack style), plus a slight blue-green absorption.
+         if (vSub > 0.5) {
+           vec2 q = vWorldPos.xz * 1.35 + vWorldPos.y * 0.31; float c = 0.0;
+           for (int i = 0; i < 3; i++) { q += vec2(sin(q.y * 1.7 + uTime * 0.9 + float(i)), cos(q.x * 1.3 - uTime * 0.7 + float(i) * 1.7)) * 0.42; c += abs(sin(q.x + q.y)); }
+-          float caust = pow(1.0 - c / 3.0, 2.2) * skyMask * dayLevel;
++          float caust = pow(1.0 - c / 3.0, 2.2) * mcBrightness(skyLevel / 15.0) * clamp((uSkyDarken - 0.2) / 0.8, 0.0, 1.0) * sunVis;
+           totalEmissiveRadiance += diffuseColor.rgb * vec3(0.75, 0.95, 1.0) * caust * 0.6;
+           reflectedLight.indirectDiffuse *= vec3(0.80, 0.93, 1.0);
+-          reflectedLight.directDiffuse *= vec3(0.80, 0.93, 1.0);
+         }
+         if (vPortal > 0.5) {
+           vec3 viewDir = normalize(vWorldPos - cameraPosition);
+@@ -589,7 +639,7 @@ export class Environment {
+         }`,
+       );
+     };
+-    this.material.customProgramCacheKey = () => (useArray ? 'voxel-atlas-array-v12:' : 'voxel-atlas-2d-v12:') + this.shadowTaps;
++    this.material.customProgramCacheKey = () => (useArray ? 'voxel-atlas-array-v13:' : 'voxel-atlas-2d-v13:') + this.shadowTaps;
+ 
+     // Dedicated custom depth material for shadow casting so greedy-meshed quads and cutouts sample the exact tile
+     this.depthMaterial = new THREE.MeshDepthMaterial({
+@@ -618,12 +668,12 @@ export class Environment {
+       shader.fragmentShader = shader.fragmentShader.replace(
+         '#include <map_fragment>',
+         `#ifdef USE_MAP
+-        ${sampleSnippet}
++        ${depthSnippet}
+         diffuseColor *= sampledDiffuseColor;
+         #endif`,
+       );
+     };
+-    this.depthMaterial.customProgramCacheKey = () => useArray ? 'voxel-depth-array-v9' : 'voxel-depth-2d-v9';
++    this.depthMaterial.customProgramCacheKey = () => useArray ? 'voxel-depth-array-v10' : 'voxel-depth-2d-v10';
+ 
+     renderer.debug.checkShaderErrors = true;
+     renderer.debug.onShaderError = (...args: any[]) => {
+@@ -659,7 +709,7 @@ export class Environment {
+         vFluid = tile; vDepth = wind; vShore = color.b; vFlow = color.rg * 2.0 - 1.0; vLight = aLight;
+         gl_Position = projectionMatrix * viewMatrix * world;
+       }`,
+-      fragmentShader: `uniform float uTime; uniform float uDay; uniform float uUnderwater; uniform float uNear; uniform float uFar;
++      fragmentShader: `uniform float uTime; uniform float uDay; uniform float uSkyDarken; uniform float uUnderwater; uniform float uNear; uniform float uFar;
+       uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uSkyTop; uniform vec3 uSkyHorizon;
+       uniform sampler2D uScene; uniform sampler2D uDepthTex; uniform vec2 uRes; uniform vec2 uCamNF; uniform float uRefract;
+       varying float vFluid; varying vec3 vWorld; varying vec3 vNormal; varying float vDepth; varying float vShore; varying float vTop;
+@@ -711,7 +761,9 @@ export class Environment {
+           float blockB = mcBrightness(clamp(vLight.y, 0.0, 1.0));
+           // Java LiquidBlockRenderer shades the faces like blocks: top 1.0, north/south 0.8, east/west 0.6, bottom 0.5.
+           float faceShade = vNormal.y > 0.5 ? 1.0 : vNormal.y < -0.5 ? 0.5 : abs(vNormal.z) > 0.5 ? 0.8 : 0.6;
+-          vec3 lightCol = max(vec3(skyB * mix(0.12, 1.0, uDay)) + blockLightColor(blockB) * (1.0 - 0.55 * skyB * uDay), vec3(0.035)) * faceShade;
++          // The same Java lightmap as the terrain (sky term scaled by getSkyDarken, warm block light, Brightness 50 %), in sRGB.
++          vec3 lightS = mcLightmap(clamp(vLight.x, 0.0, 1.0) * 15.0, clamp(vLight.y, 0.0, 1.0) * 15.0, uSkyDarken, 0.0, 0.0, 0.0, 0.0, 1.5) * faceShade;
++          vec3 lightCol = s2l(lightS);
+           // ---- surface normal from the wave field (advected along the current), calmer in the distance
+           vec2 wp = along - flowDir * t * (side ? 2.6 : 1.5) * flowAmt;
+           float e = 0.07, h0 = waveH(wp, t);
+@@ -729,7 +781,7 @@ export class Environment {
+           // biome water colour, the lightmap and the face shade, and alpha-blended over what is behind — in sRGB (the
+           // framebuffer is not linear). WATER_A / layer below are that rule; reflection, glints, foam and streaks are extras.
+           const float WATER_A = 180.0 / 255.0;
+-          vec3 layer = s2l(177.1 / 255.0 * vWaterCol) * lightCol;
++          vec3 layer = s2l(177.1 / 255.0 * vWaterCol * lightS);
+           // ---- reflection: sky + clouds, Fresnel (water F0 = 0.02), only where the sky can be seen
+           vec3 r = reflect(-view, n); r.y = abs(r.y);
+           vec3 refl = skyRefl(r) * mix(0.25, 1.0, skyB);
+@@ -1132,6 +1184,18 @@ export class Environment {
+     this._sunDir.set(-0.6, sinA, Math.cos(angle) * 0.55).normalize();
+     this.daylight = day;
+     this.uniforms.uDay.value = effDay;
++    // Java ClientLevel.getSkyDarken: cos of the sun angle is the sine of its elevation (sinA); full daylight until the sun is
++    // ~24° low, then down to 0.2; rain and thunder each take 5/16. The terrain lightmap scales its sky term by this.
++    {
++      const rain = weather === 'clear' ? 0 : 1, thunder = weather === 'storm' ? 1 : 0;
++      const f = Math.min(1, Math.max(0, sinA * 2 + 0.2)) * (1 - rain * 5 / 16) * (1 - thunder * 5 / 16);
++      this.uniforms.uSkyDarken.value = dimension === 'overworld' ? f * 0.8 + 0.2 : 0.2;
++      this.waterUniforms.uSkyDarken.value = this.uniforms.uSkyDarken.value;
++      this.uniforms.uSkyFlash.value = dimension === 'overworld' && this.lightning > 0.05 ? 1 : 0;
++      // Sun shadows (shader-pack extra): at most 10 % on sun-facing faces, fading in with the sun's height, weak under clouds.
++      const rise = Math.min(1, Math.max(0, sinA / 0.5)), sm = rise * rise * (3 - 2 * rise);
++      this.uniforms.uShadowK.value = dimension === 'overworld' ? 0.10 * sm * (weather === 'clear' ? 1 : 0.3) : 0;
++    }
+     this.waterUniforms.uDay.value = effDay;
+ 
+     if (moonPhase !== this.lastMoonPhase) {
+diff --git a/src/render/waterPass.ts b/src/render/waterPass.ts
+index 3354af5..ea45620 100644
+--- a/src/render/waterPass.ts
++++ b/src/render/waterPass.ts
+@@ -8,7 +8,7 @@
+ //      refraction, per-pixel water thickness (Beer–Lambert absorption), shoreline foam and Snell's window.
+ //   4. Late transparent effects (layer 2) are drawn last, on top of water and terrain, depth-tested against both.
+ //
+-// Cost: one extra full-screen pass and one HalfFloat MSAA target the size of the canvas. Only enabled on High / Ultra with
++// Cost: one extra full-screen pass and one HalfFloat (else sRGB 8-bit) MSAA target the size of the canvas. Only enabled on High / Ultra with
+ // WebGL 2; Low / Medium keep the single-pass alpha-blended water.
+ import * as THREE from 'three';
+ 
+@@ -107,6 +107,10 @@ export class WaterPass {
+       depthBuffer: true,
+     });
+     this.rt.texture.minFilter = this.rt.texture.magFilter = THREE.LinearFilter;
++    // Without float render targets the scene is stored in 8 bits: keep it sRGB-encoded (SRGB8_ALPHA8: the GPU encodes on
++    // write and decodes on read). A linear 8-bit target has only ~13 steps for everything below sRGB 64/255, which crushed
++    // dark blocks (spruce, deepslate …) to black on such devices.
++    if (!hasHalfFloatRT) this.rt.texture.colorSpace = THREE.SRGBColorSpace;
+     this.bindTargetUniforms(this.rt);
+     return this.rt;
+   }
+diff --git a/src/world/mesher.ts b/src/world/mesher.ts
+index 6729d64..22cb0f6 100644
+--- a/src/world/mesher.ts
++++ b/src/world/mesher.ts
+@@ -18,7 +18,15 @@ export interface MeshData {
+   index: Uint32Array;
+ }
+ 
+-const AO_LUT = new Float32Array([1.0, 0.81, 0.65, 0.50]);
++/**
++ * Smooth-lighting AO per face corner, by the number of occluding cells (side, side, diagonal; both sides count as 3).
++ * Java AmbientOcclusionFace averages the shade brightness of the face cell (1.0), the two side cells and the diagonal
++ * (0.2 for an occluder, the diagonal taking the side's value when both sides occlude): 1.0, 0.8, 0.6, 0.4. Java multiplies
++ * that into the vertex colour in sRGB (the game never linearises); the vertex colour here multiplies the linear texel, so
++ * the factor is stored as its linear equivalent b^2.2 (the terrain shader converts the product back to sRGB before the
++ * face shade and the lightmap are applied).
++ */
++const AO_LUT = new Float32Array([1.0, Math.pow(0.8, 2.2), Math.pow(0.6, 2.2), Math.pow(0.4, 2.2)]);
+ /** Set while meshing a light-emitting sub-block (torch, lantern …): quads pushed with wind 0 get the emissive flag (1). */
+ let subEmissive = 0;
+ const SEAM = 0.002;
+@@ -88,6 +96,12 @@ const LUT_SUB_FAST = new Uint8Array(MAX_IDS);
+ // Direct 16-bit cell lookup tables (64 KB each, fits in L1/L2 cache)
+ const LUT_CELL_FULL_NOGATE = new Uint8Array(65536);
+ const LUT_CELL_OPQ = new Uint8Array(65536);
++/**
++ * AO occluder (Java Block.getShadeBrightness = 0.2): the collision shape is a full block — leaves included (they stop
++ * no light but darken the corners next to them), glass-like blocks (TransparentBlock, barrier) and non-colliding cubes
++ * (powder snow) excluded. Separate from LUT_CELL_OPQ, which decides light propagation.
++ */
++const LUT_CELL_AO = new Uint8Array(65536);
+ const LUT_CELL_SUB = new Uint8Array(65536);
+ const LUT_CELL_WATERLOGGED = new Uint8Array(65536);
+ const LUT_CELL_FLUID_OR_WL = new Uint8Array(65536);
+@@ -221,6 +235,7 @@ function ensureLuts() {
+     const full0 = isFull === 1;
+     const fullNoGate0 = full0 && !isEndGate ? 1 : 0;
+     const opq0 = full0 && isOpq === 1 ? 1 : 0;
++    const aoOcc = def.solid === true && (def.pattern !== 'glass' || nm === 'ice') && !isEndGate ? 1 : 0;
+     const sub0 = !fullNoGate0 && notWaterShape ? 1 : 0;
+ 
+     const full2 = full0 || slab;
+@@ -238,6 +253,7 @@ function ensureLuts() {
+       const subVal = dbl ? sub2 : sub0;
+       LUT_CELL_FULL_NOGATE[cell] = fullNoGateVal;
+       LUT_CELL_OPQ[cell] = opqVal;
++      LUT_CELL_AO[cell] = (dbl ? full2 : full0) && aoOcc === 1 ? 1 : 0;
+       LUT_CELL_SUB[cell] = subVal;
+       const wl = canWL && (state & 8) !== 0 ? 1 : 0;
+       const fluidOrWl = isFluid | wl;
+@@ -934,8 +950,8 @@ function lightIdx(x: number, ly: number, z: number) {
+ }
+ 
+ function aoFor(s1: number, s2: number, c: number) {
+-  const a = LUT_CELL_OPQ[s1], b = LUT_CELL_OPQ[s2];
+-  return (a & b) !== 0 ? 3 : a + b + LUT_CELL_OPQ[c];
++  const a = LUT_CELL_AO[s1], b = LUT_CELL_AO[s2];
++  return (a & b) !== 0 ? 3 : a + b + LUT_CELL_AO[c];
+ }
+ 
+ // Reusable mask & key buffers for Greedy Meshing
+@@ -1013,10 +1029,11 @@ function computeCellAoKeyFast(
+   const v0 = LUT_CELL_OPQ[padded[iV0]];
+   const v1 = LUT_CELL_OPQ[padded[iV1]];
+ 
+-  const ao0 = (u0 & v0) !== 0 ? 3 : u0 + v0 + LUT_CELL_OPQ[padded[i00]];
+-  const ao1 = (u1 & v0) !== 0 ? 3 : u1 + v0 + LUT_CELL_OPQ[padded[i10]];
+-  const ao2 = (u1 & v1) !== 0 ? 3 : u1 + v1 + LUT_CELL_OPQ[padded[i11]];
+-  const ao3 = (u0 & v1) !== 0 ? 3 : u0 + v1 + LUT_CELL_OPQ[padded[i01]];
++  const oU0 = LUT_CELL_AO[padded[iU0]], oU1 = LUT_CELL_AO[padded[iU1]], oV0 = LUT_CELL_AO[padded[iV0]], oV1 = LUT_CELL_AO[padded[iV1]];
++  const ao0 = (oU0 & oV0) !== 0 ? 3 : oU0 + oV0 + LUT_CELL_AO[padded[i00]];
++  const ao1 = (oU1 & oV0) !== 0 ? 3 : oU1 + oV0 + LUT_CELL_AO[padded[i10]];
++  const ao2 = (oU1 & oV1) !== 0 ? 3 : oU1 + oV1 + LUT_CELL_AO[padded[i11]];
++  const ao3 = (oU0 & oV1) !== 0 ? 3 : oU0 + oV1 + LUT_CELL_AO[padded[i01]];
+ 
+   const lu0 = lightPacked[iU0] || lk;
+   const lu1 = lightPacked[iU1] || lk;
+@@ -1067,10 +1084,11 @@ function computeCellAoKey(
+     const v0 = LUT_CELL_OPQ[padded[iV0]];
+     const v1 = LUT_CELL_OPQ[padded[iV1]];
+ 
+-    const ao0 = (u0 & v0) !== 0 ? 3 : u0 + v0 + LUT_CELL_OPQ[padded[i00]];
+-    const ao1 = (u1 & v0) !== 0 ? 3 : u1 + v0 + LUT_CELL_OPQ[padded[i10]];
+-    const ao2 = (u1 & v1) !== 0 ? 3 : u1 + v1 + LUT_CELL_OPQ[padded[i11]];
+-    const ao3 = (u0 & v1) !== 0 ? 3 : u0 + v1 + LUT_CELL_OPQ[padded[i01]];
++    const oU0 = LUT_CELL_AO[padded[iU0]], oU1 = LUT_CELL_AO[padded[iU1]], oV0 = LUT_CELL_AO[padded[iV0]], oV1 = LUT_CELL_AO[padded[iV1]];
++    const ao0 = (oU0 & oV0) !== 0 ? 3 : oU0 + oV0 + LUT_CELL_AO[padded[i00]];
++    const ao1 = (oU1 & oV0) !== 0 ? 3 : oU1 + oV0 + LUT_CELL_AO[padded[i10]];
++    const ao2 = (oU1 & oV1) !== 0 ? 3 : oU1 + oV1 + LUT_CELL_AO[padded[i11]];
++    const ao3 = (oU0 & oV1) !== 0 ? 3 : oU0 + oV1 + LUT_CELL_AO[padded[i01]];
+ 
+     const lu0 = lightPacked[iU0] || lk;
+     const lu1 = lightPacked[iU1] || lk;

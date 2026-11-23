@@ -1,0 +1,34 @@
+=== test-advancements-audit
+exit 0
+  AD-5 measured: 8/8 vanilla 1.21.1 criteria verified (explore_nether, adventuring_time, monsters_hunted, two_by_two, balanced_diet, complete_catalogue, whole_pack, leash_all_frog_variants)
+PASS: AD-5 Vanilla JE 1.21.1 Criteria & Trackers for All 8 Target Advancements
+AD_PASS=5/5
+=== test-advancements-51
+exit 0
+PASS  BREED_FOOD defines 23 breedable species for Two by Two
+
+2/2 remaining advancements parity checks passed
+=== test-model-audit
+exit 0
+Model audit: 312 passed, 0 failed
+=== test-living-world
+exit 0
+PASS  3D mob rigs (villager crossed arms/outfits, enderman jaw, shulker lid, warden core/ears, sitting pose), special block shapes, and grass_block top tint
+
+19/19 unified living-world checks passed
+=== test-render-batching
+exit 0
+PASS  Chunk GPU payload shrinks 7.62 MB → 4.96 MB (−35%)
+
+11 render-optimisation checks passed.
+=== test-mobs
+exit 0
+PASS  head looks towards the player when close
+
+11/11 walk-cycle checks passed
+=== test-villager-trade-audit
+exit 0
+PASS VT-3: lv=2, offers=2->4, restocked=true, hero=26, cured=16, both=6, wtOffers=6
+PASS VT-4: unemploy(0xp)=true, unemploy(>0xp)=false, nitwit=0
+VT_PASS=4/4
+ALLDONE

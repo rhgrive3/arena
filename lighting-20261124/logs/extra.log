@@ -1,0 +1,20 @@
+=== chunk-border-light-check
+  ],
+  "meanAbs15": 0
+ }
+}
+exit 0
+=== grass-side-overlay-check
+tiles: grass_side 0, overlay 1830, snow side 1904 (stone fallback 3) → PASS
+synthetic: side faces 8 (grass_side) + 8 overlay + 4 snowy; overlay over identical vertices true; overlay colour = AO × own-column tint true; tops 3 → PASS
+terrain 6×6: overlay quads 23, colour mismatches 0, sides without overlay 0, distinct overlay tints 1, overlay vertices 92 of 614252 solid (+0.0%) → PASS
+grass side overlay OK
+exit 0
+=== test-graphics-ui
+All 154 graphics, shader, 3D model & UI checks passed!
+exit 0
+=== test-visual-effects
+
+261/261 visual-effects checks passed
+exit 0
+ALLDONE

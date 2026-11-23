@@ -1,0 +1,476 @@
+=== Running scripts/test-behaviors.ts ===
+PASS  items: glass bottle, dragon breath, jukebox and 13 music discs exist; old block IDs unchanged
+PASS  mobs climb ladders towards a target above them and step off at the top
+PASS  mobs climb vines
+PASS  spiders scale solid walls while chasing
+PASS  villagers walk to a free bed at night, lie down, and wake at sunrise
+PASS  panicking villagers flee zombies and summon an iron golem when 3+ villagers are near
+PASS  golems are never summoned for fewer than 3 villagers
+PASS  zombies pick up armour and weapons from the ground; armour reduces damage, weapons add damage
+PASS  ocean monuments get exactly 3 elder guardians; woodland mansions get evokers and vindicators
+PASS  Ender Dragon spits breath clouds that hurt, shrink, and can be collected with glass bottles
+PASS  every one of the 79 mobs has its own say / hurt / death voice, villagers snore
+PASS  ambient layers: caves, cave biomes, nether, end, forest birds, ocean
+PASS  jukebox discs play looping tunes, loudness depends on distance, and they stop
+      locate('zombie_village') cold=22.8 ms, warm=12.6 ms
+PASS  periodic populateStructures & locate(zombie_village / outpost) never freeze the main thread and persist structure flags
+
+14/14 behaviour checks passed
+=== Running scripts/test-farming.ts ===
+PASS  hoe tills grass into farmland, not stone
+PASS  farmland is moist only with water within four blocks
+PASS  seeds plant only on farmland; nether wart only on soul sand
+PASS  crops grow with random ticks and moist farmland grows faster
+PASS  bone meal advances crops and a crop without soil pops
+PASS  crop drops: immature gives seeds, mature gives produce + seeds
+PASS  sapling grows into a tree with logs and leaves
+PASS  sugar cane grows to three blocks
+PASS  A* climbs a staircase
+PASS  A* walks around a wall
+PASS  A* avoids lava and returns the closest point when the goal is unreachable
+PASS  every new species has a drop item and sane stats; trades reference real items
+
+12/12 farming / pathfinding checks passed
+=== Running scripts/test-fidelity.ts ===
+PASS  XP totals: L5=55, L16=352, L17=394, L30=1395, L31=1507, L32=1628
+PASS  XP per level: 0→7, 15→37, 16→42, 30→112, 31→121
+PASS  level from XP is the inverse of the totals at every boundary
+PASS  the old √ curve is gone (100 XP is level 7, not 10)
+PASS  spending 3 levels keeps the bar fraction (L30 half → L27 half)
+PASS  old saves (level² points) keep their level on migration
+PASS  death drops 7 XP per level, capped at 100
+PASS  bread: +5 food, +6 saturation (capped by food)
+PASS  steak at 18 food: food 20, saturation min(12.8, 20)
+PASS  golden carrot has the biggest saturation (14.4) and honey the smallest per point
+PASS  exhaustion > 4 burns 1 saturation first (food untouched)
+PASS  with 0 saturation exhaustion takes 1 food point
+PASS  fast regeneration (full food + saturation): heals min(sat,6)/6 HP every 10 ticks (1.5 HP for sat=5->4 in 1 s) and burns min(sat,6) exhaustion
+PASS  slow regeneration (food ≥ 18): +1 HP every 80 ticks, costing 6 exhaustion (→ −1 food)
+PASS  food below 18: no natural regeneration
+PASS  starvation on Normal: −1 HP / 4 s but never below 1 HP
+PASS  starvation on Easy stops at 10 HP
+PASS  starvation on Hard kills
+PASS  peaceful: +1 HP per second and food refills
+PASS  sprinting costs 0.1 exhaustion per metre (10 m ≈ 1.0)
+PASS  swimming costs 0.01 per metre
+PASS  Hunger II drains 0.005 × 2 levels exhaustion per tick (10 s ≈ 2.0)
+PASS  cannot sprint at ≤ 6 food
+PASS  creative mode ignores exhaustion
+PASS  a landed attack costs 0.1 exhaustion
+PASS  shield arc: front blocked, behind not, exactly sideways not (180° half-plane)
+PASS  arc follows yaw (facing +X: attacker at +X is in front)
+PASS  hit angle: front 0°, right +90°, left −90°, behind ±180°
+PASS  shield wear: only hits ≥ 3 damage it, for 1 + floor(damage)
+PASS  shield needs a 5-tick (0.25 s) warm-up: a hit at 0.1 s goes through
+PASS  after the warm-up a frontal melee hit is fully blocked (6 durability)
+PASS  a blocked hit under 3 damage costs no durability
+PASS  attacks from behind and from the side hit the player
+PASS  attacks without a position (potions, magic) and piercing arrows ignore the shield
+PASS  fall, magic and drowning bypass the shield
+PASS  arrows and explosions from the front are blocked (explosions entirely, Java ≥ 1.19.4)
+PASS  an explosion behind the player hurts
+PASS  no attacking while the shield is raised
+PASS  an axe hit is blocked once and disables the shield for 5 s
+PASS  while disabled, hits go through and the shield cannot be raised
+PASS  after 5 seconds the shield works again
+PASS  an axe cannot disable a shield during its warm-up
+PASS  warden / vindicator / piglin brute count as shield breakers
+PASS  main hand passes (sword) → the off-hand torch is placed
+PASS  main hand acts first (cobblestone placed, torch untouched)
+PASS  empty main hand: the off-hand stack is used up and the slot empties
+PASS  sword in the main hand + shield in the off-hand → the shield is raised from the off-hand
+PASS  food the player cannot eat (full hunger) passes to the off-hand shield
+PASS  arrow choice follows inventory order, not arrow type
+PASS  an off-hand arrow stack is used before the inventory
+PASS  Infinity keeps normal arrows and the shot cannot be picked up again
+PASS  Infinity does not save spectral arrows
+PASS  a normal shot consumes one arrow and can be recovered
+PASS  a Piercing III crossbow fires an arrow with pierce 3
+PASS  the totem works from the off-hand
+PASS  …and from the main hand
+PASS  Frost Walker I freezes water under and around the walker (radius 3)
+PASS  water covered by a block is not frozen
+PASS  Frost Walker II reaches radius 4
+PASS  frosted ice ages 0‥3 and melts back into water in daylight
+PASS  in the dark frosted ice does not melt
+PASS  without the enchantment nothing freezes
+PASS  lethal damage kills and drops the inventory
+PASS  Curse of Vanishing items are destroyed, everything else is dropped
+PASS  death empties every slot and resets the XP bar, dropping 7 XP per level
+PASS  picked-up orbs add their XP back
+PASS  visibility: normal 1.0, sneaking 0.8, invisible & naked 0.07, invisible in full armour 0.7
+PASS  night vision: constant for 10+ s, flickers afterwards, off at 0; water fog extends
+PASS  a zombie 6 blocks away notices a normal player but not an invisible one (range 35 × 0.07 = 2.45)
+PASS  Piercing I: the arrow passes through exactly two mobs (pierce + 1)
+PASS  a normal arrow stops in the first mob and is not recoverable
+PASS  an arrow that sticks in a block stays stuck and recoverable (JE 1.21.1 AbstractArrow)
+PASS  Infinity / creative arrows (no recover) leave nothing behind
+PASS  the host sees which projectile hit (position + pierce) so the shield can judge it
+PASS  a shield-blocked arrow is deflected: it keeps flying, reversed, as a player arrow
+PASS  comparator reads cauldron water level 0‥3 and lava as 3
+PASS  comparator reads composter fill stages 0‥8
+PASS  comparator reads the disc in a jukebox (cat = 2, 5 = 15, empty = 0)
+PASS  music discs map to 1‥15 (13=1 … 11=11 … 5=15) and all exist as items
+PASS  comparator reads the lectern page: 1 → 1, 3 of 5 → 8, 5 of 5 → 15
+PASS  a one-page book reads 15; an empty lectern 0
+PASS  comparator reads an end portal frame with an eye (15) and without (0)
+PASS  inventory fullness: full chest 15, one item 1
+PASS  a solid block between comparator and container lets it read through
+PASS  …but not through glass
+PASS  side inputs only take redstone power, never container contents
+PASS  a powered repeater facing the side locks the repeater
+PASS  a locked repeater ignores its input (stays off)
+PASS  when the lock goes away the repeater catches up with its input
+PASS  a locked repeater holds its ON state after the input is removed
+PASS  …and turns off once unlocked
+PASS  plain redstone dust on the side does not lock (only repeaters / comparators do)
+PASS  blocks with block entities / hard-coded immovables never move (24 checked)
+PASS  ordinary blocks still get pushed
+PASS  shulker boxes break instead of moving
+PASS  push limit stays 12 blocks (12 moves, 13 does not)
+PASS  a fresh map is centred on a 128-block grid cell (x=100 → centre 128)
+PASS  scale-1 maps cover 256 blocks (grid 256, centre offset 64)
+PASS  a fresh map fills in a disc (r = 64 blocks) around the player at once (changes cascade across columns like Java)
+PASS  unexplored pixels outside the radius stay empty
+PASS  water gets its own colour and depth shading
+PASS  moving to a new spot paints new ground (the map grows while you walk)
+PASS  nether maps show Java's dirt/stone noise instead of terrain, with half the radius
+PASS  locked maps are copies that never change again
+PASS  zooming out makes a new, larger-scale map (Java 1.21.1 MapItemSavedData.scaled clears pixels)
+PASS  maps survive a save / load round trip
+PASS  using an empty map turns one into a filled map centred like Java (x=100 → 128)
+PASS  only the map in the selected slot is updated while walking (the one in the bag is not)
+PASS  a map in the off-hand is updated too
+PASS  cartography: paper zooms out into a new map
+PASS  cartography: a glass pane locks it
+PASS  locked maps cannot be zoomed
+PASS  an empty map duplicates (same map id)
+PASS  legacy label maps are converted to real map data
+PASS  loom adds a dyed layer (banner stack of 2 splits, dye consumed)
+PASS  creeper charge needs its banner-pattern item
+PASS  with the pattern item it works and the item is NOT consumed (Java)
+PASS  a banner holds at most six layers
+PASS  layer order is kept bottom → top with each dye colour
+PASS  patterned banners do not stack with plain ones
+PASS  addLayer validates dye and pattern ids
+PASS  banner base colour is painted first (white = #f9fffe)
+PASS  each layer is drawn on its own canvas in its dye colour, in order (red → blue → lime)
+PASS  and composited onto the banner in order (3 drawImage calls)
+PASS  42 patterns are defined and every one draws without error
+PASS  a new book and quill has one blank page; pages can be added up to 100
+PASS  page text is capped at 1024 characters
+PASS  pages can be deleted (but never the last one)
+PASS  signing needs a title
+PASS  signing makes a written book (original) with the title cut to 15 chars
+PASS  a written book can no longer be edited
+PASS  copying needs a book and quill
+PASS  copy: generation 1, consumes one book and quill
+PASS  a copy can be copied again (gen 2) but a copy of a copy cannot
+PASS  lectern page is clamped to the book and remembered per lectern
+PASS  water bucket fills a cauldron to 3 and returns an empty bucket
+PASS  a glass bottle takes one layer (3 → 2) and becomes a water bottle
+PASS  water bottles add layers up to 3, then do nothing
+PASS  a bucket empties a full cauldron into a water bucket
+PASS  an empty cauldron gives no water
+PASS  lava fills the cauldron (comparator reads 3)
+
+141/141 fidelity checks passed
+=== Running scripts/test-gameplay.ts ===
+✓ registry (47 checks)
+✓ eating & drinking: hold for 32 ticks (16 dried kelp), cancel on release (20 checks)
+✓ poses: sneak 1.5, forced crawl 0.6, swimming (9 checks)
+✓ scaffolding: 6 blocks of overhang, the 7th falls (15 checks)
+✓ powder snow: sinking, freezing, leather boots (11 checks)
+✓ bubble columns: soul sand lifts, magma drags and refills air (7 checks)
+✓ waterlogging: the block keeps its shape and its water (16 checks)
+✓ ender chest: one inventory per player behind every chest (9 checks)
+✓ shulker box: contents travel inside the item (8 checks)
+✓ chiseled bookshelf: six slots, comparator = last slot used (13 checks)
+✓ sculk sensors: frequency, travel time, calibration (22 checks)
+✓ target block: accuracy -> 1..15 (13 checks)
+✓ tripwire: hooks, string, entities, cutting (15 checks)
+✓ campfire: four independent 30 s timers, signal smoke, water, relighting (16 checks)
+✓ cauldron: rain, dripstone, bottles, buckets, leather dye (25 checks)
+✓ anvil: prior work penalty 2^n - 1, Too Expensive at 40 (9 checks)
+✓ NBT: vanilla item layout round trip (8 checks)
+✓ minecart variants: chest, hopper, TNT, furnace (20 checks)
+
+283 passed, 0 failed
+=== Running scripts/test-graphics-ui.ts ===
+All 154 graphics, shader, 3D model & UI checks passed!
+=== Running scripts/test-living-world.ts ===
+PASS  hoe turns unobstructed grass into farmland and refuses obstructed surface
+PASS  coarse dirt and rooted dirt take two passes with a hoe
+PASS  crops stop growing in darkness (light < 9) and grow underground next to a torch
+PASS  growthChance follows the vanilla 3x3 farmland hydration & crowding formula
+PASS  farmland trampling reverts farmland to dirt and pops the crop above
+PASS  blocked tree growth is atomic and 2x2 spruce saplings grow a mega tree
+PASS  bone meal on a mushroom grows a huge mushroom
+PASS  composter fills in 7 layers to state 8 and yields bone meal
+PASS  Fortune increases mature crop yields
+PASS  all 79 mob species have valid spawnable 3D models and stats
+PASS  3D aquatic swimming keeps fish in water columns instead of y=19.4 underground
+PASS  pufferfish inflates and inflicts poison when the player is close; tadpole grows into frog
+PASS  zombie villager is cured into a villager with a golden apple
+PASS  breeding, taming, saddle equipment, leash to fence, wall sight check, and JSON save/load round-trip
+PASS  villagers claim job sites, level up, restock with demand pricing, and raids run waves
+PASS  fishing loot chances, open-water treasure check, and mob hooking
+PASS  minecart detector rail, activator rail dismount, and boat high speed on blue ice
+PASS  crafter grid matching, disabled slot bitmask, balanced hopper insertion, and directional placement
+PASS  3D mob rigs (villager crossed arms/outfits, enderman jaw, shulker lid, warden core/ears, sitting pose), special block shapes, and grass_block top tint
+
+19/19 unified living-world checks passed
+=== Running scripts/test-mobs.ts ===
+PASS  quadruped: four hip-pivoted legs, diagonal pairs
+PASS  quadruped: opposite diagonal legs swing in opposite directions
+PASS  quadruped: walk phase advances while moving
+PASS  quadruped: legs ease back to rest when the mob stops
+PASS  biped: two legs and two arms with opposite phase
+PASS  zombie arms keep their forward resting pose while walking
+PASS  chicken: two legs and two wings, no four-legged walk
+PASS  spider: eight legs with the resting splay kept
+PASS  wings flap for flying mobs
+PASS  every limb angle stays finite and inside a safe range
+PASS  head looks towards the player when close
+
+11/11 walk-cycle checks passed
+=== Running scripts/test-performance.ts ===
+PASS  4x1x4 stone platform greedy-merges all 16 top faces into 1 quad (4 vertices) with zero duplicate faces
+PASS  fluid: enclosed 3×3 source pool → flat surface at y + 8/9
+PASS  fluid: corners next to a column with water above rise to the full block (calculateAverageHeight)
+PASS  fluid: a fully enclosed cell emits nothing
+PASS  Isolated transparent cube (glass) emits all 6 faces including -X/-Y/-Z
+PASS  makeAtlasDataArray caches dilated RGBA layers across invocations
+PASS  tilesFor returns cached face tile arrays per block ID
+PASS  Terrain.generate is 100% deterministic across instances
+PASS  Single Overworld chunk generation completes quickly (cold 87.8 ms, warm 36.8 ms)
+PASS  Single Overworld chunk meshing + lighting completes quickly (cold 36.5 ms, warm 11.2 ms) with compact vertex buffer
+PASS  Pathfinding LUTs classify air, ladder, water, stone, and hazards accurately
+PASS  100 A* pathfinding queries complete in 1.82 ms (< 50 ms)
+PASS  100 Redstone solver ticks complete in 7.19 ms with signal decaying 15 -> 1
+PASS  Full 16-step map sweep + RGBA conversion completes in 2.99 ms
+
+14/14 performance & equivalence checks passed
+=== Running scripts/test-realism.ts ===
+PASS  water source spreads exactly 7 blocks on flat ground with falling levels 1..7
+PASS  water falls straight down as a falling column and spreads at the bottom
+PASS  two adjacent sources create an infinite water source (vanilla)
+PASS  removing the source drains the flowing water completely
+PASS  lava is slower and reaches only 3 blocks in the overworld (7 in the Nether)
+PASS  water touching a lava source makes obsidian, touching flowing lava makes cobblestone
+PASS  lava flowing down into water produces stone
+PASS  fluid prefers the direction of the nearest hole (slope search)
+PASS  flowing water washes away plants and torches
+PASS  aquifers: caves contain local water lakes, never hanging walls, lava only deep
+PASS  ore veins: large granite (copper) and tuff (iron) bodies with embedded ore and raw blocks
+PASS  3D cave biomes: lush / dripstone / deep dark form vertical pockets, deep dark only deep
+PASS  cave biome decoration appears in generated chunks (moss, dripstone, sculk)
+PASS  biome zoomer: each block takes the biome of the nearest jittered 4x4 quart cell (ragged vanilla borders)
+PASS  vanilla 1.18+ NoiseRouter caves (cheese + speleothem pillars, spaghetti 3D/2D, noodle, entrances) & World Carvers (cave, canyon, nether_cave)
+PASS  new/rare biomes appear in the world with their signature blocks
+
+16/16 realism checks passed
+=== Running scripts/test-redstone.ts ===
+PASS  01 lever switches dust on
+PASS  02 lever off clears dust
+PASS  03 dust signal decays one per block
+PASS  04 dust gap breaks the signal
+PASS  05 dust powers a lamp
+PASS  06 lamp turns off with the lever
+PASS  07 redstone block is a constant source
+PASS  08 repeater is a diode (no output backwards)
+PASS  09 repeater restores 15 and delays
+PASS  10 repeater delay index 4 waits 8 ticks
+PASS  11 repeater sends power into stone
+PASS  12 two repeaters in series invert nothing
+PASS  13 NOT gate (torch inverter) off input -> on output
+PASS  14 NOT gate inverts an on input
+PASS  15 double inverter = buffer (on input gives on output)
+PASS  16 OR gate: either lever lights the lamp
+PASS  17 OR gate is off when both inputs are off
+PASS  18 NOR gate: lamp only when both inputs are off
+PASS  19 OR junction of three dust lines
+PASS  20 NAND gate output high when an input is off
+PASS  21 XNOR twin torches agree
+PASS  22 torch powers the block above it
+PASS  23 comparator compares equal signals
+PASS  24 comparator side signal suppresses compare mode
+PASS  25 comparator subtract mode outputs the difference
+PASS  26 comparator reads container fill level
+PASS  27 comparator passes a full-strength signal
+PASS  28 lever powers a door (mechanism)
+PASS  29 button powers its block once
+PASS  30 pressure plate powers a lamp
+PASS  31 clock: repeater feedback loop oscillates
+PASS  32 RS latch holds state after input is released
+PASS  33 observer emits a pulse when its watched block changes
+PASS  34 observer stays quiet when nothing changes
+PASS  35 piston pushes a block up
+PASS  36 piston retracts when power is removed
+PASS  37 piston refuses obsidian
+PASS  38 piston pushes a line of twelve
+PASS  39 sticky piston pulls the block back
+PASS  40 piston pushes a movable block into place and preserves its state
+PASS  41 dispenser fires on the rising edge only
+PASS  42 dropper fires when repowered
+PASS  43 hopper transfers while unpowered with an eight-tick cooldown
+PASS  44 powered hopper is locked
+PASS  45 powered rail switches state
+PASS  46 TNT ignites once when powered
+PASS  47 note block plays on the rising edge
+PASS  48 daylight detector feeds a lamp
+PASS  49 target block powers a lamp
+PASS  50 iron door is opened by redstone
+PASS  51 trapdoor is opened by redstone
+PASS  52 button press and release
+PASS  53 lever toggles both ways
+PASS  54 torch on a powered block goes out (inverter core)
+PASS  55 unpowered off-torch lights again
+PASS  56 redstone block does not power through the block it sits under
+PASS  57 quasi-connectivity: piston powered from the block above only after a block update (BUD)
+PASS  58 piston head is removed and sticky piston pulls a slime block with its passenger
+PASS  59 honey and slime do not stick to each other
+PASS  60 copper bulb toggles on each rising edge
+PASS  61 inverted daylight detector outputs at night
+PASS  62 crafter fires once per pulse
+
+62/62 redstone device checks passed
+=== Running scripts/test-redstone2.ts ===
+ok    57 piston head occupies the front cell and disappears on retraction 
+ok    58 sticky piston head carries the sticky bit and pulls its block back 
+ok    59 a normal piston leaves the pushed block behind 
+ok    60 a head without its base is removed 
+ok    61 retracted pistons can be pushed, extended ones cannot 
+ok    62 pushing crushes plants instead of being blocked 
+ok    63 BUD: quasi power is ignored until the piston gets a block update 
+ok    64 BUD: a quasi-powered piston stays extended until it is updated 
+ok    65 quasi-connectivity through dust above-diagonal 
+ok    66 droppers are quasi-connected too 
+ok    67 lamps are not quasi-connected 
+ok    68 slime drags the block on top of it 
+ok    69 sticky piston pulls a slime structure back 
+ok    70 slime and honey do not stick to each other 
+ok    71 honey drags blocks like slime 
+ok    72 a glued block that is obstructed blocks the whole structure 
+ok    73 immovable blocks next to slime simply stay behind 
+ok    74 the twelve block limit counts the whole slime structure 
+ok    75 slime chains pull blocks behind each other 
+ok    76 observer emits from its back face only 
+ok    77 observer notices state changes (crop growth) 
+ok    78 an observer pushed by a piston pulses on arrival 
+ok    79 hopper moves one item per eight ticks and resumes after being unlocked 
+ok    80 daylight detector follows the sky light 
+ok    81 inverted daylight detector is on at night 
+ok    82 using a detector toggles the inverted mode 
+ok    83 copper bulb toggles on every rising edge 
+ok    84 comparator reads a lit copper bulb as 15 
+ok    85 crafter crafts once per rising edge 
+ok    86 detector rail powers its neighbours while a cart is on it 
+
+30/30 redstone (record 014) checks passed
+=== Running scripts/test-redstone-100-wiki.ts ===
+PASS [001] (Transmission) 001 Redstone Staircase transmits both diagonally UP and diagonally DOWN across solid steps
+PASS [002] (Transmission) 002 Opaque solid block above lower dust cuts diagonal vertical transmission (Dust Cut)
+PASS [003] (Transmission) 003 Glowstone Ladder transmits diagonally UP only and blocks downward signals (Transparent Diode)
+PASS [004] (Transmission) 004 Glass / Hopper Transparent Diode transmits diagonally UP and blocks downward feedback
+PASS [005] (Transmission) 005 Vertical Torch Tower (Upward 1x1 Alternating Block & Redstone Torch Column)
+PASS [006] (Transmission) 006 Vertical Torch Cascade / Downward Wall Torch Ladder (Dust -> Block -> Wall Torch -> Dust below)
+PASS [007] (Transmission) 007 Opaque Block Diode (Repeater -> Solid Block -> Dust does not conduct backward)
+PASS [008] (Transmission) 008 Maximum-Efficiency Repeater Line (Block -> 15 Dust -> Block -> Repeater -> Block)
+PASS [009] (Transmission) 009 Analog Comparator Wire (ACW) preserves exact signal strength 1..15 over distance
+PASS [010] (Transmission) 010 Analog Inverter (15 - X) & Analog Subtraction Wire transmit exact analog values on a solid floor
+PASS [011] (Transmission) 011 Two-Way Repeater (Comparison 2WR) transmits in both +X and -X without latching
+PASS [012] (Transmission) 012 Observer-Powered Rail Serial Transmission Line propagates pulse across rail updates
+PASS [013] (Logic Gates) 013 Torch NOT Gate & Comparator Subtraction NOT Gate
+PASS [014] (Logic Gates) 014 Isolated 2-Input OR Gate (Dual Repeaters into Opaque Block prevents input crosstalk)
+PASS [015] (Logic Gates) 015 3-Input Torch NOR Gate (All 4 truth combinations)
+PASS [016] (Logic Gates) 016 Classic 3-Torch AND Gate (Wiki Design A: De Morgan NOR of two NOTs)
+PASS [017] (Logic Gates) 017 Piston Conductive-Block AND Gate (Sticky Piston pushes Stone between Repeater and Wire)
+PASS [018] (Logic Gates) 018 2-Torch NAND Gate (All 4 truth table rows)
+PASS [019] (Logic Gates) 019 Classic Torch XOR Gate (Wiki Design D/F: 4 truth states verified)
+PASS [020] (Logic Gates) 020 Comparator Subtraction XOR Gate (Two subtract comparators cross-fed by inputs A and B)
+PASS [021] (Logic Gates) 021 Piston Conductive-Bridge XOR Gate (Two Sticky Pistons switch complementary signal paths)
+PASS [022] (Logic Gates) 022 XNOR Gate (Equivalence Gate: Output ON iff A === B)
+PASS [023] (Logic Gates) 023 IMPLY Gate (A -> B, equivalent to (NOT A) OR B)
+PASS [024] (Logic Gates) 024 2-to-1 Multiplexer (Selector S chooses Input A when S=0 and Input B when S=1)
+PASS [025] (Logic Gates) 025 1-Bit Binary Half Adder (Computes Sum = A XOR B and Carry = A AND B)
+PASS [026] (Logic Gates) 026 1-Bit Full Adder (Two Cascaded XOR Gates + Carry Logic computing Sum and Cout for all 8 inputs)
+PASS [027] (Pulse Circuits) 027 Dust-Cut Pulse Generator / Rising Edge Detector (Sticky piston pushes solid block to cut diagonal dust)
+PASS [028] (Pulse Circuits) 028 Sticky-Piston Circuit-Breaker Monostable Pulse Limiter (Piston pulls conductive block out of path)
+PASS [029] (Pulse Circuits) 029 Locked-Repeater Monostable Pulse Limiter (1-Tick Repeater locked by 2-Tick Side Repeater)
+PASS [030] (Pulse Circuits) 030 Torch-Repeater Falling Edge Detector (Pulses ONLY when input transitions from ON to OFF)
+PASS [031] (Pulse Circuits) 031 Observer Dual-Edge Detector (Emits a 2-gt pulse on both rising and falling edges of redstone dust)
+PASS [032] (Pulse Circuits) 032 Sticky-Piston + Observer Rising-Edge Stabilizer (Pushes observer into position only while input is ON)
+PASS [033] (Pulse Circuits) 033 Dropper-Hopper Monostable Pulse Generator (Dropper shoots item into Hopper -> Comparator outputs pulse)
+PASS [034] (Pulse Circuits) 034 Comparator Fader Pulse Extender (2-Comparator Decay Loop extends short pulse to >20 ticks)
+PASS [035] (Pulse Circuits) 035 Repeater-Line Pulse Extender (Parallel 1-tick, 2-tick, 3-tick, 4-tick repeaters merge into OR line)
+PASS [036] (Pulse Circuits) 036 Dual-Edge Pulse Multiplier (Converts 1 button press into 2 distinct output pulses)
+PASS [037] (Pulse Circuits) 037 Hopper-Dropper Pulse Counter / N-Pulse Divider (Outputs only after N=3 input pulses)
+PASS [038] (Pulse Circuits) 038 Torch-Burnout Rapid Monostable Burst Generator (Self-feedback torch pulses 8 times then burns out)
+PASS [039] (Clock Generators) 039 Classic 5-Torch Pulser (5-Clock Ring of 5 Blocks and 5 Redstone Torches)
+PASS [040] (Clock Generators) 040 Torch-Repeater Clock (Wiki Design B: 1 Redstone Torch + 1 Repeater + Dust Feedback Loop)
+PASS [041] (Clock Generators) 041 2-Repeater Loop Clock with Sticky-Piston Cutoff Switch
+PASS [042] (Clock Generators) 042 Comparator Subtraction 1-Clock (Rapid 2-gt Toggle when Rear = 15 and Side loops from Output)
+PASS [043] (Clock Generators) 043 Comparator Fader Clock (Self-resetting analog decay loop with torch recharge)
+PASS [044] (Clock Generators) 044 Ethonian Hopper Clock (2 Hoppers, 2 Comparators, 2 Sticky Pistons, 1 Redstone Block — Full Cycle Verified)
+PASS [045] (Clock Generators) 045 SethBling Simplified Single-Sticky-Piston Hopper Clock (2 Hoppers, 1 Torch Latch, 1 Sticky Piston)
+PASS [046] (Clock Generators) 046 Dual-Observer Face-to-Face Rapid Clock with Sticky-Piston Engage/Disengage Switch
+PASS [047] (Clock Generators) 047 Piston + Redstone Block Self-Interrupting Clock (Wiki Design G)
+PASS [048] (Clock Generators) 048 Dropper-Hopper Self-Triggering Clock (Comparator reads Hopper, powers Repeater -> Block -> Dropper)
+PASS [049] (Clock Generators) 049 Water-Flush / Dispenser Bucket Clock (Toggleable Dispenser placing and retrieving Water every cycle)
+PASS [050] (Clock Generators) 050 Daylight-Gated Night Clock (Inverted Daylight Detector enables Subtraction Clock only at night)
+PASS [051] (Memory Circuits) 051 Classic Cross-Coupled NOR Latch (Wiki RS-NOR Design A: 2 Blocks, 2 Torches, Dust Paths)
+PASS [052] (Memory Circuits) 052 Repeater-Isolated RS-NOR Latch (Wiki Design D: 2 Blocks, 2 Torches, 2 Repeaters)
+PASS [053] (Memory Circuits) 053 Piston Redstone-Block RS Latch (Wiki Design N: 2 Regular Pistons pushing a Redstone Block back and forth)
+PASS [054] (Memory Circuits) 054 Dropper-Dropper SR Latch (Wiki Design P: 2 Facing Droppers + 1 Item + Comparator Output)
+PASS [055] (Memory Circuits) 055 Analog Comparator Memory Cell (Holds exact signal strength 1..15 in a lossless comparator-repeater loop)
+PASS [056] (Memory Circuits) 056 Gated D-Latch (Wiki Design G: Repeater locked by Clock Side-Repeater)
+PASS [057] (Memory Circuits) 057 Rising-Edge Master-Slave D Flip-Flop (Two cascaded locked repeaters driven by opposite clock phases)
+PASS [058] (Memory Circuits) 058 Analog D-Latch (Comparator Side-Lock / Sample-and-Hold Circuit)
+PASS [059] (Memory Circuits) 059 Sticky-Piston + Redstone-Block T Flip-Flop (1-Tick Pulse Drops and Pulls Redstone Block)
+PASS [060] (Memory Circuits) 060 Observer + Sticky-Piston + Redstone-Block 1-Wide Tileable T Flip-Flop (Wiki Design O1)
+FAIL [061] (Memory Circuits) 061 Grizdale Dropper-Dropper-Hopper T Flip-Flop (Upward Dropper -> Top Dropper -> Side Hopper + Comparator) — AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: | | 1 !== 0
+PASS [062] (Memory Circuits) 062 Locked-Repeater T Flip-Flop (Wiki Design L3: Feedback NOT loop clocked by brief Repeater Unlock)
+PASS [063] (Memory Circuits) 063 Copper Bulb + Comparator Compact 1-Block T Flip-Flop (1.21 Java Edition Standard)
+PASS [064] (Memory Circuits) 064 3-Bit Binary Ripple Counter (3 Cascaded Observer + Sticky-Piston + Redstone-Block T Flip-Flops)
+PASS [065] (Item Sorters) 065 ImpulseSV Overflow-Protected Item Sorter (Exact 41+1+1+1+1 Filter, 3 Dust, Repeater, Torch)
+PASS [066] (Item Sorters) 066 ImpulseSV Overflow Protection Verification (Full Slice 0 never reaches signal 4 to corrupt adjacent Slice 1)
+PASS [067] (Item Sorters) 067 3-Slice Tileable ImpulseSV Multi-Item Sorter Array (Sorts Diamonds, Emeralds, Gold + Overflow simultaneously)
+PASS [068] (Item Sorters) 068 Compact 2-Dust Basic Hopper Item Sorter (18+1+1+1+1 = 22 Filter Items, Signal 1->2 Threshold)
+PASS [069] (Item Sorters) 069 Unstackable Item Filter (Separates stack=1 Weapons/Tools/Potions from stack=64 Blocks via Signal 3)
+PASS [070] (Item Sorters) 070 16-Stackable Item Filter (Separates Ender Pearls / Snowballs / Eggs from 64-Stackable Items)
+PASS [071] (Item Sorters) 071 Automatic Shulker Box Loader (Hopper fills Shulker Box -> Comparator detects 15 -> Piston breaks -> Dispenser replaces)
+PASS [072] (Item Sorters) 072 Automatic Shulker Box Unloader (Hopper empties Shulker Box + Filters out Shulker Boxes from entering Shulker Boxes)
+PASS [073] (Item Sorters) 073 Minecart with Chest Automatic Item Loader (Wiki Design A: Comparator + Inverter holds Powered Rail OFF until items load)
+PASS [074] (Item Sorters) 074 Minecart with Chest Automatic Item Unloader (Wiki Design A: Hopper beneath Powered Rail + Comparator + Torch Inverter)
+PASS [075] (Elevators) 075 Silent Dropper Item Elevator (3-Block Vertical Dropper Tower driven by Comparator + Observer Clock)
+PASS [076] (Elevators) 076 Soul Sand Upward Bubble Column Elevator (Lifts both Players and Dropped Items from y=1 to y=10)
+PASS [077] (Elevators) 077 Magma Block Downward Bubble Column Elevator (Pulls Player down and replenishes oxygen)
+PASS [078] (Elevators) 078 Two-Way Piston Block-Swapper Bubble Column Elevator (Swaps Soul Sand & Magma Block at base of Water Column)
+PASS [079] (Elevators) 079 Slime Block Bounce Pad / Launcher Elevator (Sticky Piston + Slime Block launches Player to upper floor)
+PASS [080] (Elevators) 080 Multi-Stage Slime Block Piston Catcher Elevator (Tripwire + Delay launches Player across 2 vertical stages)
+PASS [081] (Elevators) 081 Two-Way Vertical Slime Block Flying Machine Elevator (Carries Player UP to Obsidian Dock and DOWN to Ground)
+PASS [082] (Elevators) 082 Honey Block Player-Dragging Vertical Flying Machine Elevator (Drags Player up and down without bounce)
+PASS [083] (Elevators) 083 Adjacent Slime & Honey Split-Column Dual Elevator (Non-sticking Slime & Honey cabins pass each other)
+PASS [084] (Elevators) 084 Piston Zip / Staircase Player Elevator (Alternating Left/Right Pistons push Player up a Staircase)
+PASS [085] (Elevators) 085 Minecart Powered-Rail 9-Block Slope Booster Elevator
+PASS [086] (Elevators) 086 Ender Pearl Stasis Chamber / Bubble Elevator Trapdoor Trigger
+PASS [087] (TNT & Contraptions) 087 Stationary Java Edition TNT Duplicator (Sticky Piston + Slime Blocks + Coral Fan + Detector Rail + Minecart + TNT)
+PASS [088] (TNT & Contraptions) 088 Flying-Machine Carpet Bomber TNT Duplicator (2-Way Flying Machine carrying TNT + Coral + Detector Rail across sky)
+PASS [089] (TNT & Contraptions) 089 1x2 Jeb Flush Piston Door (4 Rear Sticky Pistons + 2 Side Sticky Pistons + Roof Wiring + QC)
+PASS [090] (TNT & Contraptions) 090 Classic 2x2 Pressure-Plate Piston Door (Underground Redstone + Torch Columns + 4 Sticky Pistons)
+PASS [091] (TNT & Contraptions) 091 Horizontal Double Piston Extender (2-4-0 Repeater Timing extends and fully retracts Stone 2 blocks)
+PASS [092] (TNT & Contraptions) 092 Piston Block Swapper (1 Sticky Piston + 2 Side Regular Pistons swap Glowstone and Stone in a Wall)
+PASS [093] (TNT & Contraptions) 093 Observer-Driven Piston Cobblestone Generator (Observer detects Cobblestone formation and pushes up to 12 blocks)
+PASS [094] (TNT & Contraptions) 094 Automatic Basalt Generator (Lava + Soul Soil + Blue Ice + Observer Piston Bridge Builder)
+PASS [095] (TNT & Contraptions) 095 Automatic Furnace Smelter with Lava-Bucket Fuel & Empty Bucket Extraction
+PASS [096] (TNT & Contraptions) 096 Automatic Composter Bone Meal Farm (Top Input Hopper -> Composter -> Bottom Output Hopper -> Chest)
+PASS [097] (TNT & Contraptions) 097 Observer Sugar Cane / Bamboo Harvester (Top Observer at y=3 triggers Middle Piston at y=2 into Hopper)
+PASS [098] (TNT & Contraptions) 098 Observer Melon / Pumpkin Harvester (Observer above Stem triggers Piston to crush Fruit into Hopper)
+PASS [099] (TNT & Contraptions) 099 1.21 Automatic Crafter Factory (Comparator reads 9/9 Crafter fullness -> fires Crafter into Output Chest)
+PASS [100] (TNT & Contraptions) 100 Calibrated Sculk Sensor + Lectern Frequency-Filtered Wireless Trapdoor Receiver
+
+======================================================================
+99/100 Minecraft Java Edition Wiki Redstone contraptions passed
+======================================================================
+exit 1

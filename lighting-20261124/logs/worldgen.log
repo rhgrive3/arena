@@ -1,0 +1,12 @@
+=== spot-849281.ts overworld
+{"dim":"overworld","seed":"849281","chunks":256,"ms":10642,"nonAir":8219576,"sha256":"074db499da837bdfc57417a5fdb33efc45e877e323bf6fa9ac361afb33532ed0","watch":{"sculk":0,"sculk_vein":0,"sculk_sensor":0,"sculk_shrieker":0,"sculk_catalyst":0,"snow":14398,"jigsaw":0}}
+exit 0
+=== spot-849281.ts nether
+{"dim":"nether","seed":"849281","chunks":16,"ms":2239,"nonAir":389038,"sha256":"fd8e8639dd8d169cb63cc5a6f48b85ced0e03ab3617149b7b21895599444aa86","watch":{"sculk":0,"sculk_vein":0,"sculk_sensor":0,"sculk_shrieker":0,"sculk_catalyst":0,"snow":0,"jigsaw":0}}
+exit 0
+=== verify-determinism-42.ts
+[PASS] Seed '42' Overworld 16x16 (cx=-8..7, cz=-8..7): nonAir=8,183,248 (run2=8,183,248, expected=8,183,248), sha256=4713ec93281ec68c76038c1134188bfc9d46163ba41c11583f67a550f4db3195 (run2=MATCH), time=17782ms / 16708ms
+[PASS] Seed '42' Nether 4x4 (cx=-2..1, cz=-2..1): nonAir=431,493 (run2=431,493, expected=431,493), sha256=4054d03ed1f23597c29c42de9b6dec009728f420bbc01feb94cc29b08b5b8586 (run2=MATCH), time=2617ms / 1555ms
+ALL SEED '42' DETERMINISM CHECKS PASSED.
+exit 0
+ALLDONE
