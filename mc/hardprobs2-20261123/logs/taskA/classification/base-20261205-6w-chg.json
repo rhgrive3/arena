@@ -1,0 +1,2573 @@
+{
+ "clone": "base-20261205.bin",
+ "worlds": [
+  "/tmp/claude-0/-home-user-arena/65f5fc00-5c42-5d36-9bbe-2179b9535022/scratchpad/w/../runA/van/w-20261205-r1/world",
+  "/tmp/claude-0/-home-user-arena/65f5fc00-5c42-5d36-9bbe-2179b9535022/scratchpad/w/../runA/van/w-20261205-r2/world",
+  "/tmp/claude-0/-home-user-arena/65f5fc00-5c42-5d36-9bbe-2179b9535022/scratchpad/w/../runA/van/w-20261205-r3/world",
+  "/tmp/claude-0/-home-user-arena/65f5fc00-5c42-5d36-9bbe-2179b9535022/scratchpad/w/../runA/van/w-20261205-r4/world",
+  "/tmp/claude-0/-home-user-arena/65f5fc00-5c42-5d36-9bbe-2179b9535022/scratchpad/w/../runA/van/w-20261205-r5/world",
+  "/tmp/claude-0/-home-user-arena/65f5fc00-5c42-5d36-9bbe-2179b9535022/scratchpad/w/../runA/van/L-20261205/world"
+ ],
+ "reference": "/tmp/claude-0/-home-user-arena/65f5fc00-5c42-5d36-9bbe-2179b9535022/scratchpad/w/../runA/van/w-20261205-r1/world",
+ "chunks": 69,
+ "selection": "/tmp/claude-0/-home-user-arena/65f5fc00-5c42-5d36-9bbe-2179b9535022/scratchpad/w/../runA/changed-20261205.txt",
+ "cloneVsRef": 17201,
+ "noiseClass": 6440,
+ "stableClass": 10761,
+ "cloneVsEachWorld": [
+  17201,
+  14094,
+  15716,
+  15307,
+  14399,
+  16217
+ ],
+ "vanillaPairDiffs": [
+  3931,
+  2643,
+  2966,
+  3278,
+  2772,
+  4239,
+  3919,
+  3673,
+  2923,
+  4012,
+  2774,
+  4020,
+  2876,
+  2978,
+  3490
+ ],
+ "looStableClone": [
+  10831,
+  11966,
+  11309,
+  11666,
+  11538,
+  10761
+ ],
+ "looStableVanilla": [
+  596,
+  1391,
+  951,
+  1063,
+  779,
+  666
+ ],
+ "vanillaFloor": [
+  2643,
+  4239
+ ],
+ "cloneInsideFloor": false,
+ "bands": {
+  "noise\t-32..-1": 338,
+  "noise\t-64..-33": 457,
+  "noise\t0..31": 803,
+  "noise\t32..63": 1813,
+  "noise\t64..95": 3029,
+  "stable\t-32..-1": 4440,
+  "stable\t-64..-33": 513,
+  "stable\t0..31": 1566,
+  "stable\t32..63": 570,
+  "stable\t64..95": 3672
+ },
+ "topNoisePairs": [
+  "1264 air->oak_leaves",
+  "785 oak_leaves->air",
+  "509 diorite->andesite",
+  "408 granite->diorite",
+  "392 water->air",
+  "369 coal_ore->stone",
+  "347 birch_leaves->air",
+  "249 diorite->granite",
+  "244 stone->coal_ore",
+  "175 dripstone_block->deepslate",
+  "168 air->birch_leaves",
+  "138 deepslate->dripstone_block",
+  "133 andesite->granite",
+  "116 andesite->diorite",
+  "101 air->oak_log",
+  "99 pointed_dripstone->air",
+  "90 granite->andesite",
+  "84 oak_log->air",
+  "65 birch_leaves->oak_leaves",
+  "50 lava->air",
+  "50 oak_leaves->birch_leaves",
+  "40 birch_log->air",
+  "38 air->pointed_dripstone",
+  "30 clay->sand",
+  "29 dirt->grass_block",
+  "28 tall_seagrass->water",
+  "27 dripstone_block->stone",
+  "26 stone->dripstone_block",
+  "23 gravel->sand",
+  "20 grass_block->dirt",
+  "19 dirt->gravel",
+  "19 water->tall_seagrass",
+  "19 gravel->copper_ore",
+  "18 water->seagrass",
+  "18 seagrass->water",
+  "17 dirt->coal_ore",
+  "16 coal_ore->diorite",
+  "16 oak_leaves->oak_log",
+  "15 air->birch_log",
+  "14 oak_log->oak_leaves"
+ ],
+ "topStablePairs": [
+  "2060 deepslate->dripstone_block",
+  "1541 air->pointed_dripstone",
+  "1264 oak_leaves->air",
+  "1079 air->oak_leaves",
+  "926 dripstone_block->deepslate",
+  "622 pointed_dripstone->air",
+  "473 birch_leaves->air",
+  "414 stone->dripstone_block",
+  "217 dripstone_block->stone",
+  "207 tuff->dripstone_block",
+  "184 birch_leaves->oak_leaves",
+  "151 air->birch_leaves",
+  "127 dripstone_block->tuff",
+  "119 oak_log->air",
+  "103 air->oak_log",
+  "92 granite->dripstone_block",
+  "77 andesite->dripstone_block",
+  "69 dripstone_block->granite",
+  "69 stone->coal_ore",
+  "60 coal_ore->stone",
+  "58 birch_log->air",
+  "53 oak_leaves->birch_leaves",
+  "53 diorite->andesite",
+  "42 dirt->grass_block",
+  "41 pointed_dripstone->water",
+  "36 dripstone_block->diorite",
+  "35 diorite->granite",
+  "34 water->pointed_dripstone",
+  "34 grass_block->dirt",
+  "32 andesite->diorite",
+  "30 granite->andesite",
+  "27 oak_log->oak_leaves",
+  "26 dripstone_block->andesite",
+  "25 gravel->diorite",
+  "22 oak_leaves->oak_log",
+  "19 tall_seagrass->water",
+  "17 diorite->dripstone_block",
+  "17 air->gravel",
+  "15 dripstone_block->pointed_dripstone",
+  "15 birch_log->oak_leaves"
+ ],
+ "perChunk": [
+  {
+   "chunk": "-6,-4",
+   "cloneVsRef": 131,
+   "noise": 20,
+   "stable": 111,
+   "cloneVsEach": [
+    131,
+    128,
+    111,
+    131,
+    111,
+    131
+   ],
+   "pairs": [
+    3,
+    20,
+    0,
+    20,
+    0,
+    17,
+    3,
+    17,
+    3,
+    20,
+    0,
+    20,
+    20,
+    0,
+    20
+   ],
+   "floor": [
+    0,
+    20
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-5,-5",
+   "cloneVsRef": 22,
+   "noise": 0,
+   "stable": 22,
+   "cloneVsEach": [
+    22,
+    22,
+    29,
+    22,
+    29,
+    22
+   ],
+   "pairs": [
+    0,
+    7,
+    0,
+    7,
+    0,
+    7,
+    0,
+    7,
+    0,
+    7,
+    0,
+    7,
+    7,
+    0,
+    7
+   ],
+   "floor": [
+    0,
+    7
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-5,-4",
+   "cloneVsRef": 251,
+   "noise": 0,
+   "stable": 251,
+   "cloneVsEach": [
+    251,
+    252,
+    252,
+    252,
+    252,
+    252
+   ],
+   "pairs": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    1
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-5,-2",
+   "cloneVsRef": 21,
+   "noise": 21,
+   "stable": 0,
+   "cloneVsEach": [
+    21,
+    21,
+    28,
+    21,
+    9,
+    21
+   ],
+   "pairs": [
+    0,
+    10,
+    0,
+    29,
+    0,
+    10,
+    0,
+    29,
+    0,
+    10,
+    19,
+    10,
+    29,
+    0,
+    29
+   ],
+   "floor": [
+    0,
+    29
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "-5,-1",
+   "cloneVsRef": 27,
+   "noise": 24,
+   "stable": 3,
+   "cloneVsEach": [
+    27,
+    27,
+    27,
+    27,
+    3,
+    27
+   ],
+   "pairs": [
+    0,
+    0,
+    0,
+    24,
+    0,
+    0,
+    0,
+    24,
+    0,
+    0,
+    24,
+    0,
+    24,
+    0,
+    24
+   ],
+   "floor": [
+    0,
+    24
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-4,-5",
+   "cloneVsRef": 161,
+   "noise": 0,
+   "stable": 161,
+   "cloneVsEach": [
+    161,
+    161,
+    161,
+    184,
+    184,
+    184
+   ],
+   "pairs": [
+    0,
+    0,
+    23,
+    23,
+    23,
+    0,
+    23,
+    23,
+    23,
+    23,
+    23,
+    23,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    23
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-4,-4",
+   "cloneVsRef": 484,
+   "noise": 53,
+   "stable": 431,
+   "cloneVsEach": [
+    484,
+    534,
+    486,
+    491,
+    486,
+    491
+   ],
+   "pairs": [
+    156,
+    2,
+    7,
+    2,
+    7,
+    154,
+    159,
+    154,
+    159,
+    5,
+    0,
+    5,
+    5,
+    0,
+    5
+   ],
+   "floor": [
+    0,
+    159
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-4,-3",
+   "cloneVsRef": 231,
+   "noise": 159,
+   "stable": 72,
+   "cloneVsEach": [
+    231,
+    259,
+    231,
+    231,
+    128,
+    231
+   ],
+   "pairs": [
+    140,
+    0,
+    0,
+    103,
+    0,
+    140,
+    140,
+    243,
+    140,
+    0,
+    103,
+    0,
+    103,
+    0,
+    103
+   ],
+   "floor": [
+    0,
+    243
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "-4,-2",
+   "cloneVsRef": 450,
+   "noise": 234,
+   "stable": 216,
+   "cloneVsEach": [
+    450,
+    450,
+    446,
+    450,
+    221,
+    450
+   ],
+   "pairs": [
+    0,
+    4,
+    0,
+    230,
+    0,
+    4,
+    0,
+    230,
+    0,
+    4,
+    234,
+    4,
+    230,
+    0,
+    230
+   ],
+   "floor": [
+    0,
+    234
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-4,-1",
+   "cloneVsRef": 1100,
+   "noise": 632,
+   "stable": 468,
+   "cloneVsEach": [
+    1100,
+    1100,
+    994,
+    1100,
+    884,
+    1100
+   ],
+   "pairs": [
+    0,
+    715,
+    0,
+    225,
+    0,
+    715,
+    0,
+    225,
+    0,
+    715,
+    932,
+    715,
+    225,
+    0,
+    225
+   ],
+   "floor": [
+    0,
+    932
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-4,0",
+   "cloneVsRef": 423,
+   "noise": 112,
+   "stable": 311,
+   "cloneVsEach": [
+    423,
+    423,
+    311,
+    423,
+    423,
+    423
+   ],
+   "pairs": [
+    0,
+    112,
+    0,
+    0,
+    0,
+    112,
+    0,
+    0,
+    0,
+    112,
+    112,
+    112,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    112
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-4,3",
+   "cloneVsRef": 180,
+   "noise": 5,
+   "stable": 175,
+   "cloneVsEach": [
+    180,
+    175,
+    175,
+    175,
+    175,
+    175
+   ],
+   "pairs": [
+    5,
+    5,
+    5,
+    5,
+    5,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    5
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-4,4",
+   "cloneVsRef": 364,
+   "noise": 94,
+   "stable": 270,
+   "cloneVsEach": [
+    364,
+    287,
+    287,
+    287,
+    287,
+    287
+   ],
+   "pairs": [
+    111,
+    111,
+    111,
+    111,
+    111,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    111
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-3,-5",
+   "cloneVsRef": 262,
+   "noise": 11,
+   "stable": 251,
+   "cloneVsEach": [
+    262,
+    251,
+    252,
+    288,
+    252,
+    288
+   ],
+   "pairs": [
+    11,
+    10,
+    32,
+    10,
+    32,
+    1,
+    37,
+    1,
+    37,
+    36,
+    0,
+    36,
+    36,
+    0,
+    36
+   ],
+   "floor": [
+    0,
+    37
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-3,-4",
+   "cloneVsRef": 1156,
+   "noise": 101,
+   "stable": 1055,
+   "cloneVsEach": [
+    1156,
+    1075,
+    1078,
+    1173,
+    1078,
+    1173
+   ],
+   "pairs": [
+    121,
+    118,
+    41,
+    118,
+    41,
+    3,
+    98,
+    3,
+    98,
+    95,
+    0,
+    95,
+    95,
+    0,
+    95
+   ],
+   "floor": [
+    0,
+    121
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-3,-3",
+   "cloneVsRef": 472,
+   "noise": 33,
+   "stable": 439,
+   "cloneVsEach": [
+    472,
+    457,
+    457,
+    459,
+    457,
+    459
+   ],
+   "pairs": [
+    50,
+    50,
+    48,
+    50,
+    48,
+    0,
+    2,
+    0,
+    2,
+    2,
+    0,
+    2,
+    2,
+    0,
+    2
+   ],
+   "floor": [
+    0,
+    50
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-3,-2",
+   "cloneVsRef": 175,
+   "noise": 21,
+   "stable": 154,
+   "cloneVsEach": [
+    175,
+    168,
+    168,
+    175,
+    154,
+    175
+   ],
+   "pairs": [
+    7,
+    7,
+    0,
+    21,
+    0,
+    0,
+    7,
+    14,
+    7,
+    7,
+    14,
+    7,
+    21,
+    0,
+    21
+   ],
+   "floor": [
+    0,
+    21
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-3,-1",
+   "cloneVsRef": 662,
+   "noise": 43,
+   "stable": 619,
+   "cloneVsEach": [
+    662,
+    630,
+    651,
+    630,
+    630,
+    630
+   ],
+   "pairs": [
+    32,
+    11,
+    32,
+    32,
+    32,
+    43,
+    0,
+    0,
+    0,
+    43,
+    43,
+    43,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    43
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-3,0",
+   "cloneVsRef": 274,
+   "noise": 0,
+   "stable": 274,
+   "cloneVsEach": [
+    274,
+    274,
+    274,
+    274,
+    274,
+    274
+   ],
+   "pairs": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    0
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-3,1",
+   "cloneVsRef": 127,
+   "noise": 97,
+   "stable": 30,
+   "cloneVsEach": [
+    127,
+    30,
+    127,
+    127,
+    127,
+    30
+   ],
+   "pairs": [
+    97,
+    0,
+    0,
+    0,
+    97,
+    97,
+    97,
+    97,
+    0,
+    0,
+    0,
+    97,
+    0,
+    97,
+    97
+   ],
+   "floor": [
+    0,
+    97
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-3,2",
+   "cloneVsRef": 95,
+   "noise": 95,
+   "stable": 0,
+   "cloneVsEach": [
+    95,
+    0,
+    95,
+    95,
+    95,
+    0
+   ],
+   "pairs": [
+    95,
+    0,
+    0,
+    0,
+    95,
+    95,
+    95,
+    95,
+    0,
+    0,
+    0,
+    95,
+    0,
+    95,
+    95
+   ],
+   "floor": [
+    0,
+    95
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "-3,4",
+   "cloneVsRef": 55,
+   "noise": 55,
+   "stable": 0,
+   "cloneVsEach": [
+    55,
+    11,
+    11,
+    11,
+    11,
+    11
+   ],
+   "pairs": [
+    66,
+    66,
+    66,
+    66,
+    66,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    66
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "-2,-5",
+   "cloneVsRef": 448,
+   "noise": 13,
+   "stable": 435,
+   "cloneVsEach": [
+    448,
+    436,
+    436,
+    439,
+    439,
+    439
+   ],
+   "pairs": [
+    13,
+    13,
+    14,
+    14,
+    14,
+    0,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    14
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-2,-4",
+   "cloneVsRef": 512,
+   "noise": 155,
+   "stable": 357,
+   "cloneVsEach": [
+    512,
+    441,
+    384,
+    486,
+    384,
+    446
+   ],
+   "pairs": [
+    125,
+    182,
+    26,
+    182,
+    66,
+    57,
+    99,
+    57,
+    173,
+    156,
+    0,
+    116,
+    156,
+    74,
+    116
+   ],
+   "floor": [
+    0,
+    182
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-2,-3",
+   "cloneVsRef": 132,
+   "noise": 131,
+   "stable": 1,
+   "cloneVsEach": [
+    132,
+    15,
+    1,
+    21,
+    1,
+    84
+   ],
+   "pairs": [
+    117,
+    131,
+    111,
+    131,
+    48,
+    14,
+    6,
+    14,
+    69,
+    20,
+    0,
+    83,
+    20,
+    63,
+    83
+   ],
+   "floor": [
+    0,
+    131
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-2,-2",
+   "cloneVsRef": 228,
+   "noise": 227,
+   "stable": 1,
+   "cloneVsEach": [
+    228,
+    1,
+    228,
+    1,
+    1,
+    1
+   ],
+   "pairs": [
+    227,
+    0,
+    227,
+    227,
+    227,
+    227,
+    0,
+    0,
+    0,
+    227,
+    227,
+    227,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    227
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-2,-1",
+   "cloneVsRef": 548,
+   "noise": 477,
+   "stable": 71,
+   "cloneVsEach": [
+    548,
+    88,
+    507,
+    110,
+    72,
+    88
+   ],
+   "pairs": [
+    460,
+    308,
+    482,
+    478,
+    460,
+    453,
+    22,
+    18,
+    0,
+    463,
+    435,
+    453,
+    40,
+    22,
+    18
+   ],
+   "floor": [
+    0,
+    482
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-2,0",
+   "cloneVsRef": 109,
+   "noise": 92,
+   "stable": 17,
+   "cloneVsEach": [
+    109,
+    17,
+    17,
+    17,
+    17,
+    17
+   ],
+   "pairs": [
+    92,
+    92,
+    92,
+    92,
+    92,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    92
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-2,1",
+   "cloneVsRef": 156,
+   "noise": 149,
+   "stable": 7,
+   "cloneVsEach": [
+    156,
+    7,
+    156,
+    156,
+    156,
+    7
+   ],
+   "pairs": [
+    149,
+    0,
+    0,
+    0,
+    149,
+    149,
+    149,
+    149,
+    0,
+    0,
+    0,
+    149,
+    0,
+    149,
+    149
+   ],
+   "floor": [
+    0,
+    149
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-2,2",
+   "cloneVsRef": 436,
+   "noise": 325,
+   "stable": 111,
+   "cloneVsEach": [
+    436,
+    111,
+    436,
+    436,
+    436,
+    111
+   ],
+   "pairs": [
+    325,
+    0,
+    0,
+    0,
+    325,
+    325,
+    325,
+    325,
+    0,
+    0,
+    0,
+    325,
+    0,
+    325,
+    325
+   ],
+   "floor": [
+    0,
+    325
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-2,3",
+   "cloneVsRef": 6,
+   "noise": 5,
+   "stable": 1,
+   "cloneVsEach": [
+    6,
+    1,
+    1,
+    1,
+    1,
+    134
+   ],
+   "pairs": [
+    5,
+    5,
+    5,
+    5,
+    128,
+    0,
+    0,
+    0,
+    133,
+    0,
+    0,
+    133,
+    0,
+    133,
+    133
+   ],
+   "floor": [
+    0,
+    133
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "-2,4",
+   "cloneVsRef": 9,
+   "noise": 9,
+   "stable": 0,
+   "cloneVsEach": [
+    9,
+    0,
+    0,
+    9,
+    0,
+    9
+   ],
+   "pairs": [
+    9,
+    9,
+    0,
+    9,
+    0,
+    0,
+    9,
+    0,
+    9,
+    9,
+    0,
+    9,
+    9,
+    0,
+    9
+   ],
+   "floor": [
+    0,
+    9
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "-1,-4",
+   "cloneVsRef": 9,
+   "noise": 8,
+   "stable": 1,
+   "cloneVsEach": [
+    9,
+    1,
+    1,
+    1,
+    1,
+    9
+   ],
+   "pairs": [
+    8,
+    8,
+    8,
+    8,
+    0,
+    0,
+    0,
+    0,
+    8,
+    0,
+    0,
+    8,
+    0,
+    8,
+    8
+   ],
+   "floor": [
+    0,
+    8
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-1,-3",
+   "cloneVsRef": 55,
+   "noise": 48,
+   "stable": 7,
+   "cloneVsEach": [
+    55,
+    7,
+    7,
+    7,
+    7,
+    55
+   ],
+   "pairs": [
+    48,
+    48,
+    48,
+    48,
+    0,
+    0,
+    0,
+    0,
+    48,
+    0,
+    0,
+    48,
+    0,
+    48,
+    48
+   ],
+   "floor": [
+    0,
+    48
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-1,-2",
+   "cloneVsRef": 132,
+   "noise": 132,
+   "stable": 0,
+   "cloneVsEach": [
+    132,
+    115,
+    132,
+    115,
+    0,
+    115
+   ],
+   "pairs": [
+    17,
+    0,
+    17,
+    132,
+    17,
+    17,
+    0,
+    115,
+    0,
+    17,
+    132,
+    17,
+    115,
+    0,
+    115
+   ],
+   "floor": [
+    0,
+    132
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "-1,-1",
+   "cloneVsRef": 295,
+   "noise": 263,
+   "stable": 32,
+   "cloneVsEach": [
+    295,
+    293,
+    315,
+    170,
+    293,
+    293
+   ],
+   "pairs": [
+    2,
+    20,
+    399,
+    2,
+    2,
+    22,
+    397,
+    0,
+    0,
+    405,
+    22,
+    22,
+    397,
+    397,
+    0
+   ],
+   "floor": [
+    0,
+    405
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "-1,0",
+   "cloneVsRef": 162,
+   "noise": 83,
+   "stable": 79,
+   "cloneVsEach": [
+    162,
+    162,
+    149,
+    93,
+    156,
+    162
+   ],
+   "pairs": [
+    0,
+    13,
+    71,
+    6,
+    0,
+    13,
+    71,
+    6,
+    0,
+    84,
+    7,
+    13,
+    77,
+    71,
+    6
+   ],
+   "floor": [
+    0,
+    84
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-1,1",
+   "cloneVsRef": 68,
+   "noise": 33,
+   "stable": 35,
+   "cloneVsEach": [
+    68,
+    68,
+    68,
+    35,
+    68,
+    68
+   ],
+   "pairs": [
+    0,
+    0,
+    33,
+    0,
+    0,
+    0,
+    33,
+    0,
+    0,
+    33,
+    0,
+    0,
+    33,
+    33,
+    0
+   ],
+   "floor": [
+    0,
+    33
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-1,2",
+   "cloneVsRef": 656,
+   "noise": 4,
+   "stable": 652,
+   "cloneVsEach": [
+    656,
+    652,
+    656,
+    656,
+    656,
+    653
+   ],
+   "pairs": [
+    4,
+    0,
+    0,
+    0,
+    3,
+    4,
+    4,
+    4,
+    1,
+    0,
+    0,
+    3,
+    0,
+    3,
+    3
+   ],
+   "floor": [
+    0,
+    4
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-1,3",
+   "cloneVsRef": 56,
+   "noise": 32,
+   "stable": 24,
+   "cloneVsEach": [
+    56,
+    24,
+    52,
+    52,
+    52,
+    56
+   ],
+   "pairs": [
+    32,
+    4,
+    4,
+    4,
+    0,
+    28,
+    28,
+    28,
+    32,
+    0,
+    0,
+    4,
+    0,
+    4,
+    4
+   ],
+   "floor": [
+    0,
+    32
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "-1,4",
+   "cloneVsRef": 57,
+   "noise": 54,
+   "stable": 3,
+   "cloneVsEach": [
+    57,
+    3,
+    3,
+    57,
+    3,
+    57
+   ],
+   "pairs": [
+    54,
+    54,
+    0,
+    54,
+    0,
+    0,
+    54,
+    0,
+    54,
+    54,
+    0,
+    54,
+    54,
+    0,
+    54
+   ],
+   "floor": [
+    0,
+    54
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "0,-3",
+   "cloneVsRef": 4,
+   "noise": 0,
+   "stable": 4,
+   "cloneVsEach": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ],
+   "pairs": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    0
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "0,-2",
+   "cloneVsRef": 67,
+   "noise": 67,
+   "stable": 0,
+   "cloneVsEach": [
+    67,
+    67,
+    67,
+    57,
+    10,
+    67
+   ],
+   "pairs": [
+    0,
+    0,
+    10,
+    57,
+    0,
+    0,
+    10,
+    57,
+    0,
+    10,
+    57,
+    0,
+    67,
+    10,
+    57
+   ],
+   "floor": [
+    0,
+    67
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "0,-1",
+   "cloneVsRef": 590,
+   "noise": 502,
+   "stable": 88,
+   "cloneVsEach": [
+    590,
+    590,
+    590,
+    90,
+    590,
+    590
+   ],
+   "pairs": [
+    0,
+    0,
+    504,
+    0,
+    0,
+    0,
+    504,
+    0,
+    0,
+    504,
+    0,
+    0,
+    504,
+    504,
+    0
+   ],
+   "floor": [
+    0,
+    504
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "0,0",
+   "cloneVsRef": 23,
+   "noise": 14,
+   "stable": 9,
+   "cloneVsEach": [
+    23,
+    23,
+    23,
+    23,
+    23,
+    23
+   ],
+   "pairs": [
+    0,
+    0,
+    28,
+    0,
+    0,
+    0,
+    28,
+    0,
+    0,
+    28,
+    0,
+    0,
+    28,
+    28,
+    0
+   ],
+   "floor": [
+    0,
+    28
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "0,1",
+   "cloneVsRef": 37,
+   "noise": 0,
+   "stable": 37,
+   "cloneVsEach": [
+    37,
+    37,
+    37,
+    37,
+    37,
+    37
+   ],
+   "pairs": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    0
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "0,2",
+   "cloneVsRef": 510,
+   "noise": 0,
+   "stable": 510,
+   "cloneVsEach": [
+    510,
+    510,
+    510,
+    510,
+    510,
+    510
+   ],
+   "pairs": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    0
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "0,3",
+   "cloneVsRef": 23,
+   "noise": 7,
+   "stable": 16,
+   "cloneVsEach": [
+    23,
+    16,
+    23,
+    23,
+    23,
+    23
+   ],
+   "pairs": [
+    7,
+    0,
+    0,
+    0,
+    0,
+    7,
+    7,
+    7,
+    7,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    7
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "0,4",
+   "cloneVsRef": 20,
+   "noise": 4,
+   "stable": 16,
+   "cloneVsEach": [
+    20,
+    16,
+    20,
+    20,
+    20,
+    20
+   ],
+   "pairs": [
+    4,
+    0,
+    0,
+    0,
+    0,
+    4,
+    4,
+    4,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    4
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "1,-1",
+   "cloneVsRef": 304,
+   "noise": 99,
+   "stable": 205,
+   "cloneVsEach": [
+    304,
+    257,
+    220,
+    298,
+    220,
+    304
+   ],
+   "pairs": [
+    47,
+    84,
+    24,
+    84,
+    0,
+    37,
+    71,
+    37,
+    47,
+    108,
+    0,
+    84,
+    108,
+    24,
+    84
+   ],
+   "floor": [
+    0,
+    108
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "1,0",
+   "cloneVsRef": 127,
+   "noise": 119,
+   "stable": 8,
+   "cloneVsEach": [
+    127,
+    107,
+    27,
+    127,
+    27,
+    127
+   ],
+   "pairs": [
+    20,
+    100,
+    0,
+    100,
+    0,
+    118,
+    20,
+    118,
+    20,
+    100,
+    0,
+    100,
+    100,
+    0,
+    100
+   ],
+   "floor": [
+    0,
+    118
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "2,-2",
+   "cloneVsRef": 75,
+   "noise": 52,
+   "stable": 23,
+   "cloneVsEach": [
+    75,
+    34,
+    24,
+    75,
+    65,
+    75
+   ],
+   "pairs": [
+    43,
+    53,
+    0,
+    10,
+    0,
+    10,
+    43,
+    53,
+    43,
+    53,
+    43,
+    53,
+    10,
+    0,
+    10
+   ],
+   "floor": [
+    0,
+    53
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "2,-1",
+   "cloneVsRef": 209,
+   "noise": 140,
+   "stable": 69,
+   "cloneVsEach": [
+    209,
+    167,
+    107,
+    209,
+    107,
+    209
+   ],
+   "pairs": [
+    42,
+    102,
+    0,
+    102,
+    0,
+    136,
+    42,
+    136,
+    42,
+    102,
+    0,
+    102,
+    102,
+    0,
+    102
+   ],
+   "floor": [
+    0,
+    136
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "2,0",
+   "cloneVsRef": 1222,
+   "noise": 1051,
+   "stable": 171,
+   "cloneVsEach": [
+    1222,
+    261,
+    1134,
+    1222,
+    1139,
+    1222
+   ],
+   "pairs": [
+    961,
+    90,
+    0,
+    85,
+    0,
+    1051,
+    961,
+    1046,
+    961,
+    90,
+    5,
+    90,
+    85,
+    0,
+    85
+   ],
+   "floor": [
+    0,
+    1051
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "2,1",
+   "cloneVsRef": 52,
+   "noise": 28,
+   "stable": 24,
+   "cloneVsEach": [
+    52,
+    24,
+    52,
+    52,
+    52,
+    52
+   ],
+   "pairs": [
+    28,
+    0,
+    0,
+    0,
+    0,
+    28,
+    28,
+    28,
+    28,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    28
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "3,-3",
+   "cloneVsRef": 54,
+   "noise": 1,
+   "stable": 53,
+   "cloneVsEach": [
+    54,
+    53,
+    53,
+    53,
+    53,
+    53
+   ],
+   "pairs": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    1
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "3,-2",
+   "cloneVsRef": 26,
+   "noise": 26,
+   "stable": 0,
+   "cloneVsEach": [
+    26,
+    0,
+    0,
+    0,
+    23,
+    0
+   ],
+   "pairs": [
+    26,
+    26,
+    26,
+    3,
+    26,
+    0,
+    0,
+    23,
+    0,
+    0,
+    23,
+    0,
+    23,
+    0,
+    23
+   ],
+   "floor": [
+    0,
+    26
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "3,-1",
+   "cloneVsRef": 117,
+   "noise": 2,
+   "stable": 115,
+   "cloneVsEach": [
+    117,
+    115,
+    117,
+    117,
+    117,
+    117
+   ],
+   "pairs": [
+    2,
+    0,
+    0,
+    0,
+    0,
+    2,
+    2,
+    2,
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    2
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "3,0",
+   "cloneVsRef": 393,
+   "noise": 4,
+   "stable": 389,
+   "cloneVsEach": [
+    393,
+    389,
+    393,
+    393,
+    393,
+    393
+   ],
+   "pairs": [
+    4,
+    0,
+    0,
+    0,
+    0,
+    4,
+    4,
+    4,
+    4,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    4
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "4,-3",
+   "cloneVsRef": 27,
+   "noise": 27,
+   "stable": 0,
+   "cloneVsEach": [
+    27,
+    60,
+    18,
+    61,
+    42,
+    55
+   ],
+   "pairs": [
+    45,
+    12,
+    76,
+    66,
+    40,
+    45,
+    31,
+    21,
+    73,
+    76,
+    54,
+    40,
+    22,
+    72,
+    94
+   ],
+   "floor": [
+    12,
+    94
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "4,-2",
+   "cloneVsRef": 475,
+   "noise": 212,
+   "stable": 263,
+   "cloneVsEach": [
+    475,
+    455,
+    455,
+    338,
+    263,
+    530
+   ],
+   "pairs": [
+    20,
+    20,
+    287,
+    212,
+    95,
+    0,
+    267,
+    192,
+    75,
+    267,
+    192,
+    75,
+    75,
+    192,
+    267
+   ],
+   "floor": [
+    0,
+    287
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "4,-1",
+   "cloneVsRef": 667,
+   "noise": 22,
+   "stable": 645,
+   "cloneVsEach": [
+    667,
+    667,
+    667,
+    645,
+    645,
+    667
+   ],
+   "pairs": [
+    0,
+    0,
+    22,
+    22,
+    0,
+    0,
+    22,
+    22,
+    0,
+    22,
+    22,
+    0,
+    0,
+    22,
+    22
+   ],
+   "floor": [
+    0,
+    22
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "4,0",
+   "cloneVsRef": 199,
+   "noise": 0,
+   "stable": 199,
+   "cloneVsEach": [
+    199,
+    199,
+    199,
+    199,
+    199,
+    199
+   ],
+   "pairs": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    0
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "5,-2",
+   "cloneVsRef": 55,
+   "noise": 0,
+   "stable": 55,
+   "cloneVsEach": [
+    55,
+    55,
+    55,
+    55,
+    55,
+    307
+   ],
+   "pairs": [
+    0,
+    0,
+    0,
+    0,
+    252,
+    0,
+    0,
+    0,
+    252,
+    0,
+    0,
+    252,
+    0,
+    252,
+    252
+   ],
+   "floor": [
+    0,
+    252
+   ],
+   "overFloor": false
+  },
+  {
+   "chunk": "5,-1",
+   "cloneVsRef": 515,
+   "noise": 0,
+   "stable": 515,
+   "cloneVsEach": [
+    515,
+    515,
+    515,
+    515,
+    515,
+    515
+   ],
+   "pairs": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    0
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "5,0",
+   "cloneVsRef": 31,
+   "noise": 0,
+   "stable": 31,
+   "cloneVsEach": [
+    31,
+    31,
+    31,
+    31,
+    31,
+    31
+   ],
+   "pairs": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "floor": [
+    0,
+    0
+   ],
+   "overFloor": true
+  },
+  {
+   "chunk": "6,-1",
+   "cloneVsRef": 182,
+   "noise": 13,
+   "stable": 169,
+   "cloneVsEach": [
+    182,
+    181,
+    175,
+    181,
+    175,
+    182
+   ],
+   "pairs": [
+    15,
+    19,
+    1,
+    19,
+    2,
+    6,
+    14,
+    6,
+    15,
+    18,
+    0,
+    19,
+    18,
+    1,
+    19
+   ],
+   "floor": [
+    0,
+    19
+   ],
+   "overFloor": true
+  }
+ ]
+}

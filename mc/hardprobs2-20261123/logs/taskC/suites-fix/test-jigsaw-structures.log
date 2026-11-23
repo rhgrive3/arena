@@ -1,0 +1,113 @@
+
+── 1. Jigsaw assembler — weighted pools, rotation, strict AABB ───────────
+PASS  layouts are deterministic per seed and differ between seeds
+PASS  dozens of pieces are connected
+PASS  no two pieces overlap (strict AABB)
+PASS  per-piece caps are honoured
+PASS  both piece types are drawn from the pool by weight
+PASS  every child touches its parent face to face through facing connectors
+PASS  pieces respect the bounds
+
+── 2. Villages — five biome variants, 15+ buildings, terrain-following foundations 
+PASS  plains: 15+ structures around the meeting point (34), built in 133 ms
+PASS  plains: houses, job sites, streets, a farm or pen and lamps all occur
+PASS  plains: its main material is oak_planks
+PASS  plains: the bell hangs in the centre and doors, beds and chests fill the houses
+PASS  plains: no floating buildings — foundations reach the ground (stone, or log stilts under steep ones)
+PASS  plains: foundations use (mossy) cobblestone
+PASS  plains: streets follow the ground one block at a time
+PASS  plains: steps become stairs
+PASS  plains: the meeting point connects to a large network of streets
+PASS  plains: loot tables of job sites exist and are tagged
+PASS  desert: 15+ structures around the meeting point (34), built in 59 ms
+PASS  desert: houses, job sites, streets, a farm or pen and lamps all occur
+PASS  desert: its main material is cut_sandstone
+PASS  desert: the bell hangs in the centre and doors, beds and chests fill the houses
+PASS  taiga: 15+ structures around the meeting point (34), built in 127 ms
+PASS  taiga: houses, job sites, streets, a farm or pen and lamps all occur
+PASS  taiga: its main material is spruce_planks
+PASS  taiga: the bell hangs in the centre and doors, beds and chests fill the houses
+PASS  savanna: 15+ structures around the meeting point (34), built in 44 ms
+PASS  savanna: houses, job sites, streets, a farm or pen and lamps all occur
+PASS  savanna: its main material is acacia_planks
+PASS  savanna: the bell hangs in the centre and doors, beds and chests fill the houses
+PASS  snowy: 15+ structures around the meeting point (34), built in 47 ms
+PASS  snowy: houses, job sites, streets, a farm or pen and lamps all occur
+PASS  snowy: its main material is spruce_planks
+PASS  snowy: the bell hangs in the centre and doors, beds and chests fill the houses
+PASS  steep slope: a larger village still forms (10+ jigsaw buildings)
+PASS  steep slope: deep gaps are carried on log stilts
+PASS  water: streets cross a lake on plank bridges at sea level
+
+── 3. Stronghold — 120 pieces, 168-block labyrinth, one deep portal room ─
+PASS  mazes hold 100+ pieces over 3+ levels
+PASS  the maze spans more than 100 blocks
+PASS  exactly one end portal room, among the deepest pieces
+PASS  long halls, four-way halls, store rooms, cell blocks and altar chapels all occur
+PASS  portal room: 12 frames, one silverfish spawner, lava pool — and only one portal in the whole stronghold
+PASS  the portal is reachable on foot from the staircase
+PASS  altar chapels and store rooms carry chests tagged with stronghold tables, decorated with lectern/brewing stand/frames/barrels
+PASS  chests face different directions
+
+── 4. Woodland mansion — 65×53 blocks, three floors, every room on a corridor 
+PASS  footprint is at least 50×50 (69×57)
+PASS  three floors in both wings, 39 rooms per wing
+PASS  every wing has storage, library, bedroom, jail and garden
+PASS  every room is connected to the main corridor through corridors and stairs
+PASS  chunk clipping reproduces the mansion exactly
+PASS  furnishing: item frames, lecterns, barrels and chests tagged mansion_storage
+PASS  the main block (and its mob positions) is untouched by the wings
+PASS  wing layouts are deterministic
+
+── 5. Ocean monument & shipwreck ─────────────────────────────────────────
+PASS  57×57 prismarine complex with sea lanterns and a dark-prismarine core
+PASS  core room: eight gold blocks, treasure chest, framed crystal
+PASS  wet-sponge rooms
+PASS  the three elder guardians swim in open water
+PASS  shipwreck: official .nbt structure with loot chests
+PASS  shipwreck: official .nbt hull planks
+
+── 6. Nether fortress — jigsaw bridges, castle halls and blaze spawner corridors 
+PASS  60 pieces: bridges, castle corridors/turns and blaze halls
+PASS  no pieces overlap
+PASS  every blaze hall has its spawner, chests, brewing stand and a fence cage
+PASS  the blaze hall is 31 blocks long
+PASS  the fortress stands over a lava lake on nether-brick pillars
+PASS  the chunk generator builds it (chunk 2,2 holds nether bricks)
+PASS  chunk-by-chunk generation places the spawners
+PASS  fortress procedural variety: lava_well (CastleEntrance), wart staircase room, balcony, throne_crossing and bridge_crossing all generate across seeds
+PASS  bastion procedural interiors: housing, treasure, stable and bridge layouts vary per seed and draw from 6+ room templates
+PASS  bastion bridge interior: includes Piglin snout chiseled blackstone, lodestone altar room and tagged chests
+PASS  bastion Wiki sub-templates: treasure/hoglin_stable/bridge/units sub-piece pools & quartz bridge trim
+PASS  ruined portal: all 13 standard & giant templates match Wiki specs (portal_1 0 lava/2 gold, portal_3 0 gold, giant_portal_3 6 gold)
+PASS  nether fossils: 14 bone-block ribcage/skull/spine variants generate in Soul Sand Valleys
+
+── 7. Room loot tables and chest facing ──────────────────────────────────
+PASS  the original 18 vanilla-room tables are still listed
+PASS  36 additional room tables resolve (villages by biome and job site, shipwreck, monument, fortress)
+PASS  village library chests roll books and enchanted books
+PASS  stable chests roll saddles and name tags
+PASS  item frames carry fixed contents (map, book, crystal)
+PASS  block entities the decorations use exist in the registry
+
+── 8. Vanilla 1.21 Woodland Mansion (MansionGrid + 52 templates) & End City (EndCityPieces + 20 templates) 
+PASS  all 52 Woodland Mansion room templates and 21 technical templates are defined
+PASS  mansionGrandLayout spawns room-specific evokers, vindicators and allays (in 2x2_a1 jail cells)
+PASS  FirstFloorRoomCollection, SecondFloorRoomCollection and ThirdFloorRoomCollection draw valid templates
+PASS  MansionGrid builds 11×11 baseGrid, thirdFloorGrid and floorRooms[0..2] with 1x1, 1x2, 2x2 and corridor cells
+PASS  every one of the 52 Woodland Mansion room templates builds cleanly with its signature blocks and fixed loot tables
+PASS  all 20 End City piece templates are defined and MAX_GEN_DEPTH is 8
+PASS  EndCityPieces recursive SectionGenerator produces all 20 templates across seeds
+PASS  buildEndCity places purpur/end_stone_bricks towers, bridges, banners, shulker positions, treasure chests, ender chest and ship
+
+── 8. Vanilla 1.21 Web-Verified Parity — Ocean Monument, Shipwreck, Desert Pyramid & Village 
+PASS  monument 49-unit room graph is deterministic per seed/site and varies across seeds
+PASS  monument procedural graph produces merged rooms (dxy/dyz/dz/dx/dy), sponge, core, entry and all 3 small room variants (small_plus/small_pillars/small_dark)
+PASS  shipwreck generates all 20 official structure templates across all 3 postures (upright, sideways, upsidedown) and 3 conditions (with_mast, degraded, split_hull)
+PASS  shipwreck uses two distinct Overworld wood types per ship across all 8 vanilla pairings
+PASS  desert pyramid procedural variant varies across all 4 rotations and both back-left / back-right archaeology chamber sides
+PASS  desert pyramid: 21x21 sandstone shell, 59+ orange terracotta, 2 blue terracotta, 34+ chiseled sandstone & 14+ sandstone stairs
+PASS  desert pyramid: 1.20+ Trails & Tales buried archaeology chamber with 1 exposed suspicious_sand at ground-floor level (y - 1) and decorated_pot
+PASS  village supports all 4 vanilla crops (wheat, beetroots, carrots, potatoes) and 2% Abandoned/Zombie Village generation with cobwebs & mossy cobblestone
+
+93/93 jigsaw structure checks passed

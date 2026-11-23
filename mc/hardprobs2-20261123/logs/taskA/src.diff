@@ -1,0 +1,855 @@
+diff -ruN -x node_modules base-rline-r56/docs/world-generation.sha256 tA/docs/world-generation.sha256
+--- base-rline-r56/docs/world-generation.sha256	2026-11-23 01:11:16.000000000 +0000
++++ tA/docs/world-generation.sha256	2026-11-23 08:22:29.330582199 +0000
+@@ -1,6 +1,6 @@
+-03cd8922a4e87d26fa71fbce6e204e340aa375acc3a306998f01e7e40b790f7a  src/world/terrain.ts
++bb6157245ce1b2f7514976ed55d19af46149bc832d4e24ce13967247f7ed93c3  src/world/terrain.ts
+ 368c59ad0436b7922b90d0d416dda4a3bbc86c1b6ffdcd31755895135405c521  src/world/dungeons.ts
+-a1f6b944724b25031e95ea739291a3a12abb2e9c88773df24b0e858e7667c599  src/world/vanillaDecoration.ts
++20969da9ec59d079dc5e12f51d637864a6ee2c1e83a656b60cbc03ad3e796478  src/world/vanillaDecoration.ts
+ 061cb23bbf16cdf94ff18bbba8b61f69b339eff4be32af4de2fcdc3f469eb168  src/world/deepslate/worldgen/Carvers.ts
+ 8f08aab8ae9b739d49548b286cf685178d1fa40d87643940e682984c4069e5b6  src/world/struct/nbtStructure.ts
+ d6496dc467285dbe892e7bcbbf983ad7e8cc29c01b284d3fb1c329ca588ca04b  src/world/struct/vanillaJigsaw.ts
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/README.md tA/scripts/parity/residual/README.md
+--- base-rline-r56/scripts/parity/residual/README.md	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/README.md	2026-11-23 08:22:54.070670397 +0000
+@@ -0,0 +1,15 @@
++# residual — 4 シード残差の切り分けツール（hardprobs2-20261123 タスクA）
++
++計測方法は `../hardprobs2/` と同じ（`Terrain(seed, dim, {vanilla:true})`、`content.ts`・`content121.ts` を先に読み込む、ID は `& 4095`、
++ブロック名で比較、cave_air/void_air → air、grass → short_grass）。プロジェクトのルートで実行する。本家は公式 `server-1.21.1.jar`。
++
++| ツール | 用途 |
++|---|---|
++| `genworld.sh <dir> <seed> <port> <features\|-> <x0,x1,z0,z1>` | 本家ワールドを forceload で生成し、全チャンク `minecraft:full` を確認する（`SERVER_JAR=`）。`features` は残す placed feature（`../mkfeaturepack.py`。本家 jar の `data/minecraft/worldgen` を `scripts/mc/wg/data/minecraft/worldgen` に展開しておく。jar のデータは同梱しない） |
++| `genworld-log.sh` | 上と同じ。本家の装飾順を記録するエージェント（`orderlog-agent/`、`ORDERLOG_JAR=`）付き。`JAVA_TOOL_OPTIONS=-Dorderlog.all=true` で全 `Feature.place` も記録 |
++| `orderlog-agent/` | `ChunkStatusTasks.generateFeatures` の入口（`E` 行）、`Feature.place`（`F` 行）を記録する Java エージェント（ASM 9.7）。ビルド手順は hardprobs4 と同じ |
++| `gen.mts <seed> <x0> <x1> <z0> <z1> <out.bin>` | クローンのダンプ（`SRC_ROOT=` でツリーを選ぶ）。`DECO_SEQ_FILE=<order.log>` で本家の記録順を厳密な逐次意味論で再生（`Terrain.SEQ_RANK`。既定は未設定で出力不変）。`DECO_ONLY=` / `DECO_TRACE=` で地物の限定・配置トレース |
++| `residual.mjs <clone.bin> <ref>,<w2>,... <out> [chunks.txt]` | 残差の分類。参照ワールドとの差を「noise（本家どうしで食い違う位置）」「stable（全本家が一致しクローンだけ違う位置）」に分け、ブロック対・Y 帯・チャンク・近傍文脈を 1 行ずつ TSV に出す。本家どうしの全ペア差（床）、1 本抜き安定差（クローン／抜いた本家）も出す |
++| `chunkdiff.mjs` / `diffpairs.mjs` | 2 つのダンプのチャンク別差／ブロック対別差 |
++| `ordercmp.mts <seed> <order.log>` | 記録した本家の装飾順と、クローンの順序規則（r56 のユークリッド・タイブレーク／リング＋x 優先／x 優先のみ）を、距離 2 以内のチャンク対ごとに比較 |
++| `seeds56.mts` | 56 シード（1..56）× 原点付近 4×4 チャンクを 2 回生成し、ハッシュの一致（決定性）を確認 |
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/chunkdiff.mjs tA/scripts/parity/residual/chunkdiff.mjs
+--- base-rline-r56/scripts/parity/residual/chunkdiff.mjs	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/chunkdiff.mjs	2026-11-23 06:39:45.680460728 +0000
+@@ -0,0 +1,17 @@
++// Per-chunk block differences between two clone dumps (gen.mts) of the same range.
++//   node chunkdiff.mjs <a.bin> <b.bin> [--list]
++import fs from 'node:fs';
++const [A, B, flag] = process.argv.slice(2);
++const ma = JSON.parse(fs.readFileSync(A + '.json', 'utf8')), mb = JSON.parse(fs.readFileSync(B + '.json', 'utf8'));
++const [a, b, c, d] = ma.range; const H = 384 * 256;
++const da = new Uint16Array(fs.readFileSync(A).buffer.slice(0)), db = new Uint16Array(fs.readFileSync(B).buffer.slice(0));
++const ALIAS = { grass: 'short_grass', cave_air: 'air', void_air: 'air' };
++const na = ma.names.map(n => ALIAS[n] ?? n), nb = mb.names.map(n => ALIAS[n] ?? n);
++let k = 0, chunks = 0, blocks = 0; const out = [];
++for (let cx = a; cx <= b; cx++) for (let cz = c; cz <= d; cz++, k++) {
++  let n = 0; const o = k * H;
++  for (let i = 0; i < H; i++) if (na[da[o + i]] !== nb[db[o + i]]) n++;
++  if (n) { chunks++; blocks += n; out.push(`${cx},${cz},${n}`); }
++}
++console.log(JSON.stringify({ a: A.split('/').pop(), b: B.split('/').pop(), changedChunks: chunks, changedBlocks: blocks }));
++if (flag === '--list') console.log(out.join('\n'));
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/diffpairs.mjs tA/scripts/parity/residual/diffpairs.mjs
+--- base-rline-r56/scripts/parity/residual/diffpairs.mjs	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/diffpairs.mjs	2026-11-23 08:15:27.398643846 +0000
+@@ -0,0 +1,27 @@
++// Block-level difference between two clone dumps (gen.mts) of the same range: block pairs, Y bands, chunks.
++//   node diffpairs.mjs <before.bin> <after.bin> [out.tsv]   (out.tsv: one line per differing cell)
++import fs from 'node:fs';
++const [A, B, out] = process.argv.slice(2);
++const ma = JSON.parse(fs.readFileSync(A + '.json', 'utf8')), mb = JSON.parse(fs.readFileSync(B + '.json', 'utf8'));
++const [a, b, c, d] = ma.range; const H = 384 * 256;
++const da = new Uint16Array(fs.readFileSync(A).buffer.slice(0)), db = new Uint16Array(fs.readFileSync(B).buffer.slice(0));
++const ALIAS = { grass: 'short_grass', cave_air: 'air', void_air: 'air' };
++const na = ma.names.map(n => ALIAS[n] ?? n), nb = mb.names.map(n => ALIAS[n] ?? n);
++const pairs = new Map(), bands = new Map(), chunks = new Map(); let total = 0; const lines = ['x\ty\tz\tbefore\tafter'];
++let k = 0;
++for (let cx = a; cx <= b; cx++) for (let cz = c; cz <= d; cz++, k++) {
++  const o = k * H;
++  for (let i = 0; i < H; i++) {
++    const x = na[da[o + i]], y = nb[db[o + i]];
++    if (x === y) continue;
++    total++;
++    const p = x + '->' + y; pairs.set(p, (pairs.get(p) ?? 0) + 1);
++    const wy = (i >> 8) - 64, band = wy < -32 ? '-64..-33' : wy < 0 ? '-32..-1' : wy < 32 ? '0..31' : wy < 64 ? '32..63' : wy < 96 ? '64..95' : '96..319';
++    bands.set(band, (bands.get(band) ?? 0) + 1);
++    chunks.set(cx + ',' + cz, (chunks.get(cx + ',' + cz) ?? 0) + 1);
++    if (out) lines.push(`${cx * 16 + (i & 15)}\t${wy}\t${cz * 16 + ((i >> 4) & 15)}\t${x}\t${y}`);
++  }
++}
++if (out) fs.writeFileSync(out, lines.join('\n') + '\n');
++const top = m => [...m].sort((p, q) => q[1] - p[1]).slice(0, 25).map(([key, n]) => n + ' ' + key);
++console.log(JSON.stringify({ before: A.split('/').pop(), after: B.split('/').pop(), changedCells: total, changedChunks: chunks.size, bands: Object.fromEntries([...bands].sort()), topPairs: top(pairs) }));
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/gen.mts tA/scripts/parity/residual/gen.mts
+--- base-rline-r56/scripts/parity/residual/gen.mts	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/gen.mts	2026-11-23 06:38:14.132566077 +0000
+@@ -0,0 +1,35 @@
++// Dump the clone's blocks of a chunk range (normalized names) for offline comparison; prints timing and sha256.
++//   SRC_ROOT=<tree>/src npx tsx gen.ts <seed> <x0> <x1> <z0> <z1> <out.bin> [dim]
++import { createHash } from 'node:crypto';
++import fs from 'node:fs';
++const SRC = process.env.SRC_ROOT!;
++await import(SRC + '/game/content.ts'); await import(SRC + '/game/content121.ts');
++const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++const { BLOCKS } = await import(SRC + '/game/data.ts') as any;
++const [seed, a, b, c, d, out, dimArg] = process.argv.slice(2);
++const DIM = dimArg ?? 'overworld';
++const t = new Terrain(seed, DIM, { vanilla: true });
++if (process.env.DECO_SEQ_FILE) {
++  const rank = new Map<number, number>(); let r = 0; const seq: [number, number][] = [];
++  for (const line of fs.readFileSync(process.env.DECO_SEQ_FILE, 'utf8').split('\n')) {
++    const m = /^E \S+ \S+ \[(-?\d+), (-?\d+)\]/.exec(line); if (!m) continue;
++    const x = +m[1], z = +m[2]; rank.set((x + 1048576) * 2097152 + (z + 1048576), r++); seq.push([x, z]);
++  }
++  Terrain.SEQ_RANK = (x: number, z: number) => rank.get((x + 1048576) * 2097152 + (z + 1048576));
++  if (!process.env.NO_WARM) for (const [x, z] of seq) (t as any).vanillaDecorationWrites(x, z);
++}
++if (t.seed64 === undefined) throw new Error('seed64 missing');
++const H = 384 * 256; const n = (+b - +a + 1) * (+d - +c + 1);
++const buf = new Uint16Array(n * H); const raw = createHash('sha256');
++const t0 = performance.now(); let k = 0;
++for (let cx = +a; cx <= +b; cx++) for (let cz = +c; cz <= +d; cz++) {
++  const g = t.generate(cx, cz).data;
++  raw.update(Buffer.from(g.buffer, g.byteOffset, g.byteLength));
++  for (let i = 0; i < H; i++) buf[k * H + i] = g[i] & 4095;
++  k++;
++}
++const ms = performance.now() - t0;
++const names: string[] = []; for (let i = 0; i < 4096; i++) names.push(BLOCKS[i]?.name ?? 'air');
++fs.writeFileSync(out, Buffer.from(buf.buffer));
++fs.writeFileSync(out + '.json', JSON.stringify({ seed, range: [+a, +b, +c, +d], ms, rawSha: raw.digest('hex'), names, stats: t.decoStats }));
++console.log(JSON.stringify({ out, ms: Math.round(ms), rawSha: JSON.parse(fs.readFileSync(out + '.json', 'utf8')).rawSha, deco: t.decoStats }));
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/genworld-log.sh tA/scripts/parity/residual/genworld-log.sh
+--- base-rline-r56/scripts/parity/residual/genworld-log.sh	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/genworld-log.sh	2026-11-23 07:20:10.473411150 +0000
+@@ -0,0 +1,48 @@
++#!/bin/bash
++# usage: genworld.sh <dir> <seed> <port> <features|-> <cx0,cx1,cz0,cz1> [more chunk ranges...]  (each range <= 256 chunks)
++# Generates a vanilla 1.21.1 world (official server.jar) with the given block ranges force-loaded (Status=full).
++# features: comma list -> datapack built by mkfeaturepack.py keeping only those placed features ("-" = vanilla).
++set -e
++HERE=$(cd "$(dirname "$0")" && pwd)
++d=$1; seed=$2; port=$3; feats=$4; shift 4
++JAR=${SERVER_JAR:?set SERVER_JAR to the official server-1.21.1 server.jar}
++rm -rf "$d"; mkdir -p "$d/world/datapacks"; cd "$d"
++echo "eula=true" > eula.txt
++cat > server.properties <<EOF
++level-seed=$seed
++server-port=$port
++online-mode=false
++generate-structures=true
++max-tick-time=-1
++spawn-protection=0
++sync-chunk-writes=false
++view-distance=4
++simulation-distance=4
++EOF
++if [ "$feats" != "-" ]; then
++  python3 -I "$HERE/../mkfeaturepack.py" world/datapacks/only "$feats" > pack.out
++  echo "initial-enabled-packs=vanilla,file/only" >> server.properties
++fi
++rm -f in.fifo; mkfifo in.fifo
++( tail -f /dev/null > in.fifo ) &
++KEEP=$!
++java -javaagent:${ORDERLOG_JAR:?set ORDERLOG_JAR} -Dorderlog.file=$PWD/order.log -Xmx2G -jar $JAR nogui < in.fifo > server.log 2>&1 &
++PID=$!
++exec 3> in.fifo
++for i in $(seq 1 900); do grep -q 'Done (' server.log && break; sleep 1; done
++for r in "$@"; do IFS=, read a b c e <<< "$r"; echo "forceload add $((a*16)) $((c*16)) $((b*16+15)) $((e*16+15))" >&3; sleep 1; done
++sleep 30
++for i in $(seq 1 200); do
++  n0=$(grep -c 'Saved the game' server.log || true)
++  echo "save-all flush" >&3
++  for j in $(seq 1 300); do n1=$(grep -c 'Saved the game' server.log || true); [ "$n1" -gt "$n0" ] && break; sleep 1; done
++  st=$(node "$HERE/../hardprobs2/status.mjs" world "$@")
++  echo "$st" > status.out
++  echo "$st" | grep -qv ' other 0 missing 0$' || break
++  sleep 20
++done
++cat status.out
++echo "stop" >&3
++wait $PID || true
++kill $KEEP 2>/dev/null || true
++tail -3 server.log
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/genworld.sh tA/scripts/parity/residual/genworld.sh
+--- base-rline-r56/scripts/parity/residual/genworld.sh	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/genworld.sh	2026-11-23 06:38:14.136501297 +0000
+@@ -0,0 +1,48 @@
++#!/bin/bash
++# usage: genworld.sh <dir> <seed> <port> <features|-> <cx0,cx1,cz0,cz1> [more chunk ranges...]  (each range <= 256 chunks)
++# Generates a vanilla 1.21.1 world (official server.jar) with the given block ranges force-loaded (Status=full).
++# features: comma list -> datapack built by mkfeaturepack.py keeping only those placed features ("-" = vanilla).
++set -e
++HERE=$(cd "$(dirname "$0")" && pwd)
++d=$1; seed=$2; port=$3; feats=$4; shift 4
++JAR=${SERVER_JAR:?set SERVER_JAR to the official server-1.21.1 server.jar}
++rm -rf "$d"; mkdir -p "$d/world/datapacks"; cd "$d"
++echo "eula=true" > eula.txt
++cat > server.properties <<EOF
++level-seed=$seed
++server-port=$port
++online-mode=false
++generate-structures=true
++max-tick-time=-1
++spawn-protection=0
++sync-chunk-writes=false
++view-distance=4
++simulation-distance=4
++EOF
++if [ "$feats" != "-" ]; then
++  python3 -I "$HERE/../mkfeaturepack.py" world/datapacks/only "$feats" > pack.out
++  echo "initial-enabled-packs=vanilla,file/only" >> server.properties
++fi
++rm -f in.fifo; mkfifo in.fifo
++( tail -f /dev/null > in.fifo ) &
++KEEP=$!
++java -Xmx2G -jar $JAR nogui < in.fifo > server.log 2>&1 &
++PID=$!
++exec 3> in.fifo
++for i in $(seq 1 900); do grep -q 'Done (' server.log && break; sleep 1; done
++for r in "$@"; do IFS=, read a b c e <<< "$r"; echo "forceload add $((a*16)) $((c*16)) $((b*16+15)) $((e*16+15))" >&3; sleep 1; done
++sleep 30
++for i in $(seq 1 200); do
++  n0=$(grep -c 'Saved the game' server.log || true)
++  echo "save-all flush" >&3
++  for j in $(seq 1 300); do n1=$(grep -c 'Saved the game' server.log || true); [ "$n1" -gt "$n0" ] && break; sleep 1; done
++  st=$(node "$HERE/../hardprobs2/status.mjs" world "$@")
++  echo "$st" > status.out
++  echo "$st" | grep -qv ' other 0 missing 0$' || break
++  sleep 20
++done
++cat status.out
++echo "stop" >&3
++wait $PID || true
++kill $KEEP 2>/dev/null || true
++tail -3 server.log
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/ordercmp.mts tA/scripts/parity/residual/ordercmp.mts
+--- base-rline-r56/scripts/parity/residual/ordercmp.mts	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/ordercmp.mts	2026-11-23 07:22:34.584144599 +0000
+@@ -0,0 +1,40 @@
++// Compares the recorded vanilla decoration order (orderlog agent, `E` lines) with the clone's order rules, for every pair
++// of chunks within Chebyshev distance 2 of each other (the pairs whose decorations can see each other) inside the range.
++//   SRC_ROOT=<tree>/src npx tsx ordercmp.mts <seed> <order.log> [x0 x1 z0 z1]
++import fs from 'node:fs';
++const SRC = process.env.SRC_ROOT!;
++await import(SRC + '/game/content.ts'); await import(SRC + '/game/content121.ts');
++const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++const [seed, log, ...rg] = process.argv.slice(2);
++const [x0, x1, z0, z1] = rg.length ? rg.map(Number) : [-10, 9, -10, 9];
++const t = new Terrain(seed, 'overworld', { vanilla: true });
++const sp = t.spawnPoint(); const scx = sp[0] >> 4, scz = sp[2] >> 4;
++const rank = new Map<string, number>(); let r = 0;
++for (const line of fs.readFileSync(log, 'utf8').split('\n')) { const m = /^E \S+ \S+ \[(-?\d+), (-?\d+)\]/.exec(line); if (m && !rank.has(m[1] + ',' + m[2])) rank.set(m[1] + ',' + m[2], r++); }
++const cheb = (ax: number, az: number) => Math.max(Math.abs(ax - scx), Math.abs(az - scz));
++const rules: Record<string, (ax: number, az: number, bx: number, bz: number) => boolean> = {
++  r56_euclidTieBreak: (ax, az, bx, bz) => Terrain.decoratedBefore(ax, az, bx, bz, scx, scz, false),
++  ringsThenXFirst: (ax, az, bx, bz) => { const da = cheb(ax, az), db = cheb(bx, bz); if ((da <= 4 || db <= 4) && da !== db) return da < db; return ax !== bx ? ax < bx : az < bz; },
++  xFirstOnly: (ax, az, bx, bz) => ax !== bx ? ax < bx : az < bz,
++};
++const res: Record<string, any> = { seed, spawnChunk: [scx, scz], logged: rank.size };
++const zones: Record<string, (ax: number, az: number, bx: number, bz: number) => boolean> = {
++  all: () => true,
++  spawnRings: (ax, az, bx, bz) => cheb(ax, az) <= 4 && cheb(bx, bz) <= 4,
++  sameRingTie: (ax, az, bx, bz) => cheb(ax, az) <= 4 && cheb(ax, az) === cheb(bx, bz),
++  outside: (ax, az, bx, bz) => cheb(ax, az) > 4 && cheb(bx, bz) > 4,
++};
++for (const [zn, zf] of Object.entries(zones)) {
++  const out: Record<string, string> = {}; let n = 0; const ok: Record<string, number> = {};
++  for (let ax = x0; ax <= x1; ax++) for (let az = z0; az <= z1; az++) for (let bx = ax - 2; bx <= ax + 2; bx++) for (let bz = az - 2; bz <= az + 2; bz++) {
++    if ((bx < ax || (bx === ax && bz <= az))) continue; // each unordered pair once
++    const ra = rank.get(ax + ',' + az), rb = rank.get(bx + ',' + bz);
++    if (ra === undefined || rb === undefined || !zf(ax, az, bx, bz)) continue;
++    n++;
++    const vBefore = ra < rb;
++    for (const [rn, rf] of Object.entries(rules)) if (rf(ax, az, bx, bz) === vBefore) ok[rn] = (ok[rn] ?? 0) + 1;
++  }
++  for (const rn of Object.keys(rules)) out[rn] = `${ok[rn] ?? 0}/${n} (${(100 * (ok[rn] ?? 0) / Math.max(1, n)).toFixed(1)}%)`;
++  res[zn] = out;
++}
++console.log(JSON.stringify(res));
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/orderlog-agent/src/orderlog/Agent.java tA/scripts/parity/residual/orderlog-agent/src/orderlog/Agent.java
+--- base-rline-r56/scripts/parity/residual/orderlog-agent/src/orderlog/Agent.java	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/orderlog-agent/src/orderlog/Agent.java	2026-11-23 07:20:10.469808182 +0000
+@@ -0,0 +1,53 @@
++package orderlog;
++import java.lang.instrument.*;
++import java.security.ProtectionDomain;
++import org.objectweb.asm.*;
++public class Agent {
++  public static void premain(String args, Instrumentation inst) {
++    inst.addTransformer(new ClassFileTransformer() {
++      public byte[] transform(ClassLoader l, String name, Class<?> c, ProtectionDomain d, byte[] b) {
++        if (!"dwb".equals(name) && !"ece".equals(name) && !"eio".equals(name) && !"arb".equals(name)) return null;
++        final boolean wgr = "arb".equals(name);
++        final boolean scan = "eio".equals(name);
++        final boolean feat = "ece".equals(name);
++        ClassReader cr = new ClassReader(b);
++        ClassWriter cw = new ClassWriter(cr, 0);
++        cr.accept(new ClassVisitor(Opcodes.ASM9, cw) {
++          public MethodVisitor visitMethod(int acc, String n, String desc, String sig, String[] ex) {
++            MethodVisitor mv = super.visitMethod(acc, n, desc, sig, ex);
++            if (wgr && n.equals("a") && desc.equals("(Ljd;Ldtc;II)Z")) {
++              return new MethodVisitor(Opcodes.ASM9, mv) {
++                public void visitCode() { super.visitCode(); mv.visitVarInsn(Opcodes.ALOAD, 1); mv.visitVarInsn(Opcodes.ALOAD, 2); mv.visitVarInsn(Opcodes.ILOAD, 3); mv.visitMethodInsn(Opcodes.INVOKESTATIC, "orderlog/Log", "write", "(Ljava/lang/Object;Ljava/lang/Object;I)V", false); }
++                public void visitMaxs(int s, int lo) { super.visitMaxs(s + 3, lo); }
++              };
++            }
++            if (wgr) return mv;
++            if (scan && n.equals("a_") && desc.equals("(Leiw;Layw;Ljd;)Ljava/util/stream/Stream;")) {
++              return new MethodVisitor(Opcodes.ASM9, mv) {
++                public void visitCode() { super.visitCode(); mv.visitVarInsn(Opcodes.ALOAD, 3); mv.visitMethodInsn(Opcodes.INVOKESTATIC, "orderlog/Log", "scan", "(Ljava/lang/Object;)V", false); }
++                public void visitMaxs(int s, int lo) { super.visitMaxs(s + 1, lo); }
++              };
++            }
++            if (feat && n.equals("a") && desc.equals("(Leei;Ldds;Lduz;Layw;Ljd;)Z")) {
++              return new MethodVisitor(Opcodes.ASM9, mv) {
++                public void visitCode() { super.visitCode(); mv.visitVarInsn(Opcodes.ALOAD, 0); mv.visitVarInsn(Opcodes.ALOAD, 5); mv.visitMethodInsn(Opcodes.INVOKESTATIC, "orderlog/Log", "featIn", "(Ljava/lang/Object;Ljava/lang/Object;)V", false); }
++                public void visitInsn(int op) { if (op == Opcodes.IRETURN) { mv.visitInsn(Opcodes.DUP); mv.visitMethodInsn(Opcodes.INVOKESTATIC, "orderlog/Log", "featOut", "(Z)V", false); } super.visitInsn(op); }
++                public void visitMaxs(int s, int lo) { super.visitMaxs(s + 3, lo); }
++              };
++            }
++            if (!feat && n.equals("i") && desc.equals("(Ldwe;Ldwc;Lazi;Lduy;)Ljava/util/concurrent/CompletableFuture;")) {
++              return new MethodVisitor(Opcodes.ASM9, mv) {
++                public void visitCode() { super.visitCode(); mv.visitVarInsn(Opcodes.ALOAD, 3); mv.visitMethodInsn(Opcodes.INVOKESTATIC, "orderlog/Log", "enter", "(Ljava/lang/Object;)V", false); }
++                public void visitInsn(int op) { if (op == Opcodes.ARETURN) { mv.visitVarInsn(Opcodes.ALOAD, 3); mv.visitMethodInsn(Opcodes.INVOKESTATIC, "orderlog/Log", "exit", "(Ljava/lang/Object;)V", false); } super.visitInsn(op); }
++                public void visitMaxs(int s, int lo) { super.visitMaxs(s + 2, lo); }
++              };
++            }
++            return mv;
++          }
++        }, 0);
++        System.err.println("[orderlog] instrumented " + name);
++        return cw.toByteArray();
++      }
++    });
++  }
++}
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/orderlog-agent/src/orderlog/Log.java tA/scripts/parity/residual/orderlog-agent/src/orderlog/Log.java
+--- base-rline-r56/scripts/parity/residual/orderlog-agent/src/orderlog/Log.java	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/orderlog-agent/src/orderlog/Log.java	2026-11-23 07:20:10.469835965 +0000
+@@ -0,0 +1,19 @@
++package orderlog;
++import java.io.*;
++public class Log {
++  static PrintWriter w;
++  static synchronized PrintWriter w() { if (w == null) { try { w = new PrintWriter(new FileWriter(System.getProperty("orderlog.file", "order.log"))); } catch (IOException e) { throw new RuntimeException(e); } } return w; }
++  static String pos(Object chunk) { try { Object p = chunk.getClass().getMethod("f").invoke(chunk); return p.toString(); } catch (Exception e) { return "?" + e; } }
++  public static synchronized void enter(Object chunk) { w().println("E " + System.nanoTime() + " " + Thread.currentThread().getName() + " " + pos(chunk)); w().flush(); }
++  static final ThreadLocal<java.util.ArrayDeque<Object[]>> ST = ThreadLocal.withInitial(java.util.ArrayDeque::new);
++  public static void featIn(Object f, Object pos) { ST.get().push(new Object[]{f, pos}); }
++  public static synchronized void featOut(boolean r) { java.util.ArrayDeque<Object[]> q = ST.get(); Object[] e = q.pop(); String c = e[0].getClass().getName(); if (ALL) { w().println("F " + c + " d" + q.size() + " " + e[1] + " " + r); } else if (c.equals("eby") || c.equals("eda")) { w().println("F " + (c.equals("eby") ? "cluster" : "pointed") + " " + e[1] + " " + r); } }
++  static final boolean ALL = Boolean.getBoolean("orderlog.all");
++  static final java.util.regex.Pattern P = java.util.regex.Pattern.compile("x=(-?\\d+), y=(-?\\d+), z=(-?\\d+)");
++  static final int[] WIN = parseWin();
++  static int[] parseWin() { String v = System.getProperty("orderlog.win"); if (v == null) return null; String[] a = v.split(","); int[] r = new int[6]; for (int i = 0; i < 6; i++) r[i] = Integer.parseInt(a[i]); return r; }
++  static final boolean WR = Boolean.getBoolean("orderlog.writes");
++  public static synchronized void write(Object pos, Object st, int fl) { if (!WR) return; String ps = pos.toString(); if (WIN != null) { java.util.regex.Matcher m = P.matcher(ps); if (m.find()) { int x = Integer.parseInt(m.group(1)), y = Integer.parseInt(m.group(2)), z = Integer.parseInt(m.group(3)); if (x < WIN[0] || x > WIN[1] || y < WIN[2] || y > WIN[3] || z < WIN[4] || z > WIN[5]) return; } } w().println("W " + ps + " " + st + " " + fl); }
++  public static synchronized void scan(Object pos) { w().println("S " + pos); }
++  public static synchronized void exit(Object chunk) { w().println("X " + System.nanoTime() + " " + Thread.currentThread().getName() + " " + pos(chunk)); w().flush(); }
++}
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/residual.mjs tA/scripts/parity/residual/residual.mjs
+--- base-rline-r56/scripts/parity/residual/residual.mjs	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/residual.mjs	2026-11-23 07:27:52.431847914 +0000
+@@ -0,0 +1,108 @@
++// Residual audit: clone dump (gen.mts) vs N regenerations of the same range by the official 1.21.1 server.jar.
++//   node residual.mjs <clone.bin> <ref-world>,<world2>,... <out-prefix> [chunks.txt]
++// - ref-world is the reference (the "vanilla" the residual is counted against); the others are fresh regenerations.
++// - noise floor: block differences between every pair of vanilla worlds (same jar, same seed, same procedure).
++// - every clone-vs-reference difference is classified:
++//     noise   — the vanilla worlds disagree at this position (the server's own nondeterminism; also differs between runs)
++//     stable  — all vanilla worlds agree and the clone differs (a candidate implementation difference)
++//   with block pair, Y band, chunk, and context (the block types within 1 block in the reference world).
++// Writes <out-prefix>.json (summary, per chunk) and <out-prefix>-diffs.tsv (one line per clone-vs-reference difference).
++import fs from 'node:fs';
++const { chunkBlocks } = await import(new URL('../anvil.mjs', import.meta.url).href);
++const [cloneBin, worldsArg, outPrefix, chunkFile] = process.argv.slice(2);
++const meta = JSON.parse(fs.readFileSync(cloneBin + '.json', 'utf8'));
++const [a, b, c, d] = meta.range; const H = 384 * 256;
++const ALIAS = { grass: 'short_grass', cave_air: 'air', void_air: 'air', sculk_block: 'sculk', wall_torch: 'torch' };
++const norm = n => { n = n.replace('minecraft:', ''); return ALIAS[n] ?? n; };
++const G = new Map(); const GN = []; const gid = n => { let k = G.get(n); if (k === undefined) { k = GN.length; GN.push(n); G.set(n, k); } return k; };
++gid('air');
++const cl = new Uint16Array(fs.readFileSync(cloneBin).buffer.slice(0));
++const cmap = meta.names.map(n => gid(norm(n)));
++for (let i = 0; i < cl.length; i++) cl[i] = cmap[cl[i]];
++const worlds = worldsArg.split(',');
++const CACHE = process.env.CACHE_DIR ?? '.residualcache';
++fs.mkdirSync(CACHE, { recursive: true });
++function loadWorld(w) {
++  const key = w.replace(/[\/]/g, '_') + `_${a}_${b}_${c}_${d}`; const cf = CACHE + '/' + key;
++  let arr, names;
++  if (fs.existsSync(cf + '.bin')) { arr = new Uint16Array(fs.readFileSync(cf + '.bin').buffer.slice(0)); names = JSON.parse(fs.readFileSync(cf + '.json', 'utf8')); }
++  else {
++    const loc = new Map(); names = []; arr = new Uint16Array(cl.length); let k = 0;
++    for (let cx = a; cx <= b; cx++) for (let cz = c; cz <= d; cz++) {
++      const v = chunkBlocks(w + '/region', cx, cz); if (!v) throw new Error('missing ' + cx + ',' + cz + ' ' + w);
++      if (v.status !== 'minecraft:full') throw new Error('not full ' + cx + ',' + cz + ' ' + w);
++      const m = v.names.map(n => { n = norm(n); let q = loc.get(n); if (q === undefined) { q = names.length; names.push(n); loc.set(n, q); } return q; });
++      for (let i = 0; i < H; i++) arr[k * H + i] = m[v.ids[i]];
++      k++;
++    }
++    fs.writeFileSync(cf + '.bin', Buffer.from(arr.buffer)); fs.writeFileSync(cf + '.json', JSON.stringify(names));
++  }
++  const m = names.map(gid); for (let i = 0; i < arr.length; i++) arr[i] = m[arr[i]];
++  return arr;
++}
++const V = worlds.map(loadWorld); const N = V.length; const R = V[0];
++const nx = d - c + 1;
++const chunkList = [];
++for (let cx = a; cx <= b; cx++) for (let cz = c; cz <= d; cz++) chunkList.push([cx, cz]);
++let sel = null;
++if (chunkFile) { sel = new Set(fs.readFileSync(chunkFile, 'utf8').split('\n').map(l => l.trim()).filter(Boolean).map(l => l.split(',').slice(0, 2).join(','))); }
++const band = y => y < -32 ? '-64..-33' : y < 0 ? '-32..-1' : y < 32 ? '0..31' : y < 64 ? '32..63' : y < 96 ? '64..95' : y < 128 ? '96..127' : '128..319';
++const perChunk = [];
++const tot = { cloneVsRef: 0, noise: 0, stable: 0, pairs: Array(N * (N - 1) / 2).fill(0), cloneVsEach: Array(N).fill(0), stableAll: 0, looC: Array(N).fill(0), looV: Array(N).fill(0) };
++const pairCount = new Map(), bandCount = new Map(), kindPair = { noise: new Map(), stable: new Map() };
++const lines = ['chunk\tx\ty\tz\tref\tclone\tclass\tvanillaVariants\tyBand\tcontext'];
++const ctxNames = (arr, k, x, y, z, base) => {
++  const s = new Set();
++  for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
++    const xx = x + dx, yy = y + dy, zz = z + dz;
++    if (xx < 0 || xx > 15 || zz < 0 || zz > 15 || yy < 0 || yy >= 384) continue;
++    s.add(GN[arr[base + yy * 256 + zz * 16 + xx]]);
++  }
++  return [...s].sort().join('|');
++};
++for (let k = 0; k < chunkList.length; k++) {
++  const [cx, cz] = chunkList[k]; const key = cx + ',' + cz;
++  if (sel && !sel.has(key)) continue;
++  const base = k * H;
++  const pc = { chunk: key, cloneVsRef: 0, noise: 0, stable: 0, cloneVsEach: Array(N).fill(0), pairs: Array(N * (N - 1) / 2).fill(0) };
++  for (let i = 0; i < H; i++) {
++    const o = cl[base + i], r = R[base + i];
++    let agree = true;
++    for (let w = 1; w < N; w++) if (V[w][base + i] !== r) { agree = false; break; }
++    for (let w = 0; w < N; w++) if (V[w][base + i] !== o) pc.cloneVsEach[w]++;
++    if (!agree) { let p = 0; for (let u = 0; u < N; u++) for (let v = u + 1; v < N; v++, p++) if (V[u][base + i] !== V[v][base + i]) pc.pairs[p]++; }
++    if (agree && o !== r) tot.stableAll++;
++    // leave-one-out: where every world except h agrees, does the clone differ? does world h differ?
++    for (let h = 0; h < N; h++) {
++      const ref = V[h === 0 ? 1 : 0][base + i]; let ok = true;
++      for (let w = 0; w < N; w++) if (w !== h && V[w][base + i] !== ref) { ok = false; break; }
++      if (ok) { if (o !== ref) tot.looC[h]++; if (V[h][base + i] !== ref) tot.looV[h]++; }
++    }
++    if (o === r) continue;
++    pc.cloneVsRef++;
++    const y = (i >> 8), z = (i >> 4) & 15, x = i & 15;
++    const cls = agree ? 'stable' : 'noise';
++    pc[cls]++;
++    const pr = GN[r] + '->' + GN[o];
++    kindPair[cls].set(pr, (kindPair[cls].get(pr) ?? 0) + 1);
++    const bd = band(y - 64);
++    bandCount.set(cls + '\t' + bd, (bandCount.get(cls + '\t' + bd) ?? 0) + 1);
++    const variants = agree ? 1 : new Set(V.map(w => w[base + i])).size;
++    lines.push(`${key}\t${cx * 16 + x}\t${y - 64}\t${cz * 16 + z}\t${GN[r]}\t${GN[o]}\t${cls}\t${variants}\t${bd}\t${ctxNames(R, k, x, y, z, base)}`);
++  }
++  perChunk.push(pc);
++  tot.cloneVsRef += pc.cloneVsRef; tot.noise += pc.noise; tot.stable += pc.stable;
++  pc.cloneVsEach.forEach((v, w) => tot.cloneVsEach[w] += v); pc.pairs.forEach((v, p) => tot.pairs[p] += v);
++}
++const top = m => [...m].sort((x, y) => y[1] - x[1]).slice(0, 40).map(([k, n]) => n + ' ' + k);
++const res = {
++  clone: cloneBin.split('/').pop(), worlds, reference: worlds[0], chunks: perChunk.length, selection: chunkFile ?? 'all',
++  cloneVsRef: tot.cloneVsRef, noiseClass: tot.noise, stableClass: tot.stable,
++  cloneVsEachWorld: tot.cloneVsEach, vanillaPairDiffs: tot.pairs, looStableClone: tot.looC, looStableVanilla: tot.looV, vanillaFloor: [Math.min(...tot.pairs), Math.max(...tot.pairs)],
++  cloneInsideFloor: tot.cloneVsEach.slice(1).every(v => v <= Math.max(...tot.pairs)) && tot.cloneVsRef <= Math.max(...tot.pairs),
++  bands: Object.fromEntries([...bandCount].sort()), topNoisePairs: top(kindPair.noise), topStablePairs: top(kindPair.stable),
++  perChunk: perChunk.filter(p => p.cloneVsRef).map(p => ({ ...p, floor: [Math.min(...p.pairs), Math.max(...p.pairs)], overFloor: p.cloneVsRef > Math.max(...p.pairs) })),
++};
++fs.writeFileSync(outPrefix + '.json', JSON.stringify(res, null, 1));
++fs.writeFileSync(outPrefix + '-diffs.tsv', lines.join('\n') + '\n');
++console.log(JSON.stringify({ clone: res.clone, chunks: res.chunks, cloneVsRef: res.cloneVsRef, noise: res.noiseClass, stable: res.stableClass, cloneVsEach: res.cloneVsEachWorld, floor: res.vanillaFloor, looClone: tot.looC, looVanilla: tot.looV, chunksOverFloor: res.perChunk.filter(p => p.overFloor).length }));
+diff -ruN -x node_modules base-rline-r56/scripts/parity/residual/seeds56.mts tA/scripts/parity/residual/seeds56.mts
+--- base-rline-r56/scripts/parity/residual/seeds56.mts	1970-01-01 00:00:00.000000000 +0000
++++ tA/scripts/parity/residual/seeds56.mts	2026-11-23 08:17:39.729113218 +0000
+@@ -0,0 +1,9 @@
++// 56 seeds (1..56): per seed, two fresh Terrain instances generate chunks -2..1 x -2..1 (overworld, vanilla mode);
++// prints the sha256 of each run's raw chunk data (run1 must equal run2: 0-diff determinism).
++//   SRC_ROOT=<tree>/src npx tsx seeds56.mts
++import { createHash } from 'node:crypto';
++const SRC = process.env.SRC_ROOT!;
++await import(SRC + '/game/content.ts'); await import(SRC + '/game/content121.ts');
++const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++const run = (seed: string) => { const t = new Terrain(seed, 'overworld', { vanilla: true }); const h = createHash('sha256'); for (let cx = -2; cx < 2; cx++) for (let cz = -2; cz < 2; cz++) { const d = t.generate(cx, cz).data; h.update(Buffer.from(d.buffer, d.byteOffset, d.byteLength)); } return h.digest('hex'); };
++for (let s = 1; s <= 56; s++) { const a = run(String(s)), b = run(String(s)); console.log(`${s}\t${a}\t${b}\t${a === b ? 'SAME' : 'DIFF'}`); }
+diff -ruN -x node_modules base-rline-r56/src/world/terrain.ts tA/src/world/terrain.ts
+--- base-rline-r56/src/world/terrain.ts	2026-11-23 01:11:16.000000000 +0000
++++ tA/src/world/terrain.ts	2026-11-23 07:29:00.204677536 +0000
+@@ -2835,6 +2835,8 @@
+    * first (the vanilla server generates outward from spawn; this order matched server worlds best), ties by z then x.
+    */
+   static DECORATION_ORDER: "distance" | "row" = "distance";
++  /** Measurement only (scripts/parity/residual, gen.mts DECO_SEQ_FILE): rank of a chunk in a recorded vanilla decoration order. */
++  static SEQ_RANK: ((cx: number, cz: number) => number | undefined) | undefined = undefined;
+   static ORDER_SPEC: string | undefined = typeof process !== "undefined" ? process.env?.DECO_ORDER : undefined;
+   /** Debug / parity: decorate with only these placed features (env DECO_ONLY=a,b,...). */
+   static DECO_ONLY: Set<string> | undefined = typeof process !== "undefined" && process.env?.DECO_ONLY ? new Set(process.env.DECO_ONLY.split(",")) : undefined;
+@@ -2858,13 +2860,12 @@
+     const da = Math.max(Math.abs(ax - scx), Math.abs(az - scz));
+     const db = Math.max(Math.abs(bx - scx), Math.abs(bz - scz));
+     // Vanilla 1.21.1 default spawnChunkRadius=2 decorates spawn chunks up to Chebyshev distance 4
+-    // (d<=3 reach full, d=4 reach initialize_light which is after features; d>=5 stop at carvers).
+-    // Within the spawn-prepared rings (d<=4), tie-break equal Chebyshev distance radially outward by squared Euclidean distance.
++    // (d<=3 reach full, d=4 reach initialize_light which is after features; d>=5 stop at carvers), ring by ring.
++    // Inside a ring the recorded vanilla order (orderlog agent, scripts/parity/residual/ordercmp.mts) follows no fixed
++    // radial pattern; x-first agrees with it best (80.8-84.1% of same-ring neighbour pairs on 3 of 4 seeds, against 63.5-71.2%
++    // for a squared-Euclidean tie-break), so ties fall through to the x-first order below.
+     if (da <= 4 || db <= 4) {
+       if (da !== db) return da < db;
+-      const ea = (ax - scx) * (ax - scx) + (az - scz) * (az - scz);
+-      const eb = (bx - scx) * (bx - scx) + (bz - scz) * (bz - scz);
+-      if (ea !== eb) return ea < eb;
+     }
+     return ax !== bx ? ax < bx : az < bz;
+   }
+@@ -3012,12 +3013,27 @@
+     return lvl;
+   }
+   private vanillaDecorationWrites(cx: number, cz: number, level = this.dimension === "nether" ? this.netherDefaultLevel(cx, cz) : this.dimension === "overworld" ? this.overworldDefaultLevel(cx, cz) : Terrain.DECORATION_LEVEL): { _packedPos: Int32Array; _packedId: Uint16Array; _secIds?: Uint8Array; _secOffs?: Int32Array; _chunkOffs?: Int32Array; _packedExtra?: Map<number, number>; faces?: Map<number, number>; entities?: StructureEntity[] } {
++    // Measurement only (DECO_SEQ_FILE): replay a recorded vanilla decoration order with the exact sequential semantics of
++    // ChunkGenerator.applyBiomeDecoration -- one decoration per chunk, seeing the writes of every earlier chunk within
++    // distance 2. Unset in the game: output unchanged.
++    const seqRank = this.dimension === 'overworld' ? Terrain.SEQ_RANK : undefined;
++    if (seqRank) level = 99;
+     const cache = (this._decoLevels[level] ??= new Map());
+     const k = (cx + 1048576) * 2097152 + (cz + 1048576);
+     let w = cache.get(k);
+     if (w) return w;
+     let preds: [number, number][] | undefined;
+-    if (level > 0) {
++    if (seqRank) {
++      const r0 = seqRank(cx, cz);
++      const found: [number, number, number][] = [];
++      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
++        if (!dx && !dz) continue;
++        const r = seqRank(cx + dx, cz + dz);
++        if (r !== undefined && r0 !== undefined && r < r0) found.push([cx + dx, cz + dz, r]);
++      }
++      found.sort((a, b) => a[2] - b[2]);
++      preds = found.map(([x, z]) => [x, z] as [number, number]);
++    } else if (level > 0) {
+       const [scx, scz] = this.vanillaSpawnChunk();
+       const bd = this.netherHasBasaltDeltas(cx, cz);
+       const nRow: boolean | 'xz' = bd ? 'xz' : this.dimension === 'nether';
+@@ -3062,7 +3078,7 @@
+     if (preds !== undefined) {
+       for (let i = 0; i < preds.length; i++) {
+         const [px, pz] = preds[i];
+-        const prev = this.vanillaDecorationWrites(px, pz, level - 1);
++        const prev = this.vanillaDecorationWrites(px, pz, seqRank ? 99 : level - 1);
+         if (prev._packedPos.length > 0) {
+           reg.preWritePacked(prev._packedPos, prev._packedId, px - cx, pz - cz, prev._secIds, prev._secOffs);
+         }
+@@ -3884,11 +3900,16 @@
+   /** Applies the vanilla decoration writes that land in this chunk; returns the highest y + 1 written. */
+   private applyVanillaDecoration(cx: number, cz: number, ox: number, oz: number, padded: Uint16Array, _idx: (x: number, y: number, z: number) => number): number {
+     let top = MIN_Y;
++    const CAVE_AIR_CELL = ID.cave_air;
+     const [scx, scz] = this.vanillaSpawnChunk();
+     const order: [number, number][] = [];
+     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) order.push([cx + dx, cz + dz]);
+     const nRow: boolean | 'xz' = this.netherHasBasaltDeltas(cx, cz) ? 'xz' : this.dimension === 'nether';
+-    order.sort((a, b) => (a[0] === b[0] && a[1] === b[1]) ? 0 : Terrain.decoratedBefore(a[0], a[1], b[0], b[1], scx, scz, nRow) ? -1 : 1);
++    const seqRank = this.dimension === 'overworld' ? Terrain.SEQ_RANK : undefined;
++    if (seqRank) {
++      for (let i = order.length - 1; i >= 0; i--) if (seqRank(order[i][0], order[i][1]) === undefined) order.splice(i, 1);
++      order.sort((a, b) => seqRank(a[0], a[1])! - seqRank(b[0], b[1])!);
++    } else order.sort((a, b) => (a[0] === b[0] && a[1] === b[1]) ? 0 : Terrain.decoratedBefore(a[0], a[1], b[0], b[1], scx, scz, nRow) ? -1 : 1);
+     for (const [nx, nz] of order) {
+       const w = this.vanillaDecorationWrites(nx, nz);
+       const pPos = w._packedPos;
+@@ -3907,7 +3928,7 @@
+             const ry = v & 511;
+             const pi = ry * 324 + (lz + 1) * 18 + lx + 1;
+             const cell = pId[p];
+-            padded[pi] = cell;
++            padded[pi] = cell === CAVE_AIR_CELL ? 0 : cell; // CAVE_AIR only lives inside the decoration passes (MonsterRoomFeature)
+             if ((cell & 4095) === veinId) { const raw = pExtra?.get(p); if (raw !== undefined) extras.set(pi, raw); else extras.delete(pi); }
+             const y1 = ry - 63;
+             if (y1 > top) top = y1;
+@@ -3923,7 +3944,7 @@
+             const ry = v & 511;
+             const y = ry - 64;
+             const pi = ry * 324 + (lz + 1) * 18 + lx + 1;
+-            padded[pi] = pId[p];
++            padded[pi] = pId[p] === CAVE_AIR_CELL ? 0 : pId[p];
+             if ((pId[p] & 4095) === veinId) { const raw = pExtra?.get(p); if (raw !== undefined) extras.set(pi, raw); else extras.delete(pi); }
+             if (y + 1 > top) top = y + 1;
+           }
+@@ -4139,13 +4160,13 @@
+               }
+             }
+             const dw = this.vanillaDecorationWrites(ncx, ncz);
+-            const dp = dw._packedPos, di = dw._packedId;
++            const dp = dw._packedPos, di = dw._packedId, CAVE_AIR_CELL = ID.cave_air;
+             const dOffX = ((ncx - 1) << 4) - ox, dOffZ = ((ncz - 1) << 4) - oz;
+             for (let p = 0; p < dp.length; p++) {
+               const pk = dp[p];
+               const lx = (pk >> 15) + dOffX, lz = ((pk >> 9) & 63) + dOffZ, wy = (pk & 511) - 64;
+               if (lx < -8 || lx > 23 || lz < -8 || lz > 23 || wy < yLo || wy > yHi) continue;
+-              const v = di[p];
++              const v = di[p] === CAVE_AIR_CELL ? 0 : di[p];
+               const bi = bIdx(lx, wy, lz);
+               buf[bi] = v;
+               isSource[bi] = v === ID.water ? 1 : 0;
+diff -ruN -x node_modules base-rline-r56/src/world/vanillaDecoration.ts tA/src/world/vanillaDecoration.ts
+--- base-rline-r56/src/world/vanillaDecoration.ts	2026-11-22 18:45:56.000000000 +0000
++++ tA/src/world/vanillaDecoration.ts	2026-11-23 07:40:20.584681385 +0000
+@@ -34,7 +34,7 @@
+   return v;
+ };
+ const nameOf = (id: number) => BLOCKS[id]?.name ?? 'air';
+-const AIR = 0, WATER = B.water, LAVA = B.lava;
++const AIR = 0, WATER = B.water, LAVA = B.lava, CAVE_AIR = B.cave_air;
+ const WATERLOGGED_PLANTS = new Set([B.seagrass, B.tall_seagrass, B.kelp, B.kelp_plant, B.bubble_column, B.sea_pickle].filter(v => v !== undefined));
+ const propsCache = new Int32Array(4096).fill(-1);
+ /** Vanilla block flags for a clone block id (see BLOCK_PROPS); falls back to the clone's own solid/shape data. */
+@@ -1220,7 +1220,6 @@
+   throw new Error('int provider ' + p.type);
+ }
+ // MarsagliaPolarGaussian on top of the BitRandomSource nextDouble
+-function clearGaussian(r: R): void { (r as any)._gauss = undefined; }
+ function nextGaussian(r: R): number {
+   const saved = (r as any)._gauss;
+   if (saved !== undefined) { (r as any)._gauss = undefined; return saved; }
+@@ -1344,12 +1343,14 @@
+ function blockListUncached(v: any): (id: number) => boolean {
+   if (typeof v === 'string') {
+     if (v.startsWith('#')) { const s = getTagSet(v); return (id) => s.has(id); }
+-    const t = bid(v); const air = strip(v) === 'air';
+-    return air ? isAir : (id) => id === t;
++    // MatchingBlocksPredicate tests BlockState.is(Block): minecraft:air matches Blocks.AIR only, never cave_air / void_air
++    // (MonsterRoomFeature fills with CAVE_AIR, which e.g. cave_vines' allowed_placement rejects).
++    const t = bid(v);
++    return (id) => id === t;
+   }
+   const arr = v as any[];
+   if (arr.length === 1) return blockList(arr[0]);
+-  if (arr.every(s => typeof s === 'string' && !s.startsWith('#') && strip(s) !== 'air')) {
++  if (arr.every(s => typeof s === 'string' && !s.startsWith('#'))) {
+     const ids = arr.map(s => bid(s));
+     if (ids.length === 2) { const a = ids[0], b = ids[1]; return (id) => id === a || id === b; }
+     if (ids.length === 3) { const a = ids[0], b = ids[1], c = ids[2]; return (id) => id === a || id === b || id === c; }
+@@ -2692,11 +2693,13 @@
+         for (let k = 0; k < depth; k++) {
+           const g = provideState(cfg.ground_state, r, reg, px, cy, pz);
+           const cur = reg.get(px, cy, pz);
+-          if (g !== cur) {
++          // VegetationPatchFeature.placeGround (edt): when the cell already holds the ground block (BlockState.is(Block)) it is
++          // neither replaced nor stepped over -- the position only moves on after a replacement.
++          if ((g & 4095) !== (cur & 4095)) {
+             if (!replaceable(cur)) { ok = k !== 0; break; }
+             reg.set(px, cy, pz, g);
++            cy += dir;
+           }
+-          cy += dir;
+         }
+         if (ok) { const key = packPos(px, gy, pz); if (!seen.has(key)) { seen.add(key); out.push([px, gy, pz]); } }
+       }
+@@ -2853,12 +2856,12 @@
+     const x = ox + dx, y = oy + dy, z = oz + dz;
+     const cur = reg.get(x, y, z);
+     if (dx === x0 || dy === -1 || dz === z0 || dx === x1 || dz === z1) {
+-      if (y >= MIN_Y && !isSolid(reg.get(x, y - 1, z))) reg.set(x, y, z, AIR);
++      if (y >= MIN_Y && !isSolid(reg.get(x, y - 1, z))) reg.set(x, y, z, CAVE_AIR); // MonsterRoomFeature.AIR = CAVE_AIR
+       else if (isSolid(cur) && cur !== B.chest) {
+         if (dy === -1 && r.nextInt(4) !== 0) safeSet(x, y, z, B.mossy_cobblestone);
+         else safeSet(x, y, z, B.cobblestone);
+       }
+-    } else if (cur !== B.chest && cur !== B.spawner) safeSet(x, y, z, AIR);
++    } else if (cur !== B.chest && cur !== B.spawner) safeSet(x, y, z, CAVE_AIR);
+   }
+   for (let k = 0; k < 2; k++) {
+     for (let t = 0; t < 3; t++) {
+@@ -4144,7 +4147,8 @@
+   if (!inside(reg.get(x, y, z))) return undefined;
+   const scan = (dir: number): number | undefined => {
+     let py = y;
+-    for (let k = 0; k < range && inside(reg.get(x, py, z)); k++) py += dir;
++    // Column.scanDirection: for (int i = 1; i < range && inside(pos); i++) pos.move(dir) -> at most range - 1 steps.
++    for (let k = 1; k < range && inside(reg.get(x, py, z)); k++) py += dir;
+     return edge(reg.get(x, py, z)) ? py : undefined;
+   };
+   const ceiling = scan(1), floor = scan(-1);
+@@ -4223,24 +4227,26 @@
+     const wet = r.nextFloat() < wetness;
+     if (wet && floor !== undefined && canPlacePool(px, floor, pz)) { reg.set(px, floor, pz, WATER); floor = floor - 1; }
+     let st: number;
+-    const hasCeil = ceil !== undefined && r.nextDouble() < chance && reg.get(px, ceil, pz) !== LAVA;
+-    if (hasCeil) {
++    // DripstoneClusterFeature.placeColumn: both column-chance doubles are always drawn; the stalagmite height is tied to
++    // the stalactite whenever a ceiling exists (whether or not its dripstone was placed).
++    const ceilRoll = r.nextDouble() < chance;
++    if (ceil !== undefined && ceilRoll && reg.get(px, ceil, pz) !== LAVA) {
+       replaceWithDripstone(px, ceil, pz, sampleInt(cfg.dripstone_block_layer_thickness, r), 1);
+       st = dripHeight(a, b, floor !== undefined ? Math.min(height, ceil - floor) : height);
+     } else st = 0;
+     let sm: number;
+-    if (floor !== undefined && r.nextDouble() < chance && reg.get(px, floor, pz) !== LAVA) {
++    const floorRoll = r.nextDouble() < chance;
++    if (floor !== undefined && floorRoll && reg.get(px, floor, pz) !== LAVA) {
+       replaceWithDripstone(px, floor, pz, sampleInt(cfg.dripstone_block_layer_thickness, r), -1);
+-      sm = hasCeil ? Math.max(0, st + (r.nextInt(2 * cfg.max_stalagmite_stalactite_height_diff + 1) - cfg.max_stalagmite_stalactite_height_diff)) : dripHeight(a, b, height);
++      sm = ceil !== undefined ? Math.max(0, st + (r.nextInt(2 * cfg.max_stalagmite_stalactite_height_diff + 1) - cfg.max_stalagmite_stalactite_height_diff)) : dripHeight(a, b, height);
+     } else sm = 0;
+     let down: number, upLen: number;
+-    if (ceil !== undefined && floor !== undefined && st > 0 && sm > 0 && ceil - st <= floor + sm) {
++    if (ceil !== undefined && floor !== undefined && ceil - st <= floor + sm) {
+       const lo = Math.max(ceil - st, floor + 1), hi = Math.min(floor + sm, ceil - 1);
+-      const m = r.nextInt(hi - lo + 1) + lo;
++      const m = r.nextInt(hi + 1 - lo + 1) + lo;  // Mth.randomBetweenInclusive(random, lo, hi + 1)
+       down = ceil - m; upLen = m - 1 - floor;
+     } else {
+-      const maxD = ceil !== undefined && floor !== undefined ? Math.max(0, ceil - floor - 1) : Number.MAX_SAFE_INTEGER;
+-      down = Math.min(st, maxD); upLen = Math.min(sm, maxD);
++      down = st; upLen = sm;
+     }
+     const colHeight = ceil !== undefined && floor !== undefined ? ceil - floor - 1 : undefined;
+     r.nextBoolean() && down > 0 && upLen > 0 && colHeight !== undefined && down + upLen === colHeight;
+@@ -4280,7 +4286,7 @@
+   const off = (px: number, py: number, pz: number): [number, number, number] => {
+     if (!wind) return [px, py, pz];
+     const k = y - py;
+-    return [px + Math.floor(f32(wind[0] * k)), py, pz + Math.floor(f32(wind[1] * k))];
++    return [px + Math.floor(wind[0] * k), py, pz + Math.floor(wind[1] * k)];  // Vec3.scale in double
+   };
+   const embedded = (px: number, py: number, pz: number, rr: number) => {
+     if (emptyOrWaterOrLava(reg.get(px, py, pz))) return false;
+@@ -4311,7 +4317,7 @@
+       if (dist > d.radius) continue;
+       let hh = heightAt(d, dist);
+       if (hh <= 0) continue;
+-      if (r.nextFloat() < 0.2) hh = Math.trunc(f32(hh * f32(f32(r.nextFloat() * f32(0.2)) + f32(0.8))));
++      if (r.nextFloat() < 0.2) hh = Math.trunc(f32(hh * f32(f32(r.nextFloat() * f32(1.0 - f32(0.8))) + f32(0.8))));  // Mth.randomBetween(r, 0.8F, 1.0F)
+       let py = d.y; const px = d.x + a, pz = d.z + b;
+       let started = false;
+       const limit = d.up ? reg.height('WORLD_SURFACE_WG', px, pz) : Number.MAX_SAFE_INTEGER;
+@@ -5440,7 +5446,10 @@
+   }
+   let featBit = 0;
+   for (let step = 0; step < steps.length; step++) {
+-    if (opts.structures) opts.structures(step, (index) => { r.setFeatureSeed(deco, index, step); clearGaussian(r); return r; }, reg);
++    // WorldgenRandom.setSeed (dzx.b(long)) re-seeds only the wrapped XoroshiroRandomSource; the MarsagliaPolarGaussian cache of
++    // LegacyRandomSource is not reset (only LegacyRandomSource.setSeed resets it), so a pending second gaussian carries over
++    // to the next structure / feature of the same chunk.
++    if (opts.structures) opts.structures(step, (index) => { r.setFeatureSeed(deco, index, step); return r; }, reg);
+     const list = steps[step];
+     for (let index = 0; index < list.length; index++) {
+       const bit = featBit++;
+@@ -5458,7 +5467,7 @@
+       if (!hasBiomeFilter && !featureInRegion(reg, name)) continue;
+       const canSkipDead = hasBiomeFilter && isPureBeforeBiome(name, pf);
+       if (canSkipDead && (deadBits[bit >> 5] & (1 << (bit & 31))) !== 0) continue;
+-      r.setFeatureSeed(deco, index, step); clearGaussian(r);
++      r.setFeatureSeed(deco, index, step); // no gaussian reset: see the structures call above
+       _biomePassed = false;
+       const resolved = resolveConfigured(pf.feature);
+       if (resolved !== null) {
+@@ -5497,6 +5506,6 @@
+     sturdy: (id: number, face: 'up' | 'down' | 'side') => face === 'up' ? sturdyUp(id) : face === 'down' ? sturdyDown(id) : sturdySide(id),
+     solidRender: (id: number) => sturdyUp(id) && sturdyDown(id) && sturdySide(id) && isSolid(id),
+     isFalling: (id: number) => { const n = nameOf(id); return n === 'sand' || n === 'red_sand' || n === 'gravel' || n === 'suspicious_sand' || n === 'suspicious_gravel' || n.endsWith('concrete_powder') || n.endsWith('anvil') || n === 'dragon_egg' || n === 'pointed_dripstone' || n === 'scaffolding'; },
+-    ids: { planks: B.oak_planks, log: B.oak_log, fence: B.oak_fence, darkPlanks: B.dark_oak_planks, darkLog: B.dark_oak_log, darkFence: B.dark_oak_fence, chain: B.chain, cobweb: B.cobweb, rail: B.rail, torch: B.wall_torch ?? B.torch, spawner: B.spawner, glowLichen: B.glow_lichen, seagrass: B.seagrass, tallSeagrass: B.tall_seagrass, lava: LAVA },
++    ids: { planks: B.oak_planks, log: B.oak_log, fence: B.oak_fence, darkPlanks: B.dark_oak_planks, darkLog: B.dark_oak_log, darkFence: B.dark_oak_fence, chain: B.chain, cobweb: B.cobweb, rail: B.rail, torch: B.wall_torch ?? B.torch, spawner: B.spawner, glowLichen: B.glow_lichen, seagrass: B.seagrass, tallSeagrass: B.tall_seagrass, lava: LAVA, caveAir: CAVE_AIR },
+   };
+ }
+diff -ruN -x node_modules base-rline-r56/src/world/vanillaMineshaft.ts tA/src/world/vanillaMineshaft.ts
+--- base-rline-r56/src/world/vanillaMineshaft.ts	2026-11-22 18:45:56.000000000 +0000
++++ tA/src/world/vanillaMineshaft.ts	2026-11-23 07:40:20.581790505 +0000
+@@ -39,8 +39,14 @@
+   solidRender(id: number): boolean;
+   isFalling(id: number): boolean;
+   onEntity?: (e: { kind: string; x: number; y: number; z: number; loot?: string }) => void;
+-  ids: { planks: number; log: number; fence: number; darkPlanks: number; darkLog: number; darkFence: number; chain: number; cobweb: number; rail: number; torch: number; spawner: number; glowLichen: number; seagrass: number; tallSeagrass: number; lava: number };
++  ids: { planks: number; log: number; fence: number; darkPlanks: number; darkLog: number; darkFence: number; chain: number; cobweb: number; rail: number; torch: number; spawner: number; glowLichen: number; seagrass: number; tallSeagrass: number; lava: number; caveAir?: number };
+ }
++/**
++ * MineshaftPieces carve with StructurePiece.CAVE_AIR (never Blocks.AIR). It matters during decoration: e.g. cave_vines'
++ * allowed_placement `matching_blocks: minecraft:air` rejects cave_air, so vines do not grow into mineshaft corridors.
++ * The decoration region keeps the cave_air cell; it becomes air when the chunk takes the writes (Terrain.applyVanillaDecoration).
++ */
++const CAVE_AIR = (lv: MineLevel) => lv.ids.caveAir ?? 0;
+ 
+ abstract class Piece {
+   orientation: Dir | null = null;
+@@ -194,8 +200,8 @@
+   postProcess(lv: MineLevel, _r: PieceRandom, cb: BBox) {
+     if (this.isInInvalidLocation(lv, cb)) return;
+     const B = this.box;
+-    this.generateBox(lv, cb, B.minX, B.minY + 1, B.minZ, B.maxX, Math.min(B.minY + 3, B.maxY), B.maxZ, 0, 0, false);
+-    for (const e of this.entrances) this.generateBox(lv, cb, e.minX, e.maxY - 2, e.minZ, e.maxX, e.maxY, e.maxZ, 0, 0, false);
++    this.generateBox(lv, cb, B.minX, B.minY + 1, B.minZ, B.maxX, Math.min(B.minY + 3, B.maxY), B.maxZ, CAVE_AIR(lv), CAVE_AIR(lv), false);
++    for (const e of this.entrances) this.generateBox(lv, cb, e.minX, e.maxY - 2, e.minZ, e.maxX, e.maxY, e.maxZ, CAVE_AIR(lv), CAVE_AIR(lv), false);
+     this.generateUpperHalfSphere(lv, cb, B.minX, B.minY + 4, B.minZ, B.maxX, B.maxY, B.maxZ, 0, false);
+   }
+ }
+@@ -232,17 +238,17 @@
+     if (this.isInInvalidLocation(lv, cb)) return;
+     const B = this.box, P = this.planks(lv);
+     if (this.twoFloored) {
+-      this.generateBox(lv, cb, B.minX + 1, B.minY, B.minZ, B.maxX - 1, B.minY + 3 - 1, B.maxZ, 0, 0, false);
+-      this.generateBox(lv, cb, B.minX, B.minY, B.minZ + 1, B.maxX, B.minY + 3 - 1, B.maxZ - 1, 0, 0, false);
+-      this.generateBox(lv, cb, B.minX + 1, B.maxY - 2, B.minZ, B.maxX - 1, B.maxY, B.maxZ, 0, 0, false);
+-      this.generateBox(lv, cb, B.minX, B.maxY - 2, B.minZ + 1, B.maxX, B.maxY, B.maxZ - 1, 0, 0, false);
+-      this.generateBox(lv, cb, B.minX + 1, B.minY + 3, B.minZ + 1, B.maxX - 1, B.minY + 3, B.maxZ - 1, 0, 0, false);
++      this.generateBox(lv, cb, B.minX + 1, B.minY, B.minZ, B.maxX - 1, B.minY + 3 - 1, B.maxZ, CAVE_AIR(lv), CAVE_AIR(lv), false);
++      this.generateBox(lv, cb, B.minX, B.minY, B.minZ + 1, B.maxX, B.minY + 3 - 1, B.maxZ - 1, CAVE_AIR(lv), CAVE_AIR(lv), false);
++      this.generateBox(lv, cb, B.minX + 1, B.maxY - 2, B.minZ, B.maxX - 1, B.maxY, B.maxZ, CAVE_AIR(lv), CAVE_AIR(lv), false);
++      this.generateBox(lv, cb, B.minX, B.maxY - 2, B.minZ + 1, B.maxX, B.maxY, B.maxZ - 1, CAVE_AIR(lv), CAVE_AIR(lv), false);
++      this.generateBox(lv, cb, B.minX + 1, B.minY + 3, B.minZ + 1, B.maxX - 1, B.minY + 3, B.maxZ - 1, CAVE_AIR(lv), CAVE_AIR(lv), false);
+     } else {
+-      this.generateBox(lv, cb, B.minX + 1, B.minY, B.minZ, B.maxX - 1, B.maxY, B.maxZ, 0, 0, false);
+-      this.generateBox(lv, cb, B.minX, B.minY, B.minZ + 1, B.maxX, B.maxY, B.maxZ - 1, 0, 0, false);
++      this.generateBox(lv, cb, B.minX + 1, B.minY, B.minZ, B.maxX - 1, B.maxY, B.maxZ, CAVE_AIR(lv), CAVE_AIR(lv), false);
++      this.generateBox(lv, cb, B.minX, B.minY, B.minZ + 1, B.maxX, B.maxY, B.maxZ - 1, CAVE_AIR(lv), CAVE_AIR(lv), false);
+     }
+     const pillar = (x: number, y: number, z: number, top: number) => {
+-      if (!lv.isAir(this.getBlock(lv, x, top + 1, z, cb))) this.generateBox(lv, cb, x, y, z, x, top, z, P, 0, false);
++      if (!lv.isAir(this.getBlock(lv, x, top + 1, z, cb))) this.generateBox(lv, cb, x, y, z, x, top, z, P, CAVE_AIR(lv), false);
+     };
+     pillar(B.minX + 1, B.minY, B.minZ + 1, B.maxY);
+     pillar(B.minX + 1, B.minY, B.maxZ - 1, B.maxY);
+@@ -271,9 +277,9 @@
+   }
+   postProcess(lv: MineLevel, _r: PieceRandom, cb: BBox) {
+     if (this.isInInvalidLocation(lv, cb)) return;
+-    this.generateBox(lv, cb, 0, 5, 0, 2, 7, 1, 0, 0, false);
+-    this.generateBox(lv, cb, 0, 0, 7, 2, 2, 8, 0, 0, false);
+-    for (let i = 0; i < 5; i++) this.generateBox(lv, cb, 0, 5 - i - (i < 4 ? 1 : 0), 2 + i, 2, 7 - i, 2 + i, 0, 0, false);
++    this.generateBox(lv, cb, 0, 5, 0, 2, 7, 1, CAVE_AIR(lv), CAVE_AIR(lv), false);
++    this.generateBox(lv, cb, 0, 0, 7, 2, 2, 8, CAVE_AIR(lv), CAVE_AIR(lv), false);
++    for (let i = 0; i < 5; i++) this.generateBox(lv, cb, 0, 5 - i - (i < 4 ? 1 : 0), 2 + i, 2, 7 - i, 2 + i, CAVE_AIR(lv), CAVE_AIR(lv), false);
+   }
+ }
+ 
+@@ -352,8 +358,8 @@
+     const cur = Corridor.currentChunk;
+     this.hasPlacedSpider = [...this.spiderChunks].some(k => k < cur);
+     const len = this.numSections * 5 - 1, P = this.planks(lv);
+-    this.generateBox(lv, cb, 0, 0, 0, 2, 1, len, 0, 0, false);
+-    this.generateMaybeBox(lv, cb, r, Math.fround(0.8), 0, 2, 0, 2, 2, len, 0, 0, false, false);
++    this.generateBox(lv, cb, 0, 0, 0, 2, 1, len, CAVE_AIR(lv), CAVE_AIR(lv), false);
++    this.generateMaybeBox(lv, cb, r, Math.fround(0.8), 0, 2, 0, 2, 2, len, CAVE_AIR(lv), CAVE_AIR(lv), false, false);
+     if (this.spiderCorridor) this.generateMaybeBox(lv, cb, r, Math.fround(0.6), 0, 0, 0, 2, 1, len, lv.ids.cobweb, 0, false, true);
+     for (let s = 0; s < this.numSections; s++) {
+       const z = 2 + s * 5;
+@@ -420,13 +426,13 @@
+   placeSupport(lv: MineLevel, cb: BBox, x0: number, y0: number, z: number, top: number, x1: number, r: PieceRandom) {
+     if (!this.isSupportingBox(lv, cb, x0, x1, top, z)) return;
+     const P = this.planks(lv), F = this.fence(lv);
+-    this.generateBox(lv, cb, x0, y0, z, x0, top - 1, z, F, 0, false);
+-    this.generateBox(lv, cb, x1, y0, z, x1, top - 1, z, F, 0, false);
++    this.generateBox(lv, cb, x0, y0, z, x0, top - 1, z, F, CAVE_AIR(lv), false);
++    this.generateBox(lv, cb, x1, y0, z, x1, top - 1, z, F, CAVE_AIR(lv), false);
+     if (r.nextInt(4) === 0) {
+-      this.generateBox(lv, cb, x0, top, z, x0, top, z, P, 0, false);
+-      this.generateBox(lv, cb, x1, top, z, x1, top, z, P, 0, false);
++      this.generateBox(lv, cb, x0, top, z, x0, top, z, P, CAVE_AIR(lv), false);
++      this.generateBox(lv, cb, x1, top, z, x1, top, z, P, CAVE_AIR(lv), false);
+     } else {
+-      this.generateBox(lv, cb, x0, top, z, x1, top, z, P, 0, false);
++      this.generateBox(lv, cb, x0, top, z, x1, top, z, P, CAVE_AIR(lv), false);
+       this.maybeGenerateBlock(lv, cb, r, Math.fround(0.05), x0 + 1, top, z - 1, lv.ids.torch);
+       this.maybeGenerateBlock(lv, cb, r, Math.fround(0.05), x0 + 1, top, z + 1, lv.ids.torch);
+     }

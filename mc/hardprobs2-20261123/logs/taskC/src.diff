@@ -1,0 +1,759 @@
+diff -ruN -x node_modules base-model-r46/scripts/model-audit/audit.ts tC/scripts/model-audit/audit.ts
+--- base-model-r46/scripts/model-audit/audit.ts	1970-01-01 00:00:00.000000000 +0000
++++ tC/scripts/model-audit/audit.ts	2026-11-23 07:06:19.657977863 +0000
+@@ -0,0 +1,201 @@
++// Block state -> model audit against vanilla 1.21.1 (client jar blockstates / models JSON), by numbers.
++//   ASSETS=<dir containing assets/minecraft> [SRC_ROOT=<tree>/src] npx tsx scripts/model-audit/audit.ts <out.json>
++// For every audited vanilla block state:
++//   1. the vanilla properties go through the clone's conversion (the same functions the game uses: structure templates /
++//      NBT palettes -> nbtStructure.paletteEntryToCell; player placement -> blockState.stateForPlacement);
++//   2. the clone cell is meshed by the real mesher (meshChunk) with air around it (neighbours only where the state needs
++//      them: the other door half, full blocks on the joined sides of a pane);
++//   3. both face sets are rasterised on the 1/16 grid of each face plane (all faces, cullfaces ignored on both sides) and
++//      compared: geometry IoU = |V ∩ C| / |V ∪ C| of face cells; texel agreement = share of common cells whose texture and
++//      texel (u, v) agree; overall match = |common cells with the same texture and texel| / |V ∪ C|.
++// Texture identity uses the clone atlas tile names (tilesFor / atlasTiles); vanilla names are `block/<name>` without prefix.
++import fs from 'node:fs';
++import path from 'node:path';
++import { VanillaModels, type BakedFace } from './vanillaBake';
++
++const SRC = process.env.SRC_ROOT ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../src');
++const ASSETS = process.env.ASSETS!;
++const OUT = process.argv[2];
++const { BLOCKS, ID } = await import(SRC + '/game/data.ts') as any;
++await import(SRC + '/game/content.ts');
++try { await import(SRC + '/game/content121.ts'); } catch { /* optional */ }
++const { meshChunk } = await import(SRC + '/world/mesher.ts') as any;
++const { tilesFor, atlasTiles } = await import(SRC + '/textures/atlas.ts') as any;
++const { paletteEntryToCell } = await import(SRC + '/world/struct/nbtStructure.ts') as any;
++const { stateForPlacement } = await import(SRC + '/game/blockState.ts') as any;
++const VM = new VanillaModels(ASSETS);
++
++const MIN_Y = -64, H = 384;
++const tileNames: string[] = atlasTiles().map((t: { name: string }) => t.name);
++const tiles: number[][] = [];
++for (let i = 0; i < 4096; i++) tiles.push(BLOCKS[i] ? tilesFor(i) : [0, 0, 0, 0, 0, 0]);
++const NEIGHBOUR = ID.diamond_block as number;
++const neighbourTiles = new Set(tiles[NEIGHBOUR]);
++
++type Face = { n: number[]; pos: number[][]; uv: number[][]; tex: string };
++const padded = new Uint16Array(18 * H * 18);
++const idx = (lx: number, wy: number, lz: number) => ((wy - MIN_Y) * 18 + lz) * 18 + lx;
++/** Mesh cells (local x/z 1..16, world y) and return the quads of the target cells (neighbour tiles removed). */
++function cloneFaces(cells: [number, number, number, number][]): Face[] {
++  padded.fill(0);
++  for (const [lx, wy, lz, c] of cells) padded[idx(lx, wy, lz)] = c;
++  const m = meshChunk(padded, MIN_Y + H - 1, tiles).solid;
++  const out: Face[] = [];
++  for (let q = 0; q < m.position.length / 12; q++) {
++    const tile = m.tile[q * 4];
++    if (neighbourTiles.has(tile)) continue;
++    const pos: number[][] = [], uv: number[][] = [];
++    for (let k = 0; k < 4; k++) {
++      const v = q * 4 + k;
++      pos.push([m.position[v * 3], m.position[v * 3 + 1], m.position[v * 3 + 2]]);
++      uv.push([m.uv[v * 2] * 16, (1 - m.uv[v * 2 + 1]) * 16]); // clone uv: 0..1 per tile, v up -> texels, v down
++    }
++    out.push({ n: [m.normal[q * 12], m.normal[q * 12 + 1], m.normal[q * 12 + 2]].map(Math.round), pos, uv, tex: tileNames[tile] ?? String(tile) });
++  }
++  return out;
++}
++
++const RES = 16;
++/** Raster cells of a face: key -> {tex, u, v} (texel at the cell centre). */
++function raster(faces: Face[], into: Map<string, { tex: string; u: number; v: number }[]>) {
++  for (const f of faces) {
++    const a = f.n[0] ? 0 : f.n[1] ? 1 : 2, s = f.n[a] > 0 ? '+' : '-';
++    const [b, c] = a === 0 ? [1, 2] : a === 1 ? [0, 2] : [0, 1];
++    const plane = Math.round(f.pos[0][a] * RES * 2) / 2;
++    const bs = f.pos.map(p => p[b]), cs = f.pos.map(p => p[c]);
++    const b0 = Math.round(Math.min(...bs) * RES), b1 = Math.round(Math.max(...bs) * RES), c0 = Math.round(Math.min(...cs) * RES), c1 = Math.round(Math.max(...cs) * RES);
++    if (b1 <= b0 || c1 <= c0) continue; // zero-area
++    // affine map position -> uv from three consecutive vertices
++    const P0 = f.pos[0], P1 = f.pos[1], P2 = f.pos[2];
++    const e1 = [P1[b] - P0[b], P1[c] - P0[c]], e2 = [P2[b] - P1[b], P2[c] - P1[c]];
++    const det = e1[0] * e2[1] - e1[1] * e2[0];
++    for (let i = b0; i < b1; i++) for (let j = c0; j < c1; j++) {
++      const pb = (i + 0.5) / RES - P0[b], pc = (j + 0.5) / RES - P0[c];
++      const sP = (pb * e2[1] - pc * e2[0]) / det, tP = (e1[0] * pc - e1[1] * pb) / det;
++      const u = f.uv[0][0] + sP * (f.uv[1][0] - f.uv[0][0]) + tP * (f.uv[2][0] - f.uv[1][0]);
++      const v = f.uv[0][1] + sP * (f.uv[1][1] - f.uv[0][1]) + tP * (f.uv[2][1] - f.uv[1][1]);
++      const k = `${a}${s}|${plane}|${i}|${j}`;
++      const e = { tex: f.tex, u: Math.floor(u + 1e-6), v: Math.floor(v + 1e-6) };
++      const arr = into.get(k); if (arr) arr.push(e); else into.set(k, [e]);
++    }
++  }
++}
++function compare(V: Face[], C: Face[], texAlias: (t: string) => string) {
++  const rv = new Map<string, { tex: string; u: number; v: number }[]>(), rc = new Map<string, { tex: string; u: number; v: number }[]>();
++  raster(V, rv); raster(C, rc);
++  let inter = 0, union = 0, texelOk = 0, texOk = 0, dupC = 0;
++  for (const [k, vs] of rv) {
++    union++;
++    const cs = rc.get(k);
++    if (!cs) continue;
++    inter++;
++    if (cs.length > 1) dupC++;
++    const v = vs[0];
++    if (cs.some(c => texAlias(c.tex) === v.tex)) texOk++;
++    if (cs.some(c => texAlias(c.tex) === v.tex && c.u === v.u && c.v === v.v)) texelOk++;
++  }
++  for (const [k, cs] of rc) if (!rv.has(k)) { union++; if (cs.length > 1) dupC++; }
++  return { vCells: rv.size, cCells: rc.size, inter, union, iou: inter / union, texAgree: inter ? texOk / inter : 1, texelAgree: inter ? texelOk / inter : 1, match: texelOk / union, cloneOnly: rc.size - inter, vanillaOnly: rv.size - inter, coincidentCloneCells: dupC };
++}
++/** Vanilla faces whose cullface side has an opaque full block are not drawn (Block.shouldRenderFace). */
++const culled = (faces: BakedFace[], full: Set<string>) => faces.filter(f => !f.cull || !full.has(f.cull));
++const shift = (faces: BakedFace[], dx: number, dy: number, dz: number): Face[] => faces.map(f => ({ n: f.n, pos: f.pos.map(p => [p[0] + dx, p[1] + dy, p[2] + dz]), uv: f.uv, tex: f.tex }));
++const pct = (x: number) => +(100 * x).toFixed(2);
++const report: any = { src: SRC, doors: {}, hopper: {}, panes: {}, calibration: {} };
++const sum = (rows: any[]) => { const t = rows.reduce((a, r) => ({ inter: a.inter + r.inter, union: a.union + r.union, ok: a.ok + r.match * r.union, tex: a.tex + r.texelAgree * r.inter }), { inter: 0, union: 0, ok: 0, tex: 0 }); return { states: rows.length, iou: pct(t.inter / t.union), texelAgree: pct(t.tex / Math.max(1, t.inter)), match: pct(t.ok / t.union), exact: rows.filter(r => r.match > 0.999999).length }; };
++const LX = 8, LZ = 8, WY = 70, BX = LX - 1, BZ = LZ - 1;
++
++// ---- 0. calibration: full blocks whose mapping is known to be right (cube faces, uv convention)
++for (const [name, props] of [['stone', {}], ['oak_planks', {}], ['crafting_table', {}], ['oak_log', { axis: 'y' }]] as [string, Record<string, string>][]) {
++  const id = ID[name]; if (id === undefined) continue;
++  const C = cloneFaces([[LX, WY, LZ, id]]);
++  const V = shift(VM.bakeState(name, props), BX, WY, BZ);
++  report.calibration[name] = compare(V, C, t => t);
++}
++
++// ---- 1. doors: 20 types x facing 4 x half 2 x hinge 2 x open 2 (evaluated per half, the other half present)
++const DOORS = fs.readdirSync(path.join(ASSETS, 'assets/minecraft/blockstates')).filter(f => f.endsWith('_door.json') && !f.includes('trapdoor')).map(f => f.slice(0, -5)).sort();
++const doorTex = (door: string) => (t: string) => t; // atlas names equal vanilla names (see report.textureNames)
++for (const door of DOORS) {
++  const id = ID[door];
++  const rows: any[] = []; const perPath: Record<string, any[]> = { template: [], placement: [] };
++  for (const facing of ['north', 'east', 'south', 'west']) for (const hinge of ['left', 'right']) for (const open of ['false', 'true']) {
++    const props = (half: string) => ({ facing, half, hinge, open, powered: 'false' });
++    // template / NBT palette path (world generation, structures)
++    const lo = paletteEntryToCell({ Name: 'minecraft:' + door, Properties: props('lower') }, 0);
++    const hi = paletteEntryToCell({ Name: 'minecraft:' + door, Properties: props('upper') }, 0);
++    // player placement path: yaw so that the player's horizontal facing is `facing`; open toggles bit 3 on both halves
++    const yaw = { north: 0, west: Math.PI / 2, south: Math.PI, east: -Math.PI / 2 }[facing]!;
++    const st = stateForPlacement(BLOCKS[id], yaw, { x: 0, y: 1, z: 0 }, 0, 0) | (open === 'true' ? 8 : 0);
++    const plo = (st & 15) << 12 | id, phi = ((st | 4) & 15) << 12 | id;
++    for (const [pathName, cLo, cHi] of [['template', lo, hi], ['placement', plo, phi]] as [string, number, number][]) {
++      if (pathName === 'placement' && hinge === 'right') continue; // the clone has no hinge input at placement (always the default hinge)
++      const C = cloneFaces([[LX, WY, LZ, cLo], [LX, WY + 1, LZ, cHi]]);
++      for (const half of ['lower', 'upper']) {
++        const dy = half === 'lower' ? 0 : 1;
++        const V = shift(VM.bakeState(door, props(half)), BX, WY + dy, BZ);
++        // the clone faces of this half: centroid moved slightly against the normal lies in the half's cell
++        const Ch = C.filter(f => { const cy = f.pos.reduce((a, p) => a + p[1], 0) / 4 - f.n[1] * 1e-3; return cy >= WY + dy && cy < WY + dy + 1; });
++        const r = compare(V, Ch, doorTex(door));
++        const row = { door, facing, half, hinge, open, path: pathName, cell: half === 'lower' ? cLo : cHi, ...r };
++        perPath[pathName].push(row);
++        if (pathName === 'template') rows.push(row);
++      }
++    }
++  }
++  report.doors[door] = { template: sum(perPath.template), placement: sum(perPath.placement), rows: perPath.template.concat(perPath.placement).map(r => ({ f: r.facing, half: r.half, hinge: r.hinge, open: r.open, path: r.path, cell: r.cell, iou: pct(r.iou), texel: pct(r.texelAgree), match: pct(r.match) })) };
++}
++
++// ---- 2. hopper facing (5): template path and placement path (clicked face -> facing = opposite, down from top/bottom)
++{
++  const id = ID.hopper; const rows: any[] = [];
++  const clicked: Record<string, { x: number; y: number; z: number }> = { down: { x: 0, y: 1, z: 0 }, north: { x: 0, y: 0, z: 1 }, south: { x: 0, y: 0, z: -1 }, west: { x: 1, y: 0, z: 0 }, east: { x: -1, y: 0, z: 0 } };
++  for (const facing of ['down', 'north', 'south', 'west', 'east']) {
++    const V = shift(VM.bakeState('hopper', { facing, enabled: 'true' }), BX, WY, BZ);
++    const tcell = paletteEntryToCell({ Name: 'minecraft:hopper', Properties: { facing, enabled: 'true' } }, 0);
++    const pcell = ((stateForPlacement(BLOCKS[id], 0, clicked[facing], 0, 0) & 15) << 12) | id;
++    for (const [p, cell] of [['template', tcell], ['placement', pcell]] as [string, number][]) {
++      const r = compare(V, cloneFaces([[LX, WY, LZ, cell]]), t => t);
++      // which way the clone's spout points: centroid of the clone faces below y = 10/16 outside the 8x8 bowl
++      rows.push({ facing, path: p, cell, state: cell >>> 12, iou: pct(r.iou), texel: pct(r.texelAgree), match: pct(r.match), vanillaOnly: r.vanillaOnly, cloneOnly: r.cloneOnly });
++    }
++    report.hopper.stateZero = (() => { const r = compare(V, cloneFaces([[LX, WY, LZ, id]]), t => t); return { ...(report.hopper.stateZero ?? {}), [facing]: pct(r.iou) }; })();
++  }
++  report.hopper.rows = rows;
++  report.hopper.template = sum(rows.filter(r => r.path === 'template').map(r => ({ inter: 0, union: 0, match: r.match / 100, texelAgree: r.texel / 100 })));
++}
++
++// The atlas tile `<x>glass_pane` holds the pixels of vanilla `<x>glass_pane_top` (checked pixel by pixel, see REPORT).
++const PANE_TEX_ALIAS = (t: string) => t.endsWith('glass_pane') ? t + '_top' : t;
++// ---- 3. glass panes: the 16 connection patterns (joined sides = full blocks), every pane type
++{
++  const PANES = ['glass_pane', ...fs.readdirSync(path.join(ASSETS, 'assets/minecraft/blockstates')).filter(f => f.endsWith('_stained_glass_pane.json')).map(f => f.slice(0, -5)).sort()];
++  for (const pane of PANES) {
++    const id = ID[pane]; if (id === undefined) continue;
++    const rows: any[] = [];
++    for (let m = 0; m < 16; m++) {
++      const conn = { north: !!(m & 1), east: !!(m & 2), south: !!(m & 4), west: !!(m & 8) };
++      const props = { north: String(conn.north), east: String(conn.east), south: String(conn.south), west: String(conn.west), waterlogged: 'false' };
++      const cell = paletteEntryToCell({ Name: 'minecraft:' + pane, Properties: props }, 0);
++      const cells: [number, number, number, number][] = [[LX, WY, LZ, cell]];
++      if (conn.north) cells.push([LX, WY, LZ - 1, NEIGHBOUR]);
++      if (conn.south) cells.push([LX, WY, LZ + 1, NEIGHBOUR]);
++      if (conn.west) cells.push([LX - 1, WY, LZ, NEIGHBOUR]);
++      if (conn.east) cells.push([LX + 1, WY, LZ, NEIGHBOUR]);
++      const full = new Set(Object.entries(conn).filter(([, v]) => v).map(([k]) => k));
++      const V = shift(culled(VM.bakeState(pane, props), full), BX, WY, BZ);
++      const r = compare(V, cloneFaces(cells), PANE_TEX_ALIAS);
++      const label = m === 0 ? 'post (none)' : (['north', 'east', 'south', 'west'] as const).filter(d => (conn as any)[d]).join('+');
++      rows.push({ pattern: label, joined: Object.values(conn).filter(Boolean).length, iou: pct(r.iou), texel: pct(r.texelAgree), tex: pct(r.texAgree), match: pct(r.match), vanillaOnly: r.vanillaOnly, cloneOnly: r.cloneOnly, coincidentCloneCells: r.coincidentCloneCells });
++    }
++    report.panes[pane] = rows;
++  }
++}
++report.textureNames = { red_stained_glass_pane: tiles[ID.red_stained_glass_pane]?.slice(0, 6).map((t: number) => tileNames[t]), door: tileNames[tiles[ID.oak_door][0]] + ' / ' + tileNames[tiles[ID.oak_door][2]], hopper: tiles[ID.hopper].slice(0, 3).map((t: number) => tileNames[t]), glass_pane: tiles[ID.glass_pane].slice(0, 6).map((t: number) => tileNames[t]) };
++fs.writeFileSync(OUT, JSON.stringify(report, null, 1));
++console.log('calibration', JSON.stringify(Object.fromEntries(Object.entries(report.calibration).map(([k, v]: any) => [k, pct(v.match)]))));
++console.log('textures', JSON.stringify(report.textureNames));
++for (const [d, v] of Object.entries(report.doors) as any) console.log('door', d, 'template', JSON.stringify(v.template), 'placement', JSON.stringify(v.placement));
++for (const r of report.hopper.rows) console.log('hopper', JSON.stringify(r));
++console.log('hopper state0 iou vs facing', JSON.stringify(report.hopper.stateZero));
++for (const r of report.panes.glass_pane) console.log('glass_pane', JSON.stringify(r));
+diff -ruN -x node_modules base-model-r46/scripts/model-audit/vanillaBake.ts tC/scripts/model-audit/vanillaBake.ts
+--- base-model-r46/scripts/model-audit/vanillaBake.ts	1970-01-01 00:00:00.000000000 +0000
++++ tC/scripts/model-audit/vanillaBake.ts	2026-11-23 07:06:19.657495600 +0000
+@@ -0,0 +1,119 @@
++// Vanilla 1.21.1 block model baking (geometry + UV only) from the client jar's blockstates / models JSON.
++// Mirrors net.minecraft.client.renderer.block.model.FaceBakery / BlockModelRotation for elements without element rotation
++// and variants without uvlock (all the models audited here). Positions in block units (0..1), UVs in texels (0..16).
++import fs from 'node:fs';
++import path from 'node:path';
++
++export type Dir = 'down' | 'up' | 'north' | 'south' | 'west' | 'east';
++export const DIR_N: Record<Dir, [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0] };
++export interface BakedFace { n: [number, number, number]; pos: [number, number, number][]; uv: [number, number][]; tex: string; model: string; cull?: Dir }
++
++interface Element { from: number[]; to: number[]; rotation?: unknown; faces: Partial<Record<Dir, { uv?: number[]; texture: string; rotation?: number; cullface?: string }>> }
++interface Model { parent?: string; textures?: Record<string, string>; elements?: Element[] }
++
++export class VanillaModels {
++  private cache = new Map<string, Model>();
++  constructor(private root: string) {}
++  private raw(name: string): Model {
++    const n = name.replace(/^minecraft:/, '');
++    let m = this.cache.get(n);
++    if (!m) { m = JSON.parse(fs.readFileSync(path.join(this.root, 'assets/minecraft/models', n + '.json'), 'utf8')) as Model; this.cache.set(n, m); }
++    return m;
++  }
++  blockstate(block: string): any { return JSON.parse(fs.readFileSync(path.join(this.root, 'assets/minecraft/blockstates', block + '.json'), 'utf8')); }
++  /** Elements of the nearest model defining them, textures merged along the parent chain (child wins). */
++  resolve(name: string): { elements: Element[]; textures: Record<string, string> } {
++    const chain: Model[] = [];
++    let cur: string | undefined = name;
++    while (cur && !cur.startsWith('builtin/')) { const m = this.raw(cur); chain.push(m); cur = m.parent; }
++    const textures: Record<string, string> = {};
++    for (let i = chain.length - 1; i >= 0; i--) Object.assign(textures, chain[i].textures ?? {});
++    const elements = chain.find(m => m.elements)?.elements ?? [];
++    return { elements, textures };
++  }
++  texture(textures: Record<string, string>, ref: string): string {
++    let r = ref, guard = 0;
++    while (r.startsWith('#') && guard++ < 16) r = textures[r.slice(1)] ?? r;
++    return r.replace(/^minecraft:/, '').replace(/^block\//, '');
++  }
++  /** Bakes a model with a variant rotation (degrees, multiples of 90). */
++  bake(name: string, rx = 0, ry = 0, uvlock = false): BakedFace[] {
++    if (uvlock && (rx || ry)) throw new Error('uvlock not supported: ' + name);
++    const { elements, textures } = this.resolve(name);
++    const out: BakedFace[] = [];
++    for (const el of elements) {
++      if (el.rotation) throw new Error('element rotation not supported: ' + name);
++      const [x0, y0, z0] = el.from.map(v => v / 16), [x1, y1, z1] = el.to.map(v => v / 16);
++      for (const d of Object.keys(el.faces) as Dir[]) {
++        const f = el.faces[d]!;
++        const uvs = f.uv ?? defaultUv(d, el.from, el.to);
++        // FaceInfo vertex order
++        const P: Record<Dir, [number, number, number][]> = {
++          down: [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]],
++          up: [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
++          north: [[x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0]],
++          south: [[x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1]],
++          west: [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]],
++          east: [[x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0]],
++        };
++        const shift = ((f.rotation ?? 0) / 90) | 0;
++        const uv: [number, number][] = [0, 1, 2, 3].map(i => {
++          const k = (i + shift) % 4;
++          return [uvs[k === 0 || k === 1 ? 0 : 2], uvs[k === 0 || k === 3 ? 1 : 3]];
++        });
++        const pos = P[d].map(p => rot(p, rx, ry));
++        const n = rotN(DIR_N[d], rx, ry);
++        const cull = f.cullface ? dirOf(rotN(DIR_N[f.cullface as Dir], rx, ry)) : undefined;
++        out.push({ n, pos, uv, tex: this.texture(textures, f.texture), model: name.replace(/^minecraft:/, ''), ...(cull ? { cull } : {}) });
++      }
++    }
++    return out;
++  }
++  /** All parts of a blockstate for the given properties (variants or multipart). */
++  bakeState(block: string, props: Record<string, string>): BakedFace[] {
++    const bs = this.blockstate(block);
++    const parts: { model: string; x?: number; y?: number; uvlock?: boolean }[] = [];
++    if (bs.variants) {
++      for (const [k, v] of Object.entries(bs.variants)) {
++        const ok = k === '' || k.split(',').every(kv => { const [a, b] = kv.split('='); return props[a] === b; });
++        if (ok) { parts.push(Array.isArray(v) ? (v as any)[0] : v as any); break; }
++      }
++    } else {
++      for (const p of bs.multipart) {
++        const when = p.when;
++        const test = (w: Record<string, string>) => Object.entries(w).every(([a, b]) => String(b).split('|').includes(props[a]));
++        const ok = !when ? true : when.OR ? when.OR.some(test) : test(when);
++        if (ok) parts.push(Array.isArray(p.apply) ? p.apply[0] : p.apply);
++      }
++    }
++    if (!parts.length) throw new Error('no variant for ' + block + ' ' + JSON.stringify(props));
++    return parts.flatMap(p => this.bake(p.model, p.x ?? 0, p.y ?? 0, p.uvlock ?? false));
++  }
++}
++
++function defaultUv(d: Dir, f: number[], t: number[]): number[] {
++  switch (d) {
++    case 'down': return [f[0], 16 - t[2], t[0], 16 - f[2]];
++    case 'up': return [f[0], f[2], t[0], t[2]];
++    case 'north': return [16 - t[0], 16 - t[1], 16 - f[0], 16 - f[1]];
++    case 'south': return [f[0], 16 - t[1], t[0], 16 - f[1]];
++    case 'west': return [f[2], 16 - t[1], t[2], 16 - f[1]];
++    case 'east': return [16 - t[2], 16 - t[1], 16 - f[2], 16 - f[1]];
++  }
++}
++const cs = (deg: number): [number, number] => { const a = ((deg % 360) + 360) % 360; return a === 0 ? [1, 0] : a === 90 ? [0, 1] : a === 180 ? [-1, 0] : [0, -1]; };
++// BlockModelRotation: Quaternionf().rotateYXZ(-y, -x, 0): v' = Ry(-y) * Rx(-x) * v, about the block centre.
++function rotV([x, y, z]: [number, number, number], rx: number, ry: number): [number, number, number] {
++  let [c, s] = cs(-rx);
++  const y1 = y * c - z * s, z1 = y * s + z * c;
++  [c, s] = cs(-ry);
++  const x2 = x * c + z1 * s, z2 = -x * s + z1 * c;
++  return [x2, y1, z2];
++}
++function rot(p: [number, number, number], rx: number, ry: number): [number, number, number] {
++  const r = rotV([p[0] - 0.5, p[1] - 0.5, p[2] - 0.5], rx, ry);
++  return [r[0] + 0.5, r[1] + 0.5, r[2] + 0.5].map(v => Math.round(v * 1e6) / 1e6) as [number, number, number];
++}
++function rotN(n: [number, number, number], rx: number, ry: number): [number, number, number] { return rotV(n, rx, ry).map(v => Math.round(v)) as [number, number, number]; }
++
++function dirOf(n: [number, number, number]): Dir { return (Object.keys(DIR_N) as Dir[]).find(d => DIR_N[d].every((v, i) => v === n[i]))!; }
+diff -ruN -x node_modules base-model-r46/src/game/blockState.ts tC/src/game/blockState.ts
+--- base-model-r46/src/game/blockState.ts	2026-11-23 02:23:00.000000000 +0000
++++ tC/src/game/blockState.ts	2026-11-23 07:03:58.011863067 +0000
+@@ -177,6 +177,23 @@
+   return ((Math.round(-yaw / (Math.PI / 2)) % 4 + 4) % 4) as Facing;
+ }
+ 
++/**
++ * Door state codec, the one structure templates use (nbtStructure.paletteEntryToCell / struct/common.doorOn): bits 0-1 =
++ * facing (0 north, 1 west, 2 south, 3 east), bit 2 = upper half, bit 3 = open. There is no hinge bit (hinge=left is drawn).
++ * Placement, /setblock, the mesher (vanillaBlockModels.doorQuads) and the shapes (shapes.doorEdge) all use it.
++ */
++export function doorFacingState(facing: string): number {
++  const i = ['north', 'west', 'south', 'east'].indexOf(facing);
++  return i < 0 ? 0 : i;
++}
++export function doorStateFromProps(props: Record<string, string | undefined>, base = 0): number {
++  let st = base;
++  if (props.facing !== undefined) st = (st & ~3) | doorFacingState(props.facing);
++  if (props.half !== undefined) st = props.half === 'upper' ? st | 4 : st & ~4;
++  if (props.open !== undefined) st = props.open === 'true' ? st | 8 : st & ~8;
++  return st;
++}
++
+ /** 16-direction rotation (0..15) for standing signs and ceiling hanging signs. */
+ export function rotationForYaw(yaw: number): number {
+   return ((Math.round(-yaw / (Math.PI / 8)) % 16) + 16) % 16;
+@@ -267,7 +284,9 @@
+ 
+ export function stateForPlacement(def: BlockDef, yaw: number, normal: { x: number; y: number; z: number }, hitY = 0, pitch = 0): number {
+   if (isDirectional(def.name)) {
+-    if (def.name === 'hopper') return normal.y !== 0 ? 0 : normal.x > 0 ? 2 : normal.x < 0 ? 5 : normal.z > 0 ? 3 : 1;
++    // Hopper: facing = the opposite of the clicked face, down when clicked from above / below (HopperBlock), in the shared
++    // directional codec above (0 +X, 1 +Z, 2 -X, 3 -Z, 5 down) — the codec of structure templates, /setblock and the mesher.
++    if (def.name === 'hopper') return normal.y !== 0 ? 5 : normal.x > 0 ? 2 : normal.x < 0 ? 0 : normal.z > 0 ? 3 : 1;
+     // Java BlockPlaceContext.getNearestLookingDirection: the axis direction closest to the look vector (the largest component,
+     // so a vertical facing already from ~35°–45° pitch depending on yaw — not a fixed 50° threshold). Pistons, dispensers,
+     // droppers, crafters and barrels face its opposite (towards the player); an observer's face looks along it.
+@@ -297,7 +316,7 @@
+   if (isAxisBlock(def.name)) return normal.x !== 0 ? 1 : normal.z !== 0 ? 2 : 0;
+   if (isSlabBlock(def)) return isUpperPlacement(normal,hitY) ? 1 : 0;
+   if (def.shape === 'stairs') return facingForYaw(yaw) | (isUpperPlacement(normal,hitY) ? 4 : 0);
+-  if (def.shape === 'door') return [2, 1, 0, 3][facingForYaw(yaw)];
++  if (def.shape === 'door') return doorFacingState(['north', 'east', 'south', 'west'][facingForYaw(yaw)]);
+   if (def.shape === 'trapdoor') return [0, 3, 2, 1][facingForYaw(yaw)] | (isUpperPlacement(normal, hitY) ? 4 : 0);
+   if (def.name === 'bed' || def.name.endsWith('_bed')) return [3, 0, 1, 2][facingForYaw(yaw)];
+   if (def.name === 'item_frame' || def.name === 'glow_item_frame') return normal.y > 0 ? 4 : normal.y < 0 ? 5 : normal.z < 0 ? 0 : normal.x < 0 ? 1 : normal.z > 0 ? 2 : 3;
+diff -ruN -x node_modules base-model-r46/src/game/engine.ts tC/src/game/engine.ts
+--- base-model-r46/src/game/engine.ts	2026-11-23 02:23:00.000000000 +0000
++++ tC/src/game/engine.ts	2026-11-23 07:03:58.009816392 +0000
+@@ -9074,7 +9074,8 @@
+   private hopperTransfer(x: number, y: number, z: number, dir: number): boolean {
+     const own = this.containerAt(x, y, z);
+     if (!own) return false;
+-    const f = [[0, -1, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, -1, 0], [1, 0, 0]][dir] ?? [0, -1, 0];
++    // Shared directional codec (blockState.isDirectional): 0 +X, 1 +Z, 2 -X, 3 -Z; a hopper has no `up`, 4 and 5 point down.
++    const f = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, -1, 0], [0, -1, 0]][dir] ?? [0, -1, 0];
+     const tx = x + f[0], ty = y + f[1], tz = z + f[2];
+     const targetBlock = this.getBlock(tx, ty, tz);
+     const aboveBlock = this.getBlock(x, y + 1, z);
+@@ -9088,9 +9089,9 @@
+     const isFurnaceTarget = targetBlock === ID.furnace || targetBlock === ID.blast_furnace || targetBlock === ID.smoker || (ID.lit_furnace !== undefined && targetBlock === ID.lit_furnace) || (ID.lit_blast_furnace !== undefined && targetBlock === ID.lit_blast_furnace) || (ID.lit_smoker !== undefined && targetBlock === ID.lit_smoker);
+     let pushed = false;
+     if (destination && targetBlock === ID.brewing_stand) {
+-      if (dir === 0 || dir === 4) pushed = transferToBrewingStand(own, destination, 'top');
++      if (dir === 4 || dir === 5) pushed = transferToBrewingStand(own, destination, 'top');
+       else if (fromSide) pushed = transferToBrewingStand(own, destination, 'side');
+-    } else if (destination && targetBlock === ID.jukebox && (dir === 0 || dir === 4 || fromSide)) {
++    } else if (destination && targetBlock === ID.jukebox && (dir === 4 || dir === 5 || fromSide)) {
+       const jState = blockState(this.getCell(tx, ty, tz)) & 15;
+       if (!destination[0] && jState === 0) {
+         const idx = own.findIndex(s => s && s.count > 0 && s.name.startsWith('music_disc_'));
+diff -ruN -x node_modules base-model-r46/src/game/survival.ts tC/src/game/survival.ts
+--- base-model-r46/src/game/survival.ts	2026-11-22 21:43:46.000000000 +0000
++++ tC/src/game/survival.ts	2026-11-23 07:04:01.808261048 +0000
+@@ -14,7 +14,7 @@
+ import * as THREE from 'three';
+ import type { Engine } from './engine';
+ import { BLOCKS, ID, resolve, type BlockDef } from './data';
+-import { makeCell, blockId, blockState, canWaterlog, isCellWaterlogged, setWaterloggedAt, isWaterloggedAt, usesStateBit3ForWaterlog, doubleChestPartner, WATERLOGGED_BIT } from './blockState'; // [S132-71]
++import { makeCell, blockId, blockState, canWaterlog, isCellWaterlogged, setWaterloggedAt, isWaterloggedAt, usesStateBit3ForWaterlog, doubleChestPartner, WATERLOGGED_BIT, doorStateFromProps } from './blockState'; // [S132-71]
+ import { dimensionBounds, type Stack, type WorldSave, type Screen } from './types';
+ import { blockDrops, FATIGUE_MULTIPLIER, SILK_COUNTED } from '../systems/mining';
+ import { canStartRaid } from '../systems/raid'; // [S122-56]
+@@ -3680,11 +3680,16 @@
+     const inner = cleaned.slice(br + 1, -1).trim();
+     const def = BLOCKS[id];
+     const isDir = name === 'piston' || name === 'sticky_piston' || name === 'observer' || name === 'dropper' || name === 'dispenser' || name === 'crafter' || name === 'hopper';
++    const isDoor = def?.shape === 'door';
+     const isSlab = def?.shape === 'slab' && name.endsWith('_slab');
+     const isAxis = name.endsWith('_log') || name === 'purpur_pillar' || name === 'quartz_pillar' || name === 'bone_block' || name === 'basalt' || name === 'hay_block' || name === 'chain';
+     const dirMap: Record<string, number> = { east: 0, south: 1, west: 2, north: 3, up: 4, down: 5 };
+     const horizMap: Record<string, number> = { south: 0, west: 1, north: 2, east: 3 };
+-    if (inner) {
++    if (inner && isDoor) {
++      const props: Record<string, string> = {};
++      for (const pair of inner.split(',')) { const eq = pair.indexOf('='); if (eq > 0) props[pair.slice(0, eq).trim().toLowerCase()] = pair.slice(eq + 1).trim().toLowerCase(); }
++      state = doorStateFromProps(props);
++    } else if (inner) {
+       for (const pair of inner.split(',')) {
+         const eq = pair.indexOf('=');
+         if (eq < 0) continue;
+diff -ruN -x node_modules base-model-r46/src/world/mesher.ts tC/src/world/mesher.ts
+--- base-model-r46/src/world/mesher.ts	2026-11-23 02:31:24.000000000 +0000
++++ tC/src/world/mesher.ts	2026-11-23 07:05:08.066521867 +0000
+@@ -6,6 +6,7 @@
+ import { MIN_Y, HEIGHT } from './terrain';
+ import { fluidFlow, fluidOwnHeight } from '../systems/fluids';
+ import { packMeshFromBuffers, emptyPackedMesh, type PackedMesh } from './meshPack';
++import { doorQuads, paneQuads, hopperQuads, type BakedQuad } from './vanillaBlockModels';
+ 
+ export interface MeshData {
+   position: Float32Array;
+@@ -577,6 +578,16 @@
+   }
+ 
+   /** Overrides the UVs of the quad pushed last (vertex 0 → (ua, va), 1 → (ub, va), 2 → (ub, vb), 3 → (ua, vb)) so a box face shows exactly its own part of the tile. */
++  /** Per-vertex uv of the last quad from texel coordinates (0..16, v down), inset 0.002 towards the face centre. */
++  uv4(us: ArrayLike<number>, vs: ArrayLike<number>) {
++    const o = (this.vCount - 4) * 2, uv = this.uv;
++    const cu = (us[0] + us[1] + us[2] + us[3]) / 64, cv = 1 - (vs[0] + vs[1] + vs[2] + vs[3]) / 64;
++    for (let k = 0; k < 4; k++) {
++      const u = us[k] / 16, v = 1 - vs[k] / 16;
++      uv[o + k * 2] = u + (cu > u ? 0.002 : cu < u ? -0.002 : 0);
++      uv[o + k * 2 + 1] = v + (cv > v ? 0.002 : cv < v ? -0.002 : 0);
++    }
++  }
+   uvRect(ua: number, va: number, ub: number, vb: number) {
+     const o = (this.vCount - 4) * 2, eu = ub >= ua ? 0.002 : -0.002, ev = vb >= va ? 0.002 : -0.002;
+     const a = ua + eu, b = ub - eu, c = va + ev, d = vb - ev;
+@@ -1379,7 +1390,7 @@
+ const FQ = [4, 5, 7, 6, 1, 0, 2, 3, 6, 7, 3, 2, 0, 1, 5, 4, 5, 1, 3, 7, 0, 4, 6, 2];
+ const FNRM = [0, 0, 1, 0, 0, -1, 0, 1, 0, 0, -1, 0, 1, 0, 0, -1, 0, 0];
+ const FWORLD: readonly Face[] = [4, 5, 2, 3, 0, 1];
+-const STICK_UP = [7, 0, 7, 9, 10, 9], STICK_DOWN = [7, 10, 7, 9, 0, 9], DT = [0, 0, 0, 0, 16, 0];
++const STICK_UP = [7, 0, 7, 9, 10, 9], STICK_DOWN = [7, 10, 7, 9, 0, 9];
+ const CAULDRON_FEET: readonly [number, number][] = [[0, 0], [12, 0], [0, 12], [12, 12]];
+ 
+ const emitBox = (bx: number, by: number, bz: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, tile: number, sky: number, blk: number, tex?: readonly number[], mirror = false, end = -1, sdx = 0, sdz = 0, cr = 1, cg = 1, cb = 1, topTile?: number, botTile?: number, frontTile?: number, windVal = 0, westTile?: number) => {
+@@ -1404,6 +1415,28 @@
+   }
+ };
+ 
++/**
++ * Emits baked vanilla model quads (vanillaBlockModels.ts) at block (bx, by, bz). A face with a cullface is skipped when the
++ * neighbour on that side is an opaque full cube (Block.shouldRenderFace) or, for `sameId` >= 0, a horizontal neighbour of
++ * the same block (IronBarsBlock.skipRendering: joined panes / bars hide the faces between them).
++ */
++const emitModelQuads = (bx: number, by: number, bz: number, quads: readonly BakedQuad[], tex: readonly number[], sky: number, blk: number, padded: Uint16Array, lIdx: number, ly: number, dimsY: number, sameId = -1) => {
++  for (let i = 0; i < quads.length; i++) {
++    const q = quads[i];
++    const c = q.cull;
++    if (c >= 0) {
++      const nIdx = c === 0 ? (ly > 0 ? lIdx - STRIDE_Y : -1) : c === 1 ? (ly + 1 < dimsY ? lIdx + STRIDE_Y : -1) : c === 2 ? lIdx - 18 : c === 3 ? lIdx + 18 : c === 4 ? lIdx - 1 : lIdx + 1;
++      if (nIdx >= 0) {
++        const nc = padded[nIdx];
++        if (isOpq(nc) || (sameId >= 0 && c >= 2 && (nc & 4095) === sameId)) continue;
++      }
++    }
++    const p = q.p;
++    reusableOut.pushBoxQuad(bx + p[0], by + p[1], bz + p[2], bx + p[3], by + p[4], bz + p[5], bx + p[6], by + p[7], bz + p[8], bx + p[9], by + p[10], bz + p[11], q.n[0], q.n[1], q.n[2], tex[q.tex] ?? tex[0], sky, blk, 0, 1, 1, 1, 0, 0, 1, 1);
++    reusableOut.uv4(q.u, q.v);
++  }
++};
++
+ const emitBoxFaces = (
+   bx: number, by: number, bz: number,
+   x0: number, y0: number, z0: number,
+@@ -1450,6 +1483,7 @@
+ };
+ 
+ const FULL_UV: readonly number[] = [0, 0, 0, 16, 16, 16];
++const DOOR_TEX = [0, 0], PANE_TEX = [0, 0], HOPPER_TEX = [0, 0, 0];
+ 
+ function meshSubBlocks(padded: Uint16Array, dimsY: number, tiles: number[][], tint: Float32Array | undefined, out: MeshBuf) {
+   const minY = MIN_Y | 0;
+@@ -1934,14 +1968,13 @@
+           if (above !== id) { out.pushQuad(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, 0, 1, 0, 1, 1, tiles[id][2], 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0, false, 1, 1, 1, false, false); out.uvRect(0, 0, 1, 1); }
+           if (below !== id) { out.pushQuad(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, 0, -1, 0, 1, 1, tiles[id][3], 0, 0, 0, 0, sky, sky, sky, sky, blk, blk, blk, blk, 0, false, 1, 1, 1, false, false); out.uvRect(0, 0, 1, 1); }
+         } else if (b.shape === 'door' || (b.name.startsWith('open_') && b.name.endsWith('_door'))) {
++          // Vanilla door models (door_{bottom,top}_left[_open], blockstate y rotation) for the template state codec
++          // (blockState.doorFacingState: 0 north, 1 west, 2 south, 3 east; bit 2 upper; bit 3 open). Textures: bottom = tile 0, top = tile 2.
+           const below = ly > 0 ? padded[lIdx - STRIDE_Y] : 0;
+           const upper = (state & 4) !== 0 || ((below & 4095) === id && ((below >>> 12) & 4) === 0);
+-          const open = (state & 8) !== 0 || b.name.startsWith('open_'), f = state & 3, e = open ? (f + 3) & 3 : f;
+-          const flip = open ? f >= 2 : f === 0 || f === 3;
+-          const x0 = e === 3 ? 13 : 0, x1 = e === 1 ? 3 : 16, z0 = e === 2 ? 13 : 0, z1 = e === 0 ? 3 : 16;
+-          DT[0] = flip ? 16 - x0 : x0; DT[3] = flip ? 16 - x1 : x1; DT[2] = flip ? 16 - z0 : z0; DT[5] = flip ? 16 - z1 : z1;
+-          const doorTile = upper ? tiles[id][2] : tiles[id][0];
+-          emitBox(x, y, z, x0, 0, z0, x1, 16, z1, doorTile, sky, blk, DT, true);
++          const open = (state & 8) !== 0 || b.name.startsWith('open_');
++          DOOR_TEX[0] = tiles[id][0]; DOOR_TEX[1] = tiles[id][2];
++          emitModelQuads(x, y, z, doorQuads(state, upper, open), DOOR_TEX, sky, blk, padded, lIdx, ly, dimsY);
+         } else if (b.shape === 'fence') {
+           const tile = tiles[id][0], wall = b.name.endsWith('_wall');
+           if (b.name.endsWith('_fence_gate')) {
+@@ -2005,18 +2038,8 @@
+           // 5 down (stateForPlacement: the opposite of the clicked face, down when clicked from above / below) — the spout used
+           // to be drawn for a different encoding, e.g. a hopper facing +X showed its spout pointing down.
+           const outT = tiles[id][0], inT = tiles[id][1] ?? outT, topT = tiles[id][2] ?? outT;
+-          emitBox(x, y, z, 0, 10, 0, 16, 11, 16, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, inT, outT);
+-          emitBox(x, y, z, 0, 11, 0, 2, 16, 16, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, topT);
+-          emitBox(x, y, z, 14, 11, 0, 16, 16, 16, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, topT);
+-          emitBox(x, y, z, 2, 11, 0, 14, 16, 2, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, topT);
+-          emitBox(x, y, z, 2, 11, 14, 14, 16, 16, outT, sky, blk, undefined, false, -1, 0, 0, 1, 1, 1, topT);
+-          emitBox(x, y, z, 4, 4, 4, 12, 10, 12, outT, sky, blk);
+-          const dir = state & 7;
+-          if (dir === 5) emitBox(x, y, z, 12, 4, 6, 16, 8, 10, outT, sky, blk);
+-          else if (dir === 1) emitBox(x, y, z, 6, 4, 12, 10, 8, 16, outT, sky, blk);
+-          else if (dir === 2) emitBox(x, y, z, 0, 4, 6, 4, 8, 10, outT, sky, blk);
+-          else if (dir === 3) emitBox(x, y, z, 6, 4, 0, 10, 8, 4, outT, sky, blk);
+-          else emitBox(x, y, z, 6, 0, 6, 10, 4, 10, outT, sky, blk);
++          HOPPER_TEX[0] = outT; HOPPER_TEX[1] = inT; HOPPER_TEX[2] = topT;
++          emitModelQuads(x, y, z, hopperQuads(state), HOPPER_TEX, sky, blk, padded, lIdx, ly, dimsY);
+         } else if (b.name === 'composter') {
+           const woodTile = tiles[id][0];
+           const mulchTile = tiles[ID.podzol]?.[2] ?? tiles[ID.dirt]?.[0] ?? woodTile;
+@@ -2656,7 +2679,6 @@
+             return false;
+           };
+           const cn = joins(padded[lIdx - 18], 2), cs = joins(padded[lIdx + 18], 0), cw = joins(padded[lIdx - 1], 1), ce = joins(padded[lIdx + 1], 3);
+-          if (!isBars) emitBox(x, y, z, 7, 0, 7, 9, 16, 9, barTile, sky, blk);
+           if (isBars) {
+             // Java iron_bars models: zero-thickness planes with the iron_bars texture (alpha cut-out) — the post when nothing is
+             // joined (two 2-px crossed planes), otherwise one plane from the centre to each joined side (iron_bars_side / _alt).
+@@ -2671,10 +2693,9 @@
+               if (ce) emitBox(x, y, z, 8, 0, 8 - T, 16, 16, 8 + T, barTile, sky, blk);
+             }
+           } else {
+-            if (cn) emitBox(x, y, z, 7, 0, 0, 9, 16, 7, tile, sky, blk);
+-            if (cs) emitBox(x, y, z, 7, 0, 9, 9, 16, 16, tile, sky, blk);
+-            if (cw) emitBox(x, y, z, 0, 0, 7, 7, 16, 9, tile, sky, blk);
+-            if (ce) emitBox(x, y, z, 9, 0, 7, 16, 16, 9, tile, sky, blk);
++            // glass_pane.json multipart (post, side / side_alt, noside / noside_alt): pane = tile 0, edge (glass_pane_top) = tile 2.
++            PANE_TEX[0] = tile; PANE_TEX[1] = tiles[id][2] ?? tile;
++            emitModelQuads(x, y, z, paneQuads(cn, ce, cs, cw), PANE_TEX, sky, blk, padded, lIdx, ly, dimsY, id);
+           }
+         } else if (b.shape === 'torch' && b.name !== 'lantern' && b.name !== 'soul_lantern' && b.name !== 'brewing_stand') {
+           const at = state & 7, on = (state & 8) !== 0;
+diff -ruN -x node_modules base-model-r46/src/world/shapes.ts tC/src/world/shapes.ts
+--- base-model-r46/src/world/shapes.ts	2026-11-22 21:43:46.000000000 +0000
++++ tC/src/world/shapes.ts	2026-11-23 07:03:58.012519913 +0000
+@@ -361,9 +361,14 @@
+   return computeIsThinFloorBlock(def);
+ }
+ 
+-/** Door state: bits 0-1 = edge the closed leaf stands on, bit 2 = upper half, bit 3 = open (left hinge: swings onto the next edge). */
++/**
++ * Edge of the block the door leaf occupies (0 -Z, 1 -X, 2 +Z, 3 +X) for a door state in the template codec
++ * (blockState.doorFacingState: bits 0-1 facing 0 north, 1 west, 2 south, 3 east; bit 2 upper; bit 3 open). DoorBlock shapes:
++ * a closed door facing north stands on the +Z edge (box z 13..16); open (hinge left) it turns onto the next edge (-90°).
++ */
+ export function doorEdge(state: number): number {
+-  return state & 8 ? ((state & 3) + 3) & 3 : state & 3;
++  const closed = ((state & 3) + 2) & 3;
++  return state & 8 ? (closed + 3) & 3 : closed;
+ }
+ 
+ type Sixteenths = readonly (readonly number[])[];
+diff -ruN -x node_modules base-model-r46/src/world/vanillaBlockModels.ts tC/src/world/vanillaBlockModels.ts
+--- base-model-r46/src/world/vanillaBlockModels.ts	1970-01-01 00:00:00.000000000 +0000
++++ tC/src/world/vanillaBlockModels.ts	2026-11-23 07:03:00.534869188 +0000
+@@ -0,0 +1,168 @@
++/**
++ * Block models of vanilla 1.21.1 (client jar `assets/minecraft/models/block/*.json` + `blockstates/*.json`) for the blocks
++ * whose state -> model mapping the mesher reproduces exactly: doors, glass panes and the hopper.
++ * Only geometry and UV numbers are transcribed (no texture images). Faces are baked like FaceBakery: the FaceInfo vertex
++ * order, the face UV with its rotation, then the blockstate's y rotation about the block centre (no uvlock is used by these
++ * models). `cull` is the face's cullface after rotation (0..5 = down, up, north, south, west, east, -1 = none).
++ */
++
++/** Face directions in model order. */
++export const DOWN = 0, UP = 1, NORTH = 2, SOUTH = 3, WEST = 4, EAST = 5;
++/** Element face: direction, uv (u0, v0, u1, v1 in texels), uv rotation (degrees), texture variable index, cullface direction (-1 none). */
++type ModelFace = readonly [dir: number, u0: number, v0: number, u1: number, v1: number, rot: number, tex: number, cull: number];
++type ModelElement = readonly [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, faces: readonly ModelFace[]];
++
++// Texture variables (index into the `tex` array passed by the mesher).
++export const T_BOTTOM = 0, T_TOP = 1;          // doors
++export const T_PANE = 0, T_EDGE = 1;           // glass panes
++export const T_SIDE = 0, T_INSIDE = 1, T_HTOP = 2; // hopper
++
++const D = DOWN, U = UP, N = NORTH, S = SOUTH, W = WEST, E = EAST;
++const door = (f: readonly ModelFace[]): readonly ModelElement[] => [[0, 0, 0, 3, 16, 16, f]];
++/** door_{bottom,top}_{left,right}[_open].json (template_door_*). */
++export const DOOR_MODELS = {
++  bottom_left: door([[D, 16, 13, 0, 16, 90, T_BOTTOM, D], [N, 3, 0, 0, 16, 0, T_BOTTOM, N], [S, 0, 0, 3, 16, 0, T_BOTTOM, S], [W, 0, 0, 16, 16, 0, T_BOTTOM, W], [E, 16, 0, 0, 16, 0, T_BOTTOM, -1]]),
++  bottom_left_open: door([[D, 0, 16, 16, 13, 90, T_BOTTOM, D], [N, 0, 0, 3, 16, 0, T_BOTTOM, N], [S, 0, 0, 3, 16, 0, T_BOTTOM, S], [W, 16, 0, 0, 16, 0, T_BOTTOM, W], [E, 0, 0, 16, 16, 0, T_BOTTOM, -1]]),
++  bottom_right: door([[D, 0, 13, 16, 16, 90, T_BOTTOM, D], [N, 3, 0, 0, 16, 0, T_BOTTOM, N], [S, 0, 0, 3, 16, 0, T_BOTTOM, S], [W, 16, 0, 0, 16, 0, T_BOTTOM, W], [E, 0, 0, 16, 16, 0, T_BOTTOM, -1]]),
++  bottom_right_open: door([[D, 16, 16, 0, 13, 90, T_BOTTOM, D], [N, 3, 0, 0, 16, 0, T_BOTTOM, N], [S, 3, 0, 0, 16, 0, T_BOTTOM, S], [W, 0, 0, 16, 16, 0, T_BOTTOM, W], [E, 16, 0, 0, 16, 0, T_BOTTOM, -1]]),
++  top_left: door([[U, 0, 3, 16, 0, 90, T_TOP, U], [N, 3, 0, 0, 16, 0, T_TOP, N], [S, 0, 0, 3, 16, 0, T_TOP, S], [W, 0, 0, 16, 16, 0, T_TOP, W], [E, 16, 0, 0, 16, 0, T_TOP, -1]]),
++  top_left_open: door([[U, 0, 3, 16, 0, 270, T_TOP, U], [N, 0, 0, 3, 16, 0, T_TOP, N], [S, 0, 0, 3, 16, 0, T_TOP, S], [W, 16, 0, 0, 16, 0, T_TOP, W], [E, 0, 0, 16, 16, 0, T_TOP, -1]]),
++  top_right: door([[U, 0, 0, 16, 3, 270, T_TOP, U], [N, 3, 0, 0, 16, 0, T_TOP, N], [S, 0, 0, 3, 16, 0, T_TOP, S], [W, 16, 0, 0, 16, 0, T_TOP, W], [E, 0, 0, 16, 16, 0, T_TOP, -1]]),
++  top_right_open: door([[U, 0, 0, 16, 3, 90, T_TOP, U], [N, 3, 0, 0, 16, 0, T_TOP, N], [S, 3, 0, 0, 16, 0, T_TOP, S], [W, 0, 0, 16, 16, 0, T_TOP, W], [E, 16, 0, 0, 16, 0, T_TOP, -1]]),
++} as const;
++export type DoorModel = keyof typeof DOOR_MODELS;
++
++/** template_glass_pane_{post,side,side_alt,noside,noside_alt}.json */
++export const PANE_MODELS = {
++  post: [[7, 0, 7, 9, 16, 9, [[D, 7, 7, 9, 9, 0, T_EDGE, -1], [U, 7, 7, 9, 9, 0, T_EDGE, -1]]]],
++  side: [[7, 0, 0, 9, 16, 7, [[D, 7, 0, 9, 7, 0, T_EDGE, -1], [U, 7, 0, 9, 7, 0, T_EDGE, -1], [N, 7, 0, 9, 16, 0, T_EDGE, N], [W, 16, 0, 9, 16, 0, T_PANE, -1], [E, 9, 0, 16, 16, 0, T_PANE, -1]]]],
++  side_alt: [[7, 0, 9, 9, 16, 16, [[D, 7, 0, 9, 7, 0, T_EDGE, -1], [U, 7, 0, 9, 7, 0, T_EDGE, -1], [S, 7, 0, 9, 16, 0, T_EDGE, S], [W, 7, 0, 0, 16, 0, T_PANE, -1], [E, 0, 0, 7, 16, 0, T_PANE, -1]]]],
++  noside: [[7, 0, 7, 9, 16, 9, [[N, 9, 0, 7, 16, 0, T_PANE, -1]]]],
++  noside_alt: [[7, 0, 7, 9, 16, 9, [[E, 7, 0, 9, 16, 0, T_PANE, -1]]]],
++} as const satisfies Record<string, readonly ModelElement[]>;
++export type PaneModel = keyof typeof PANE_MODELS;
++
++// hopper.json / hopper_side.json give no face uv: the default uv of each face (BlockElement.uvsByFace), marked -1 here.
++const H_ = (dir: number, tex: number, cull: number): ModelFace => [dir, -1, -1, -1, -1, 0, tex, cull];
++const HOPPER_RIM: readonly ModelElement[] = [
++  [0, 10, 0, 16, 11, 16, [H_(D, T_INSIDE, -1), H_(U, T_INSIDE, U), H_(N, T_SIDE, N), H_(S, T_SIDE, S), H_(W, T_SIDE, W), H_(E, T_SIDE, E)]],
++  [0, 11, 0, 2, 16, 16, [H_(U, T_HTOP, U), H_(N, T_SIDE, N), H_(S, T_SIDE, S), H_(W, T_SIDE, W), H_(E, T_SIDE, U)]],
++  [14, 11, 0, 16, 16, 16, [H_(U, T_HTOP, U), H_(N, T_SIDE, N), H_(S, T_SIDE, S), H_(W, T_SIDE, U), H_(E, T_SIDE, E)]],
++  [2, 11, 0, 14, 16, 2, [H_(U, T_HTOP, U), H_(N, T_SIDE, N), H_(S, T_SIDE, U)]],
++  [2, 11, 14, 14, 16, 16, [H_(U, T_HTOP, U), H_(N, T_SIDE, U), H_(S, T_SIDE, S)]],
++  [4, 4, 4, 12, 10, 12, [H_(D, T_INSIDE, -1), H_(N, T_SIDE, -1), H_(S, T_SIDE, -1), H_(W, T_SIDE, -1), H_(E, T_SIDE, -1)]],
++];
++/** hopper.json (facing=down) and hopper_side.json (spout towards north before the blockstate's y rotation). */
++export const HOPPER_MODELS = {
++  down: [...HOPPER_RIM, [6, 0, 6, 10, 4, 10, [H_(D, T_INSIDE, D), H_(N, T_SIDE, -1), H_(S, T_SIDE, -1), H_(W, T_SIDE, -1), H_(E, T_SIDE, -1)]]],
++  side: [...HOPPER_RIM, [6, 4, 0, 10, 8, 4, [H_(D, T_INSIDE, -1), H_(U, T_SIDE, -1), H_(N, T_SIDE, N), H_(W, T_SIDE, -1), H_(E, T_SIDE, -1)]]],
++} as const satisfies Record<string, readonly ModelElement[]>;
++
++/** A baked quad: 4 vertices (x, y, z in block units), normal, per-vertex texel uv, texture variable, cullface. */
++export interface BakedQuad { p: Float32Array; n: readonly [number, number, number]; u: Float32Array; v: Float32Array; tex: number; cull: number }
++
++const NORMALS: readonly (readonly [number, number, number])[] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
++/** Direction after a y rotation of `deg` (BlockModelRotation: Ry(-deg), i.e. clockwise seen from above: north -> east). */
++function rotDirY(d: number, deg: number): number {
++  if (d < 2) return d;
++  const ring = [NORTH, EAST, SOUTH, WEST];
++  return ring[(ring.indexOf(d) + ((deg / 90) | 0)) & 3];
++}
++function rotPosY(x: number, z: number, deg: number): [number, number] {
++  const cx = x - 0.5, cz = z - 0.5;
++  switch (((deg % 360) + 360) % 360) {
++    case 90: return [0.5 - cz, 0.5 + cx];
++    case 180: return [0.5 - cx, 0.5 - cz];
++    case 270: return [0.5 + cz, 0.5 - cx];
++    default: return [x, z];
++  }
++}
++/** BlockElement.uvsByFace: the uv of a face that gives none. */
++function defaultUv(dir: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): [number, number, number, number] {
++  switch (dir) {
++    case DOWN: return [x0, 16 - z1, x1, 16 - z0];
++    case UP: return [x0, z0, x1, z1];
++    case NORTH: return [16 - x1, 16 - y1, 16 - x0, 16 - y0];
++    case SOUTH: return [x0, 16 - y1, x1, 16 - y0];
++    case WEST: return [z0, 16 - y1, z1, 16 - y0];
++    default: return [16 - z1, 16 - y1, 16 - z0, 16 - y0];
++  }
++}
++export function bakeModel(elements: readonly ModelElement[], rotY: number): BakedQuad[] {
++  const out: BakedQuad[] = [];
++  for (const [ex0, ey0, ez0, ex1, ey1, ez1, faces] of elements) {
++    const x0 = ex0 / 16, y0 = ey0 / 16, z0 = ez0 / 16, x1 = ex1 / 16, y1 = ey1 / 16, z1 = ez1 / 16;
++    for (const face of faces) {
++      const [dir, , , , , rot, tex, cull] = face;
++      let [, fu0, fv0, fu1, fv1] = face;
++      if (fu0 < 0) [fu0, fv0, fu1, fv1] = defaultUv(dir, ex0, ey0, ez0, ex1, ey1, ez1);
++      // FaceInfo vertex order
++      const P = dir === DOWN ? [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]]
++        : dir === UP ? [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]]
++        : dir === NORTH ? [[x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0]]
++        : dir === SOUTH ? [[x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1]]
++        : dir === WEST ? [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]]
++        : [[x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0]];
++      const p = new Float32Array(12), u = new Float32Array(4), v = new Float32Array(4);
++      const shift = ((rot / 90) | 0) & 3;
++      for (let i = 0; i < 4; i++) {
++        const [rx, rz] = rotPosY(P[i][0], P[i][2], rotY);
++        p[i * 3] = rx; p[i * 3 + 1] = P[i][1]; p[i * 3 + 2] = rz;
++        const k = (i + shift) & 3; // BlockFaceUV.getU / getV with the shifted vertex index
++        u[i] = k === 0 || k === 1 ? fu0 : fu1;
++        v[i] = k === 0 || k === 3 ? fv0 : fv1;
++      }
++      out.push({ p, n: NORMALS[rotDirY(dir, rotY)], u, v, tex, cull: cull < 0 ? -1 : rotDirY(cull, rotY) });
++    }
++  }
++  return out;
++}
++
++const bakeCache = new Map<string, BakedQuad[]>();
++function cached(key: string, elements: readonly ModelElement[], rotY: number): BakedQuad[] {
++  let b = bakeCache.get(key);
++  if (!b) { b = bakeModel(elements, rotY); bakeCache.set(key, b); }
++  return b;
++}
++
++/**
++ * Door state codec (the one structure templates use, `paletteEntryToCell` / `doorOn`): bits 0-1 = facing
++ * (0 north, 1 west, 2 south, 3 east), bit 2 = upper half, bit 3 = open. The state has no hinge bit: hinge=left is drawn.
++ */
++export const DOOR_FACING_FROM_STATE = ['north', 'west', 'south', 'east'] as const;
++const DOOR_FACING_ROT: Record<string, number> = { east: 0, south: 90, west: 180, north: 270 };
++/** oak_door.json etc.: closed -> facing rotation; open left -> +90; open right -> +270. */
++export function doorQuads(state: number, upper: boolean, open: boolean, hinge: 'left' | 'right' = 'left'): BakedQuad[] {
++  const facing = DOOR_FACING_FROM_STATE[state & 3];
++  const model = `${upper ? 'top' : 'bottom'}_${hinge}${open ? '_open' : ''}` as DoorModel;
++  const rot = (DOOR_FACING_ROT[facing] + (open ? (hinge === 'left' ? 90 : 270) : 0)) % 360;
++  return cached('door:' + model + ':' + rot, DOOR_MODELS[model], rot);
++}
++
++/** glass_pane.json multipart: post; side / side_alt (y 90) per joined direction; noside / noside_alt otherwise. */
++export function paneQuads(n: boolean, e: boolean, s: boolean, w: boolean): BakedQuad[] {
++  const key = 'pane:' + (+n | (+e << 1) | (+s << 2) | (+w << 3));
++  let b = bakeCache.get(key);
++  if (!b) {
++    b = [
++      ...bakeModel(PANE_MODELS.post, 0),
++      ...(n ? bakeModel(PANE_MODELS.side, 0) : bakeModel(PANE_MODELS.noside, 0)),
++      ...(e ? bakeModel(PANE_MODELS.side, 90) : bakeModel(PANE_MODELS.noside_alt, 0)),
++      ...(s ? bakeModel(PANE_MODELS.side_alt, 0) : bakeModel(PANE_MODELS.noside_alt, 90)),
++      ...(w ? bakeModel(PANE_MODELS.side_alt, 90) : bakeModel(PANE_MODELS.noside, 270)),
++    ];
++    bakeCache.set(key, b);
++  }
++  return b;
++}
++
++/**
++ * hopper.json: facing in the shared directional state codec (blockState.isDirectional: 0 +X east, 1 +Z south, 2 -X west,
++ * 3 -Z north, 4/5 = down — a hopper has no `up`). down -> hopper; north 0, east 90, south 180, west 270 -> hopper_side.
++ */
++export function hopperQuads(state: number): BakedQuad[] {
++  const d = state & 7;
++  if (d >= 4) return cached('hopper:down', HOPPER_MODELS.down, 0);
++  const rot = [90, 180, 270, 0][d];
++  return cached('hopper:side:' + rot, HOPPER_MODELS.side, rot);
++}

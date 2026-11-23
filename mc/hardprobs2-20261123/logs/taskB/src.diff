@@ -1,0 +1,732 @@
+diff -ruN -x node_modules base-integrated-r58/scripts/test-save-idb-browser.mjs tB/scripts/test-save-idb-browser.mjs
+--- base-integrated-r58/scripts/test-save-idb-browser.mjs	1970-01-01 00:00:00.000000000 +0000
++++ tB/scripts/test-save-idb-browser.mjs	2026-11-23 07:46:24.334592524 +0000
+@@ -0,0 +1,335 @@
++// IndexedDB save storage — end-to-end check in a real headless Chromium (real localStorage quota, real IndexedDB).
++//   vite build --outDir <www>/fix            (this tree)
++//   vite build --outDir <www>/base           (a tree that still saves to localStorage, for the control and the migration)
++//   node scripts/test-save-idb-browser.mjs <www> [out.json]
++// Both builds are served from ONE origin (http://127.0.0.1:<port>/base/ and /fix/), so they share localStorage and
++// IndexedDB exactly as an old and a new version of the game would. Scenarios:
++//   A. control (base): a save over 5 MB fails in localStorage and the "storage full" notice is shown;
++//   B. fix: the same save goes to IndexedDB; after a page reload it is opened from the world list and the world state
++//      (edits, hotbar, inventory, position, dimension) is identical; the stored text is identical byte for byte;
++//   C. migration: saves written by base into localStorage (two generations: main + .bak) are moved to IndexedDB on the
++//      first start of fix, removed from localStorage only after an exact read-back, and load identically;
++//   D. export / import from the world list still work (fix);
++//   E. fallback: without IndexedDB (missing, or open() failing) the game starts, saves to localStorage and reloads.
++//   F. leaving the page right after a change: the save the engine makes when the page is hidden is on disk afterwards.
++import { createRequire } from 'node:module';
++import http from 'node:http';
++import fs from 'node:fs';
++import path from 'node:path';
++const require = createRequire(import.meta.url);
++const { chromium } = require('playwright');
++
++const WWW = path.resolve(process.argv[2]);
++const OUT = process.argv[3];
++const BIG_EDITS = Number(process.env.BIG_EDITS ?? 420000);  // ~8 M chars of save JSON
++const MIG_EDITS = Number(process.env.MIG_EDITS ?? 40000);   // ~1.6 M chars per generation: main + .bak still fit the localStorage quota
++
++const server = http.createServer((req, res) => {
++  const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
++  let f = path.join(WWW, u);
++  if (f.endsWith('/')) f += 'index.html';
++  if (!f.startsWith(WWW) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
++  res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' });
++  fs.createReadStream(f).pipe(res);
++});
++await new Promise(r => server.listen(0, '127.0.0.1', r));
++const ORIGIN = `http://127.0.0.1:${server.address().port}`;
++
++const browser = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
++const results = { origin: ORIGIN, bigEdits: BIG_EDITS, migEdits: MIG_EDITS, scenarios: {} };
++const log = (...a) => console.log(...a);
++
++async function newPage(ctx, tag) {
++  const page = await ctx.newPage();
++  page.__errors = []; page.__console = [];
++  page.on('pageerror', e => page.__errors.push(String(e.stack ?? e).slice(0, 400)));
++  page.on('console', m => { const t = m.text(); if (/saveStore|storage\]/.test(t)) page.__console.push(`[${m.type()}] ${t.slice(0, 400)}`); if (m.type() === 'error') page.__errors.push('console: ' + t.slice(0, 300)); });
++  page.__tag = tag;
++  return page;
++}
++async function openApp(page, which) {
++  await page.goto(`${ORIGIN}/${which}/`);
++  await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
++  await page.evaluate(() => { const g = window.__game; g.setSettings({ ...g.settings, distance: 2, quality: 'low', adaptiveResolution: false, touch: false }); });
++}
++const META = (id, name) => ({ id, name, seed: '849281', mode: 'creative', difficulty: 'normal', hardcore: false, structures: true, bonus: false, cheats: true, created: 1, updated: 1, playTime: 0 });
++async function startWorld(page, meta) {
++  await page.evaluate(m => window.__game.start(m), meta);
++  await page.waitForFunction(() => window.__game.ready && window.__game.active, null, { timeout: 300000 });
++}
++// Edits spread over many chunks, as a long walk would leave them (placed/broken blocks), plus some inventory state.
++async function addEdits(page, n, salt) {
++  return page.evaluate(([n, salt]) => {
++    const g = window.__game;
++    for (let i = 0; i < n; i++) {
++      const x = ((i * 7919 + salt) % 4001) - 2000, z = ((i * 104729 + salt * 31) % 4001) - 2000, y = 40 + (i % 160);
++      g.edits.set(`${x},${y},${z}`, (i % 5) === 0 ? 0 : 1 + (i % 40));
++    }
++    g.hotbar[0] = { name: 'diamond_pickaxe', count: 1, durability: 1200 + salt % 300 };
++    g.inventory[3] = { name: 'oak_log', count: 17 + salt % 40 };
++    g.position.set(123.5 + salt % 7, 90, -456.25);
++    return g.edits.size;
++  }, [n, salt]);
++}
++async function digest(page) {
++  return page.evaluate(async () => {
++    const g = window.__game;
++    const ed = [...g.edits.entries()].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
++    const s = JSON.stringify({ ed, hotbar: g.hotbar, inv: g.inventory, pos: g.position.toArray().map(n => +n.toFixed(3)), dim: g.dimension });
++    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
++    return { edits: ed.length, chars: s.length, sha256: [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('') };
++  });
++}
++// Hooks in the page: every save handed to the storage layer (Engine.onSave) and every save handed to Engine.start (the result
++// of storage.loadSave) is kept, so "what was stored" and "what was read back" are compared as data (canonical JSON, keys
++// sorted), not through the live engine (which moves the player and ticks the world after loading).
++async function hook(page, suppressSaves = false) {
++  await page.evaluate((sup) => {
++    const g = window.__game;
++    if (sup) g._suppressSave = true;
++    if (!g.__hooked) {
++      g.__hooked = true;
++      const os = g.onSave; g.onSave = s => { window.__lastSaved = JSON.parse(JSON.stringify(s)); os(s); };
++      const st = g.start.bind(g); g.start = (m, s) => { window.__lastLoaded = s === undefined ? null : JSON.parse(JSON.stringify(s)); return st(m, s); };
++    }
++  }, suppressSaves);
++}
++async function objDigest(page, which, dropId = false) {
++  return page.evaluate(async ([which, dropId]) => {
++    const o = window[which];
++    if (!o) return null;
++    const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
++    const c = JSON.parse(JSON.stringify(o)); if (dropId && c.meta) delete c.meta.id;
++    const top = {}; for (const k of Object.keys(c).sort()) top[k] = canon(c[k]).length;
++    const s = canon(c);
++    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
++    const sha = [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
++    const fieldSha = {};
++    for (const k of Object.keys(c)) { const hh = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canon(c[k]))); fieldSha[k] = [...new Uint8Array(hh)].slice(0, 6).map(b => b.toString(16).padStart(2, '0')).join(''); }
++    return { chars: s.length, sha256: sha, edits: Array.isArray(c.edits) ? c.edits.length : null, fieldSha };
++  }, [which, dropId]);
++}
++const diffFields = (a, b) => !a || !b ? ['(missing)'] : [...new Set([...Object.keys(a.fieldSha), ...Object.keys(b.fieldSha)])].filter(k => a.fieldSha[k] !== b.fieldSha[k]);
++async function gotoApp(page, which) {
++  await page.goto(`${ORIGIN}/${which}/`, { waitUntil: 'domcontentloaded', timeout: 120000 });
++  await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
++}
++async function snapshotChars(page) { return page.evaluate(() => JSON.stringify(window.__game.snapshot()).length); }
++// Storage contents (lengths and SHA-256 of every save key) in localStorage and IndexedDB.
++async function storageState(page) {
++  return page.evaluate(async () => {
++    const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
++    const ls = {};
++    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('voxel.save.')) { const v = localStorage.getItem(k); ls[k] = { chars: v.length, sha256: await sha(v) }; } }
++    const idb = {};
++    const dbs = indexedDB.databases ? await indexedDB.databases() : [];
++    if (dbs.some(d => d.name === 'voxel-saves')) {
++      const db = await new Promise((res, rej) => { const r = indexedDB.open('voxel-saves'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
++      if (db.objectStoreNames.contains('kv')) {
++        const all = await new Promise((res, rej) => { const tx = db.transaction('kv'); const st = tx.objectStore('kv'); const ks = st.getAllKeys(); const vs = st.getAll(); tx.oncomplete = () => res([ks.result, vs.result]); tx.onerror = () => rej(tx.error); });
++        for (let i = 0; i < all[0].length; i++) idb[all[0][i]] = { chars: all[1][i].length, sha256: await sha(all[1][i]) };
++      }
++      db.close();
++    }
++    const worlds = JSON.parse(localStorage.getItem('voxel.worlds') ?? '[]').map(w => w.id);
++    return { localStorage: ls, indexedDB: idb, worlds };
++  });
++}
++async function waitIdbKey(page, key, chars, timeout = 60000) {
++  const t0 = Date.now();
++  for (;;) {
++    const st = await storageState(page);
++    if (st.indexedDB[key] && (chars === undefined || st.indexedDB[key].chars === chars)) return st;
++    if (Date.now() - t0 > timeout) return st;
++    await page.waitForTimeout(250);
++  }
++}
++const toastText = page => page.evaluate(() => document.body.innerText);
++// Open a world the way a player does: title -> Singleplayer -> click the world row.
++async function openFromList(page, worldName) {
++  await page.click('.play-button');
++  await page.waitForSelector('.world-row-main');
++  const t0 = Date.now();
++  await page.locator('.world-row-main', { hasText: worldName }).first().click();
++  await page.waitForFunction(() => window.__game.ready && window.__game.active, null, { timeout: 300000 });
++  return Date.now() - t0;
++}
++const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
++
++// ---------------------------------------------------------------- A. control: base (localStorage)
++{
++  const ctx = await browser.newContext({ viewport: { width: 320, height: 180 } });
++  const page = await newPage(ctx, 'A');
++  await openApp(page, 'base');
++  await startWorld(page, META('big-1', 'BigWorld'));
++  const n = await addEdits(page, BIG_EDITS, 1);
++  const chars = await snapshotChars(page);
++  await page.evaluate(() => window.__game.save());
++  await page.waitForTimeout(500);
++  const st = await storageState(page);
++  const body = await toastText(page);
++  const r = { edits: n, saveJsonChars: chars, storedInLocalStorage: !!st.localStorage['voxel.save.big-1'], listed: st.worlds.includes('big-1'),
++    storageFullNotice: body.includes('保存容量が不足しています'), storage: st, errors: page.__errors };
++  r.pass = !r.storedInLocalStorage && !r.listed && r.storageFullNotice && chars > 5 * 1024 * 1024;
++  results.scenarios.A_control_localStorage = r; log('A', JSON.stringify({ ...r, storage: undefined }));
++  await ctx.close();
++}
++
++// ---------------------------------------------------------------- B. fix: the same save in IndexedDB, reload, identical
++{
++  const ctx = await browser.newContext({ viewport: { width: 320, height: 180 } });
++  const page = await newPage(ctx, 'B');
++  await openApp(page, 'fix');
++  await hook(page);
++  await startWorld(page, META('big-1', 'BigWorld'));
++  const n = await addEdits(page, BIG_EDITS, 1);
++  const t0 = Date.now();
++  await page.evaluate(() => window.__game.save());
++  const saved = await objDigest(page, '__lastSaved');
++  const st1 = await waitIdbKey(page, 'voxel.save.big-1');
++  const saveMs = Date.now() - t0;
++  const body1 = await toastText(page);
++  await gotoApp(page, 'fix');                       // page reload: memory mirror gone, IndexedDB only
++  await hook(page, true);
++  const st2 = await storageState(page);
++  const loadMs = await openFromList(page, 'BigWorld');
++  const loaded = await objDigest(page, '__lastLoaded');
++  // A second save of the loaded world: the first generation becomes .bak, both in IndexedDB.
++  await page.evaluate(() => { const g = window.__game; g._suppressSave = false; g.edits.set('1,2,3', 7); g.save(); });
++  const st3 = await waitIdbKey(page, 'voxel.save.big-1.bak');
++  const r = { edits: n, saveJsonChars: st1.indexedDB['voxel.save.big-1']?.chars, saveToIdbMs: saveMs, openFromListMs: loadMs, saved, loaded,
++    identical: saved?.sha256 === loaded?.sha256, differingFields: diffFields(saved, loaded),
++    storedText: st1.indexedDB['voxel.save.big-1'], storedTextAfterReload: st2.indexedDB['voxel.save.big-1'],
++    storedTextIdentical: eq(st1.indexedDB['voxel.save.big-1'], st2.indexedDB['voxel.save.big-1']),
++    localStorageSaveKeys: Object.keys(st2.localStorage), listed: st2.worlds.includes('big-1'), storageFullNotice: body1.includes('保存容量が不足しています'),
++    secondSave: { main: st3.indexedDB['voxel.save.big-1'], bak: st3.indexedDB['voxel.save.big-1.bak'], bakIsFirstGeneration: eq(st3.indexedDB['voxel.save.big-1.bak'], st1.indexedDB['voxel.save.big-1']) },
++    console: page.__console, errors: page.__errors };
++  r.pass = r.storedText?.chars > 5 * 1024 * 1024 && r.identical && r.storedTextIdentical && r.localStorageSaveKeys.length === 0 && r.listed && !r.storageFullNotice && r.secondSave.bakIsFirstGeneration && page.__errors.length === 0;
++  results.scenarios.B_fix_indexedDB_over5MB = r; log('B', JSON.stringify(r));
++  await ctx.close();
++}
++
++// ---------------------------------------------------------------- C. migration base(localStorage) -> fix(IndexedDB); D. export/import
++{
++  const ctx = await browser.newContext({ viewport: { width: 320, height: 180 }, acceptDownloads: true });
++  const page = await newPage(ctx, 'C');
++  await openApp(page, 'base');
++  await hook(page);
++  await startWorld(page, META('mig-1', 'MigWorld'));
++  await addEdits(page, MIG_EDITS, 2);
++  await page.evaluate(() => window.__game.save());                                          // generation 1
++  await page.evaluate(() => { window.__game.edits.set('5,6,7', 9); window.__game.save(); window.__game._suppressSave = true; }); // generation 2 (1 -> .bak); no save on leaving the page
++  const savedOld = await objDigest(page, '__lastSaved');
++  // Read back with the OLD version (localStorage), saves suppressed so nothing changes the stored text afterwards.
++  await gotoApp(page, 'base'); await hook(page, true);
++  const lsBefore = await storageState(page);
++  await openFromList(page, 'MigWorld');
++  const readOld = await objDigest(page, '__lastLoaded');
++  // First start of the new version on the same origin (same localStorage / IndexedDB).
++  await gotoApp(page, 'fix'); await hook(page, true);
++  const lsAfter = await storageState(page);
++  await openFromList(page, 'MigWorld');
++  const readNew = await objDigest(page, '__lastLoaded');
++  const keys = Object.keys(lsBefore.localStorage).sort();
++  const r = {
++    savedByOldVersion: savedOld, localStorageBefore: lsBefore.localStorage, afterFirstStart: { localStorage: lsAfter.localStorage, indexedDB: lsAfter.indexedDB },
++    keysMigrated: keys.filter(k => eq(lsAfter.indexedDB[k], lsBefore.localStorage[k])),
++    keysLeftInLocalStorage: Object.keys(lsAfter.localStorage),
++    readBackOld: readOld, readBackNew: readNew, identical: readOld?.sha256 === readNew?.sha256, differingFields: diffFields(readOld, readNew),
++    readBackEqualsSaved: readOld?.sha256 === savedOld?.sha256, worldsListKept: eq(lsBefore.worlds, lsAfter.worlds),
++    console: page.__console, errors: page.__errors };
++  r.pass = keys.length === 2 && keys.includes('voxel.save.mig-1.bak') && r.keysMigrated.length === 2 && r.keysLeftInLocalStorage.length === 0 && r.identical && r.readBackEqualsSaved && r.worldsListKept && page.__errors.length === 0;
++  // (readBackEqualsSaved: what the old version read back is the save it wrote, so "identical" compares real data)
++  results.scenarios.C_migration = r; log('C', JSON.stringify(r));
++
++  // D. export the migrated world, import the file as a new world, open it: the same save (apart from the new id).
++  await gotoApp(page, 'fix'); await hook(page, true);
++  await page.click('.play-button'); await page.waitForSelector('.world-row-main');
++  const row = page.locator('.world-row', { hasText: 'MigWorld' }).first();
++  const [dl] = await Promise.all([page.waitForEvent('download'), row.locator('button[title="書き出す"]').click()]);
++  const file = path.join(path.dirname(OUT ?? '/tmp/x'), 'export-MigWorld.voxel.json');
++  await dl.saveAs(file);
++  await page.evaluate(t => { window.__exported = JSON.parse(t); }, fs.readFileSync(file, 'utf8'));
++  const exported = await objDigest(page, '__exported', true);
++  await page.setInputFiles('input[type=file]', file);
++  await page.waitForFunction(() => document.querySelectorAll('.world-row').length >= 2, null, { timeout: 30000 });
++  const st = await storageState(page);
++  const newId = st.worlds.find(id => id !== 'mig-1');
++  const stI = await waitIdbKey(page, 'voxel.save.' + newId);
++  await gotoApp(page, 'fix'); await hook(page, true);
++  await page.click('.play-button'); await page.waitForSelector('.world-row-main');
++  let got = null;
++  const rows = await page.locator('.world-row').count();
++  for (let i = 0; i < rows && !got; i++) {
++    await page.locator('.world-row').nth(i).locator('.world-row-main').click();
++    await page.waitForFunction(() => window.__game.ready && window.__game.active, null, { timeout: 300000 });
++    if (await page.evaluate(() => window.__game.meta.id) === newId) got = await objDigest(page, '__lastLoaded', true);
++    else { await gotoApp(page, 'fix'); await hook(page, true); await page.click('.play-button'); await page.waitForSelector('.world-row-main'); }
++  }
++  const orig = { ...readNew }; // loaded original (with id) — compare without id
++  await page.evaluate(() => {});
++  const rD = { exportedFile: { bytes: fs.statSync(file).size }, exported, importedId: newId, importedStored: stI.indexedDB['voxel.save.' + newId],
++    importedLoaded: got, exportEqualsImportedLoad: exported?.sha256 === got?.sha256, differingFields: diffFields(exported, got),
++    originalEditsCount: orig.edits, errors: page.__errors };
++  rD.pass = !!got && rD.exportEqualsImportedLoad && exported.edits === orig.edits && !!rD.importedStored && page.__errors.length === 0;
++  results.scenarios.D_export_import = rD; log('D', JSON.stringify(rD));
++  await ctx.close();
++}
++
++// ---------------------------------------------------------------- E. fallback without IndexedDB
++for (const [name, init] of [
++  ['missing', () => { Object.defineProperty(window, 'indexedDB', { get() { return undefined; }, configurable: true }); }],
++  ['openThrows', () => { IDBFactory.prototype.open = function () { throw new DOMException('The user denied permission to access the database.', 'SecurityError'); }; }],
++  ['openErrors', () => { IDBFactory.prototype.open = function () { const req = {}; setTimeout(() => { req.error = new DOMException('blocked', 'UnknownError'); req.onerror?.({ target: req }); }, 10); return req; }; }],
++]) {
++  const ctx = await browser.newContext({ viewport: { width: 320, height: 180 } });
++  await ctx.addInitScript(init);
++  const page = await newPage(ctx, 'E-' + name);
++  await openApp(page, 'fix');
++  await hook(page);
++  await startWorld(page, META('fb-1', 'FallbackWorld'));
++  await addEdits(page, 20000, 3);
++  await page.evaluate(() => { window.__game.save(); window.__game._suppressSave = true; }); // no save on leaving the page
++  const saved = await objDigest(page, '__lastSaved');
++  const st = await page.evaluate(() => ({ main: (localStorage.getItem('voxel.save.fb-1') ?? '').length, listed: JSON.parse(localStorage.getItem('voxel.worlds') ?? '[]').some(w => w.id === 'fb-1') }));
++  await gotoApp(page, 'fix'); await hook(page, true);
++  await openFromList(page, 'FallbackWorld');
++  const loaded = await objDigest(page, '__lastLoaded');
++  const r = { localStorageMainChars: st.main, listed: st.listed, saved, loaded, identical: saved?.sha256 === loaded?.sha256, differingFields: diffFields(saved, loaded), console: page.__console, errors: page.__errors };
++  r.pass = st.main > 0 && st.listed && r.identical && page.__errors.length === 0;
++  results.scenarios['E_fallback_' + name] = r; log('E-' + name, JSON.stringify(r));
++  await ctx.close();
++}
++
++// ---------------------------------------------------------------- F. the save made when the page is left
++// The game saves when the page is hidden. localStorage writes synchronously; an IndexedDB transaction started then may not
++// be committed before the page goes away, so saveStore also writes an unload-time copy to localStorage (moved into
++// IndexedDB on the next start). Checked: a change made after the last explicit save is on disk after leaving the page.
++{
++  const ctx = await browser.newContext({ viewport: { width: 320, height: 180 } });
++  const page = await newPage(ctx, 'F');
++  await openApp(page, 'fix');
++  await startWorld(page, META('unload-1', 'UnloadWorld'));
++  await page.evaluate(() => window.__game.save());
++  await waitIdbKey(page, 'voxel.save.unload-1');
++  await page.evaluate(() => { window.__game.edits.set('9,9,9', 3); });
++  const t0 = Date.now();
++  await gotoApp(page, 'fix');                       // leaving the page: the engine saves on visibilitychange (hidden)
++  const st = await storageState(page);              // after the next start (migration of the unload-time copy done)
++  const has = await page.evaluate(async () => {
++    const db = await new Promise((res, rej) => { const r = indexedDB.open('voxel-saves'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
++    const v = await new Promise(res => { const g = db.transaction('kv').objectStore('kv').get('voxel.save.unload-1'); g.onsuccess = () => res(g.result); });
++    db.close();
++    return typeof v === 'string' && v.includes('"9,9,9"');
++  });
++  results.scenarios.F_unload_save = { changeAfterLastSaveOnDisk: has, ms: Date.now() - t0, stored: st.indexedDB['voxel.save.unload-1'], localStorageSaveKeys: Object.keys(st.localStorage), console: page.__console, pass: has && Object.keys(st.localStorage).length === 0 };
++  log('F', JSON.stringify(results.scenarios.F_unload_save));
++  await ctx.close();
++}
++
++await browser.close(); server.close();
++const all = Object.values(results.scenarios).map(s => s.pass);
++results.passed = all.filter(Boolean).length; results.total = all.length;
++log(`idb browser: ${results.passed}/${results.total} scenarios passed`);
++if (OUT) fs.writeFileSync(OUT, JSON.stringify(results, null, 2));
++process.exit(results.passed === results.total ? 0 : 1);
+diff -ruN -x node_modules base-integrated-r58/src/App.tsx tB/src/App.tsx
+--- base-integrated-r58/src/App.tsx	2026-11-22 21:00:00.000000000 +0000
++++ tB/src/App.tsx	2026-11-23 06:42:13.345603775 +0000
+@@ -3,7 +3,7 @@
+ import { Engine, DEFAULT_WORLD } from './game/engine';
+ import { BIOME_LABELS } from './world/terrain';
+ import { EMPTY_SNAPSHOT, type GameSnapshot, type Screen, type Settings, type WorldMeta, type WorldSave, type GameMode } from './game/types';
+-import { loadSettings, saveSettings, loadWorlds, loadSave, saveWorld, deleteWorld, exportWorld, buildRegeneratedWorldMeta } from './game/storage'; // [進行-R17-T1-4]
++import { loadSettings, saveSettings, loadWorlds, loadSave, saveWorld, deleteWorld, exportWorld, buildRegeneratedWorldMeta, prepareSave, onSaveStoreError } from './game/storage'; // [進行-R17-T1-4]
+ import { Button, Logo, Panel, Slot, Cube, Key } from './ui/common';
+ import { SettingsPanel } from './ui/Settings';
+ import { Inventory } from './ui/Inventory';
+@@ -269,6 +269,8 @@
+     }
+   }, []);
+ 
++  useEffect(() => onSaveStoreError(() => notify('保存容量が不足しています。ワールドを書き出してください。', 'Storage full. Please export your world.')), []);
++
+   useEffect(() => {
+     if (screen === 'loading' && snapshot.ready && engine.current?.loadingDone) {
+       setScreen('playing');
+@@ -291,10 +293,15 @@
+     if (!g || (screen !== 'title' && screen !== 'worlds')) return;
+     const w = worlds[0];
+     if (!w) { g.setPrefetchHint({ seed: DEFAULT_WORLD.seed, dimension: 'overworld', structures: DEFAULT_WORLD.structures }); return; }
+-    const s = loadSave(w.id);
+-    const pos = s?.position;
+-    const dim = s?.dimension === 'nether' || s?.dimension === 'end' ? s.dimension : 'overworld';
+-    g.setPrefetchHint({ seed: w.seed, dimension: dim, structures: w.structures, ...(Array.isArray(pos) && pos.length >= 3 ? { x: pos[0], z: pos[2] } : {}) });
++    let cancelled = false;
++    void prepareSave(w.id).then(() => {
++      if (cancelled || engine.current !== g) return;
++      const s = loadSave(w.id);
++      const pos = s?.position;
++      const dim = s?.dimension === 'nether' || s?.dimension === 'end' ? s.dimension : 'overworld';
++      g.setPrefetchHint({ seed: w.seed, dimension: dim, structures: w.structures, ...(Array.isArray(pos) && pos.length >= 3 ? { x: pos[0], z: pos[2] } : {}) });
++    });
++    return () => { cancelled = true; };
+   }, [screen, worlds]);
+ 
+   useEffect(() => { // [180-4] Advance FIFO toast queue
+@@ -476,7 +483,7 @@
+       {snapshot.sleeping && <div className="sleep-overlay"><span>{t('おやすみなさい…', 'Sleeping through the night…')}</span><Button onClick={() => { if (engine.current) engine.current.sleeping = false; }}>{t('ベッドから出る', 'Leave bed')}</Button></div>}
+       <div className="top-controls"><button className="utility-button" onClick={() => updateSettings({ ...settings, muted: !settings.muted })} title={t('サウンド切替', 'Toggle sound')} aria-label={settings.muted ? 'サウンドをオン' : 'サウンドをオフ'}>{settings.muted ? <VolumeX size={18} /> : <Volume2 size={18} />}<span>{settings.muted ? 'OFF' : 'ON'}</span></button><button className="utility-button" onClick={toggleFullscreen} title={t('全画面', 'Fullscreen')} aria-label="全画面">{fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}</button>{titleVisible && <button className="utility-button language-button" onClick={() => updateSettings({ ...settings, language: ja ? 'en' : 'ja' })}><Globe2 size={17} /><span>{ja ? 'JA' : 'EN'}</span></button>}</div>
+       {screen === 'title' && <div className="title-screen"><div className="title-brand"><Logo /></div><div className="title-menu"><Button primary className="play-button" onClick={() => { setWorlds(loadWorlds()); setScreen('worlds'); }}><Play size={22} fill="currentColor" /><span>{t('シングルプレイ', 'Singleplayer')}</span><ChevronRight size={20} /></Button><div className="title-secondary"><Button onClick={() => open('options')}><Settings2 size={18} />{t('オプション', 'Options')}</Button><Button onClick={quit}><LogOut size={18} />{t('ゲームを終了', 'Quit game')}</Button></div><button className="title-lab-launch" onClick={() => setLab(true)}><Sparkles size={15} />{t('パーティクルラボ', 'Particle Lab')}<ArrowRight size={15} /></button></div><footer className="title-footer"><span>Minecraft <b>26.3</b><i />Browser Edition</span><span>{t('非公式ファンプロジェクト', 'An unofficial fan project')}<i /><a className="title-release-link" href="/downloads/minecraft-java-visual-effects.zip" download><Download size={12} />{t('成果物 ZIP', 'Download ZIP')}</a></span></footer></div>}
+-      {screen === 'worlds' && <div className="menu-overlay"><Panel title={t('ワールドを選択', 'Select world')} eyebrow="SINGLEPLAYER" onBack={() => setScreen('title')} wide><div className="world-toolbar"><span><HardDrive size={15} />{t('このブラウザに保存', 'Saved in this browser')}<b>{worlds.length}</b></span><Button onClick={() => fileInput.current?.click()}><Download size={15} />{t('読み込む', 'Import')}</Button><input ref={fileInput} type="file" accept=".json" hidden onChange={e => importFile(e.target.files?.[0])} /></div><div className="world-list">{worlds.length === 0 ? <div className="featured-world"><div className="world-thumbnail"><Cube /><span className="thumb-tree one" /><span className="thumb-tree two" /><span className="thumb-sun" /></div><div className="featured-world-copy"><span className="eyebrow">FEATURED WORLD</span><h3>{t('はじまりの森', 'Greenwood')}</h3><p>{t('川沿いに平原と森が広がる、初めてのプレイに適したワールド。', 'A river valley with plains and forest. A good place to start.')}</p><div className="world-tags"><span><Leaf size={12} />{t('平原・森', 'Plains & forest')}</span><span>SEED 849281</span></div><Button primary onClick={() => start({ ...DEFAULT_WORLD, id: 'world-' + Date.now(), created: Date.now(), updated: Date.now() })}><Play size={16} fill="currentColor" />{t('この世界で遊ぶ', 'Play this world')}<ArrowRight size={16} /></Button></div></div> : worlds.map(w => <div className="world-row" key={w.id}><div className="world-row-icon"><Cube /></div><button className="world-row-main" onClick={() => { const save = loadSave(w.id); start(w, save); }}><strong>{w.name}</strong><span>{w.mode === 'creative' ? t('クリエイティブ', 'Creative') : t('サバイバル', 'Survival')}<i />{new Date(w.updated).toLocaleDateString(ja ? 'ja-JP' : 'en-US')}<i />{Math.floor(w.playTime / 60)} {t('分', 'min')}</span><small>SEED {w.seed}</small></button>{confirmDelete === w.id ? <div className="delete-confirm"><button onClick={() => { deleteWorld(w.id); setWorlds(loadWorlds()); setConfirmDelete(''); }}>{t('削除', 'Delete')}</button><button onClick={() => setConfirmDelete('')}>{t('取消', 'Cancel')}</button></div> : <><button className="icon-button" title={t('同一シードで再生成', 'Re-Create World')} aria-label={t('同一シードで再生成', 'Re-Create World')} onClick={() => recreateWorld(w)}><RotateCcw size={17} /></button><button className="icon-button" title="書き出す" onClick={() => { const save = loadSave(w.id); if (save) exportWorld(save); }}><Download size={17} /></button><button className="icon-button danger" title="削除" onClick={() => setConfirmDelete(w.id)}><Trash2 size={17} /></button><button className="icon-button" onClick={() => start(w, loadSave(w.id))} aria-label="プレイ"><Play size={18} /></button></>}</div>)}</div><div className="world-bottom-note"><Shield size={15} />{t('ワールドは自動保存されます。書き出してバックアップできます。', 'Worlds autosave. Export a copy to back them up.')}</div><footer className="panel-footer"><Button onClick={() => setScreen('title')}><ArrowLeft size={16} />{t('戻る', 'Back')}</Button><Button primary onClick={() => setScreen('create')}><Plus size={19} />{t('新しい世界をつくる', 'Create new world')}</Button></footer></Panel></div>}
++      {screen === 'worlds' && <div className="menu-overlay"><Panel title={t('ワールドを選択', 'Select world')} eyebrow="SINGLEPLAYER" onBack={() => setScreen('title')} wide><div className="world-toolbar"><span><HardDrive size={15} />{t('このブラウザに保存', 'Saved in this browser')}<b>{worlds.length}</b></span><Button onClick={() => fileInput.current?.click()}><Download size={15} />{t('読み込む', 'Import')}</Button><input ref={fileInput} type="file" accept=".json" hidden onChange={e => importFile(e.target.files?.[0])} /></div><div className="world-list">{worlds.length === 0 ? <div className="featured-world"><div className="world-thumbnail"><Cube /><span className="thumb-tree one" /><span className="thumb-tree two" /><span className="thumb-sun" /></div><div className="featured-world-copy"><span className="eyebrow">FEATURED WORLD</span><h3>{t('はじまりの森', 'Greenwood')}</h3><p>{t('川沿いに平原と森が広がる、初めてのプレイに適したワールド。', 'A river valley with plains and forest. A good place to start.')}</p><div className="world-tags"><span><Leaf size={12} />{t('平原・森', 'Plains & forest')}</span><span>SEED 849281</span></div><Button primary onClick={() => start({ ...DEFAULT_WORLD, id: 'world-' + Date.now(), created: Date.now(), updated: Date.now() })}><Play size={16} fill="currentColor" />{t('この世界で遊ぶ', 'Play this world')}<ArrowRight size={16} /></Button></div></div> : worlds.map(w => <div className="world-row" key={w.id}><div className="world-row-icon"><Cube /></div><button className="world-row-main" onClick={async () => { await prepareSave(w.id); const save = loadSave(w.id); start(w, save); }}><strong>{w.name}</strong><span>{w.mode === 'creative' ? t('クリエイティブ', 'Creative') : t('サバイバル', 'Survival')}<i />{new Date(w.updated).toLocaleDateString(ja ? 'ja-JP' : 'en-US')}<i />{Math.floor(w.playTime / 60)} {t('分', 'min')}</span><small>SEED {w.seed}</small></button>{confirmDelete === w.id ? <div className="delete-confirm"><button onClick={() => { deleteWorld(w.id); setWorlds(loadWorlds()); setConfirmDelete(''); }}>{t('削除', 'Delete')}</button><button onClick={() => setConfirmDelete('')}>{t('取消', 'Cancel')}</button></div> : <><button className="icon-button" title={t('同一シードで再生成', 'Re-Create World')} aria-label={t('同一シードで再生成', 'Re-Create World')} onClick={() => recreateWorld(w)}><RotateCcw size={17} /></button><button className="icon-button" title="書き出す" onClick={async () => { await prepareSave(w.id); const save = loadSave(w.id); if (save) exportWorld(save); }}><Download size={17} /></button><button className="icon-button danger" title="削除" onClick={() => setConfirmDelete(w.id)}><Trash2 size={17} /></button><button className="icon-button" onClick={async () => { await prepareSave(w.id); start(w, loadSave(w.id)); }} aria-label="プレイ"><Play size={18} /></button></>}</div>)}</div><div className="world-bottom-note"><Shield size={15} />{t('ワールドは自動保存されます。書き出してバックアップできます。', 'Worlds autosave. Export a copy to back them up.')}</div><footer className="panel-footer"><Button onClick={() => setScreen('title')}><ArrowLeft size={16} />{t('戻る', 'Back')}</Button><Button primary onClick={() => setScreen('create')}><Plus size={19} />{t('新しい世界をつくる', 'Create new world')}</Button></footer></Panel></div>}
+       {screen === 'create' && <div className="menu-overlay"><Panel title={t('新しい世界をつくる', 'Create new world')} eyebrow="SINGLEPLAYER · NEW WORLD" onBack={() => setScreen('worlds')} wide><div className="create-layout"><div className="create-fields"><label className="field-label">{t('ワールド名', 'World name')}<input value={form.name} maxLength={40} onChange={e => setForm({ ...form, name: e.target.value })} /></label><label className="field-label">{t('シード値', 'World seed')}<div className="seed-input"><input value={form.seed} placeholder={t('空欄でランダム', 'Leave blank for random')} onChange={e => setForm({ ...form, seed: e.target.value })} /><button onClick={() => setForm({ ...form, seed: String(Math.floor(Math.random() * 999999999)) })} title="ランダムシード"><Shuffle size={18} /></button></div><small>{t('同じシードから、同じ地形が生まれます。', 'The same seed always creates the same terrain.')}</small></label><div className="field-label">{t('ゲームモード', 'Game mode')}<div className="mode-cards">{[['creative', Blocks, t('クリエイティブ', 'Creative'), t('素材は無制限、飛行可能', 'Unlimited blocks, flight enabled')], ['survival', Pickaxe, t('サバイバル', 'Survival'), t('資源を集めてクラフトし、生き残る', 'Gather resources, craft and survive')]].map(([id, Icon, label, desc]) => { const I = Icon as typeof Blocks; return <button key={String(id)} className={form.mode === id ? 'active' : ''} onClick={() => setForm({ ...form, mode: id as GameMode })}><I size={24} /><strong>{String(label)}</strong><small>{String(desc)}</small>{form.mode === id && <Check className="mode-check" size={15} />}</button>; })}</div></div><div className="form-two"><label className="field-label">{t('難易度', 'Difficulty')}<select value={form.hardcore ? 'hard' : form.difficulty} disabled={form.hardcore} onChange={e => setForm({ ...form, difficulty: e.target.value as WorldMeta['difficulty'] })}><option value="peaceful">Peaceful</option><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label><label className="field-label">{t('その他のモード', 'Other modes')}<select value={form.hardcore ? 'survival' : form.mode} disabled={form.hardcore} onChange={e => setForm({ ...form, mode: e.target.value as GameMode })}><option value="creative">Creative</option><option value="survival">Survival</option><option value="adventure">Adventure</option><option value="spectator">Spectator</option></select></label></div></div><aside className="create-options"><div className="create-preview"><Cube /><span>PREVIEW</span><h3>{form.name || 'New world'}</h3></div>{[['structures', t('構造物を生成', 'Generate structures'), t('村・遺跡などの構造物を生成', 'Villages, ruins and other structures')], ['bonus', t('ボーナスチェスト', 'Bonus chest'), t('初期アイテム入りのチェストを配置', 'A chest of starter items near spawn')], ['cheats', t('チートを許可', 'Allow commands'), t('チャットからコマンドを実行可能', 'Run commands from chat')], ['hardcore', t('ハードコア', 'Hardcore'), t('ライフは1つのみ', 'One life only')]].map(([key, label, desc]) => <label className="create-toggle" key={String(key)}><span><strong>{label}</strong><small>{desc}</small></span><input type="checkbox" checked={Boolean(form[key as keyof typeof form])} onChange={e => { const checked = e.target.checked; if (key === 'hardcore' && checked) setForm({ ...form, hardcore: true, difficulty: 'hard', mode: 'survival' }); else setForm({ ...form, [key]: checked }); }} /></label>)}</aside></div><footer className="panel-footer"><Button onClick={() => setScreen('worlds')}><ArrowLeft size={16} />{t('戻る', 'Back')}</Button><Button primary onClick={create}><Sparkles size={17} />{t('世界を生成してプレイ', 'Create & play')}<ArrowRight size={17} /></Button></footer></Panel></div>}
+       {screen === 'options' && <div className="menu-overlay"><SettingsPanel settings={settings} onChange={updateSettings} onBack={back} difficulty={engine.current?.meta.difficulty ?? difficulty} onDifficultyChange={updateDifficulty} /></div>}
+       {screen === 'loading' && <div className="loading-overlay"><Cube /><span className="eyebrow">GENERATING</span><h2>{t('世界を生成しています', 'Building your world')}</h2><p>{engine.current?.meta.name} <span>·</span> {engine.current?.meta.seed}</p><div className="loading-track"><i style={{ width: `${Math.max(5, snapshot.progress * 100)}%` }} /></div><small>{Math.round(Math.max(0, Math.min(1, snapshot.progress)) * 100)}%</small></div>}
+diff -ruN -x node_modules base-integrated-r58/src/game/saveStore.ts tB/src/game/saveStore.ts
+--- base-integrated-r58/src/game/saveStore.ts	1970-01-01 00:00:00.000000000 +0000
++++ tB/src/game/saveStore.ts	2026-11-23 07:45:49.508122408 +0000
+@@ -0,0 +1,285 @@
++/**
++ * Where world saves are kept (the keys `voxel.save.<id>`, `.tmp` and `.bak` of storage.ts).
++ *
++ * - IndexedDB (database `voxel-saves`, object store `kv`, the same string keys and string values) when the browser has it.
++ *   Its quota is a share of the free disk (hundreds of MB to GB) instead of localStorage's ~5 MB.
++ *   storage.ts keeps its synchronous API: the keys of the worlds in use are mirrored in memory (`prepareSave(id)` loads a
++ *   world's keys before it is read); every write updates the mirror at once and is persisted in order. All writes queued
++ *   in the same task (one save commit: .tmp, .bak, main, drop .tmp) go into ONE readwrite transaction, which IndexedDB
++ *   applies all-or-nothing, so an interrupted or failed commit leaves the previous generation on disk.
++ *   A failed transaction (quota, I/O) is reported to `onSaveStoreError` listeners and the affected world is re-read from
++ *   disk on its next `prepareSave`.
++ * - localStorage (the previous behaviour) when IndexedDB is missing or cannot be opened (old browsers, some private
++ *   modes, blocked storage, tests under Node). Nothing else changes in that case.
++ *
++ * On the first start with IndexedDB, saves still in localStorage are copied into IndexedDB, read back, compared and only
++ * then removed from localStorage (`migrateFromLocalStorage`). A key whose copy cannot be verified stays in localStorage
++ * and is still read from there.
++ *
++ * Leaving the page: the game saves when the page becomes hidden (Engine: visibilitychange / blur). A localStorage write is
++ * synchronous and survives the page being closed right after; an IndexedDB transaction started then may never commit.
++ * So writes made while the page is hidden are also written synchronously to localStorage under the same key (best
++ * effort: a value that does not fit is skipped). If the page lives on, the copy is removed as soon as the IndexedDB
++ * transaction commits; if the page was closed, the next start's migration moves it into IndexedDB.
++ */
++
++export type SaveBackend = 'indexeddb' | 'localstorage';
++
++export interface SaveStoreMigration {
++  /** Keys found in localStorage at startup. */
++  found: number;
++  /** Keys copied, verified (byte-for-byte equal read-back) and removed from localStorage. */
++  migrated: number;
++  /** Total length (UTF-16 code units) of the migrated values. */
++  chars: number;
++  /** Keys left in localStorage (copy failed or did not verify). */
++  failed: string[];
++}
++
++export interface SaveStoreInfo {
++  backend: SaveBackend;
++  /** Why localStorage is used (when it is). */
++  reason?: string;
++  migration?: SaveStoreMigration;
++}
++
++const DB_NAME = 'voxel-saves';
++const DB_VERSION = 1;
++const STORE = 'kv';
++export const SAVE_KEY_PREFIX = 'voxel.save.';
++/** Worlds whose keys stay mirrored in memory (the one being played and the one last listed/exported). */
++const MAX_MIRRORED_WORLDS = 2;
++
++let backend: SaveBackend = 'localstorage';
++let reason: string | undefined = 'not initialised';
++let migration: SaveStoreMigration | undefined;
++let db: IDBDatabase | null = null;
++let initPromise: Promise<SaveStoreInfo> | null = null;
++
++/** Mirrored keys: value, or null = known to be absent. */
++const mirror = new Map<string, string | null>();
++/** World ids whose three keys are mirrored, least recently used first. */
++const mirrored: string[] = [];
++let queue: { k: string; v: string | null }[] = [];
++let flushQueued = false;
++let lastTx: Promise<void> = Promise.resolve();
++const errorListeners = new Set<(error: unknown, ids: string[]) => void>();
++/** Keys written to localStorage as an unload-time copy (see the file comment), with the value written. */
++const journal = new Map<string, string>();
++const pageHidden = (): boolean => { try { return typeof document !== 'undefined' && document.visibilityState === 'hidden'; } catch { return false; } };
++function journalSet(k: string, v: string): void {
++  try { localStorage.setItem(k, v); journal.set(k, v); } catch { lsRemove(k); journal.delete(k); }
++}
++
++const lsAvailable = (): boolean => { try { return typeof localStorage !== 'undefined' && localStorage !== null; } catch { return false; } };
++function lsGet(k: string): string | null { try { return lsAvailable() ? localStorage.getItem(k) : null; } catch { return null; } }
++function lsRemove(k: string): void { try { if (lsAvailable()) localStorage.removeItem(k); } catch { /* ignore */ } }
++
++/** World id of a save key (`voxel.save.<id>[.tmp|.bak]`). */
++export function saveKeyId(k: string): string {
++  let s = k.startsWith(SAVE_KEY_PREFIX) ? k.slice(SAVE_KEY_PREFIX.length) : k;
++  if (s.endsWith('.tmp') || s.endsWith('.bak')) s = s.slice(0, -4);
++  return s;
++}
++const keysOf = (id: string) => [SAVE_KEY_PREFIX + id, SAVE_KEY_PREFIX + id + '.tmp', SAVE_KEY_PREFIX + id + '.bak'];
++
++function reqP<T>(r: IDBRequest<T>): Promise<T> {
++  return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
++}
++function txDone(tx: IDBTransaction): Promise<void> {
++  return new Promise((res, rej) => {
++    tx.oncomplete = () => res();
++    tx.onerror = () => rej(tx.error ?? new Error('IndexedDB transaction failed'));
++    tx.onabort = () => rej(tx.error ?? new Error('IndexedDB transaction aborted'));
++  });
++}
++
++function openDb(timeoutMs: number): Promise<IDBDatabase> {
++  return new Promise((resolve, reject) => {
++    let settled = false;
++    const done = (f: () => void) => { if (!settled) { settled = true; clearTimeout(timer); f(); } };
++    const timer = setTimeout(() => done(() => reject(new Error(`IndexedDB open timed out after ${timeoutMs} ms`))), timeoutMs);
++    let req: IDBOpenDBRequest;
++    try { req = indexedDB.open(DB_NAME, DB_VERSION); } catch (e) { done(() => reject(e)); return; }
++    req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE); };
++    req.onsuccess = () => {
++      const d = req.result;
++      if (settled) { d.close(); return; }
++      d.onversionchange = () => d.close();
++      done(() => resolve(d));
++    };
++    req.onerror = () => done(() => reject(req.error ?? new Error('IndexedDB open failed')));
++    req.onblocked = () => { /* wait for the timeout */ };
++  });
++}
++
++/**
++ * Opens IndexedDB and migrates localStorage saves into it; falls back to localStorage when that fails. Idempotent.
++ * Call (and await) before the first storage.loadSave / saveWorld.
++ */
++export function initSaveStore(opts: { timeoutMs?: number } = {}): Promise<SaveStoreInfo> {
++  if (initPromise) return initPromise;
++  initPromise = (async () => {
++    let idb: IDBFactory | undefined;
++    try { idb = typeof indexedDB !== 'undefined' && indexedDB ? indexedDB : undefined; } catch { idb = undefined; }
++    if (!idb) { backend = 'localstorage'; reason = 'IndexedDB is not available'; return getSaveStoreInfo(); }
++    try {
++      db = await openDb(opts.timeoutMs ?? 5000);
++      // A real round trip: some browsers expose indexedDB but fail on the first transaction (blocked storage).
++      await reqP(db.transaction(STORE, 'readonly').objectStore(STORE).count());
++    } catch (e) {
++      db = null; backend = 'localstorage'; reason = 'IndexedDB could not be opened: ' + String((e as Error)?.message ?? e);
++      console.warn('[saveStore] ' + reason + '; saves stay in localStorage');
++      return getSaveStoreInfo();
++    }
++    backend = 'indexeddb'; reason = undefined;
++    try { migration = await migrateFromLocalStorage(); } catch (e) { console.warn('[saveStore] migration failed', e); }
++    return getSaveStoreInfo();
++  })();
++  return initPromise;
++}
++
++export function getSaveStoreInfo(): SaveStoreInfo {
++  return { backend, ...(reason ? { reason } : {}), ...(migration ? { migration: { ...migration, failed: migration.failed.slice() } } : {}) };
++}
++export const saveBackend = (): SaveBackend => backend;
++
++/** Copies every `voxel.save.*` key from localStorage into IndexedDB; removes a key only after an exact read-back. */
++async function migrateFromLocalStorage(): Promise<SaveStoreMigration> {
++  const res: SaveStoreMigration = { found: 0, migrated: 0, chars: 0, failed: [] };
++  if (!db || !lsAvailable()) return res;
++  const keys: string[] = [];
++  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(SAVE_KEY_PREFIX)) keys.push(k); } } catch { return res; }
++  res.found = keys.length;
++  // One world (its main / .tmp / .bak) per transaction, so a quota failure on one world does not undo the others.
++  const byId = new Map<string, string[]>();
++  for (const k of keys) { const id = saveKeyId(k); const a = byId.get(id); if (a) a.push(k); else byId.set(id, [k]); }
++  for (const ks of byId.values()) {
++    const vals = ks.map(k => lsGet(k));
++    try {
++      const tx = db.transaction(STORE, 'readwrite');
++      const st = tx.objectStore(STORE);
++      for (let i = 0; i < ks.length; i++) if (vals[i] !== null) st.put(vals[i], ks[i]);
++      await txDone(tx);
++      const rtx = db.transaction(STORE, 'readonly');
++      const back = await Promise.all(ks.map(k => reqP(rtx.objectStore(STORE).get(k))));
++      for (let i = 0; i < ks.length; i++) {
++        if (vals[i] !== null && back[i] === vals[i]) { lsRemove(ks[i]); res.migrated++; res.chars += vals[i]!.length; }
++        else res.failed.push(ks[i]);
++      }
++    } catch (e) {
++      console.warn('[saveStore] could not migrate', ks, e);
++      res.failed.push(...ks);
++    }
++  }
++  if (res.found) console.info(`[saveStore] migrated ${res.migrated}/${res.found} save keys (${res.chars} chars) from localStorage to IndexedDB` + (res.failed.length ? `; left in localStorage: ${res.failed.join(', ')}` : ''));
++  return res;
++}
++
++function touch(id: string): void {
++  const i = mirrored.indexOf(id);
++  if (i >= 0) mirrored.splice(i, 1);
++  mirrored.push(id);
++  while (mirrored.length > MAX_MIRRORED_WORLDS) {
++    const old = mirrored.shift()!;
++    for (const k of keysOf(old)) mirror.delete(k);
++  }
++}
++
++/**
++ * Loads a world's keys from IndexedDB into the memory mirror (no-op with localStorage). Await it before
++ * storage.loadSave(id) for a world that was not saved or loaded in this session.
++ */
++export async function prepareSave(id: string): Promise<void> {
++  if (initPromise) await initPromise;
++  if (backend !== 'indexeddb' || !db) return;
++  if (mirrored.includes(id)) { touch(id); return; }
++  await flushSaveStore(); // reads must see our own queued writes
++  const ks = keysOf(id);
++  const tx = db.transaction(STORE, 'readonly');
++  const vals = await Promise.all(ks.map(k => reqP(tx.objectStore(STORE).get(k) as IDBRequest<string | undefined>)));
++  for (let i = 0; i < ks.length; i++) {
++    if (mirror.has(ks[i])) continue; // written while we were reading: memory is newer
++    const v = typeof vals[i] === 'string' ? vals[i]! : lsGet(ks[i]); // not yet migrated: still in localStorage
++    mirror.set(ks[i], v);
++  }
++  touch(id);
++}
++
++// ---- synchronous key access used by storage.ts ----
++
++export function storeGet(k: string): string | null {
++  if (backend !== 'indexeddb') return lsGet(k);
++  const v = mirror.get(k);
++  if (v !== undefined) return v;
++  return lsGet(k); // world not prepared: only a not-yet-migrated localStorage copy can be read synchronously
++}
++
++/** Returns false when the value could not be stored (localStorage full). With IndexedDB a failure is reported later. */
++export function storeSet(k: string, v: string): boolean {
++  if (backend !== 'indexeddb') {
++    try { localStorage.setItem(k, v); return true; } catch { return false; }
++  }
++  mirror.set(k, v);
++  const id = saveKeyId(k);
++  if (mirrored.includes(id)) touch(id); // the world being saved stays mirrored
++  if (pageHidden()) journalSet(k, v);
++  else if (journal.has(k)) { lsRemove(k); journal.delete(k); } // an older unload-time copy must never be migrated over this
++  enqueue(k, v);
++  return true;
++}
++
++export function storeRemove(k: string): void {
++  if (backend !== 'indexeddb') { lsRemove(k); return; }
++  mirror.set(k, null);
++  enqueue(k, null);
++  lsRemove(k); // a leftover that did not migrate (or an unload-time copy) must not shadow the deletion
++  journal.delete(k);
++}
++
++function enqueue(k: string, v: string | null): void {
++  queue.push({ k, v });
++  if (!flushQueued) { flushQueued = true; queueMicrotask(() => { void flushNow(); }); }
++}
++
++function flushNow(): Promise<void> {
++  flushQueued = false;
++  if (!queue.length || !db) return lastTx;
++  const ops = queue; queue = [];
++  let p: Promise<void>;
++  try {
++    const tx = db.transaction(STORE, 'readwrite');
++    const st = tx.objectStore(STORE);
++    for (const op of ops) { if (op.v === null) st.delete(op.k); else st.put(op.v, op.k); }
++    p = txDone(tx);
++  } catch (e) { p = Promise.reject(e); }
++  const ids = [...new Set(ops.map(o => saveKeyId(o.k)))];
++  lastTx = p.then(() => {
++    // Committed: unload-time localStorage copies of these values are no longer needed.
++    for (const op of ops) { const j = journal.get(op.k); if (j !== undefined && j === op.v) { lsRemove(op.k); journal.delete(op.k); } }
++  }, err => {
++    // The transaction was rolled back: memory no longer matches the disk for these worlds; re-read them next time.
++    for (const id of ids) {
++      for (const k of keysOf(id)) mirror.delete(k);
++      const i = mirrored.indexOf(id); if (i >= 0) mirrored.splice(i, 1);
++    }
++    console.warn('[saveStore] IndexedDB write failed', ids, err);
++    for (const l of errorListeners) { try { l(err, ids); } catch { /* ignore */ } }
++  });
++  return lastTx;
++}
++
++/** Resolves when every write issued so far has been committed to IndexedDB (or has failed and been reported). */
++export function flushSaveStore(): Promise<void> {
++  if (backend !== 'indexeddb') return Promise.resolve();
++  return queue.length ? flushNow() : lastTx;
++}
++
++/** Listener for asynchronous write failures (IndexedDB quota / I/O). Returns an unsubscribe function. */
++export function onSaveStoreError(cb: (error: unknown, ids: string[]) => void): () => void {
++  errorListeners.add(cb);
++  return () => { errorListeners.delete(cb); };
++}
++
++/** Tests: forget the memory mirror (as after a page reload); the next prepareSave reads from disk. */
++export function dropSaveMirror(): void { mirror.clear(); mirrored.length = 0; }
+diff -ruN -x node_modules base-integrated-r58/src/game/storage.ts tB/src/game/storage.ts
+--- base-integrated-r58/src/game/storage.ts	2026-11-22 21:00:00.000000000 +0000
++++ tB/src/game/storage.ts	2026-11-23 06:41:55.120288242 +0000
+@@ -3,6 +3,8 @@
+ import { DEFAULT_SETTINGS, type Settings, type WorldMeta, type WorldSave } from './types';
+ import { salvageJson } from './jsonSalvage';
+ import { sanitizeWorldSave, unusableTopLevelFields, type SaveRepairReport } from './saveSanitize';
++import { storeGet, storeSet, storeRemove } from './saveStore';
++export { initSaveStore, prepareSave, flushSaveStore, onSaveStoreError, getSaveStoreInfo, type SaveStoreInfo } from './saveStore';
+ 
+ const hasOwn = Object.prototype.hasOwnProperty;
+ 
+@@ -2224,14 +2226,15 @@
+ const pendingKey = (key: string) => key + '.tmp';
+ const backupKey = (key: string) => key + '.bak';
+ 
++// The save keys live in IndexedDB when available, else in localStorage (saveStore.ts); this file's logic is the same for both.
+ function readKey(key: string): string | null {
+-  try { return localStorage.getItem(key); } catch { return null; }
++  try { return storeGet(key); } catch { return null; }
+ }
+ function removeKey(key: string): void {
+-  try { localStorage.removeItem(key); } catch { /* ignore */ }
++  try { storeRemove(key); } catch { /* ignore */ }
+ }
+ function writeKey(key: string, value: string): boolean {
+-  try { localStorage.setItem(key, value); return true; } catch { return false; }
++  try { return storeSet(key, value); } catch { return false; }
+ }
+ 
+ const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+diff -ruN -x node_modules base-integrated-r58/src/main.tsx tB/src/main.tsx
+--- base-integrated-r58/src/main.tsx	2026-11-22 21:00:00.000000000 +0000
++++ tB/src/main.tsx	2026-11-23 06:42:13.345996514 +0000
+@@ -2,9 +2,14 @@
+ import { createRoot } from "react-dom/client";
+ import "./index.css";
+ import App from "./App";
++import { initSaveStore } from "./game/storage";
+ 
+-createRoot(document.getElementById("root")!).render(
+-  <StrictMode>
+-    <App />
+-  </StrictMode>
+-);
++// World saves live in IndexedDB (localStorage as fallback): open it, and move old localStorage saves over, before the UI
++// can read or write a save.
++void initSaveStore().catch(() => undefined).finally(() => {
++  createRoot(document.getElementById("root")!).render(
++    <StrictMode>
++      <App />
++    </StrictMode>
++  );
++});

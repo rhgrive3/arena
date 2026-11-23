@@ -1,0 +1,49 @@
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1439:6:
+      1439 │       case 29: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1408:6:
+      1408 │       case 29: // ender_chest portal particles [99-12]
+           ╵       ~~~~
+
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1445:6:
+      1445 │       case 30: // respawn_anchor ambient sound & particles when ...
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1427:6:
+      1427 │       case 30: // spawner idle flame & smoke particles
+           ╵       ~~~~
+
+  M3-1 measured: merge_sharp=5, rename_rc=15, tooExp_cost=40
+PASS: M3-1 Anvil (repair, merge, rename, prior work cap 40)
+  M3-2 measured: burnAfter1=19, final=lingering_strength_long, lingerDur=120s
+PASS: M3-2 Brewing Stand (fuel=20, 20s/brew, awkward -> strength -> long -> splash -> lingering)
+  M3-3 measured: shelf0_max=7, shelf15_max=30
+PASS: M3-3 Enchanting Table (0 vs 15 bookshelves -> level 30)
+  M3-4 measured: upgrade=netherite_sword, trim=flow:amethyst
+PASS: M3-4 Smithing Table (netherite upgrade + 18x10 armor trim)
+  M3-5 measured: xp=33, mergedDur=112
+PASS: M3-5 Grindstone (strip non-curse, keep curse, refund XP, merge +5%)
+  M3-6 measured: furnace_out=iron_ingot(10s), blast_out=iron_ingot(5s), smoker_out=cooked_beef(5s)
+PASS: M3-6 Furnaces (furnace 1x, blast_furnace 2x, smoker 2x + beef, lava_bucket -> bucket)
+  M3-7 measured: empty=0, 1item=1, full=15
+PASS: M3-7 Chest & Comparator Signal (0..15)
+  M3-8 measured: pulled=[iron_ingot,bucket], pushed=[slot0:iron_ore, slot1:coal]
+PASS: M3-8 Hopper (pull furnace output & empty bucket, push top vs side)
+  M3-9 measured: dropper_transferred=diamond
+PASS: M3-9 Dispenser & Dropper (dropper -> chest)
+  M3-10 measured: tier=4, range=50, dur=17s
+PASS: M3-10 Beacon (4-tier pyramid -> range 50, duration 17s, level2/regeneration, sky blocked=0)
+  M3-11 measured: frame=42, range=96, hunting=true
+PASS: M3-11 Conduit (3x3x3 water + 42 prismarine frame -> range 96, hunting=true)
+  M3-12 measured: shulkerNestBlocked=true, enderSlots=27
+PASS: M3-12 Ender Chest & Shulker Box (forbid nested shulker, 27-slot ender)
+M3_PASS=12/12
