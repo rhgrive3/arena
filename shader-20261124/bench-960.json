@@ -1,0 +1,246 @@
+{
+ "viewport": [
+  960,
+  540
+ ],
+ "frames": 12,
+ "results": {
+  "low": {
+   "readbackOverheadMs": 0.23,
+   "totalMs": 591.6,
+   "medianMs": 595.97,
+   "passes": {},
+   "fx": {
+    "post": false,
+    "bloom": false,
+    "tonemap": false,
+    "shadows": false,
+    "atmosphere": false,
+    "godRays": false,
+    "dof": false
+   },
+   "shadowTaps": 1,
+   "canvas": [
+    960,
+    540
+   ],
+   "water": false
+  },
+  "medium-off": {
+   "readbackOverheadMs": 0.385,
+   "totalMs": 587.61,
+   "medianMs": 593.62,
+   "passes": {},
+   "fx": {
+    "post": false,
+    "bloom": false,
+    "tonemap": false,
+    "shadows": false,
+    "atmosphere": false,
+    "godRays": false,
+    "dof": false
+   },
+   "shadowTaps": 1,
+   "canvas": [
+    960,
+    540
+   ],
+   "water": false
+  },
+  "medium": {
+   "readbackOverheadMs": 0.19,
+   "totalMs": 790.94,
+   "medianMs": 787.61,
+   "passes": {
+    "scene": 742.57,
+    "bloom": 9.41,
+    "composite": 31.52,
+    "passes_scene": 1,
+    "passes_bloom": 7,
+    "passes_composite": 1
+   },
+   "fx": {
+    "post": true,
+    "bloom": true,
+    "tonemap": true,
+    "shadows": true,
+    "atmosphere": false,
+    "godRays": false,
+    "dof": false
+   },
+   "shadowTaps": 4,
+   "canvas": [
+    960,
+    540
+   ],
+   "water": false
+  },
+  "high-off": {
+   "readbackOverheadMs": 0.39,
+   "totalMs": 752.28,
+   "medianMs": 747.61,
+   "passes": {},
+   "fx": {
+    "post": false,
+    "bloom": false,
+    "tonemap": false,
+    "shadows": false,
+    "atmosphere": false,
+    "godRays": false,
+    "dof": false
+   },
+   "shadowTaps": 5,
+   "canvas": [
+    960,
+    540
+   ],
+   "water": true
+  },
+  "high": {
+   "readbackOverheadMs": 0.215,
+   "totalMs": 990.64,
+   "medianMs": 996.28,
+   "passes": {
+    "scene": 926.89,
+    "bloom": 10.62,
+    "godRays": 6.41,
+    "composite": 36.02,
+    "passes_scene": 1,
+    "passes_bloom": 9,
+    "passes_godRays": 1,
+    "passes_composite": 1
+   },
+   "fx": {
+    "post": true,
+    "bloom": true,
+    "tonemap": true,
+    "shadows": true,
+    "atmosphere": true,
+    "godRays": true,
+    "dof": false
+   },
+   "shadowTaps": 8,
+   "canvas": [
+    960,
+    540
+   ],
+   "water": true
+  },
+  "high+dof": {
+   "readbackOverheadMs": 0.21,
+   "totalMs": 979.08,
+   "medianMs": 973.59,
+   "passes": {
+    "scene": 901.55,
+    "bloom": 8.98,
+    "godRays": 5.72,
+    "dof": 13.8,
+    "composite": 38.08,
+    "passes_scene": 1,
+    "passes_bloom": 9,
+    "passes_godRays": 1,
+    "passes_dof": 2,
+    "passes_composite": 1
+   },
+   "fx": {
+    "post": true,
+    "bloom": true,
+    "tonemap": true,
+    "shadows": true,
+    "atmosphere": true,
+    "godRays": true,
+    "dof": true
+   },
+   "shadowTaps": 8,
+   "canvas": [
+    960,
+    540
+   ],
+   "water": true
+  },
+  "ultra-off": {
+   "readbackOverheadMs": 0.215,
+   "totalMs": 747.1,
+   "medianMs": 757.38,
+   "passes": {},
+   "fx": {
+    "post": false,
+    "bloom": false,
+    "tonemap": false,
+    "shadows": false,
+    "atmosphere": false,
+    "godRays": false,
+    "dof": false
+   },
+   "shadowTaps": 5,
+   "canvas": [
+    960,
+    540
+   ],
+   "water": true
+  },
+  "ultra": {
+   "readbackOverheadMs": 0.18,
+   "totalMs": 986.05,
+   "medianMs": 977.72,
+   "passes": {
+    "scene": 925,
+    "bloom": 10.37,
+    "godRays": 7.52,
+    "composite": 32.22,
+    "passes_scene": 1,
+    "passes_bloom": 11,
+    "passes_godRays": 1,
+    "passes_composite": 1
+   },
+   "fx": {
+    "post": true,
+    "bloom": true,
+    "tonemap": true,
+    "shadows": true,
+    "atmosphere": true,
+    "godRays": true,
+    "dof": false
+   },
+   "shadowTaps": 12,
+   "canvas": [
+    960,
+    540
+   ],
+   "water": true
+  },
+  "ultra+dof": {
+   "readbackOverheadMs": 0.22,
+   "totalMs": 1029.12,
+   "medianMs": 1043.28,
+   "passes": {
+    "scene": 945.51,
+    "bloom": 11.61,
+    "godRays": 7.85,
+    "dof": 13.39,
+    "composite": 37.5,
+    "passes_scene": 1,
+    "passes_bloom": 11,
+    "passes_godRays": 1,
+    "passes_dof": 2,
+    "passes_composite": 1
+   },
+   "fx": {
+    "post": true,
+    "bloom": true,
+    "tonemap": true,
+    "shadows": true,
+    "atmosphere": true,
+    "godRays": true,
+    "dof": true
+   },
+   "shadowTaps": 12,
+   "canvas": [
+    960,
+    540
+   ],
+   "water": true
+  }
+ },
+ "errors": []
+}
