@@ -1,0 +1,152 @@
+diff --git a/scripts/hp4-compass-census.mts b/scripts/hp4-compass-census.mts
+new file mode 100644
+index 0000000..58626a0
+--- /dev/null
++++ b/scripts/hp4-compass-census.mts
+@@ -0,0 +1,7 @@
++// hardprobs4 task C: recovery compass textures, clone (exactItems16) vs official client.jar PNGs extracted to <dir>.
++//   npx tsx scripts/hp4-compass-census.mts <client.jar>/assets/minecraft/textures/item   (prints JSON of clone RGBA for a python census)
++import fs from 'node:fs';
++const { getExactItemRgba } = await import('../src/textures/exactItems16.ts') as any;
++const out: Record<string, number[]> = {};
++for (let i = 0; i < 32; i++) { const n = 'recovery_compass_' + String(i).padStart(2, '0'); const r = getExactItemRgba(n); out[n] = r ? Array.from(r) : []; }
++fs.writeFileSync(process.argv[2], JSON.stringify(out));
+diff --git a/scripts/hp4-horse-peak.mts b/scripts/hp4-horse-peak.mts
+new file mode 100644
+index 0000000..57a2ea1
+--- /dev/null
++++ b/scripts/hp4-horse-peak.mts
+@@ -0,0 +1,38 @@
++// hardprobs4 task C: peak height of a charged horse jump, clone (real MobManager.drive) vs the vanilla 1.21.1 LivingEntity
++// recurrence (take-off deltaMovement.y = JUMP_STRENGTH × pendingScale; per tick y += vy; vy = (vy − 0.08) × 0.98F).
++//   npx tsx --import ./scripts/soak-worker-register.mjs scripts/hp4-horse-peak.mts [dt]
++import * as THREE from 'three';
++import '../src/game/content';
++import '../src/game/content121';
++import { ID } from '../src/game/data';
++import { MobManager } from '../src/entities/mobs';
++let seed = 12345;
++const rng = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; };
++function host() {
++  const grass = ID.grass_block;
++  const h = { position: new THREE.Vector3(0, 65, 0), camera: new THREE.PerspectiveCamera(), time: 0.25, dimension: 'overworld', dragonDefeated: false,
++    difficulty: () => 'normal', terrain: { seed: 1, height: () => 64, heightAt: () => 64, biome: () => 'plains' },
++    getBlock: (_x: number, y: number) => (y <= 64 ? grass : 0), getCell: (_x: number, y: number) => (y <= 64 ? grass : 0),
++    sound: () => {}, toast: () => {}, achievement: () => {}, addXp: () => {}, addItem: () => true, damage: () => 'hit', explode: () => {}, teleport: () => {},
++    openTrade: () => {}, onDragonDefeated: () => {}, onEnterGateway: () => {}, levitate: () => {}, particles: { burst: () => {}, crit: () => {}, drop: () => {}, fx: { spawn() {} } } };
++  const mm = new MobManager(new THREE.Scene(), h as never); (mm as unknown as { rnd: () => number }).rnd = rng; return mm;
++}
++const vanillaPeak = (v0: number) => { let y = 0, v = v0, p = 0; for (let t = 0; t < 400 && v > 0; t++) { y += v; if (y > p) p = y; v = (v - 0.08) * 0.9800000190734863; } return p; };
++const DT = +(process.argv[2] ?? 0.05);
++const per = Math.round(0.05 / DT);
++let worst = 0; const rows: string[] = [];
++for (const J of [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]) for (const holdTicks of [11, 5, 2]) {
++  const mm = host();
++  const h = mm.spawn('horse', 0, 0, false, 65)!; h.jump = J; h.tamed = true; mm.equipSaddle(h); mm.riding = h;
++  const drive = (ascend: boolean) => { for (let i = 0; i < per; i++) mm.drive(DT, { move: { x: 0, z: 0 }, yaw: 0, run: false, ascend }, false); };
++  for (let t = 0; t < 40; t++) drive(false);
++  const base = h.group.position.y;
++  for (let t = 0; t < holdTicks; t++) drive(true);
++  const scale = mm.rideJumpBar()!.scale;
++  let peak = 0;
++  for (let t = 0; t < 80; t++) { drive(false); peak = Math.max(peak, h.group.position.y - base); }
++  const power = Math.floor(scale * 100); const pending = power >= 90 ? 1 : 0.4 + 0.4 * power / 90;
++  const van = vanillaPeak(J * pending); const e = peak / van - 1; worst = Math.max(worst, Math.abs(e));
++  rows.push(`J=${J.toFixed(1)} hold=${holdTicks} bar=${scale.toFixed(2)} pending=${pending.toFixed(3)} vanillaPeak=${van.toFixed(3)} clonePeak=${peak.toFixed(3)} (${(e * 100).toFixed(2)}%)`);
++}
++console.log(`dt=${DT}\n` + rows.join('\n') + `\nworst |error| ${(worst * 100).toFixed(2)}%`);
+diff --git a/scripts/test-wolf-leftovers.ts b/scripts/test-wolf-leftovers.ts
+index 1b7f862..5ba1088 100644
+--- a/scripts/test-wolf-leftovers.ts
++++ b/scripts/test-wolf-leftovers.ts
+@@ -555,8 +555,9 @@ await test('D10 recovery compass needle follows the last death point (32 frames,
+   const noDeath = { ...st, lastDeath: null }; setNeedleItemState(() => noDeath);
+   const spinNone: number[] = []; for (let t = 0; t < 6; t++) { noDeath.spinTick = t; spinNone.push(needleFrame('recovery_compass')!); }
+   setNeedleItemState(() => st);
+-  // the drawn sprite really differs per frame: find the needle tip colour pixel
+-  const tip = (fr: number) => { const d = needleCanvas('recovery_compass', fr)!.getContext('2d')!.getImageData(0, 0, 16, 16).data; const out: string[] = []; for (let i = 0; i < 256; i++) if (d[i * 4] === 0x3f && d[i * 4 + 1] === 0xf2 && d[i * 4 + 2] === 0xd6) out.push(`${i % 16},${i >> 4}`); return out.join(' '); };
++  // the drawn sprite really differs per frame: find the needle colour pixels (#29DFEB = the needle colour of client.jar
++  // assets/minecraft/textures/item/recovery_compass_00..31.png; hardprobs4 task C: was #3FF2D6, which no vanilla frame contains)
++  const tip = (fr: number) => { const d = needleCanvas('recovery_compass', fr)!.getContext('2d')!.getImageData(0, 0, 16, 16).data; const out: string[] = []; for (let i = 0; i < 256; i++) if (d[i * 4] === 0x29 && d[i * 4 + 1] === 0xdf && d[i * 4 + 2] === 0xeb) out.push(`${i % 16},${i >> 4}`); return out.join(' '); };
+   const compassAhead = (() => { setNeedleItemState(() => ({ ...st, worldSpawn: [0, 64, -50] })); const v = needleFrame('compass'); setNeedleItemState(() => st); return v; })();
+   console.log('    ' + rows.join('\n    ') + `\n    nether (other dim) frames over 6 ticks: [${spinDim}]  no death point: [${spinNone}]\n    sprite tip pixels: frame0=${tip(0)} | frame8=${tip(8)} | frame16=${tip(16)}\n    compass (spawn ahead) frame=${compassAhead}`);
+   assert.ok(new Set(spinDim).size > 3 && new Set(spinNone).size > 3);
+@@ -585,12 +586,28 @@ await test('D11 horse charge jump: jump bar replaces the XP bar (LocalPlayer jum
+   const half = mm.rideJumpBar()!.scale; h.vy = 0; drive(false); const vyHalf = launch;
+   const unsaddled = mm.spawn('horse', 4, 0, false, 65)!; unsaddled.tamed = true; mm.riding = unsaddled;
+   const noBar = mm.rideJumpBar();
+-  const full = h.jump !== undefined ? Math.max(2, Math.sqrt(48 * Math.max(0.5, -0.1817584952 * h.jump ** 3 + 3.689713992 * h.jump ** 2 + 2.128599134 * h.jump - 0.343930367) + 0.36) - 0.6) : 7 * 1.9 * 0.7;
+-  console.log(`    held ticks 1-14 → bar ${bars.join(' ')}\n    release at bar ${atFull}: take-off vy=${vyFull.toFixed(2)} (=${full.toFixed(2)} × 1.0) cooldown=${cd}; release after 5 ticks (bar ${half}, power ${Math.floor(half * 100)}): take-off vy=${vyHalf.toFixed(2)} (= × ${(0.4 + 0.4 * 40 / 90).toFixed(3)}); unsaddled horse bar=${noBar}`);
++  // hardprobs4 task C: vanilla 1.21.1 AbstractHorse.onPlayerJump (power ≥ 90 → 1.0, else 0.4 + 0.4 × power / 90) →
++  // executeRidersJump: deltaMovement.y = getJumpPower(scale) = JUMP_STRENGTH × scale × blockJumpFactor; LivingEntity.travel
++  // then moves by it and sets vy = (vy − gravity 0.08) × 0.98F every tick. The clone integrates mobs in blocks/s with its own
++  // gravity, so the check is the resulting peak height against that vanilla recurrence (replaces the take-off speed formula
++  // derived from the wiki jump-height fit, which lacked the [243-S3] drag term and is itself 10..22 % under the vanilla peak).
++  const vanillaPeak = (v0: number) => { let y = 0, v = v0, p = 0; for (let t = 0; t < 400 && v > 0; t++) { y += v; if (y > p) p = y; v = (v - 0.08) * 0.9800000190734863; } return p; };
++  const clonePeak = (vy: number) => { let y = 0, v = vy, p = 0; for (let t = 0; t < 400 && v > 0; t++) { y += v * 0.05; if (y > p) p = y; v = (v - 24 * 0.05) * 0.98; } return p; }; // the clone's mob integrator at 20 Hz
++  const pendHalf = 0.4 + 0.4 * Math.floor(half * 100) / 90;
++  const wantFull = vanillaPeak(h.jump! * 1.0), wantHalf = vanillaPeak(h.jump! * pendHalf);
++  const gotFull = clonePeak(vyFull), gotHalf = clonePeak(vyHalf);
++  // the same jump driven through the real game loop (MobManager.drive at 20 Hz), measured as the highest position reached
++  mm.riding = h;
++  for (let t = 0; t < 12; t++) { h.vy = 0; drive(false); }
++  for (let t = 0; t < 11; t++) drive(true);
++  const y0 = h.group.position.y; let liveFull = 0;
++  for (let t = 0; t < 60; t++) { drive(false); liveFull = Math.max(liveFull, h.group.position.y - y0); }
++  console.log(`    held ticks 1-14 → bar ${bars.join(' ')}\n    jump strength ${h.jump}: release at bar ${atFull}: take-off vy=${vyFull.toFixed(3)} b/s → peak ${gotFull.toFixed(3)} (vanilla ${wantFull.toFixed(3)}), live drive() peak ${liveFull.toFixed(3)}; cooldown=${cd}\n    release after 5 ticks (bar ${half}, power ${Math.floor(half * 100)}, pending ${pendHalf.toFixed(3)}): take-off vy=${vyHalf.toFixed(3)} → peak ${gotHalf.toFixed(3)} (vanilla ${wantHalf.toFixed(3)}); unsaddled horse bar=${noBar}`);
+   assert.deepEqual(bars.slice(0, 11), ['0.00', '0.10', '0.20', '0.30', '0.40', '0.50', '0.60', '0.70', '0.80', '0.90', '1.00']);
+   assert.equal(bars[11], '0.90'); assert.equal(atFull, 1);
+-  assert.ok(Math.abs(vyFull - full) < 1e-6); assert.equal(cd, true);
+-  assert.ok(Math.abs(vyHalf - full * (0.4 + 0.4 * 40 / 90)) < 1e-6);
++  assert.ok(Math.abs(gotFull / wantFull - 1) < 0.005, `full-power peak ${gotFull} vs vanilla ${wantFull}`); assert.equal(cd, true);
++  assert.ok(Math.abs(gotHalf / wantHalf - 1) < 0.005, `partial-power peak ${gotHalf} vs vanilla ${wantHalf}`);
++  assert.ok(Math.abs(liveFull / wantFull - 1) < 0.005, `live peak ${liveFull} vs vanilla ${wantFull}`);
+   assert.equal(noBar, null);
+ });
+ 
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 9a97eb6..e7672c7 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -7672,11 +7672,12 @@ export class MobManager {
+           if (m.vy === 0 && power > 0) {
+             const pending = power >= 90 ? 1 : 0.4 + 0.4 * power / 90;
+             if (m.jump !== undefined) {
+-              const jx = m.jump;
+-              const targetH = Math.max(0.5, -0.1817584952 * jx * jx * jx + 3.689713992 * jx * jx + 2.128599134 * jx - 0.343930367); // [DT-13][S127-8] Vanilla 1.21.1 horse jump height curve (0.4→1.09m, 0.7→2.89m, 1.0→5.29m)
+-              const halfGdt = 12 * Math.min(dt, 0.05); // [S127-8] Forward-Euler peak compensation (+g*dt/2) for exact 1.25..5.29m peak across 20Hz..60Hz
+-              const baseVy = Math.max(2, Math.sqrt(48 * targetH + halfGdt * halfGdt) - halfGdt); // [S127-8]
+-              m.vy = baseVy * (1 + 0.0049 * baseVy) * pending; // [243-S3] Compensate 0.98/gt vertical air drag ([183-8]) for Vanilla 1.09..5.29m peak
++              // [hp4-C] Vanilla 1.21.1 AbstractHorse.executeRidersJump: deltaMovement.y = LivingEntity.getJumpPower(pendingScale)
++              // = JUMP_STRENGTH × pendingScale × blockJumpFactor (+ jump boost); then LivingEntity.travel moves by it and applies
++              // vy = (vy − 0.08) × 0.98F per tick. The clone's mob integrator uses 24 b/s² instead of 0.08 b/t², so the launch speed
++              // is chosen to reach the same peak as the vanilla recurrence (replaces the wiki height fit [S127-8] / [243-S3]).
++              const v0 = m.jump * pending * this.jumpFactorAt(m.group.position.x, m.group.position.y, m.group.position.z);
++              m.vy = MobManager.cloneLaunchForPeak(MobManager.vanillaJumpPeak(v0), Math.min(Math.max(dt, 1 / 240), 0.05));
+             } else {
+               m.vy = 7 * (RIDE[m.species]?.jump ?? 0) * 0.7 * pending;
+             }
+@@ -7690,6 +7691,23 @@ export class MobManager {
+       j.held = jumping;
+     }
+   }
++  /** [hp4-C] Peak height (blocks) of a vanilla LivingEntity launched with deltaMovement.y = v0 (blocks/tick): per tick
++   *  y += vy; vy = (vy − 0.08) × 0.98F (LivingEntity.travel, Attributes.GRAVITY default 0.08). */
++  static vanillaJumpPeak(v0: number): number {
++    let y = 0, v = v0, peak = 0;
++    for (let t = 0; t < 200 && v > 0; t++) { y += v; if (y > peak) peak = y; v = (v - 0.08) * 0.9800000190734863; }
++    return peak;
++  }
++  /** [hp4-C] Launch speed (blocks/s) that reaches `peak` under the clone's mob integrator at step dt
++   *  (y += vy·dt; vy = (vy − 24·dt) × 0.98^(20·dt)), by bisection on the same discrete recurrence. */
++  static cloneLaunchForPeak(peak: number, dt: number): number {
++    if (peak <= 0) return 0;
++    const k = Math.pow(0.98, dt * 20), g = 24 * dt;
++    const peakOf = (vy: number) => { let y = 0, v = vy, p = 0; for (let t = 0; t < 4000 && v > 0; t++) { y += v * dt; if (y > p) p = y; v = (v - g) * k; } return p; };
++    let lo = 0, hi = 4; while (peakOf(hi) < peak) hi *= 2;
++    for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (peakOf(mid) < peak) lo = mid; else hi = mid; }
++    return (lo + hi) / 2;
++  }
+   /** Jump bar for the HUD while riding a jumpable mount (Gui: JumpableVehicleBarRenderer replaces the XP bar), else null. */
+   shoulderMounts(): { left: Mob | null; right: Mob | null } {
+     return {

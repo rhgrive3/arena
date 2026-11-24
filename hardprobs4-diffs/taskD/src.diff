@@ -1,0 +1,1420 @@
+diff --git a/scripts/parity/hardprobs4-entities/clonents.mts b/scripts/parity/hardprobs4-entities/clonents.mts
+new file mode 100644
+index 0000000..74140da
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/clonents.mts
+@@ -0,0 +1,108 @@
++// Clone side of the non-animal entity comparison (hardprobs4 task D).
++//   SRC_ROOT=<tree>/src npx tsx --import ./scripts/soak-worker-register.mjs clonents.mts <seed> <cx0> <cx1> <cz0> <cz1> [dim] > out.json
++// Generates the range with a fresh Terrain(seed, dim, {vanilla:true}) and lists, in the vanilla vocabulary:
++//  - every cell whose block carries a block entity in vanilla (chest, spawner, brushable block, ...), with the loot table /
++//    spawner entity the game resolves for it exactly as the engine does on first access (gen-time record first, then the
++//    engine's fallbacks: room tag -> structure kind -> spawner-nearby dungeon), and the loot seed when the clone records one;
++//  - the structure entities of each chunk (Terrain.getStructureEntities) that are not animals/mobs, plus item frames, which
++//    the clone keeps as blocks.
++const SRC = process.env.SRC_ROOT!;
++await import(SRC + '/game/content.ts'); await import(SRC + '/game/content121.ts');
++const { Terrain } = await import(SRC + '/world/terrain.ts') as any;
++const { BLOCKS } = await import(SRC + '/game/data.ts') as any;
++const { extraLootTable } = await import(SRC + '/world/structures.ts') as any;
++const { World121 } = await import(SRC + '/game/world121.ts') as any;
++const { spawnerProfile } = await import(SRC + '/systems/trials.ts') as any;
++const { ROOM_LOOT } = await import(SRC + '/world/struct/loot.ts') as any;
++const { DECORATED_POT_LOOT_TABLES } = await import(SRC + '/systems/pots.ts') as any;
++// does the engine's lootFor leave untagged vanilla-generated containers empty (this round's rule)?
++const fsm = await import('node:fs');
++const ENGINE_SRC = fsm.readFileSync(SRC + '/game/engine.ts', 'utf8');
++const EMPTY_UNTAGGED = ENGINE_SRC.includes('this.terrain.useVanillaWorldgen || this.getBlock(x, y, z) === ID.barrel) return slots;');
++const BARREL_LOOT = ENGINE_SRC.includes('t.id === ID.trapped_chest || t.id === ID.barrel) ? this.lootFor');
++const SURV_SRC = fsm.readFileSync(SRC + '/game/survival.ts', 'utf8');
++const DISPENSER_TABLES = SURV_SRC.includes("table?.startsWith('dispensers/')");
++const { pickTable, positionSeed, archTableFromLoot } = await import(SRC + '/systems/archaeology.ts') as any;
++const ARCH_VANILLA: Record<string, string> = { desert_pyramid: 'archaeology/desert_pyramid', desert_well: 'archaeology/desert_well', ocean_warm: 'archaeology/ocean_ruin_warm', ocean_cold: 'archaeology/ocean_ruin_cold', trail_common: 'archaeology/trail_ruins_common', trail_rare: 'archaeology/trail_ruins_rare' };
++const { vanillaLootId, vanillaExtraLootId } = await import(new URL('./lootmap.mts', import.meta.url).href) as any;
++const [seed, a, b, c, d, dimArg] = process.argv.slice(2);
++const DIM = dimArg ?? 'overworld';
++const t = new Terrain(seed, DIM, { vanilla: true });
++// block name -> vanilla block-entity id
++const BE: Record<string, string> = { chest: 'chest', trapped_chest: 'trapped_chest', barrel: 'barrel', spawner: 'mob_spawner', suspicious_sand: 'brushable_block', suspicious_gravel: 'brushable_block',
++  trial_spawner: 'trial_spawner', vault: 'vault', ominous_vault: 'vault', decorated_pot: 'decorated_pot', bee_nest: 'beehive', beehive: 'beehive', brewing_stand: 'brewing_stand', furnace: 'furnace', blast_furnace: 'blast_furnace',
++  smoker: 'smoker', lectern: 'lectern', end_gateway: 'end_gateway', end_portal: 'end_portal', dispenser: 'dispenser', dropper: 'dropper', hopper: 'hopper', bell: 'bell', campfire: 'campfire', soul_campfire: 'campfire',
++  jukebox: 'jukebox', sculk_sensor: 'sculk_sensor', calibrated_sculk_sensor: 'calibrated_sculk_sensor', sculk_shrieker: 'sculk_shrieker', sculk_catalyst: 'sculk_catalyst', conduit: 'conduit', enchanting_table: 'enchanting_table',
++  ender_chest: 'ender_chest', chiseled_bookshelf: 'chiseled_bookshelf', crafter: 'crafter', comparator: 'comparator', daylight_detector: 'daylight_detector', beacon: 'beacon', shulker_box: 'shulker_box' };
++const beIdOf = (n: string) => BE[n] ?? (/hanging_sign$/.test(n) ? 'hanging_sign' : /_sign$/.test(n) ? 'sign' : /_bed$/.test(n) ? 'bed' : /_banner$/.test(n) ? 'banner' : /_shulker_box$/.test(n) ? 'shulker_box' : /(skull|_head)$/.test(n) && n !== 'piston_head' ? 'skull' : null);
++const fakeEngine = { dimension: DIM, terrain: t, meta: { structures: true } };
++const spawnerSpecies = (x: number, y: number, z: number) => { try { return World121.prototype.spawnerSpeciesAt.call({ e: fakeEngine }, x, y, z); } catch (e) { return 'ERR:' + (e as Error).message; } };
++const bes: any[] = [], ents: any[] = [];
++const NON_LIVING = /^(.*minecart|item_frame|glow_item_frame|painting|armor_stand|leash_knot|end_crystal|.*boat|.*raft|item|falling_block|.*_display|interaction|marker|eye_of_ender|experience_orb)$/;
++const H = 384 * 256, MIN_Y = -64;
++const chunkData = new Map<string, Uint16Array | Uint32Array>();
++for (let cx = +a; cx <= +b; cx++) for (let cz = +c; cz <= +d; cz++) chunkData.set(cx + ',' + cz, t.generate(cx, cz).data);
++const getId = (x: number, y: number, z: number) => { const dd = chunkData.get((x >> 4) + ',' + (z >> 4)); if (!dd || y < MIN_Y || y >= MIN_Y + 384) return 0; return dd[(y - MIN_Y) * 256 + (z & 15) * 16 + (x & 15)] & 4095; };
++for (let cx = +a; cx <= +b; cx++) for (let cz = +c; cz <= +d; cz++) {
++  const data = chunkData.get(cx + ',' + cz)!;
++  for (let i = 0; i < H; i++) {
++    const id = data[i] & 4095; if (!id) continue;
++    const name = BLOCKS[id]?.name; if (!name) continue;
++    const x = cx * 16 + (i & 15), z = cz * 16 + ((i >> 4) & 15), y = MIN_Y + (i >> 8);
++    if (name === 'item_frame' || name === 'glow_item_frame') {
++      const tag = t.structTags?.get(`${x},${y},${z}`);
++      ents.push({ id: name, x: x + 0.5, y: y + 0.5, z: z + 0.5, item: tag === 'end_ship_elytra' ? 'elytra' : undefined, src: 'block' });
++      continue;
++    }
++    const be = beIdOf(name); if (!be) continue;
++    const r: any = { x, y, z, id: be };
++    const tag = t.structTags?.get(`${x},${y},${z}`) ?? '';
++    r.tag = tag || undefined;
++    const rec = (t as any).genBlockEntities?.get(`${x},${y},${z}`);
++    if (rec) { if (rec.lootSeed !== undefined) r.lootSeed = String(rec.lootSeed); if (rec.entity) r.entity = rec.entity; }
++    if (be === 'mob_spawner' && !r.entity) r.entity = spawnerSpecies(x, y, z);
++    if (be === 'vault') r.vault = name === 'ominous_vault' ? 'ominous_trial_key' : 'trial_key';
++    if (be === 'trial_spawner') {
++      // world121.register: gen-time template config [this round] else spawnerProfile(chamberKind) heuristic
++      let sp = rec?.trial ? rec.species : undefined;
++      if (!sp) { let kind; try { kind = World121.prototype.chamberKind.call({ e: fakeEngine }, x, y, z); } catch { kind = undefined; } sp = spawnerProfile(x, y, z, t.seed, kind).species; }
++      r.entity = sp === 'baby_zombie' ? 'zombie' : sp;
++    }
++    // what the engine resolves on first access (game/engine.ts lootFor -> survival.roomLootFor, world121 archaeology)
++    const mapped = tag ? vanillaLootId(tag, x, y, z) : null;
++    if (rec?.loot && mapped && mapped !== rec.loot.replace(/^minecraft:/, '')) r.recordMismatch = rec.loot;
++    if (be === 'brushable_block') {
++      const gen = archTableFromLoot?.(rec?.loot);
++      if (gen) r.loot = ARCH_VANILLA[gen];
++      else {
++        const seedP = positionSeed(x, y, z, t.seed ?? 0), coin = ((seedP >>> 0) % 1000) / 1000;
++        r.loot = 'heuristic:' + ARCH_VANILLA[pickTable(name, extraLootTable(t, x, y, z), true, coin)];
++      }
++    } else if (be === 'chest' || be === 'trapped_chest' || (be === 'barrel' && BARREL_LOOT)) {
++      // engine lootFor: roomLootFor (tag with a ROOM_LOOT / pot table) -> [this round: empty] -> structure fallbacks
++      const raw = tag === 'nether_bridge' || tag === 'nether_fortress_stairs' ? 'nether_fortress_bridge' : tag;
++      const resolvable = raw && (ROOM_LOOT[raw] || raw === 'pillager_outpost' || raw in (DECORATED_POT_LOOT_TABLES ?? {}));
++      if (resolvable) r.loot = mapped ?? undefined;
++      else if (!EMPTY_UNTAGGED) {
++        const extra = extraLootTable(t, x, y, z);
++        if (extra) r.loot = 'fallback:' + vanillaExtraLootId(extra);
++        else {
++          let spawner = false;
++          for (let dy = -1; dy <= 1 && !spawner; dy++) for (let dz = -4; dz <= 4 && !spawner; dz++) for (let dx = -4; dx <= 4; dx++) if (BLOCKS[getId(x + dx, y + dy, z + dz)]?.name === 'spawner') { spawner = true; break; }
++          r.loot = spawner ? 'fallback:chests/simple_dungeon' : DIM === 'nether' ? 'fallback:fortress' : 'fallback:village';
++        }
++      }
++    } else if (be === 'dispenser') {
++      // survival.seedNatural: jungle_temple_dispenser [+ this round: dispensers/* tables]
++      if (tag === 'jungle_temple_dispenser' || (DISPENSER_TABLES && tag?.startsWith('dispensers/') && ROOM_LOOT[tag])) r.loot = mapped ?? undefined;
++    } else if (be === 'decorated_pot') {
++      if (tag && tag in (DECORATED_POT_LOOT_TABLES ?? {})) r.loot = mapped ?? undefined;
++    }
++    bes.push(r);
++  }
++  for (const e of t.getStructureEntities(cx, cz)) {
++    if (!NON_LIVING.test(e.kind)) continue;
++    ents.push({ id: e.kind, x: e.x, y: e.y, z: e.z, loot: e.loot ? vanillaLootId(e.loot, e.x, e.y, e.z) ?? e.loot : undefined, lootSeed: e.lootSeed !== undefined ? String(e.lootSeed) : undefined, yaw: e.yaw, src: 'struct' });
++  }
++}
++process.stdout.write(JSON.stringify({ bes, ents }));
+diff --git a/scripts/parity/hardprobs4-entities/cmpall.sh b/scripts/parity/hardprobs4-entities/cmpall.sh
+new file mode 100755
+index 0000000..99c68db
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/cmpall.sh
+@@ -0,0 +1,13 @@
++#!/bin/bash
++# cmpall.sh <tag> [worlds-glob-runs e.g. "1 2 3"] : compare every region dump with the vanilla runs
++S=/tmp/claude-0/-home-user-arena/306f4f10-90ec-5f9c-8039-24b0a37c62f0/scratchpad
++TAG=$1; RUNS=${2:-"1 2 3"}; cd $S/workD
++WW=$(for r in $RUNS; do [ -f $S/vanD/s849281r$r/status.out ] && grep -q "missing 0" $S/vanD/s849281r$r/status.out && printf "%s," $S/vanD/s849281r$r/world; done); WW=${WW%,}
++while read r name; do dim=${r%%:*}; IFS=, read a b c d <<< "${r#*:}"; dn=overworld; [ $dim = nether ] && dn=nether; [ $dim = end ] && dn=end
++  node scripts/parity/hardprobs4-entities/compare.mjs $S/D/m/$TAG-$name.json $a $b $c $d $dn $WW --seed > $S/D/m/cmp-$TAG-$name.txt 2>&1
++  python3 -c "
++import json,sys
++t=open('$S/D/m/cmp-$TAG-$name.txt').read(); j=json.loads(t[:t.index('\n}\n')+3])
++print('%-22s'%'$name', ' '.join('%s m%d s%d n%d'%(k[:3],j[k]['match'],j[k]['stable'],j[k]['noise']) for k in ('blockEntities','entities')), {kk:(v['match'],v['stable'],v['noise']) for k in ('blockEntities','entities') for kk,v in j[k]['byKind'].items() if v['stable']})
++"
++done < $S/D/regions.txt
+diff --git a/scripts/parity/hardprobs4-entities/compare.mjs b/scripts/parity/hardprobs4-entities/compare.mjs
+new file mode 100644
+index 0000000..292845b
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/compare.mjs
+@@ -0,0 +1,55 @@
++// Classifies clone vs vanilla block entities / non-animal entities (hardprobs4 task D).
++//   node compare.mjs <clone.json> <cx0> <cx1> <cz0> <cz1> <dim> <world1>,<world2>,... [--fields id,loot,entity] [--seed]
++// Block entities are matched by position; entities by type + position rounded to 1/16 block. For every key it reports:
++//   match        clone = all vanilla runs
++//   stable diff  all vanilla runs agree, clone differs
++//   noise        vanilla runs disagree among themselves (vanilla's own nondeterminism)
++// Fields compared: id and the vanilla-relevant key (loot table, spawner entity, item); `fallback:` loot (what the engine
++// would roll without a gen-time record) counts as that table. --seed also compares LootTableSeed.
++import fs from 'node:fs';
++import { vanillaEntities } from './vanents.mjs';
++const args = process.argv.slice(2);
++const [clonePath, a, b, c, d, dim, worldsArg] = args;
++const withSeed = args.includes('--seed');
++const clone = JSON.parse(fs.readFileSync(clonePath, 'utf8'));
++const worlds = worldsArg.split(',');
++const van = worlds.map(w => vanillaEntities(w, +a, +b, +c, +d, dim));
++for (const [i, v] of van.entries()) { const bad = Object.entries(v.status).filter(([, s]) => !String(s).includes('full')); if (bad.length) console.error(`world ${worlds[i]}: ${bad.length} chunks not full`); }
++const norm = s => s === undefined || s === null ? '' : String(s).replace(/^(fallback|heuristic):/, '');
++const beSig = r => [r.id, norm(r.loot), r.entity ?? '', withSeed ? (r.lootSeed ?? '') : '', r.vault ?? ''].join('|');
++const EXCL_ENT = new Set(['item', 'experience_orb', 'falling_block', 'tnt', 'arrow', 'lightning_bolt']);
++const entPos = r => `${Math.round(r.x * 16) / 16},${Math.round(r.y * 16) / 16},${Math.round(r.z * 16) / 16}`;
++const entSig = r => [r.id, norm(r.loot), r.item ?? '', withSeed ? (r.lootSeed ?? '') : ''].join('|');
++function classify(cloneMap, vanMaps) {
++  const keys = new Set([...cloneMap.keys(), ...vanMaps.flatMap(m => [...m.keys()])]);
++  const out = { match: 0, stable: 0, noise: 0, stableRows: [], noiseRows: [], byKind: {} };
++  for (const k of [...keys].sort()) {
++    const cv = cloneMap.get(k) ?? '(none)'; const vv = vanMaps.map(m => m.get(k) ?? '(none)');
++    const kind = (cv !== '(none)' ? cv : vv.find(x => x !== '(none)')).split('|')[0];
++    const bk = out.byKind[kind] ??= { match: 0, stable: 0, noise: 0, vanilla: 0, clone: 0 };
++    if (cv !== '(none)') bk.clone++;
++    if (vv[0] !== '(none)') bk.vanilla++;
++    const agree = vv.every(x => x === vv[0]);
++    if (!agree) { out.noise++; bk.noise++; out.noiseRows.push([k, cv, vv]); continue; }
++    if (cv === vv[0]) { out.match++; bk.match++; } else { out.stable++; bk.stable++; out.stableRows.push([k, vv[0], cv]); }
++  }
++  return out;
++}
++const toBeMap = list => new Map(list.map(r => [`${r.x},${r.y},${r.z}`, beSig(r)]));
++// hanging entities (item frames, paintings): vanilla stores the entity 1/16 block off the wall, the clone keeps a block -> block position
++const HANGING = new Set(['item_frame', 'glow_item_frame', 'painting']);
++const toEntMap = list => { const m = new Map(); for (const r of list) { if (EXCL_ENT.has(r.id)) continue; const k = HANGING.has(r.id) ? `${Math.floor(r.x)},${Math.floor(r.y)},${Math.floor(r.z)}` : entPos(r); m.set(r.id + '@' + k, entSig(r)); } return m; };
++const BEres = classify(toBeMap(clone.bes), van.map(v => toBeMap(v.bes)));
++const ENres = classify(toEntMap(clone.ents), van.map(v => toEntMap(v.ents)));
++// vanilla floor: pairwise disagreement counts
++const pair = (ms) => { let mx = 0, mn = Infinity; for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) { let n = 0; const ks = new Set([...ms[i].keys(), ...ms[j].keys()]); for (const k of ks) if (ms[i].get(k) !== ms[j].get(k)) n++; mx = Math.max(mx, n); mn = Math.min(mn, n); } return ms.length > 1 ? [mn, mx] : [0, 0]; };
++const summary = {
++  range: [+a, +b, +c, +d], dim, worlds: worlds.length, withSeed,
++  blockEntities: { match: BEres.match, stable: BEres.stable, noise: BEres.noise, vanillaPairDiff: pair(van.map(v => toBeMap(v.bes))), byKind: BEres.byKind },
++  entities: { match: ENres.match, stable: ENres.stable, noise: ENres.noise, vanillaPairDiff: pair(van.map(v => toEntMap(v.ents))), byKind: ENres.byKind },
++};
++console.log(JSON.stringify(summary, null, 1));
++const show = process.env.SHOW ? +process.env.SHOW : 40;
++for (const [k, v, cl] of BEres.stableRows.slice(0, show)) console.log('BE stable', k, 'vanilla=' + v, 'clone=' + cl);
++for (const [k, v, cl] of ENres.stableRows.slice(0, show)) console.log('ENT stable', k, 'vanilla=' + v, 'clone=' + cl);
++for (const [k, cl, vv] of [...BEres.noiseRows, ...ENres.noiseRows].slice(0, process.env.SHOWNOISE ? +process.env.SHOWNOISE : 10)) console.log('noise', k, 'clone=' + cl, 'vanilla=' + vv.join(' / '));
+diff --git a/scripts/parity/hardprobs4-entities/genworldD.sh b/scripts/parity/hardprobs4-entities/genworldD.sh
+new file mode 100755
+index 0000000..db931ad
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/genworldD.sh
+@@ -0,0 +1,42 @@
++#!/bin/bash
++# genworldD.sh <new dir> <seed> <port> <dim:cx0,cx1,cz0,cz1>...   (dim = ow|nether|end; each range <= 256 chunks)
++set -e
++S=/tmp/claude-0/-home-user-arena/306f4f10-90ec-5f9c-8039-24b0a37c62f0/scratchpad
++d=$1; seed=$2; port=$3; shift 3
++mkdir "$d"; mkdir "$d/world"; cd "$d"
++echo "eula=true" > eula.txt
++cat > server.properties <<EOP
++level-seed=$seed
++server-port=$port
++online-mode=false
++generate-structures=true
++max-tick-time=-1
++spawn-protection=0
++sync-chunk-writes=false
++view-distance=4
++simulation-distance=4
++EOP
++mkfifo in.fifo
++( tail -f /dev/null > in.fifo ) &
++KEEP=$!
++java -Xmx3G -jar $S/jars/server.jar nogui < in.fifo > server.log 2>&1 &
++PID=$!
++exec 3> in.fifo
++for i in $(seq 1 900); do grep -q 'Done (' server.log && break; sleep 1; done
++for r in "$@"; do dim=${r%%:*}; IFS=, read a b c e <<< "${r#*:}"; dn=overworld; [ $dim = nether ] && dn=the_nether; [ $dim = end ] && dn=the_end
++  echo "execute in minecraft:$dn run forceload add $((a*16)) $((c*16)) $((b*16+15)) $((e*16+15))" >&3; sleep 1; done
++sleep 60
++for i in $(seq 1 300); do
++  n0=$(grep -c 'Saved the game' server.log || true)
++  echo "save-all flush" >&3
++  for j in $(seq 1 300); do n1=$(grep -c 'Saved the game' server.log || true); [ "$n1" -gt "$n0" ] && break; sleep 1; done
++  st=$(node $S/D/status-dim.mjs world "$@")
++  echo "$st" > status.out
++  echo "$st" | grep -qv ' other 0 missing 0$' || break
++  sleep 20
++done
++cat status.out
++echo "stop" >&3
++wait $PID || true
++kill $KEEP 2>/dev/null || true
++tail -2 server.log
+diff --git a/scripts/parity/hardprobs4-entities/lootconv.py b/scripts/parity/hardprobs4-entities/lootconv.py
+new file mode 100644
+index 0000000..c0a3ff5
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/lootconv.py
+@@ -0,0 +1,61 @@
++#!/usr/bin/env python3
++"""Vanilla 1.21.1 loot tables -> RoomLoot entries (hardprobs4 task D).
++  python3 -I lootconv.py <extracted data/minecraft/loot_table dir> <out.ts> <table>...
++Each vanilla table becomes a RoomLoot keyed by its jigsaw tag (the table path without the leading 'chests/', as
++vanillaJigsaw.ts tags containers). Pool 1 -> rolls/items, further pools -> pools; a loot_table entry is inlined with its
++weight spread over the referenced table's first pool; set_count -> min/max; set_potion -> the clone's potion item names."""
++import json, sys, os
++root, out, tables = sys.argv[1], sys.argv[2], sys.argv[3:]
++strip = lambda s: s.replace('minecraft:', '')
++def rng(v):
++    if isinstance(v, (int, float)): return [int(v), int(v)]
++    if v.get('type', 'minecraft:uniform').endswith('uniform'): return [int(v['min']), int(v['max'])]
++    if v.get('type').endswith('constant'): return [int(v['value']), int(v['value'])]
++    raise SystemExit('unsupported number provider %r' % v)
++def potion(pid):
++    pid = strip(pid)
++    if pid.startswith('strong_'): return pid[7:] + '_strong'
++    if pid.startswith('long_'): return pid[5:] + '_long'
++    return pid
++def item(e):
++    name = strip(e['name']); cnt = [1, 1]; ench = False
++    for fn in e.get('functions', []):
++        f = strip(fn['function'])
++        if f == 'set_count': cnt = rng(fn['count'])
++        elif f == 'set_potion':
++            p = potion(fn['id'])
++            name = {'potion': 'potion_' + p, 'splash_potion': 'splash_' + p, 'lingering_potion': 'lingering_' + p, 'tipped_arrow': 'tipped_arrow_' + p}.get(name, name)
++        elif f in ('enchant_randomly', 'enchant_with_levels', 'set_enchantments'): ench = True
++    return name, cnt, ench
++def entries(pool, scale=1.0):
++    res, enchs = [], set()
++    for e in pool['entries']:
++        t = strip(e['type']); w = e.get('weight', 1) * scale
++        if t == 'item':
++            n, c, en = item(e); res.append([n, c[0], c[1], w])
++            if en: enchs.add(n)
++        elif t == 'empty': res.append(['', 0, 0, w])
++        elif t == 'loot_table':
++            sub = json.load(open(os.path.join(root, strip(e['value']) + '.json')))
++            sp = sub['pools'][0]; tot = sum(x.get('weight', 1) for x in sp['entries'])
++            r, en = entries(sp, w / tot); res += r; enchs |= en
++        else: raise SystemExit('unsupported entry ' + t)
++    return res, enchs
++lines = ['// Generated by scripts/parity/hardprobs4-entities/lootconv.py from the official 1.21.1 server.jar loot tables', '// (data/minecraft/loot_table). Keys are the jigsaw tags (vanilla path without "chests/").', "import type { RoomLoot } from './loot';", 'export const VANILLA_TABLE_LOOT: Record<string, RoomLoot> = {']
++for t in tables:
++    d = json.load(open(os.path.join(root, t + '.json')))
++    key = t[7:] if t.startswith('chests/') else t
++    p0, *rest = d['pools']
++    items, enchs = entries(p0)
++    o = {'ja': key, 'rolls': rng(p0['rolls']), 'items': [x for x in items]}
++    pools = []
++    for p in rest:
++        it, en = entries(p); enchs |= en
++        pools.append({'rolls': rng(p['rolls']), 'items': it})
++    if pools: o['pools'] = pools
++    if enchs: o['enchantRandomly'] = sorted(enchs)
++    fmt = lambda v: json.dumps(v, separators=(',', ':')).replace('"', "'")
++    lines.append('  %s: %s,' % (fmt(key), fmt(o).replace("'ja'", 'ja').replace("'rolls'", 'rolls').replace("'items'", 'items').replace("'pools'", 'pools').replace("'enchantRandomly'", 'enchantRandomly')))
++lines.append('};')
++open(out, 'w').write('\n'.join(lines) + '\n')
++print('wrote', len(tables), 'tables to', out)
+diff --git a/scripts/parity/hardprobs4-entities/lootmap.mts b/scripts/parity/hardprobs4-entities/lootmap.mts
+new file mode 100644
+index 0000000..8fc779a
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/lootmap.mts
+@@ -0,0 +1,24 @@
++// Clone room tags / structure kinds -> vanilla 1.21.1 loot table ids (hardprobs4 task D).
++const DIRECT: Record<string, string> = {
++  simple_dungeon: 'chests/simple_dungeon', abandoned_mineshaft: 'chests/abandoned_mineshaft', desert_pyramid: 'chests/desert_pyramid',
++  stronghold_library: 'chests/stronghold_library', stronghold_corridor: 'chests/stronghold_corridor', stronghold_crossing: 'chests/stronghold_crossing',
++  mansion_storage: 'chests/woodland_mansion', igloo_chest: 'chests/igloo_chest', jungle_temple: 'chests/jungle_temple', jungle_temple_dispenser: 'chests/jungle_temple_dispenser',
++  end_city_treasure: 'chests/end_city_treasure', bastion_treasure: 'chests/bastion_treasure', bastion_hoglin_stable: 'chests/bastion_hoglin_stable', bastion_bridge: 'chests/bastion_bridge',
++  bastion_other: 'chests/bastion_other', ancient_city: 'chests/ancient_city', ancient_city_ice_box: 'chests/ancient_city_ice_box', buried_treasure: 'chests/buried_treasure',
++  ruined_portal: 'chests/ruined_portal', underwater_ruin_big: 'chests/underwater_ruin_big', underwater_ruin_small: 'chests/underwater_ruin_small', nether_bridge: 'chests/nether_bridge',
++  nether_fortress_bridge: 'chests/nether_bridge', pillager_outpost: 'chests/pillager_outpost', shipwreck_map: 'chests/shipwreck_map', shipwreck_supply: 'chests/shipwreck_supply',
++  shipwreck_treasure: 'chests/shipwreck_treasure', village_weaponsmith: 'chests/village/village_weaponsmith', village_temple: 'chests/village/village_temple',
++  village_plains_house: 'chests/village/village_plains_house', village_desert_house: 'chests/village/village_desert_house', village_taiga_house: 'chests/village/village_taiga_house',
++  village_savanna_house: 'chests/village/village_savanna_house', village_snowy_house: 'chests/village/village_snowy_house', village_armorer: 'chests/village/village_armorer',
++  village_butcher: 'chests/village/village_butcher', village_cartographer: 'chests/village/village_cartographer', village_fletcher: 'chests/village/village_fletcher',
++  village_fisher: 'chests/village/village_fisher', village_mason: 'chests/village/village_mason', village_shepherd: 'chests/village/village_shepherd', village_tannery: 'chests/village/village_tannery',
++  village_toolsmith: 'chests/village/village_toolsmith',
++};
++export function vanillaLootId(tag: string, _x?: number, _y?: number, _z?: number): string | null {
++  if (!tag) return null;
++  if (tag.includes('/')) { const t = tag.replace('minecraft:', ''); return /^(chests|archaeology|dispensers|pots|equipment|spawners|gameplay|entities)\//.test(t) ? t : 'chests/' + t; }
++  return DIRECT[tag] ?? ('tag:' + tag);
++}
++export function vanillaExtraLootId(kind: string): string {
++  return ({ mineshaft: 'chests/abandoned_mineshaft', bastion: 'chests/bastion_other', ruined_portal: 'chests/ruined_portal', buried_treasure: 'chests/buried_treasure', jungle_temple: 'chests/jungle_temple', igloo: 'chests/igloo_chest' } as Record<string, string>)[kind] ?? ('kind:' + kind);
++}
+diff --git a/scripts/parity/hardprobs4-entities/regions.txt b/scripts/parity/hardprobs4-entities/regions.txt
+new file mode 100644
+index 0000000..425e14b
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/regions.txt
+@@ -0,0 +1,18 @@
++ow:-38,-28,-21,-11 village_taiga
++ow:-60,-52,-13,-5 outpost
++ow:17,26,0,11 igloo+ruined_portal
++ow:8,20,14,26 trial_chambers
++ow:-20,-12,-24,-16 trail_ruins
++ow:-14,-9,-4,4 shipwreck
++ow:75,81,38,44 swamp_hut
++ow:20,30,-86,-76 monument
++ow:-64,-54,102,112 ancient_city
++ow:70,82,77,89 stronghold
++ow:-131,-121,-209,-199 mansion
++ow:-503,-499,-2,2 desert_pyramid
++ow:358,362,-351,-347 jungle_temple
++nether:2,18,1,9 fortress_a
++nether:2,18,10,17 fortress_b
++nether:-22,-12,-11,-1 bastion
++nether:20,26,0,6 nether_portal
++end:-42,-30,-61,-49 end_city
+diff --git a/scripts/parity/hardprobs4-entities/runclone.sh b/scripts/parity/hardprobs4-entities/runclone.sh
+new file mode 100755
+index 0000000..8b4b764
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/runclone.sh
+@@ -0,0 +1,8 @@
++#!/bin/bash
++# runclone.sh <srcroot> <tag> : clone dumps for every region in regions.txt (seed 849281) -> $S/D/m/<tag>-<name>.json
++S=/tmp/claude-0/-home-user-arena/306f4f10-90ec-5f9c-8039-24b0a37c62f0/scratchpad
++SRC=$1; TAG=$2; cd $S/workD
++while read r name; do dim=${r%%:*}; IFS=, read a b c d <<< "${r#*:}"; dn=overworld; [ $dim = nether ] && dn=nether; [ $dim = end ] && dn=end
++  SRC_ROOT=$SRC npx tsx --import ./scripts/soak-worker-register.mjs scripts/parity/hardprobs4-entities/clonents.mts 849281 $a $b $c $d $dn > $S/D/m/$TAG-$name.json 2> $S/D/m/$TAG-$name.err
++  echo "$name rc=$? $(date +%T)"
++done < $S/D/regions.txt
+diff --git a/scripts/parity/hardprobs4-entities/seeds.sh b/scripts/parity/hardprobs4-entities/seeds.sh
+new file mode 100755
+index 0000000..56b9d8f
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/seeds.sh
+@@ -0,0 +1,13 @@
++#!/bin/bash
++S=/tmp/claude-0/-home-user-arena/306f4f10-90ec-5f9c-8039-24b0a37c62f0/scratchpad; cd $S/workD
++for tag in fix base; do src=$S/workD/src; [ $tag = base ] && src=$S/D/basetree/src
++ for sd in 42 849281 8; do
++  SRC_ROOT=$src npx tsx --import ./scripts/soak-worker-register.mjs scripts/parity/hardprobs4-entities/clonents.mts $sd -8 7 -8 7 > $S/D/m/$tag-s$sd.json 2>/dev/null
++  WW=$(ls -d $S/van/t${sd}r?/world | paste -sd,)
++  node scripts/parity/hardprobs4-entities/compare.mjs $S/D/m/$tag-s$sd.json -8 7 -8 7 overworld $WW --seed > $S/D/m/cmp-$tag-s$sd.txt 2>&1
++  python3 -c "
++import json
++t=open('$S/D/m/cmp-$tag-s$sd.txt').read(); j=json.loads(t[:t.index('\n}\n')+3])
++print('$tag seed $sd', ' '.join('%s m%d s%d n%d pair%s'%(k[:3],j[k]['match'],j[k]['stable'],j[k]['noise'],j[k]['vanillaPairDiff']) for k in ('blockEntities','entities')), {kk:(v['match'],v['stable'],v['noise']) for k in ('blockEntities','entities') for kk,v in j[k]['byKind'].items() if v['stable']})"
++ done
++done
+diff --git a/scripts/parity/hardprobs4-entities/status-dim.mjs b/scripts/parity/hardprobs4-entities/status-dim.mjs
+new file mode 100644
+index 0000000..6101d63
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/status-dim.mjs
+@@ -0,0 +1,3 @@
++import { readChunk } from '/tmp/claude-0/-home-user-arena/306f4f10-90ec-5f9c-8039-24b0a37c62f0/scratchpad/workD/scripts/parity/anvil.mjs';
++const [dir, ...rs] = process.argv.slice(2);
++for (const r of rs) { const [dim, rr] = r.split(':'); const sub = dim === 'nether' ? '/DIM-1' : dim === 'end' ? '/DIM1' : ''; const [a, b, c, d] = rr.split(',').map(Number); let full = 0, other = 0, missing = 0; for (let x = a; x <= b; x++) for (let z = c; z <= d; z++) { const ch = readChunk(dir + sub + '/region', x, z); if (!ch) missing++; else if (ch.Status === 'minecraft:full') full++; else other++; } console.log(r, 'full', full, 'other', other, 'missing', missing); }
+diff --git a/scripts/parity/hardprobs4-entities/vanents.mjs b/scripts/parity/hardprobs4-entities/vanents.mjs
+new file mode 100644
+index 0000000..ed16bd5
+--- /dev/null
++++ b/scripts/parity/hardprobs4-entities/vanents.mjs
+@@ -0,0 +1,91 @@
++// Vanilla side of the non-animal entity comparison (hardprobs4 task D).
++//   node vanents.mjs <world dir> <cx0> <cx1> <cz0> <cz1> [dim: overworld|nether|end] > out.json
++// Lists every block entity stored in the region chunks (id, pos, key fields) and every non-living / non-animal entity
++// stored in entities/*.mca (type, pos, key fields). Mobs (anything with a Health tag except armor stands) are skipped.
++import fs from 'node:fs';
++import zlib from 'node:zlib';
++export function readNbt(buf) {
++  let p = 0;
++  const u8 = () => buf[p++], i16 = () => { const v = buf.readInt16BE(p); p += 2; return v; }, i32 = () => { const v = buf.readInt32BE(p); p += 4; return v; };
++  const str = () => { const n = buf.readUInt16BE(p); p += 2; const s = buf.toString('utf8', p, p + n); p += n; return s; };
++  const payload = (t) => {
++    switch (t) {
++      case 1: return buf.readInt8(p++);
++      case 2: return i16();
++      case 3: return i32();
++      case 4: { const v = buf.readBigInt64BE(p); p += 8; return v; }
++      case 5: { const v = buf.readFloatBE(p); p += 4; return v; }
++      case 6: { const v = buf.readDoubleBE(p); p += 8; return v; }
++      case 7: { const n = i32(); const v = buf.subarray(p, p + n); p += n; return Array.from(v); }
++      case 8: return str();
++      case 9: { const et = u8(); const n = i32(); const a = []; for (let i = 0; i < n; i++) a.push(payload(et)); return a; }
++      case 10: { const o = {}; for (;;) { const tt = u8(); if (tt === 0) break; const name = str(); o[name] = payload(tt); } return o; }
++      case 11: { const n = i32(); const a = []; for (let i = 0; i < n; i++) a.push(i32()); return a; }
++      case 12: { const n = i32(); const a = []; for (let i = 0; i < n; i++) { a.push(buf.readBigInt64BE(p)); p += 8; } return a; }
++    }
++    throw new Error('bad tag ' + t);
++  };
++  const t = u8(); str(); return payload(t);
++}
++export function readMcaChunk(dir, cx, cz) {
++  const f = `${dir}/r.${cx >> 5}.${cz >> 5}.mca`;
++  if (!fs.existsSync(f)) return null;
++  const fd = fs.openSync(f, 'r');
++  const hdr = Buffer.alloc(4); fs.readSync(fd, hdr, 0, 4, ((cx & 31) + (cz & 31) * 32) * 4);
++  const off = (hdr[0] << 16 | hdr[1] << 8 | hdr[2]) * 4096, sectors = hdr[3];
++  if (!off) { fs.closeSync(fd); return null; }
++  const b = Buffer.alloc(sectors * 4096); fs.readSync(fd, b, 0, b.length, off); fs.closeSync(fd);
++  const len = b.readInt32BE(0), comp = b[4], data = b.subarray(5, 4 + len);
++  return readNbt(comp === 2 ? zlib.inflateSync(data) : comp === 1 ? zlib.gunzipSync(data) : data);
++}
++const strip = s => String(s ?? '').replace('minecraft:', '');
++/** Key fields of a block entity, normalised for comparison. */
++export function beKey(be) {
++  const id = strip(be.id); const k = { id };
++  if (be.LootTable !== undefined) k.loot = strip(be.LootTable);
++  if (be.LootTableSeed !== undefined) k.lootSeed = String(be.LootTableSeed);
++  if (id === 'mob_spawner') k.entity = strip(be.SpawnData?.entity?.id);
++  if (id === 'brushable_block') k.loot = strip(be.LootTable);
++  if (id === 'decorated_pot') k.sherds = (be.sherds ?? []).map(strip).join(',');
++  if (id === 'trial_spawner') k.entity = strip(be.normal_config?.spawn_potentials?.[0]?.data?.entity?.id ?? be.spawn_data?.entity?.id ?? '');
++  if (id === 'vault') k.vault = strip(be.config?.key_item?.id ?? 'trial_key');
++  if (be.Items && be.Items.length) k.items = be.Items.map(i => `${i.Slot}:${strip(i.id)}x${i.count ?? i.Count ?? 1}`).join(',');
++  if (be.item) k.item = strip(be.item.id);
++  return k;
++}
++export function entKey(e) {
++  const id = strip(e.id); const pos = (e.Pos ?? []).map(Number);
++  const k = { id, x: pos[0], y: pos[1], z: pos[2] };
++  if (e.LootTable !== undefined) k.loot = strip(e.LootTable);
++  if (e.LootTableSeed !== undefined) k.lootSeed = String(e.LootTableSeed);
++  if (e.Item) k.item = strip(e.Item.id);
++  if (e.Facing !== undefined) k.facing = e.Facing;
++  if (e.facing !== undefined) k.facing = e.facing;
++  if (e.Rotation) k.yaw = Math.round(Number(e.Rotation[0]));
++  if (e.TileX !== undefined) { k.tx = e.TileX; k.ty = e.TileY; k.tz = e.TileZ; }
++  if (e.variant !== undefined) k.variant = strip(e.variant);
++  if (e.ArmorItems) k.armor = e.ArmorItems.map(a => strip(a.id)).join(',');
++  if (e.HandItems) k.hand = e.HandItems.map(a => strip(a.id)).join(',');
++  if (e.Invisible) k.invisible = 1;
++  if (e.ShowBottom !== undefined) k.showBottom = e.ShowBottom;
++  if (e.Fixed) k.fixed = 1;
++  if (e.SpawnData) k.entity = strip(e.SpawnData?.entity?.id);
++  return k;
++}
++export const NON_LIVING_OR_STAND = (e) => e.Health === undefined || strip(e.id) === 'armor_stand';
++export function vanillaEntities(world, cx0, cx1, cz0, cz1, dim = 'overworld') {
++  const sub = dim === 'nether' ? '/DIM-1' : dim === 'end' ? '/DIM1' : '';
++  const bes = [], ents = [], status = {};
++  for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
++    const c = readMcaChunk(world + sub + '/region', cx, cz);
++    status[cx + ',' + cz] = c?.Status ?? 'missing';
++    for (const be of c?.block_entities ?? []) bes.push({ x: be.x, y: be.y, z: be.z, ...beKey(be) });
++    const ec = readMcaChunk(world + sub + '/entities', cx, cz);
++    for (const e of ec?.Entities ?? []) if (NON_LIVING_OR_STAND(e)) ents.push(entKey(e));
++  }
++  return { bes, ents, status };
++}
++if (import.meta.url === `file://${process.argv[1]}`) {
++  const [w, a, b, c, d, dim] = process.argv.slice(2);
++  process.stdout.write(JSON.stringify(vanillaEntities(w, +a, +b, +c, +d, dim), (k, v) => typeof v === 'bigint' ? v.toString() : v));
++}
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 7008b3b..d91789c 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -8,7 +8,7 @@ import {
+ import { MUSIC_DISCS } from './extras';
+ import * as THREE from 'three';
+ import ChunkWorker from '../world/chunk.worker?worker&inline';
+-import { Terrain, MIN_Y, HEIGHT, blockIndex, END_GATEWAY_MAIN, endGatewayMain, END_ISLAND_Y, END_FIRST_SHIP } from '../world/terrain';
++import { Terrain, type GenBlockEntity, MIN_Y, HEIGHT, blockIndex, END_GATEWAY_MAIN, endGatewayMain, END_ISLAND_Y, END_FIRST_SHIP } from '../world/terrain';
+ import { getCompiledStructureEntry, listCompiledStructures, placeCompiledStructure } from '../world/struct/nbtStructure';
+ import { assembleJigsawPieces, getTemplatePool, placeVanillaJigsawAssembly } from '../world/struct/vanillaJigsaw';
+ import { LegacyRandom as JigsawRandom } from '../world/struct/javaRandom';
+@@ -4355,6 +4355,9 @@ export class Engine {
+     if (hasWater) this.scene.add(water);
+     const chunk: Chunk = { cx: m.cx, cz: m.cz, data: chunkData, solid, water, version: m.version, minY, maxY, hasSolid, hasWater, dataOnly: !!m.sideOnly };
+     if (Array.isArray(m.structEnts)) chunk.structEnts = m.structEnts;
++    // Gen-time loot tags / block entity data the worker recorded for this chunk (Terrain.genBlockEntityAt, lootTagAt).
++    if (Array.isArray(m.genBEs)) for (const [k, v] of m.genBEs as [string, GenBlockEntity][]) if (!this.terrain.genBlockEntities.has(k)) this.terrain.genBlockEntities.set(k, v);
++    if (Array.isArray(m.genTags)) for (const [k, v] of m.genTags as [string, string][]) if (!this.terrain.structTags.has(k)) this.terrain.structTags.set(k, v);
+     if (Array.isArray(m.multiface) && m.multiface.length) {
+       const mf = chunk.mfGen = new Map<number, number>();
+       for (let i = 0; i < m.multiface.length; i += 2) mf.set(m.multiface[i], m.multiface[i + 1]);
+@@ -7225,7 +7228,7 @@ export class Engine {
+           this.onToast(isShulkerBox ? 'シュルカーボックスがふさがっています' : 'チェストの上がふさがっています', isShulkerBox ? 'The shulker box is blocked' : 'The chest is blocked');
+           return true;
+         }
+-        this.containers[this.stationKey] ??= (t.id === ID.chest || t.id === ID.trapped_chest) ? this.lootFor(t.x, t.y, t.z) : Array(27).fill(null);
++        this.containers[this.stationKey] ??= (t.id === ID.chest || t.id === ID.trapped_chest || t.id === ID.barrel) ? this.lootFor(t.x, t.y, t.z) : Array(27).fill(null);
+         if (this.dimension === 'nether' && (String(extraLootTable(this.terrain, t.x, t.y, t.z) ?? '').includes('bastion') || String(lootTagAt(this.terrain, t.x, t.y, t.z) ?? '').includes('bastion'))) this.achievement('loot_bastion');
+         if (t.id === ID.trapped_chest) { // [W-532] Update both halves of a large trapped chest on open
+           const incViewer = (cx: number, cy: number, cz: number) => {
+@@ -8705,7 +8708,7 @@ const tdef = BLOCKS[t.id];
+       this.furnaces[key] ??= { burn: 0, progress: 0 };
+       return this.containers[key] ??= [null, null, null, null, null];
+     }
+-    if (id === ID.chest || id === ID.trapped_chest) {
++    if (id === ID.chest || id === ID.trapped_chest || id === ID.barrel) {
+       this.containers[key] ??= this.lootFor(x, y, z);
+       return SV.getContainerSlots(this, key);
+     }
+@@ -9176,6 +9179,10 @@ const tdef = BLOCKS[t.id];
+     };
+     const roomLoot = SV.roomLootFor(this, x, y, z);
+     if (roomLoot) return ensureBookEnch(roomLoot);
++    // Vanilla generation gives a container a loot table only where a structure / feature sets one, and every such container
++    // is tagged at generation (struct tags, dungeon chests included). An untagged one (a template's decor chest or barrel) is
++    // empty in vanilla, so the structure-wide fallbacks below are only for the legacy generator's chests.
++    if (this.terrain.useVanillaWorldgen || this.getBlock(x, y, z) === ID.barrel) return slots;
+     const extraKind = extraLootTable(this.terrain, x, y, z);
+     if (extraKind) return ensureBookEnch(SV.rollLoot(this, extraKind, x, y, z));
+     if (this.dimension === 'end' && Math.abs(x - END_FIRST_SHIP[0]) < 24 && Math.abs(z - END_FIRST_SHIP[2]) < 24 && y > END_FIRST_SHIP[1]) {
+diff --git a/src/game/survival.ts b/src/game/survival.ts
+index cddd029..21a7795 100644
+--- a/src/game/survival.ts
++++ b/src/game/survival.ts
+@@ -35,7 +35,7 @@ import { recordFoodEaten, type AdvancementProgressState } from './advancements';
+ import { addLayer, isOminousBannerStack, type BannerLayer } from '../systems/banners';
+ import { campfireBelow } from '../entities/behaviors';
+ import { isTrimTemplate, isTrimMaterial, isTrimmableArmor, trimPatternOf, trimMaterialOf } from '../systems/trims';
+-import { archaeologyRoll, pickTable, positionSeed } from '../systems/archaeology';
++import { archaeologyRoll, archTableFromLoot, pickTable, positionSeed } from '../systems/archaeology';
+ import { extraLootTable } from '../world/structures';
+ import { hazardsOf, resetFire } from './playerPhysics';
+ import { beaconPyramidTier, beaconRange, beaconDuration, isBeaconPayment, beaconPowers } from '../systems/beacon';
+@@ -1209,7 +1209,7 @@ export function brushBlock(e: Engine, x: number, y: number, z: number, hand: Han
+   const seed = positionSeed(x, y, z, e.terrain?.seed ?? 0);
+   const coin = ((seed >>> 0) % 1000) / 1000;
+   const structure = e.meta?.structures && e.terrain ? extraLootTable(e.terrain, x, y, z) : null;
+-  const table = pickTable(bn, structure, true, coin);
++  const table = archTableFromLoot(e.terrain?.genBlockEntityAt?.(x, y, z)?.loot) ?? pickTable(bn, structure, true, coin);
+   const loot = archaeologyRoll(table, seed);
+   e.particles.drop(new THREE.Vector3(x + 0.5, y + 0.85, z + 0.5), loot, 1, resolve(loot)?.color ?? '#b86843');
+   const def = resolve(loot);
+@@ -3744,7 +3744,7 @@ export function seedNatural(e: Engine, x: number, y: number, z: number) {
+     const slots: (Stack | null)[] = Array(fixed.size).fill(null);
+     for (const [i, name, count] of fixed.slots) if (resolve(name)) slots[i] = { name, count };
+     e.containers[key] = slots;
+-  } else if (table === 'jungle_temple_dispenser') e.containers[key] = rollRoom(e, table, x, y, z, 9);
++  } else if (table === 'jungle_temple_dispenser' || (table?.startsWith('dispensers/') && ROOM_LOOT[table])) e.containers[key] = rollRoom(e, table, x, y, z, 9);
+   else if (table && table in DECORATED_POT_LOOT_TABLES) e.containers[key] = rollRoom(e, table, x, y, z, 1); // [198-7]
+ }
+ /** Item frame: right-click rotates the displayed item (even while sneaking; left-click/attack removes it), or hangs the held one in an empty frame. */
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index 6c02cf8..b6d661a 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -19,10 +19,10 @@ import { mineshaftLayout, mineshaftVariantFor } from '../world/struct/mineshaft'
+ import { chamberLayout, type SpawnerKind } from '../world/dungeons';
+ import { EventBus } from './events';
+ import { deoxidizeCopperAround, ominousBottleStack } from '../systems/vanillaPlus';
+-import { TrialSystem, spawnerProfile, NO_EQUIPMENT, type TrialSave } from '../systems/trials';
++import { TrialSystem, spawnerProfile, NO_EQUIPMENT, SPAWNER_CONFIG, type TrialSave } from '../systems/trials';
+ import { NetherBlockRigMeshes, OMINOUS_VAULT_DISPLAY_ITEMS, VAULT_DISPLAY_ITEMS, type NetherRigKind, type NetherRigOptions } from '../render/banners3d';
+ import { BeaconSystem, beaconRange, BEACON_PAYMENT, type BeaconSave } from '../systems/beacon';
+-import { BrushSession, BRUSH_STROKES, archaeologyRoll, pickTable, positionSeed, potInsert } from '../systems/archaeology';
++import { BrushSession, BRUSH_STROKES, archaeologyRoll, archTableFromLoot, pickTable, positionSeed, potInsert } from '../systems/archaeology';
+ import { EXPLORER_MAPS, searchStructure, type SearchJob } from '../systems/explorerMap';
+ import { ominousEquipment, INFESTED_CHANCE, WIND_CHARGED_RADIUS } from '../systems/combat121';
+ import { tickTurtleEgg, campfireBelow, HIVE_MAX_HONEY } from '../entities/behaviors';
+@@ -501,6 +501,9 @@ export class World121 {
+     switch (kind) {
+       case W.spawner: {
+         if (this.trials.spawnerAt(x, y, z)) return;
++        // The spawn config the generation gave this trial spawner (its trial_chambers/spawner/<kind>/<mob> template).
++        const gen = placed ? null : this.e.terrain.genBlockEntityAt?.(x, y, z);
++        if (gen?.trial && gen.species && gen.trial in SPAWNER_CONFIG) { this.trials.registerSpawner(x, y, z, gen.trial as SpawnerKind, gen.species); return; }
+         const p = spawnerProfile(x, y, z, this.e.terrain.seed, placed ? undefined : this.chamberKind(x, y, z));
+         this.trials.registerSpawner(x, y, z, p.kind, p.species);
+         return;
+@@ -529,6 +532,9 @@ export class World121 {
+   /** Determines which mob species a classic Monster Spawner at (x, y, z) spawns based on its enclosing structure. */
+   spawnerSpeciesAt(x: number, y: number, z: number): Species {
+     const e = this.e;
++    // The SpawnData entity the generation gave this spawner (dungeon / mineshaft), as vanilla stores it with the chunk.
++    const gen = e.terrain.genBlockEntityAt?.(x, y, z)?.entity;
++    if (gen) return gen as Species;
+     if (e.dimension === 'nether') { // [163-11]
+       for (const p of sitesNear(e.terrain, 'bastion', x, z, 64)) if (Math.abs(x - p.x) <= 64 && Math.abs(z - p.z) <= 64) return 'magma_cube'; // [163-11]
+       const bLoc = e.terrain.locate?.('bastion_remnant', x, z); // [163-11]
+@@ -1096,7 +1102,7 @@ export class World121 {
+     e.statistics.blocks_brushed = (e.statistics.blocks_brushed ?? 0) + 1;
+     if (!isEmpty) {
+       const seed = positionSeed(x, y, z, e.terrain.seed), coin = ((seed >>> 0) % 1000) / 1000;
+-      const table = pickTable(bn, e.meta.structures ? extraLootTable(e.terrain, x, y, z) : null, true, coin), item = archaeologyRoll(table, seed);
++      const table = archTableFromLoot(e.terrain.genBlockEntityAt?.(x, y, z)?.loot) ?? pickTable(bn, e.meta.structures ? extraLootTable(e.terrain, x, y, z) : null, true, coin), item = archaeologyRoll(table, seed);
+       e.particles.drop(new THREE.Vector3(x + 0.5, y + 1.2, z + 0.5), item, 1, resolve(item)?.color ?? '#9a5a3f');
+       if (item.endsWith('_pottery_sherd')) e.achievement?.('respecting_the_remnants');
+       e.onToast(`${resolve(item)?.ja ?? item} を掘り出した！`, `Unearthed ${item.replace(/_/g, ' ')}!`);
+diff --git a/src/systems/archaeology.ts b/src/systems/archaeology.ts
+index 2c2568a..5ca8e5d 100644
+--- a/src/systems/archaeology.ts
++++ b/src/systems/archaeology.ts
+@@ -24,6 +24,18 @@ export const ARCH_LOOT: Record<ArchTable, [string, number][]> = {
+ };
+ 
+ /** Which table a suspicious block rolls on, from the structure that owns it (null = a stray block, e.g. placed in creative). */
++/** The archaeology table of a generated suspicious block whose vanilla loot table the generation recorded (Terrain.genBlockEntityAt). */
++export function archTableFromLoot(loot: string | undefined | null): ArchTable | null {
++  switch (loot?.replace(/^minecraft:/, '')) {
++    case 'archaeology/desert_pyramid': return 'desert_pyramid';
++    case 'archaeology/desert_well': return 'desert_well';
++    case 'archaeology/ocean_ruin_warm': return 'ocean_warm';
++    case 'archaeology/ocean_ruin_cold': return 'ocean_cold';
++    case 'archaeology/trail_ruins_common': return 'trail_common';
++    case 'archaeology/trail_ruins_rare': return 'trail_rare';
++  }
++  return null;
++}
+ export function pickTable(block: string, structure: string | null, deep: boolean, coin: number): ArchTable {
+   if (structure === 'ocean_ruin') return block === 'suspicious_sand' ? 'ocean_warm' : 'ocean_cold';
+   if (structure === 'trail_ruins') return deep && coin < 0.45 ? 'trail_rare' : 'trail_common';
+diff --git a/src/world/chunk.worker.ts b/src/world/chunk.worker.ts
+index ea1d4c9..1edcf6f 100644
+--- a/src/world/chunk.worker.ts
++++ b/src/world/chunk.worker.ts
+@@ -61,7 +61,7 @@ self.onmessage = (event: MessageEvent) => {
+         nbDataCache.clear();
+       }
+       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) terrain.generate(m.cx + dx, m.cz + dz, [], m.structures);
+-      terrain.structTags.clear();
++      terrain.structTags.clear(); terrain.genBlockEntities.clear();
+     } catch { /* cache warming only */ }
+     self.postMessage({ type: "prefetch" });
+     shareResults();
+@@ -100,9 +100,17 @@ self.onmessage = (event: MessageEvent) => {
+       nbDataCache.clear();
+     }
+     const generated = terrain.generate(m.cx, m.cz, m.edits, m.structures);
+-    // Loot-table tags are only read on the main thread (world/struct/loot.ts lootTagAt regenerates the chunk there on a
+-    // miss); here they were written by every structure builder and never read, growing with every chunk ever generated.
+-    terrain.structTags.clear();
++    // Loot tags and gen-time block entity data are read on the main thread (struct/loot.ts lootTagAt, Terrain.genBlockEntityAt).
++    // The ones this job recorded for the chunk go back with it, so the main thread does not regenerate the chunk for them
++    // (on a miss it still does); then the maps are cleared (they would grow with every chunk ever generated here).
++    const genBEs: [string, unknown][] = [], genTags: [string, string][] = [];
++    {
++      const x0 = m.cx * 16, z0 = m.cz * 16;
++      const inChunk = (k: string) => { const p = k.split(','); const x = +p[0], z = +p[2]; return x >= x0 && x < x0 + 16 && z >= z0 && z < z0 + 16; };
++      for (const [k, v] of terrain.genBlockEntities) if (inChunk(k)) genBEs.push([k, v]);
++      for (const [k, v] of terrain.structTags) if (v && inChunk(k)) genTags.push([k, v]);
++    }
++    terrain.structTags.clear(); terrain.genBlockEntities.clear();
+     // Structure entities (villagers, sentries, armor stands …) of this chunk come from the decoration this job has just
+     // generated (cached), so the main thread no longer regenerates the decoration for them (entities/behaviors.ts).
+     let structEnts: unknown[] = [];
+@@ -139,7 +147,7 @@ self.onmessage = (event: MessageEvent) => {
+       const solid = emptyPackedMesh(), water = emptyPackedMesh();
+       const response = {
+         type: "chunk", key: m.key, cx: m.cx, cz: m.cz, version: m.version, epoch: m.epoch,
+-        sideOnly: true, genMaxY: generated.maxY, data: generated.data.buffer, multiface: genMf, structEnts,
++        sideOnly: true, genMaxY: generated.maxY, data: generated.data.buffer, multiface: genMf, structEnts, genBEs, genTags,
+         mapTop: mapTop.buffer,
+         solid, water, minY: 0, maxY: generated.maxY
+       };
+@@ -184,7 +192,7 @@ self.onmessage = (event: MessageEvent) => {
+     const solid = packMesh(solidMesh.solid), water = packMesh(solidMesh.water);
+     const response = {
+       type: "chunk", key: m.key, cx: m.cx, cz: m.cz, version: m.version, epoch: m.epoch,
+-      genMaxY: generated.maxY, data: generated.data.buffer, multiface: genMf, structEnts,
++      genMaxY: generated.maxY, data: generated.data.buffer, multiface: genMf, structEnts, genBEs, genTags,
+       mapTop: mapTop.buffer,
+       solid, water,
+       minY: range[0], maxY: range[1]
+diff --git a/src/world/struct/common.ts b/src/world/struct/common.ts
+index 220aaff..817b9e1 100644
+--- a/src/world/struct/common.ts
++++ b/src/world/struct/common.ts
+@@ -61,7 +61,25 @@ export function shell(put: Put, x0: number, y0: number, z0: number, x1: number,
+ 
+ /** Remembers which loot table / fixed contents a generated block entity uses. */
+ export function tag(t: StructHost, x: number, y: number, z: number, table: string) {
+-  (t.structTags ??= new Map()).set(x + ',' + y + ',' + z, table);
++  const k = x + ',' + y + ',' + z;
++  (t.structTags ??= new Map()).set(k, table);
++  if (pendingSeed !== undefined && pendingSeedKey === k) { recordGenBE(t, x, y, z, { lootSeed: pendingSeed }); pendingSeed = undefined; }
++}
++// LootTableSeed of the container a structure piece is filling: vanilla draws it from the piece random when it sets the loot
++// table (RandomizableContainer.setBlockEntityLootTable / StructureTemplate.placeInWorld). A builder notes the drawn value for
++// the container's position right before it tags it; tag() then records it with that position only.
++let pendingSeedKey = '', pendingSeed: bigint | undefined;
++export function noteLootSeed(x: number, y: number, z: number, seed: bigint) { pendingSeedKey = x + ',' + y + ',' + z; pendingSeed = seed; }
++/** Gen-time block entity data (vanilla names) of a block a builder placed, on hosts that keep it (Terrain.recordGenBlockEntity). */
++export function recordGenBE(t: StructHost | null | undefined, x: number, y: number, z: number, rec: { loot?: string; lootSeed?: bigint | string; entity?: string; trial?: string; species?: string }) {
++  const h = t as unknown as { recordGenBlockEntity?: (x: number, y: number, z: number, r: { loot?: string; lootSeed?: string; entity?: string; trial?: string; species?: string }) => void } | null | undefined;
++  if (!h?.recordGenBlockEntity) return;
++  const r: { loot?: string; lootSeed?: string; entity?: string; trial?: string; species?: string } = {};
++  if (rec.trial) { r.trial = rec.trial; r.species = rec.species; }
++  if (rec.loot) r.loot = rec.loot.replace(/^minecraft:/, '');
++  if (rec.lootSeed !== undefined) r.lootSeed = BigInt.asIntN(64, BigInt(rec.lootSeed)).toString();
++  if (rec.entity) r.entity = rec.entity.replace(/^minecraft:/, '');
++  h.recordGenBlockEntity(x, y, z, r);
+ }
+ 
+ // ---- Directions -------------------------------------------------------------------------------------------------------
+diff --git a/src/world/struct/loot.ts b/src/world/struct/loot.ts
+index 5f1e1fc..acba97c 100644
+--- a/src/world/struct/loot.ts
++++ b/src/world/struct/loot.ts
+@@ -2,6 +2,7 @@
+ // A generated chest is tagged with the table of the room it stands in; the engine rolls that table the first time it is opened.
+ // Weights are the Wiki weights; items this game does not register are skipped when rolling.
+ import type { StructHost } from './common';
++import { VANILLA_TABLE_LOOT } from './lootTrialChambers';
+ 
+ /** [item, min, max, weight] */
+ export type LootEntry = [string, number, number, number];
+@@ -140,6 +141,12 @@ const FIXED_EXT: typeof FIXED_CONTENTS = {
+ // Tags of the older ocean-ruin generator (warm / cold, no big / small) resolve to the vanilla small-ruin table.
+ ROOM_LOOT_EXT.ocean_ruin_warm = { ...ROOM_LOOT_EXT.underwater_ruin_small, ja: '暖かい海底遺跡' };
+ ROOM_LOOT_EXT.ocean_ruin_cold = { ...ROOM_LOOT_EXT.underwater_ruin_small, ja: '冷たい海底遺跡' };
++// Vanilla tables the jigsaw structures tag by their vanilla path (vanillaJigsaw.ts strips only "chests/"): the trial chamber
++// chest / barrel / dispenser tables (converted from the official loot_table data), and every village house / job-site table
++// under its "village/..." path, so a generated container resolves its own table instead of a structure-wide fallback.
++Object.assign(ROOM_LOOT_EXT, VANILLA_TABLE_LOOT);
++for (const k of Object.keys(ROOM_LOOT_EXT)) if (k.startsWith('village_')) ROOM_LOOT_EXT['village/' + k] = ROOM_LOOT_EXT[k];
++for (const k of Object.keys(ROOM_LOOT)) if (k.startsWith('village_')) ROOM_LOOT_EXT['village/' + k] = ROOM_LOOT[k];
+ for (const [k, v] of Object.entries(ROOM_LOOT_EXT)) Object.defineProperty(ROOM_LOOT, k, { value: v, enumerable: false, configurable: true });
+ for (const [k, v] of Object.entries(FIXED_EXT)) Object.defineProperty(FIXED_CONTENTS, k, { value: v, enumerable: false, configurable: true });
+ export const EXT_ROOM_TABLES = Object.keys(ROOM_LOOT_EXT);
+diff --git a/src/world/struct/lootTrialChambers.ts b/src/world/struct/lootTrialChambers.ts
+new file mode 100644
+index 0000000..7e68cb8
+--- /dev/null
++++ b/src/world/struct/lootTrialChambers.ts
+@@ -0,0 +1,15 @@
++// Generated by scripts/parity/hardprobs4-entities/lootconv.py from the official 1.21.1 server.jar loot tables
++// (data/minecraft/loot_table). Keys are the jigsaw tags (vanilla path without "chests/").
++import type { RoomLoot } from './loot';
++export const VANILLA_TABLE_LOOT: Record<string, RoomLoot> = {
++  'trial_chambers/corridor': {ja:'trial_chambers/corridor',rolls:[1,3],items:[['iron_axe',1,1,1.0],['honeycomb',2,8,1.0],['stone_axe',1,1,2.0],['stone_pickaxe',1,1,2.0],['ender_pearl',1,2,2.0],['bamboo_hanging_sign',1,4,2.0],['bamboo_planks',3,6,2.0],['scaffolding',2,10,2.0],['torch',3,6,2.0],['tuff',8,20,3.0]],enchantRandomly:['iron_axe']},
++  'trial_chambers/entrance': {ja:'trial_chambers/entrance',rolls:[2,3],items:[['trial_key',1,1,1.0],['stick',2,5,5.0],['wooden_axe',1,1,10.0],['honeycomb',2,8,10.0],['arrow',5,10,10.0]]},
++  'trial_chambers/intersection': {ja:'trial_chambers/intersection',rolls:[1,3],items:[['diamond_block',1,1,1.0],['emerald_block',1,3,5.0],['diamond_axe',1,1,5.0],['diamond_pickaxe',1,1,5.0],['diamond',1,2,10.0],['cake',1,4,20.0],['amethyst_shard',8,20,20.0],['iron_block',1,2,20.0]]},
++  'trial_chambers/intersection_barrel': {ja:'trial_chambers/intersection_barrel',rolls:[1,3],items:[['diamond_axe',1,1,1.0],['diamond_pickaxe',1,1,1.0],['diamond',1,3,1.0],['compass',1,1,1.0],['bucket',1,2,1.0],['golden_axe',1,1,4.0],['golden_pickaxe',1,1,4.0],['bamboo_planks',5,15,10.0],['baked_potato',6,10,10.0]],enchantRandomly:['diamond_axe']},
++  'trial_chambers/reward': {ja:'trial_chambers/reward',rolls:[1,1],items:[['emerald',2,4,1.0434782608695652],['shield',1,1,1.0434782608695652],['bow',1,1,1.0434782608695652],['crossbow',1,1,0.6956521739130435],['iron_axe',1,1,0.6956521739130435],['iron_chestplate',1,1,0.6956521739130435],['golden_carrot',1,2,0.6956521739130435],['book',1,1,0.6956521739130435],['book',1,1,0.6956521739130435],['diamond_chestplate',1,1,0.34782608695652173],['diamond_axe',1,1,0.34782608695652173],['arrow',2,8,0.32],['tipped_arrow_poison',2,8,0.32],['emerald',2,4,0.32],['wind_charge',1,3,0.24],['iron_ingot',1,4,0.24],['honey_bottle',1,2,0.24],['ominous_bottle',1,1,0.16],['wind_charge',4,12,0.08],['diamond',1,2,0.08]],pools:[{rolls:[1,3],items:[['arrow',2,8,0.16],['tipped_arrow_poison',2,8,0.16],['emerald',2,4,0.16],['wind_charge',1,3,0.12],['iron_ingot',1,4,0.12],['honey_bottle',1,2,0.12],['ominous_bottle',1,1,0.08],['wind_charge',4,12,0.04],['diamond',1,2,0.04]]},{rolls:[1,1],items:[['golden_apple',1,1,0.3333333333333333],['bolt_armor_trim_smithing_template',1,1,0.25],['guster_banner_pattern',1,1,0.16666666666666666],['music_disc_precipice',1,1,0.16666666666666666],['trident',1,1,0.08333333333333333]]}],enchantRandomly:['book','bow','crossbow','diamond_axe','diamond_chestplate','iron_axe','iron_chestplate']},
++  'trial_chambers/reward_ominous': {ja:'trial_chambers/reward_ominous',rolls:[1,1],items:[['emerald_block',1,1,1.3793103448275863],['iron_block',1,1,1.103448275862069],['crossbow',1,1,1.103448275862069],['golden_apple',1,1,0.8275862068965517],['diamond_axe',1,1,0.8275862068965517],['diamond_chestplate',1,1,0.8275862068965517],['book',1,1,0.5517241379310345],['book',1,1,0.5517241379310345],['book',1,1,0.5517241379310345],['diamond_block',1,1,0.27586206896551724],['emerald',4,10,0.6666666666666666],['wind_charge',8,12,0.5333333333333333],['tipped_arrow_slowness_strong',4,12,0.4],['diamond',2,3,0.26666666666666666],['ominous_bottle',1,1,0.13333333333333333]],pools:[{rolls:[1,3],items:[['emerald',4,10,0.3333333333333333],['wind_charge',8,12,0.26666666666666666],['tipped_arrow_slowness_strong',4,12,0.2],['diamond',2,3,0.13333333333333333],['ominous_bottle',1,1,0.06666666666666667]]},{rolls:[1,1],items:[['enchanted_golden_apple',1,1,0.30000000000000004],['flow_armor_trim_smithing_template',1,1,0.30000000000000004],['flow_banner_pattern',1,1,0.2],['music_disc_creator',1,1,0.1],['heavy_core',1,1,0.1]]}],enchantRandomly:['book','crossbow','diamond_axe','diamond_chestplate']},
++  'trial_chambers/supply': {ja:'trial_chambers/supply',rolls:[3,5],items:[['arrow',4,14,2.0],['tipped_arrow_poison',4,8,1.0],['tipped_arrow_slowness',4,8,1.0],['baked_potato',2,4,2.0],['glow_berries',2,10,2.0],['acacia_planks',3,6,1.0],['moss_block',2,5,1.0],['bone_meal',2,5,1.0],['tuff',5,10,1.0],['torch',3,6,1.0],['potion_regeneration',2,2,1.0],['potion_strength',2,2,1.0],['stone_pickaxe',1,1,2.0],['milk_bucket',1,1,1.0]]},
++  'dispensers/trial_chambers/chamber': {ja:'dispensers/trial_chambers/chamber',rolls:[1,1],items:[['water_bucket',1,1,4.0],['arrow',4,8,4.0],['snowball',4,8,6.0],['egg',4,8,2.0],['fire_charge',4,8,6.0],['splash_slowness',2,5,1.0],['splash_poison',2,5,1.0],['splash_weakness',2,5,1.0],['lingering_slowness',2,5,1.0],['lingering_poison',2,5,1.0],['lingering_weakness',2,5,1.0],['lingering_healing',2,5,1.0]]},
++  'dispensers/trial_chambers/corridor': {ja:'dispensers/trial_chambers/corridor',rolls:[1,1],items:[['arrow',4,8,1.0]]},
++  'dispensers/trial_chambers/water': {ja:'dispensers/trial_chambers/water',rolls:[1,1],items:[['water_bucket',1,1,1.0]]},
++};
+diff --git a/src/world/struct/nbtStructure.ts b/src/world/struct/nbtStructure.ts
+index 9f6d04c..74b055a 100644
+--- a/src/world/struct/nbtStructure.ts
++++ b/src/world/struct/nbtStructure.ts
+@@ -267,6 +267,8 @@ export function paletteEntryToCell(entry: NbtPaletteEntry, rot = 0): number {
+   // Map a few vanilla aliases to engine registry names
+   if (name === 'short_grass' && B_MAP[name] === undefined && B_MAP['grass'] !== undefined) name = 'grass';
+   if (name === 'wheat' && B_MAP['wheat_crop'] !== undefined) name = 'wheat_crop';
++  // The clone keeps the vault's `ominous=true` state as its own block (Ominous Vault: ominous_trial_key, reward_ominous).
++  if (name === 'vault' && entry.Properties?.ominous === 'true' && B_MAP['ominous_vault'] !== undefined) name = 'ominous_vault';
+   if (name.startsWith('wall_') && name !== 'wall_torch' && B_MAP[name] === undefined) {
+     const plain = name.slice(5);
+     if (B_MAP[plain] !== undefined) name = plain;
+diff --git a/src/world/struct/vanillaFortress.ts b/src/world/struct/vanillaFortress.ts
+index 98f9cb6..3fc973f 100644
+--- a/src/world/struct/vanillaFortress.ts
++++ b/src/world/struct/vanillaFortress.ts
+@@ -1,6 +1,7 @@
+ // Vanilla Java Edition 1.21.1 NetherFortressStructure + NetherFortressPieces.
+ // Exact piece weights, RNG consumption, bounding-box collision, and block-by-block postProcess.
+ import { LegacyRandom } from './javaRandom';
++import { noteLootSeed } from './common';
+ import { Box, Dir, HORIZONTAL, OrientedPiece, PieceLevel } from './vanillaPieces';
+ 
+ const NB = 'nether_bricks';
+@@ -87,8 +88,9 @@ abstract class FortressPiece extends OrientedPiece {
+   protected placeChest(l: PieceLevel, cb: Box, r: LegacyRandom, x: number, y: number, z: number, chestCb: (x: number, y: number, z: number) => void) {
+     const X = this.wx(x, z), Y = this.wy(y), Z = this.wz(x, z);
+     if (!this.inside(cb, X, Y, Z)) return;
+-    r.nextLong(); // loot seed
++    const seed = r.nextLong(); // StructurePiece.createChest: setLootTable(table, random.nextLong())
+     this.placeBlock(l, 'chest', x, y, z, cb);
++    noteLootSeed(X, Y, Z, seed);
+     chestCb(X, Y, Z);
+   }
+ }
+diff --git a/src/world/struct/vanillaJigsaw.ts b/src/world/struct/vanillaJigsaw.ts
+index 0024fcb..a1a25df 100644
+--- a/src/world/struct/vanillaJigsaw.ts
++++ b/src/world/struct/vanillaJigsaw.ts
+@@ -3,7 +3,7 @@
+ // `processor_list` JSONs (`VANILLA_PROCESSOR_LISTS`), and `worldgen/structure` JSONs (`VANILLA_JIGSAW_STRUCTURES`).
+ 
+ import { TEMPLATE_ENTITIES } from './vanillaTemplateEntities';
+-import { groundY, tag, type Put, type StructHost } from './common';
++import { groundY, recordGenBE, tag, type Put, type StructHost } from './common';
+ import { placeTemplate } from './vanillaTemplatePlace';
+ import { processorList } from './vanillaProcessors';
+ import { LegacyRandom } from './javaRandom';
+@@ -684,6 +684,10 @@ export function assembleJigsawPieces(params: JigsawAssembleParams): VanillaJigsa
+ 
+ /** RandomizableContainer block entities (StructureTemplate.placeInWorld draws a LootTableSeed for each). */
+ const RANDOMIZABLE_CONTAINER = /^(chest|trapped_chest|barrel|dispenser|dropper|hopper|decorated_pot|.*shulker_box)$/;
++/** trial_chambers/spawner/<kind>/<mob> templates: spawn_data entity id (vanilla) and the clone's trial species name. */
++const TRIAL_SPAWNER_TEMPLATE = /^trial_chambers\/spawner\/(melee|small_melee|ranged|slow_ranged|breeze)\/([a-z_]+)$/;
++const TRIAL_ENTITY: Record<string, string> = { poison_skeleton: 'bogged', baby_zombie: 'zombie' };
++const TRIAL_SPECIES: Record<string, string> = { poison_skeleton: 'bogged' };
+ /** list_pool_element members (element type, location, processor list, projection) from the template_pool JSON. */
+ const LIST_ELEMENTS: Record<string, [string, string, string, string][]> = {"ancient_city/structures/camp_1|ancient_city/structures/camp_2|ancient_city/structures/camp_3": [["single_pool_element", "ancient_city/structures/camp_1", "ancient_city_generic_degradation", "rigid"], ["single_pool_element", "ancient_city/structures/camp_2", "ancient_city_generic_degradation", "rigid"], ["single_pool_element", "ancient_city/structures/camp_3", "ancient_city_generic_degradation", "rigid"]], "ancient_city/structures/ice_box_1": [["single_pool_element", "ancient_city/structures/ice_box_1", "empty", "rigid"]], "pillager_outpost/watchtower|pillager_outpost/watchtower_overgrown": [["legacy_single_pool_element", "pillager_outpost/watchtower", "empty", "rigid"], ["legacy_single_pool_element", "pillager_outpost/watchtower_overgrown", "outpost_rot", "rigid"]]};
+ 
+@@ -893,10 +897,20 @@ export function placeVanillaJigsawAssembly(
+         ignoreAir: etype === 'legacy_single_pool_element' || opts.ignoreAir === true && p.elementType === undefined,
+         processors: processorList(procName),
+         gravity: projection === 'terrain_matching' ? { heightmap: 'WORLD_SURFACE_WG', offset: -1 } : undefined,
+-      }, { existing, structurePos, levelSeed, heightmap }, (x, y, z, cell, _spec, loot) => {
++      }, { existing, structurePos, levelSeed, heightmap }, (x, y, z, cell, _spec, loot, ruleSeed) => {
+         put(x, y, z, cell, true);
+-        if (opts.random && RANDOMIZABLE_CONTAINER.test(_spec.split('[')[0])) opts.random.nextLong(); // LootTableSeed
+-        if (loot && host) tag(host, x, y, z, loot.startsWith('chests/') ? loot.slice(7) : loot);
++        // StructureTemplate.placeInWorld: a RandomizableContainer with NBT gets LootTableSeed = random.nextLong() (replacing an
++        // append_loot seed); other block entities keep the seed their append_loot modifier drew (brushable blocks).
++        const seed = opts.random && RANDOMIZABLE_CONTAINER.test(_spec.split('[')[0]) ? opts.random.nextLong() : ruleSeed;
++        if (loot && host) {
++          tag(host, x, y, z, loot.startsWith('chests/') ? loot.slice(7) : loot);
++          recordGenBE(host, x, y, z, { loot, lootSeed: seed });
++        }
++        // A trial spawner template (trial_chambers/spawner/<kind>/<mob>) carries its spawn config in the block entity NBT.
++        if (host && _spec.startsWith('trial_spawner')) {
++          const ts = TRIAL_SPAWNER_TEMPLATE.exec(key);
++          if (ts) recordGenBE(host, x, y, z, { entity: TRIAL_ENTITY[ts[2]] ?? ts[2], trial: ts[1] === 'slow_ranged' ? 'ranged' : ts[1], species: TRIAL_SPECIES[ts[2]] ?? ts[2] });
++        }
+       }, box);
+       if (ok) {
+         placedCount++;
+diff --git a/src/world/struct/vanillaMansion.ts b/src/world/struct/vanillaMansion.ts
+index 1b5ae85..b8d799d 100644
+--- a/src/world/struct/vanillaMansion.ts
++++ b/src/world/struct/vanillaMansion.ts
+@@ -1,5 +1,6 @@
+ // Vanilla Java Edition 1.21.1 WoodlandMansionStructure + WoodlandMansionPieces.
+ // Exact RNG consumption, MansionGrid, MansionPiecePlacer, FloorRoomCollections, template placement, and cobblestone foundation.
++import { noteLootSeed } from './common';
+ import { LegacyRandom } from './javaRandom';
+ import { getCompiledStructureEntry } from './nbtStructure';
+ import { placeTemplateVanilla, specCellMirrored, vanillaTransform, type VanillaMirror } from './vanillaTemplatePlace';
+@@ -896,7 +897,7 @@ export function placeMansionPiece(
+   setCell: (x: number, y: number, z: number, cell: number) => void,
+   onLoot: (x: number, y: number, z: number, table: string) => void,
+   onEntity?: (e: { kind: string; x: number; y: number; z: number }) => void,
+-  rand?: { nextInt(n: number): number },
++  rand?: { nextInt(n: number): number; nextLong?(): bigint },
+ ): void {
+   const chests = MANSION_CHEST_MARKERS[pc.key];
+   placeTemplateVanilla(
+@@ -919,6 +920,8 @@ export function placeMansionPiece(
+         return;
+       }
+       setCell(x, y, z, cell);
++      // StructureTemplate.placeInWorld: LootTableSeed draw for a template container (RandomizableContainer with NBT)
++      if (rand?.nextLong && /^(chest|trapped_chest|barrel|dispenser|dropper|hopper)$/.test(spec.split('[')[0])) rand.nextLong();
+     },
+     { x0: ox, z0: oz, x1: ox + 15, z1: oz + 15 },
+   );
+@@ -929,6 +932,7 @@ export function placeMansionPiece(
+       const wx = pc.pos.x + rx, wy = pc.pos.y + ly, wz = pc.pos.z + rz;
+       if (wx >= ox && wx <= ox + 15 && wz >= oz && wz <= oz + 15) {
+         setCell(wx, wy, wz, specCellMirrored(`chest[facing=${dir}]`, pc.rot, pc.mirror));
++        if (rand?.nextLong) noteLootSeed(wx, wy, wz, rand.nextLong()); // StructurePiece.createChest: setLootTable(table, random.nextLong())
+         onLoot(wx, wy, wz, 'mansion_storage');
+       }
+     }
+diff --git a/src/world/struct/vanillaOceanRuin.ts b/src/world/struct/vanillaOceanRuin.ts
+index 6e19968..b201319 100644
+--- a/src/world/struct/vanillaOceanRuin.ts
++++ b/src/world/struct/vanillaOceanRuin.ts
+@@ -133,6 +133,8 @@ export function placeOceanRuinPiece(
+   ids: { suspicious: number; chest: number; water: number; air: number },
+   chest?: (x: number, y: number, z: number, big: boolean) => void,
+   onEntity?: (e: { kind: string; x: number; y: number; z: number }) => void,
++  /** archaeology loot of the suspicious blocks (the capped append_loot rule: table + AppendLoot seed) */
++  onLoot?: (x: number, y: number, z: number, loot: string, lootSeed: bigint) => void,
+ ) {
+   const t = OCEAN_RUIN_TEMPLATES[p.template];
+   if (!t) return;
+@@ -183,10 +185,14 @@ export function placeOceanRuinPiece(
+       if (name === target) { cellAt[m] = ids.suspicious; count++; }
+     }
+   }
++  const archy = p.cold ? 'archaeology/ocean_ruin_cold' : 'archaeology/ocean_ruin_warm';
+   for (let m = 0; m < kept.length; m++) {
+     const n = kept[m];
+     const [dx, dz] = transform(b[n], b[n + 2], p.rot);
+-    put(p.x + dx, oy + b[n + 1], p.z + dz, cellAt[m]);
++    const wx = p.x + dx, wy = oy + b[n + 1], wz = p.z + dz;
++    put(wx, wy, wz, cellAt[m]);
++    // RuleProcessor (BlockMatchTest, no random) -> AppendLoot.apply(RandomSource.create(Mth.getSeed(pos))): LootTableSeed = nextLong()
++    if (onLoot && cellAt[m] === ids.suspicious && ids.suspicious !== cells[b[n + 3]]) { pr.setSeed(mthGetSeed(wx, wy, wz)); onLoot(wx, wy, wz, archy, pr.nextLong()); }
+   }
+   for (const [mx, my, mz, meta] of t.markers) {
+     const [dx, dz] = transform(mx, mz, p.rot);
+diff --git a/src/world/struct/vanillaProcessors.ts b/src/world/struct/vanillaProcessors.ts
+index bbf2d32..98d848a 100644
+--- a/src/world/struct/vanillaProcessors.ts
++++ b/src/world/struct/vanillaProcessors.ts
+@@ -50,6 +50,8 @@ export interface TemplateBlock {
+   bucket: 0 | 1 | 2;
+   /** loot table of a container, from the template NBT or an append_loot modifier */
+   loot?: string;
++  /** LootTableSeed an append_loot modifier drew (AppendLoot.apply: random.nextLong() of the rule's positional random) */
++  lootSeed?: bigint;
+ }
+ 
+ export function sortInfoList<T extends { lx: number; ly: number; lz: number; bucket: number }>(blocks: T[]): T[] {
+@@ -111,7 +113,7 @@ function ruleProcess(rules: any[], b: TemplateBlock, ctx: ProcessContext): void
+       if (!(f <= clampedLerp(Math.fround(minC), Math.fround(maxC), (d - minD) / (maxD - minD)))) continue;
+     }
+     b.spec = out;
+-    if (loot) b.loot = loot;
++    if (loot) { b.loot = loot; b.lootSeed = rnd.nextLong(); } // ProcessorRule.getOutputTag(randomSource, nbt) -> AppendLoot.apply
+     return;
+   }
+ }
+diff --git a/src/world/struct/vanillaRuinedPortal.ts b/src/world/struct/vanillaRuinedPortal.ts
+index a790ba9..498872a 100644
+--- a/src/world/struct/vanillaRuinedPortal.ts
++++ b/src/world/struct/vanillaRuinedPortal.ts
+@@ -2,6 +2,7 @@
+ // mirror, findSuitableY, cold check) and RuinedPortalPiece (processors, spreadNetherrack, drip columns, vines, leaves).
+ 
+ import { LegacyRandom } from './javaRandom';
++import { noteLootSeed } from './common';
+ import { paletteEntryToCell, parseBlockStateString } from './nbtStructure';
+ import { mthGetSeed } from './javaRandom';
+ import { RUINED_PORTAL_TEMPLATES } from './vanillaRuinedPortalData';
+@@ -237,7 +238,7 @@ export function placeRuinedPortal(p: RuinedPortalPiece, level: RuinedPortalLevel
+   for (const [x, y, z, spec, worldSpec] of placed) {
+     const cell = paletteEntryToCell(parseBlockStateString(spec), worldSpec ? 0 : p.rot);
+     level.set(x, y, z, cell);
+-    if (spec.startsWith('chest')) { random.nextLong(); level.chest?.(x, y, z); }
++    if (spec.startsWith('chest')) { const seed = random.nextLong(); noteLootSeed(x, y, z, seed); level.chest?.(x, y, z); }
+   }
+   // Jigsaw blocks -> final_state
+   for (const [jx, jy, jz, fin] of t.jigsaws) {
+diff --git a/src/world/struct/vanillaScattered.ts b/src/world/struct/vanillaScattered.ts
+index fface8e..04c5938 100644
+--- a/src/world/struct/vanillaScattered.ts
++++ b/src/world/struct/vanillaScattered.ts
+@@ -2,6 +2,7 @@
+ // JungleTemplePiece (+ SinglePieceStructure generation point).
+ 
+ import { LegacyRandom } from './javaRandom';
++import { noteLootSeed } from './common';
+ import { HORIZONTAL, OrientedPiece, type Box, type Dir, type PieceLevel } from './vanillaPieces';
+ 
+ export interface ScatteredStart { kind: 'swamp_hut' | 'desert_pyramid' | 'jungle_pyramid'; orientation: Dir; box: Box }
+@@ -167,7 +168,7 @@ export function placeDesertPyramid(
+     const X = p.wx(x, z), Y = p.wy(y), Z = p.wz(x, z);
+     if (p.inside(cb, X, Y, Z) && l.get(X, Y, Z) !== 'chest') {
+       l.set(X, Y, Z, 'chest[facing=north,type=single,waterlogged=false]');
+-      structRandom.nextLong();
++      noteLootSeed(X, Y, Z, structRandom.nextLong());
+       chest(X, Y, Z);
+       st.hasPlacedChest[idx] = true;
+     }
+@@ -288,12 +289,12 @@ export function placeJungleTemple(
+   pb('mossy_cobblestone', 3, -3, 1);
+   const dispenser = (x: number, y: number, z: number, f: string) => {
+     const X = p.wx(x, z), Y = p.wy(y), Z = p.wz(x, z);
+-    if (p.inside(cb, X, Y, Z) && l.get(X, Y, Z) !== 'dispenser') { pb(`dispenser[facing=${f},triggered=false]`, x, y, z); random.nextLong(); loot(X, Y, Z, 'jungle_temple_dispenser'); return true; }
++    if (p.inside(cb, X, Y, Z) && l.get(X, Y, Z) !== 'dispenser') { pb(`dispenser[facing=${f},triggered=false]`, x, y, z); noteLootSeed(X, Y, Z, random.nextLong()); loot(X, Y, Z, 'jungle_temple_dispenser'); return true; }
+     return false;
+   };
+   const chest = (x: number, y: number, z: number) => {
+     const X = p.wx(x, z), Y = p.wy(y), Z = p.wz(x, z);
+-    if (p.inside(cb, X, Y, Z) && l.get(X, Y, Z) !== 'chest') { l.set(X, Y, Z, 'chest[facing=north,type=single,waterlogged=false]'); random.nextLong(); loot(X, Y, Z, 'jungle_temple'); return true; }
++    if (p.inside(cb, X, Y, Z) && l.get(X, Y, Z) !== 'chest') { l.set(X, Y, Z, 'chest[facing=north,type=single,waterlogged=false]'); noteLootSeed(X, Y, Z, random.nextLong()); loot(X, Y, Z, 'jungle_temple'); return true; }
+     return false;
+   };
+   if (!st.placedTrap1) st.placedTrap1 = dispenser(3, -2, 1, 'north');
+diff --git a/src/world/struct/vanillaStronghold.ts b/src/world/struct/vanillaStronghold.ts
+index 35e473d..e47a7c8 100644
+--- a/src/world/struct/vanillaStronghold.ts
++++ b/src/world/struct/vanillaStronghold.ts
+@@ -1,6 +1,7 @@
+ // Vanilla Java Edition 1.21.1 StrongholdStructure + StrongholdPieces.
+ // Exact piece weights, RNG consumption, do-while portalRoom retry, moveBelowSeaLevel, and block-by-block postProcess.
+ import { LegacyRandom } from './javaRandom';
++import { noteLootSeed } from './common';
+ import { Box, Dir, HORIZONTAL, OrientedPiece, PieceLevel, isAirName } from './vanillaPieces';
+ 
+ const SB = 'stone_bricks';
+@@ -149,8 +150,9 @@ abstract class StrongholdPiece extends OrientedPiece {
+   protected placeChest(l: PieceLevel, cb: Box, r: LegacyRandom, x: number, y: number, z: number, table: string, loot: (x: number, y: number, z: number, table: string) => void) {
+     const X = this.wx(x, z), Y = this.wy(y), Z = this.wz(x, z);
+     if (!this.inside(cb, X, Y, Z) || l.get(X, Y, Z) === 'chest') return;
+-    r.nextLong();
++    const seed = r.nextLong(); // StructurePiece.createChest: setLootTable(table, random.nextLong())
+     this.placeBlock(l, 'chest', x, y, z, cb);
++    noteLootSeed(X, Y, Z, seed);
+     loot(X, Y, Z, table);
+   }
+ }
+diff --git a/src/world/struct/vanillaTemplatePlace.ts b/src/world/struct/vanillaTemplatePlace.ts
+index 7af8b10..64ce5a6 100644
+--- a/src/world/struct/vanillaTemplatePlace.ts
++++ b/src/world/struct/vanillaTemplatePlace.ts
+@@ -67,7 +67,7 @@ export interface TemplatePlacement {
+ export function placeTemplate(
+   pl: TemplatePlacement,
+   ctx: Omit<ProcessContext, 'offset'>,
+-  put: (x: number, y: number, z: number, cell: number, spec: string, loot?: string) => void,
++  put: (x: number, y: number, z: number, cell: number, spec: string, loot?: string, lootSeed?: bigint) => void,
+   box: { x0: number; z0: number; x1: number; z1: number },
+ ): boolean {
+   const entry = getCompiledStructureEntry(pl.key);
+@@ -83,7 +83,7 @@ export function placeTemplate(
+     { ...ctx, offset: [pl.x + ox, pl.y, pl.z + oz] });
+   for (const b of processed) {
+     if (b.x < box.x0 || b.x > box.x1 || b.z < box.z0 || b.z > box.z1) continue;
+-    put(b.x, b.y, b.z, specCell(b.spec, pl.rot), b.spec, b.loot);
++    put(b.x, b.y, b.z, specCell(b.spec, pl.rot), b.spec, b.loot, b.lootSeed);
+   }
+   return true;
+ }
+@@ -146,7 +146,7 @@ export interface VanillaTemplatePlacement {
+ export function placeTemplateVanilla(
+   pl: VanillaTemplatePlacement,
+   ctx: Omit<ProcessContext, 'offset'>,
+-  put: (x: number, y: number, z: number, cell: number, spec: string, loot?: string) => void,
++  put: (x: number, y: number, z: number, cell: number, spec: string, loot?: string, lootSeed?: bigint) => void,
+   box: { x0: number; z0: number; x1: number; z1: number },
+ ): boolean {
+   if (!getCompiledStructureEntry(pl.key)) return false;
+@@ -159,7 +159,7 @@ export function placeTemplateVanilla(
+   const processed = processTemplateBlocks(blocks, { ignoreAir: pl.ignoreAir, processors: pl.processors }, { ...ctx, offset: [pl.x, pl.y, pl.z] });
+   for (const b of processed) {
+     if (b.x < box.x0 || b.x > box.x1 || b.z < box.z0 || b.z > box.z1) continue;
+-    put(b.x, b.y, b.z, specCellMirrored(b.spec, pl.rot, m), b.spec, b.loot);
++    put(b.x, b.y, b.z, specCellMirrored(b.spec, pl.rot, m), b.spec, b.loot, b.lootSeed);
+   }
+   return true;
+ }
+diff --git a/src/world/terrain.ts b/src/world/terrain.ts
+index 62f3496..ec8f83c 100644
+--- a/src/world/terrain.ts
++++ b/src/world/terrain.ts
+@@ -1,6 +1,6 @@
+ import '../game/content';
+ import { chunkTints } from './biomeColors';
+-import { Region as DecoRegion, decorateChunk, placePlacedFeature, regionStructureLevel, createSharedBiomeCache, diffPredWrites, INC_STATS, TRK_WORDS, type SharedBiomeCache, type DecoRec } from './vanillaDecoration';
++import { Region as DecoRegion, blockPosAsLong, decorateChunk, placePlacedFeature, regionStructureLevel, createSharedBiomeCache, diffPredWrites, INC_STATS, TRK_WORDS, type SharedBiomeCache, type DecoRec } from './vanillaDecoration';
+ import { boundedMapSet } from './boundedCache';
+ import { mineshaftStartAt, placeMineshaftInChunk, referenceOrder, type MineshaftStart } from './vanillaMineshaft';
+ import { computeBiomeZoomSeed, fuzzyCorner } from './deepslate/index';
+@@ -42,7 +42,7 @@ import { oceanRuinPieces, placeOceanRuinPiece, type OceanRuinPiece } from './str
+ import { createBeardifier, type BeardifierPiece, type BeardifierJunction, type BeardTerrainAdaptation } from './deepslate/worldgen/NoiseChunkGenerator';
+ import { endShip as buildEndShip, desertPyramidBuild } from './struct/extra';
+ import { buildEndCity, endCityLayout } from './struct/endCity';
+-import { tag as tagLoot } from './struct/common';
++import { noteLootSeed, recordGenBE, tag as tagLoot } from './struct/common';
+ import { OverworldGen } from './overworld';
+ import { Underground } from './underground';
+ import {
+@@ -472,6 +472,16 @@ export interface StructureEntity {
+   variant?: string;
+   armor?: (string | null)[];
+   profession?: string;
++  /** LootTableSeed (signed 64-bit, decimal) of a container entity, as vanilla draws it at generation. */
++  lootSeed?: string;
++}
++/** Block entity data a block gets at generation in vanilla (loot table + LootTableSeed of a container, SpawnData entity of a spawner). */
++/** RandomizableContainer blocks: StructureTemplate.placeInWorld draws a LootTableSeed for each one a template sets. */
++const RANDOMIZABLE_CONTAINER = /^(chest|trapped_chest|barrel|dispenser|dropper|hopper|decorated_pot|.*shulker_box)$/;
++export interface GenBlockEntity {
++  loot?: string; lootSeed?: string; entity?: string; tag?: string;
++  /** trial spawner: the spawner template's kind (melee / small_melee / ranged / breeze) and the clone species name */
++  trial?: string; species?: string;
+ }
+ 
+ function treeChanceFor(biome: string, h: number): number {
+@@ -645,6 +655,28 @@ export class Terrain {
+   get gen(): OverworldGen { return (this._gen ??= new OverworldGen(this.noise)); }
+   /** "x,y,z" → loot table / fixed contents of generated chests, dispensers, brewing stands and item frames. */
+   structTags = new Map<string, string>();
++  /** Gen-time block entity data recorded by the decoration (features and structure pieces), keyed "x,y,z"; see genBlockEntityAt. */
++  genBlockEntities = new Map<string, GenBlockEntity>();
++  /** Records the block entity data vanilla gives a block it places at generation; a room tag also becomes the position's loot tag. */
++  recordGenBlockEntity(x: number, y: number, z: number, rec: GenBlockEntity) {
++    const k = x + ',' + y + ',' + z;
++    this.genBlockEntities.set(k, { ...this.genBlockEntities.get(k), ...rec });
++    if (rec.tag) this.structTags.set(k, rec.tag);
++  }
++  /**
++   * Gen-time block entity data of the block at (x, y, z), or null. Like struct/loot.ts lootTagAt, a miss generates the owning
++   * chunk once (chunks meshed in a worker never ran the decoration on this Terrain) and is remembered as "none".
++   */
++  genBlockEntityAt(x: number, y: number, z: number): GenBlockEntity | null {
++    const k = x + ',' + y + ',' + z;
++    let v = this.genBlockEntities.get(k);
++    if (v === undefined) {
++      try { this.generate(Math.floor(x / 16), Math.floor(z / 16)); } catch { /* a chunk that cannot be generated has no block entities */ }
++      v = this.genBlockEntities.get(k);
++      if (v === undefined) this.genBlockEntities.set(k, v = {});
++    }
++    return v.loot || v.entity || v.lootSeed || v.trial ? v : null;
++  }
+   private structCache = new Map<number, ReturnType<Terrain['regionStructureCompute']>>();
+   private _badlandsBands?: number[];
+   /** Seed-deterministic 192-layer Badlands terracotta color band table (Minecraft Wiki spec). */
+@@ -2973,6 +3005,7 @@ export class Terrain {
+     this._surfaceYCache.clear();
+     this._canPlaceCache.clear();
+     this.structTags.clear();
++    this.genBlockEntities.clear();
+     this.structCache.clear();
+     this.footprintCache.clear();
+     this._surfaceExtraCache.clear();
+@@ -3195,7 +3228,7 @@ export class Terrain {
+     }
+     const _t0 = performance.now();
+     const entities: StructureEntity[] = [];
+-    const drec = decorateChunk(reg, { structures: (step, seed, r) => this.vanillaDecorationStructures(step, seed, r, entities), only: Terrain.DECO_ONLY, prior, d0, entities });
++    const drec = decorateChunk(reg, { structures: (step, seed, r) => this.vanillaDecorationStructures(step, seed, r, entities), only: Terrain.DECO_ONLY, prior, d0, entities, onBlockEntity: (x, y, z, rec) => this.recordGenBlockEntity(x, y, z, rec) });
+     if (!seqRank && Terrain.DECO_INC) {
+       const pxz: number[] = [];
+       if (allPreds !== undefined) for (let i = 0; i < allPreds.length; i++) pxz.push(allPreds[i][0], allPreds[i][1]);
+@@ -3453,7 +3486,8 @@ export class Terrain {
+                 const region = this.vanillaContext().randomState.getOrCreateRandom(DsIdentifier.create('worldgen_region_random')).at(ox, 0, oz) as any;
+                 const regionRandom = { nextBoolean: () => (region.nextLong() & 1n) !== 0n, nextFloat: () => region.nextFloat() };
+                 placeDesertPyramid(piece, lvl, cb, pst, rand, regionRandom, seed64, (x, y, z) => tagLoot(this as any, x, y, z, 'desert_pyramid'));
+-                pyramidAfterPlace(pst, piece.box, seed64, cb, (x, y, z, b) => { lvl.set(x, y, z, b); });
++                // DesertPyramidStructure.placeSuspiciousSand: setLootTable(DESERT_PYRAMID_ARCHAEOLOGY, pos.asLong())
++                pyramidAfterPlace(pst, piece.box, seed64, cb, (x, y, z, b) => { lvl.set(x, y, z, b); if (b === 'suspicious_sand') recordGenBE(this as any, x, y, z, { loot: 'archaeology/desert_pyramid', lootSeed: blockPosAsLong(x, y, z) }); });
+               }
+             } else if (picked === 'stronghold' && Math.abs(ccx - cx) <= 8 && Math.abs(ccz - cz) <= 8) {
+               const pieces = this.getStrongholdPiecesCached(ccx, ccz);
+@@ -3497,9 +3531,10 @@ export class Terrain {
+                 this._mansionCache.set(mk, pieces);
+               }
+               if (pieces.length > 0) {
++                // One structure random for all pieces of the start (StructureStart.placeInChunk hands the same random to every piece).
++                const mRand = seed(Terrain.STRUCTURE_STEP_INDEX.mansion);
+                 for (const pc of pieces) {
+                   if (!(pc.box[3] < ox || pc.box[0] > ox + 15 || pc.box[5] < oz || pc.box[2] > oz + 15)) {
+-                    const mRand = seed(Terrain.STRUCTURE_STEP_INDEX.mansion);
+                     placeMansionPiece(pc, ox, oz, (x, y, z, c) => reg.set(x, y, z, c), (x, y, z, table) => tagLoot(this as any, x, y, z, table), entities ? (e) => { entities.push(e); } : undefined, mRand);
+                   }
+                 }
+@@ -3513,22 +3548,29 @@ export class Terrain {
+                 (x, y, z, b) => { const id = B[b]; if (id !== undefined) reg.set(x, y, z, id); });
+               if (pos && ID.chest !== undefined) {
+                 const rand = seed(Terrain.STRUCTURE_STEP_INDEX[picked]);
+-                if (BLOCKS[reg.get(pos[0], pos[1], pos[2])]?.name !== 'chest') { reg.set(pos[0], pos[1], pos[2], ID.chest); rand.nextLong(); tagLoot(this as any, pos[0], pos[1], pos[2], 'buried_treasure'); }
++                if (BLOCKS[reg.get(pos[0], pos[1], pos[2])]?.name !== 'chest') { reg.set(pos[0], pos[1], pos[2], ID.chest); noteLootSeed(pos[0], pos[1], pos[2], rand.nextLong()); tagLoot(this as any, pos[0], pos[1], pos[2], 'buried_treasure'); }
+               }
+             } else if (picked === 'igloo' && Math.abs(ccx - cx) <= 2 && Math.abs(ccz - cz) <= 2) {
+               const wg = (x: number, z: number) => this.getVanillaBaseChunk(x >> 4, z >> 4).wgSurf[((z & 15) << 4) | (x & 15)];
+               const box = { x0: ox, z0: oz, x1: ox + 15, z1: oz + 15 };
+               const pieces = iglooPieces(seed64, ccx, ccz);
++              const iRand = seed(Terrain.STRUCTURE_STEP_INDEX.igloo);
+               for (const pc of pieces) {
+                 const pv = iglooPivot(pc.template);
+                 const y = iglooPieceY(pc, wg);
+                 placeTemplateVanilla({ key: pc.template, x: pc.x, y, z: pc.z, rot: pc.rot, pivotX: pv[0], pivotZ: pv[2], ignoreAir: false, processors: [] },
+                   { existing: (wx, wy, wz) => BLOCKS[reg.get(wx, wy, wz)]?.name ?? 'air', structurePos: [pc.x, y, pc.z], levelSeed: seed64 },
+-                  (x, yy, z, cell) => regPut(x, yy, z, cell, true), box);
++                  // placeInWorld: a LootTableSeed draw for every template container set in the chunk
++                  (x, yy, z, cell, spec) => { regPut(x, yy, z, cell, true); if (RANDOMIZABLE_CONTAINER.test(spec.split('[')[0])) iRand.nextLong(); }, box);
+                 if (pc.template === 'igloo/bottom') {
+                   const [mx, mz] = vanillaTransform(IGLOO_CHEST_MARKER[0], IGLOO_CHEST_MARKER[2], pc.rot, pv[0], pv[2]);
+                   const wx = pc.x + mx, wz = pc.z + mz, wy = y + IGLOO_CHEST_MARKER[1];
+-                  if (wx >= ox && wx <= ox + 15 && wz >= oz && wz <= oz + 15) { regPut(wx, wy, wz, 0, true); tagLoot(this as any, wx, wy - 1, wz, 'igloo_chest'); }
++                  if (wx >= ox && wx <= ox + 15 && wz >= oz && wz <= oz + 15) {
++                    regPut(wx, wy, wz, 0, true);
++                    // IglooPiece.handleDataMarker: the chest below the marker gets IGLOO_CHEST with random.nextLong()
++                    if (BLOCKS[reg.get(wx, wy - 1, wz)]?.name === 'chest') noteLootSeed(wx, wy - 1, wz, iRand.nextLong());
++                    tagLoot(this as any, wx, wy - 1, wz, 'igloo_chest');
++                  }
+                   if (entities) {
+                     for (const ent of TEMPLATE_ENTITIES['igloo/bottom'] ?? []) {
+                       const [ex, ez] = vanillaTransform(ent.pos[0], ent.pos[2], pc.rot, pv[0], pv[2]);
+@@ -3551,10 +3593,20 @@ export class Terrain {
+               if (!pc) { pc = shipwreckPiece(seed64, ccx, ccz, picked === 'shipwreck_beached'); if (this._shipwreckCache.size > 256) this._shipwreckCache.clear(); this._shipwreckCache.set(key, pc); }
+               if (!(pc.box[0] > ox + 15 || pc.box[2] < ox || pc.box[1] > oz + 15 || pc.box[3] < oz)) {
+                 const beached = pc.beached;
++                // StructureTemplate.placeInWorld draws a LootTableSeed for every template container it sets in the chunk, then
++                // ShipwreckPiece.handleDataMarker draws the chest's real one (setBlockEntityLootTable) for a chest that is there.
++                const rand = seed(Terrain.STRUCTURE_STEP_INDEX[picked]);
++                let templateDraws = 0;
++                const inChunk = (x: number, z: number) => x >= ox && x <= ox + 15 && z >= oz && z <= oz + 15;
+                 placeShipwreck(pc, (x, z) => { const b = this.getVanillaBaseChunk(x >> 4, z >> 4); const c = ((z & 15) << 4) | (x & 15); return beached ? b.wgSurf[c] : b.wgOcean[c]; },
+-                  seed(Terrain.STRUCTURE_STEP_INDEX[picked]),
+-                  (x, y, z, spec, rot) => regPut(x, y, z, specCell(spec, rot), true),
+-                  (x, y, z, table) => { if (x >= ox && x <= ox + 15 && z >= oz && z <= oz + 15) tagLoot(this as any, x, y, z, table); });
++                  rand,
++                  (x, y, z, spec, rot) => { regPut(x, y, z, specCell(spec, rot), true); if (inChunk(x, z) && RANDOMIZABLE_CONTAINER.test(spec.split('[')[0])) templateDraws++; },
++                  (x, y, z, table) => {
++                    if (!inChunk(x, z)) return;
++                    for (; templateDraws > 0; templateDraws--) rand.nextLong();
++                    if (BLOCKS[reg.get(x, y, z)]?.name === 'chest') noteLootSeed(x, y, z, rand.nextLong());
++                    tagLoot(this as any, x, y, z, table);
++                  });
+               }
+             } else if ((picked === 'ocean_ruin_cold' || picked === 'ocean_ruin_warm') && Math.abs(ccx - cx) <= 3 && Math.abs(ccz - cz) <= 3) {
+               const cacheKey = `${picked}:${ccx}:${ccz}`;
+@@ -3568,12 +3620,15 @@ export class Terrain {
+                 minBuildY: MIN_Y, seaLevel: SEA,
+               };
+               const ids = { suspicious: picked === 'ocean_ruin_cold' ? (ID.suspicious_gravel ?? ID.gravel) : (ID.suspicious_sand ?? ID.sand), chest: ID.chest, water: ID.water, air: 0 };
++              // The structure random: OceanRuinPieces.handleDataMarker draws the chest's LootTableSeed from it (nothing else does).
++              const rand = seed(Terrain.STRUCTURE_STEP_INDEX[picked]);
+               for (const pc of pcs) {
+                 if (pc.box[0] > ox + 15 || pc.box[2] < ox || pc.box[1] > oz + 15 || pc.box[3] < oz) continue;
+                 placeOceanRuinPiece(pc, lvl, seed64, (x, y, z, c) => regPut(x, y, z, c, true), ids,
+                   // OceanRuinPieces.handleDataMarker: big ruins use chests/underwater_ruin_big, small ones underwater_ruin_small
+-                  (x, y, z, big) => tagLoot(this as any, x, y, z, big ? 'underwater_ruin_big' : 'underwater_ruin_small'),
+-                  entities ? (e) => { if (e.x >= ox && e.x < ox + 16 && e.z >= oz && e.z < oz + 16) entities.push(e); } : undefined);
++                  (x, y, z, big) => { noteLootSeed(x, y, z, rand.nextLong()); tagLoot(this as any, x, y, z, big ? 'underwater_ruin_big' : 'underwater_ruin_small'); },
++                  entities ? (e) => { if (e.x >= ox && e.x < ox + 16 && e.z >= oz && e.z < oz + 16) entities.push(e); } : undefined,
++                  (x, y, z, loot, lootSeed) => { if (x >= ox && x <= ox + 15 && z >= oz && z <= oz + 15) recordGenBE(this as any, x, y, z, { loot, lootSeed }); });
+               }
+             }
+           }
+@@ -3646,18 +3701,31 @@ export class Terrain {
+     fat_tower_top: [[3, 2, 11], [5, 2, 13]], ship: [[5, 5, 7], [7, 5, 7]], third_floor_2: [[6, 6, 2]],
+   };
+   /** EndCityPiece placement (overwrite pieces place their air; data marker "Chest" sets the loot of the chest below). */
+-  private placeEndCity(pieces: EndCityPiece[], put: (x: number, y: number, z: number, cell: number, rep?: boolean) => void, ox: number, oz: number) {
++  /** The decoration random of chunk (cx, cz) seeded for structure #index of a step (ChunkGenerator.applyBiomeDecoration). */
++  private structureRandom(cx: number, cz: number, index: number, step = 4): VanillaWorldgenRandom {
++    const wr = new VanillaWorldgenRandom();
++    const deco = wr.setDecorationSeed(this.seed64 ?? toSeedLong(this.seed), cx * 16, cz * 16);
++    wr.setFeatureSeed(deco, index, step);
++    return wr;
++  }
++  private placeEndCity(pieces: EndCityPiece[], put: (x: number, y: number, z: number, cell: number, rep?: boolean) => void, ox: number, oz: number, rand?: { nextLong(): bigint }) {
+     const box = { x0: ox, z0: oz, x1: ox + 15, z1: oz + 15 };
+     const seed64 = this.seed64 ?? toSeedLong(this.seed);
+     for (const pc of pieces) {
+       if (pc.box[3] < ox || pc.box[0] > ox + 15 || pc.box[5] < oz || pc.box[2] > oz + 15) continue;
++      // placeInWorld draws a LootTableSeed for every template container it sets in the chunk; the "Chest" data marker then
++      // draws the chest's real one (EndCityPiece.handleDataMarker -> setBlockEntityLootTable) when the chest below is in the box.
++      const chestsHere = new Set<string>();
+       placeTemplateVanilla({ key: 'end_city/' + pc.name, x: pc.x, y: pc.y, z: pc.z, rot: pc.rot, ignoreAir: !pc.overwrite, processors: [] },
+         { existing: () => 'air', structurePos: [pc.x, pc.y, pc.z], levelSeed: seed64 },
+-        (x, y, z, cell) => put(x, y, z, cell, true), box);
++        (x, y, z, cell, spec) => { put(x, y, z, cell, true); if (rand && RANDOMIZABLE_CONTAINER.test(spec.split('[')[0])) { rand.nextLong(); chestsHere.add(x + ',' + y + ',' + z); } }, box);
+       for (const [mx, my, mz] of Terrain.END_CITY_CHESTS[pc.name] ?? []) {
+         const [dx, dz] = vanillaTransform(mx, mz, pc.rot, 0, 0);
+         const wx = pc.x + dx, wz = pc.z + dz;
+-        if (wx >= ox && wx <= ox + 15 && wz >= oz && wz <= oz + 15) tagLoot(this as any, wx, pc.y + my - 1, wz, 'end_city_treasure');
++        if (wx >= ox && wx <= ox + 15 && wz >= oz && wz <= oz + 15) {
++          if (rand && chestsHere.has(wx + ',' + (pc.y + my - 1) + ',' + wz)) noteLootSeed(wx, pc.y + my - 1, wz, rand.nextLong());
++          tagLoot(this as any, wx, pc.y + my - 1, wz, 'end_city_treasure');
++        }
+       }
+       for (const [mx, my, mz] of Terrain.END_CITY_ELYTRA[pc.name] ?? []) {
+         const [dx, dz] = vanillaTransform(mx, mz, pc.rot, 0, 0);
+@@ -3919,6 +3987,7 @@ export class Terrain {
+     reg.impure = true; // mineshaft pieces are shared between the chunks they span (spawner state), so this step is not a function of the region alone
+     const lv: any = regionStructureLevel(reg);
+     if (entities) lv.onEntity = (e: StructureEntity) => { entities.push(e); };
++    lv.onBlockEntity = (x: number, y: number, z: number, rec: GenBlockEntity) => this.recordGenBlockEntity(x, y, z, rec);
+     for (const type of ['normal', 'mesa'] as const) {
+       const starts = referenceOrder(found.filter(s => s.type === type));
+       if (!starts.length) continue;
+@@ -4433,7 +4502,7 @@ export class Terrain {
+               }
+             } else if (picked === 'end_city' && this.useVanillaWorldgen) {
+               const pcs = this.endCityPieceList(ccx, ccz);
+-              if (pcs) this.placeEndCity(pcs, put, ox, oz);
++              if (pcs) this.placeEndCity(pcs, put, ox, oz, this.structureRandom(cx, cz, Terrain.STRUCTURE_STEP_INDEX.end_city));
+             } else if (Math.abs(ccx - cx) <= 3 && Math.abs(ccz - cz) <= 3) {
+               const isTreasure = picked === 'buried_treasure';
+               const isMineshaft = picked === 'mineshaft' || picked === 'mineshaft_mesa';
+@@ -6643,7 +6712,7 @@ export class Terrain {
+           if (Math.abs(scx - cx) > 8 || Math.abs(scz - cz) > 8) continue;
+           if (scx * scx + scz * scz < 64 * 64) continue; // EndCityStructure is only valid on the outer islands (biome check)
+           const pcs = this.endCityPieceList(scx, scz);
+-          if (pcs) this.placeEndCity(pcs, put, ox, oz);
++          if (pcs) this.placeEndCity(pcs, put, ox, oz, this.structureRandom(cx, cz, Terrain.STRUCTURE_STEP_INDEX.end_city));
+         }
+       } else {
+         const [acx, acz] = END_FIRST_CITY, [asx, asy, asz] = END_FIRST_SHIP;
+diff --git a/src/world/vanillaDecoration.ts b/src/world/vanillaDecoration.ts
+index c890186..5451d5a 100644
+--- a/src/world/vanillaDecoration.ts
++++ b/src/world/vanillaDecoration.ts
+@@ -1769,7 +1769,17 @@ const pickByNoise = (states: any[], v: number) => stateCell(states[pickIndex(sta
+ // ---------------------------------------------------------------------------------------------------------------
+ // Placement
+ // ---------------------------------------------------------------------------------------------------------------
+-export interface DecoContext { reg: Region; chunkX: number; chunkZ: number; }
++export interface DecoContext {
++  reg: Region; chunkX: number; chunkZ: number;
++  /** Block entity data a feature gives the block it places (vanilla stores it with the chunk at generation): loot table + LootTableSeed, spawner entity. */
++  onBlockEntity?: GenBlockEntityFn;
++}
++/** Gen-time block entity record (vanilla names, e.g. loot 'chests/simple_dungeon', entity 'zombie'); lootSeed = signed 64-bit LootTableSeed. */
++export type GenBlockEntityFn = (x: number, y: number, z: number, rec: { loot?: string; lootSeed?: string; entity?: string; tag?: string }) => void;
++/** MonsterRoomFeature.MOBS = [SKELETON, ZOMBIE, ZOMBIE, SPIDER], picked with Util.getRandom (nextInt(4)). */
++const MONSTER_ROOM_MOBS = ['skeleton', 'zombie', 'zombie', 'spider'] as const;
++/** BlockPos.asLong (x 26 bits << 38, z 26 bits << 12, y 12 bits), signed decimal. */
++export const blockPosAsLong = (x: number, y: number, z: number) => BigInt.asIntN(64, (BigInt(x & 0x3FFFFFF) << 38n) | (BigInt(z & 0x3FFFFFF) << 12n) | BigInt(y & 0xFFF)).toString();
+ 
+ type PlaceStepFn = (ctx: DecoContext, r: R, x: number, y: number, z: number, top: string, out: (x: number, y: number, z: number) => void) => void;
+ let _biomePassed = false;
+@@ -3141,13 +3151,18 @@ const monsterRoom: FeatureFn = (_cfg, ctx, r, ox, oy, oz) => {
+       if (n === 1) {
+         const ok = canReplace(reg.get(x, y, z));
+         safeSet(x, y, z, B.chest);
+-        if (ok) r.nextLong(); // loot table seed
++        if (ok) { // RandomizableContainer.setBlockEntityLootTable(level, random, pos, SIMPLE_DUNGEON): LootTableSeed = random.nextLong()
++          const seed = r.nextLong();
++          ctx.onBlockEntity?.(x, y, z, { loot: 'chests/simple_dungeon', lootSeed: BigInt.asIntN(64, BigInt(seed)).toString(), tag: 'simple_dungeon' });
++        }
+         break;
+       }
+     }
+   }
+   safeSet(ox, oy, oz, B.spawner);
+-  r.nextInt(4); // spawner mob
++  // `if (level.getBlockEntity(origin) instanceof SpawnerBlockEntity) setEntityId(randomEntityId(random), random)`: the mob is drawn
++  // only when a spawner stands at the origin (setEntityId itself draws nothing: the spawner's spawn potentials are empty).
++  if (reg.get(ox, oy, oz) === B.spawner) ctx.onBlockEntity?.(ox, oy, oz, { entity: MONSTER_ROOM_MOBS[r.nextInt(4)] });
+   return true;
+ };
+ 
+@@ -4433,6 +4448,8 @@ const desertWell: FeatureFn = (_cfg, ctx, r, x, y0, z) => {
+   const sus = B.suspicious_sand ?? B.sand;
+   const p1 = opts[r.nextInt(5)]; reg.set(x + p1[0], y - 1, z + p1[1], sus);
+   const p2 = opts[r.nextInt(5)]; reg.set(x + p2[0], y - 2, z + p2[1], sus);
++  // DesertWellFeature.placeSusSand: setLootTable(DESERT_WELL_ARCHAEOLOGY, pos.asLong())
++  for (const [p, dy] of [[p1, -1], [p2, -2]] as [[number, number], number][]) ctx.onBlockEntity?.(x + p[0], y + dy, z + p[1], { loot: 'archaeology/desert_well', lootSeed: blockPosAsLong(x + p[0], y + dy, z + p[1]) });
+   return true;
+ };
+ 
+@@ -5658,6 +5675,8 @@ export interface DecorateOptions {
+   d0?: Uint32Array;
+   /** the array the structures callback appends entities to (structure units are only replayed when it is given) */
+   entities?: any[];
++  /** receives the gen-time block entity data of the blocks features place (DecoContext.onBlockEntity) */
++  onBlockEntity?: GenBlockEntityFn;
+ }
+ const SUPPORTED_PLACEMENTS = new Set(['carving_mask', 'count', 'in_square', 'height_range', 'heightmap', 'biome', 'rarity_filter', 'block_predicate_filter',
+   'surface_relative_threshold_filter', 'surface_water_depth_filter', 'random_offset', 'environment_scan', 'noise_based_count',
+@@ -5746,7 +5765,7 @@ export function decorateChunk(reg: Region, opts: DecorateOptions = {}): DecoRec
+   const cx = reg.cx, cz = reg.cz;
+   const r = new WorldgenRandom();
+   const deco = r.setDecorationSeed(reg.seed, cx * 16, cz * 16);
+-  const ctx: DecoContext = { reg, chunkX: cx, chunkZ: cz };
++  const ctx: DecoContext = { reg, chunkX: cx, chunkZ: cz, onBlockEntity: opts.onBlockEntity };
+   const steps = reg.minBuildY === 0 ? (reg.maxBuildY === 128 ? NETHER_FEATURE_STEPS : END_FEATURE_STEPS) : FEATURE_STEPS;
+   const sc = reg.getSharedCache();
+   const ck = (cx + 1048576) * 2097152 + (cz + 1048576);
+diff --git a/src/world/vanillaMineshaft.ts b/src/world/vanillaMineshaft.ts
+index e6251c7..2505c8f 100644
+--- a/src/world/vanillaMineshaft.ts
++++ b/src/world/vanillaMineshaft.ts
+@@ -29,6 +29,8 @@ const NWE: Dir[] = ['north', 'east', 'south', 'west'];
+ 
+ /** Block access for postProcess (the decoration Region). Ids are clone block ids. */
+ export interface MineLevel {
++  /** Gen-time block entity data (vanilla names): the corridor spawner's SpawnData entity. */
++  onBlockEntity?: (x: number, y: number, z: number, rec: { entity?: string }) => void;
+   get(x: number, y: number, z: number): number;
+   set(x: number, y: number, z: number, id: number): void;
+   oceanFloorWG(x: number, z: number): number;
+@@ -347,8 +349,8 @@ class Corridor extends Piece {
+     if (cb.isInside(X, Y, Z) && lv.isAir(lv.get(X, Y, Z)) && !lv.isAir(lv.get(X, Y - 1, Z))) {
+       r.nextBoolean(); // rail shape
+       this.placeBlock(lv, lv.ids.rail, x, y, z, cb);
+-      r.nextLong(); // minecart chest loot seed (the minecart is an entity)
+-      lv.onEntity?.({ kind: 'chest_minecart', x: X + 0.5, y: Y + 0.0625, z: Z + 0.5, loot: 'abandoned_mineshaft' });
++      const seed = r.nextLong(); // MinecartChest.setLootTable(lootTable, random.nextLong()) (the minecart is an entity)
++      lv.onEntity?.({ kind: 'chest_minecart', x: X + 0.5, y: Y + 0.0625, z: Z + 0.5, loot: 'abandoned_mineshaft', lootSeed: BigInt.asIntN(64, BigInt(seed)).toString() } as { kind: string; x: number; y: number; z: number; loot?: string });
+       return true;
+     }
+     return false;
+@@ -377,6 +379,7 @@ class Corridor extends Piece {
+       this.hasPlacedSpider = true;
+       this.spiderChunks.add(cur);
+       lv.set(X, Y, Z, lv.ids.spawner);
++      lv.onBlockEntity?.(X, Y, Z, { entity: 'cave_spider' }); // SpawnerBlockEntity.setEntityId(EntityType.CAVE_SPIDER, random) (draws nothing)
+     }
+     for (let x = 0; x <= 2; x++) for (let z = 0; z <= len; z++) this.setPlanksBlock(lv, cb, P, x, -1, z);
+     this.placeDoubleSupport(lv, cb, 0, -1, 2);

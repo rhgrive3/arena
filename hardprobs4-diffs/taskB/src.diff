@@ -1,0 +1,310 @@
+diff --git a/scripts/lighting/backinterior.cjs b/scripts/lighting/backinterior.cjs
+new file mode 100644
+index 0000000..ad9b099
+--- /dev/null
++++ b/scripts/lighting/backinterior.cjs
+@@ -0,0 +1,26 @@
++// hardprobs4 task B: leaf back faces split by how solidly the pixel lies inside a back-face region. A pixel whose four
++// neighbours (± step px) are back faces of the same block is "interior"; the rest touch a leaf hole / another surface,
++// where the frame mixes several surfaces (MSAA resolve, sub-pixel holes) and a per-pixel vanilla expectation is ill-defined.
++// Usage: node backinterior.cjs samples.json
++const fs = require('fs');
++const sc = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
++const inBox = s => s.b && Math.abs(s.b[0] - 72) <= 55 && Math.abs(s.b[2] - 125) <= 55;
++const m = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
++const out = {};
++for (const c of sc) {
++  if (c.label.startsWith('palette')) continue;
++  const tn = c.label.split('@')[1];
++  const mp = new Map(); for (const s of c.samples) mp.set(s.px + ',' + s.py, s);
++  for (const s of c.samples) {
++    if (!s.back || !/_leaves$/.test(s.nm) || s.vexp === null || !inBox(s)) continue;
++    const st = c.step;
++    const nb = [[st, 0], [-st, 0], [0, st], [0, -st]].map(([dx, dy]) => mp.get((s.px + dx) + ',' + (s.py + dy)));
++    const interior = nb.every(r => r && r.back && r.b.join() === s.b.join() && r.face === s.face);
++    const k = (interior ? 'interior' : 'edge') + ' @' + tn;
++    const o = (out[k] ??= { fin: [], med: [], v: [] });
++    o.fin.push(s.fin); o.med.push(s.medium); o.v.push(s.vexp);
++  }
++}
++console.log('| 裏面ピクセル @時刻 | n | High C | Medium C | V | High/V | Medium/V |');
++console.log('|---|---|---|---|---|---|---|');
++for (const [k, o] of Object.entries(out).sort()) console.log(`| ${k} | ${o.fin.length} | ${m(o.fin).toFixed(3)} | ${m(o.med).toFixed(3)} | ${m(o.v).toFixed(3)} | ${(m(o.fin) / m(o.v)).toFixed(3)} | ${(m(o.med) / m(o.v)).toFixed(3)} |`);
+diff --git a/scripts/lighting/backprobe.cjs b/scripts/lighting/backprobe.cjs
+new file mode 100644
+index 0000000..aa4df08
+--- /dev/null
++++ b/scripts/lighting/backprobe.cjs
+@@ -0,0 +1,40 @@
++// hardprobs4 task B: why are leaf back faces brighter in the High (water-pass) frame than in the Medium frame?
++// Renders forest views; for every pixel the debug pass tags as a leaf back face, compares High final, Medium final and the
++// High final with the water pass's render target bypassed, and reports the RT size vs the drawing buffer.
++// Usage: node backprobe.cjs dist/index.html out.json
++const { launch, settle } = require('./common.cjs');
++const path = require('path');
++(async () => {
++  const [dist, out] = process.argv.slice(2);
++  const { browser, page } = await launch(dist, { width: 640, height: 360, quality: 'high', distance: 4 });
++  await page.addScriptTag({ path: path.join(__dirname, 'page-measure.js') });
++  await page.evaluate(() => { window.__ltNewAO = true; });
++  const res = [];
++  const VIEWS = [{ yaw: 0, pitch: -8, p: [72.5, 0, 125.5] }, { yaw: 270, pitch: -8, p: [72.5, 0, 125.5] }, { yaw: 0, pitch: -45, p: [72.5, 24.38, 147.5] }, { yaw: 270, pitch: -45, p: [51.5, 24.38, 125.5] }];
++  for (const V of VIEWS) { const yaw = V.yaw;
++    await page.evaluate(({ V }) => { const g = window.__game; g.time = 0.25; g.flying = true; const gy = g.terrain.height(72, 125); g.teleport(V.p[0], gy + V.p[1], V.p[2]); g.input.yaw = V.yaw * Math.PI / 180; g.input.pitch = V.pitch * Math.PI / 180; }, { V });
++    await settle(page, 1500);
++    const r = await page.evaluate(() => {
++      const g = window.__game, lt = window.__lt; lt.install();
++      g.hand.visible = false; g.outline.visible = false;
++      const code = lt.renderRead(3, true);
++      const hi = lt.finalRead('high'), med = lt.finalRead('medium');
++      const wp = g.environment.waterPass; const en = wp.enabled; wp.enabled = false; const direct = lt.finalRead('high'); wp.enabled = en;
++      lt.finalRead('high'); const rt = wp.rt ? [wp.rt.width, wp.rt.height, wp.rt.samples, wp.rt.texture.type] : null;
++      if (wp.rt) { wp.rt.samples = 0; wp.rt.dispose(); } const noAA = lt.finalRead('high'); if (wp.rt) { wp.rt.samples = 4; wp.rt.dispose(); }
++      const gl = g.renderer.getContext(); const ctxAA = [gl.getContextAttributes().antialias, gl.getParameter(gl.SAMPLES)];
++      const L = (b, o) => 0.2126 * b[o] + 0.7152 * b[o + 1] + 0.0722 * b[o + 2];
++      const acc = { back: [0, 0, 0, 0, 0], front: [0, 0, 0, 0, 0] };
++      for (let o = 0; o < code.buf.length; o += 4) {
++        const c = Math.round(code.buf[o + 2] / 255 * 16) - 1; if (c < 0) continue;
++        const k = c >= 8 ? 'back' : 'front';
++        acc[k][0]++; acc[k][1] += L(hi.buf, o); acc[k][2] += L(med.buf, o); acc[k][3] += L(direct.buf, o); acc[k][4] += L(noAA.buf, o);
++      }
++      const f = a => ({ n: a[0], high: +(a[1] / a[0] / 255).toFixed(4), medium: +(a[2] / a[0] / 255).toFixed(4), highNoRT: +(a[3] / a[0] / 255).toFixed(4), highRTnoMSAA: +(a[4] / a[0] / 255).toFixed(4) });
++      return { rt, ctxAA, buf: [code.w, code.h], dpr: window.devicePixelRatio, back: f(acc.back), front: f(acc.front) };
++    });
++    r.yaw = yaw; res.push(r); console.log(JSON.stringify(r));
++  }
++  require('fs').writeFileSync(out, JSON.stringify(res, null, 1));
++  await browser.close();
++})();
+diff --git a/scripts/lighting/backprobe2.cjs b/scripts/lighting/backprobe2.cjs
+new file mode 100644
+index 0000000..96ddbd5
+--- /dev/null
++++ b/scripts/lighting/backprobe2.cjs
+@@ -0,0 +1,30 @@
++// hardprobs4 task B: per-pixel distribution of (High RT frame − direct frame) on leaf back-face pixels, one overview view,
++// plus the share of those pixels whose 3×3 neighbourhood in the direct frame contains snow-bright (>0.6) pixels.
++const { launch, settle } = require('./common.cjs');
++const path = require('path');
++(async () => {
++  const [dist, out] = process.argv.slice(2);
++  const { browser, page } = await launch(dist, { width: 640, height: 360, quality: 'high', distance: 4 });
++  await page.addScriptTag({ path: path.join(__dirname, 'page-measure.js') });
++  await page.evaluate(() => { const g = window.__game; g.time = 0.25; g.flying = true; const gy = g.terrain.height(72, 125); g.teleport(51.5, gy + 24.38, 125.5); g.input.yaw = 270 * Math.PI / 180; g.input.pitch = -45 * Math.PI / 180; });
++  await settle(page, 1500);
++  const r = await page.evaluate(() => {
++    const g = window.__game, lt = window.__lt; lt.install(); g.hand.visible = false; g.outline.visible = false;
++    const code = lt.renderRead(3, true);
++    const hi = lt.finalRead('high');
++    const wp = g.environment.waterPass; wp.enabled = false; const dir = lt.finalRead('high'); wp.enabled = true;
++    const w = code.w, h = code.h, L = (b, o) => (0.2126 * b[o] + 0.7152 * b[o + 1] + 0.0722 * b[o + 2]) / 255;
++    const d = [], dF = []; let brightNb = 0, nB = 0;
++    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
++      const o = (y * w + x) * 4, c = Math.round(code.buf[o + 2] / 255 * 16) - 1; if (c < 0) continue;
++      const dd = L(hi.buf, o) - L(dir.buf, o);
++      if (c >= 8) { d.push(dd); nB++; let br = false; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (L(dir.buf, ((y + j) * w + x + i) * 4) > 0.6) br = true; if (br) brightNb++; }
++      else dF.push(dd);
++    }
++    const hist = a => { const b = [-1, -0.1, -0.02, 0.02, 0.1, 0.3, 1.1], hh = new Array(b.length - 1).fill(0); for (const v of a) for (let i = 0; i < b.length - 1; i++) if (v >= b[i] && v < b[i + 1]) { hh[i]++; break; } return hh.map(v => +(v / a.length * 100).toFixed(1)); };
++    const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
++    return { bins: '[-1,-.1) [-.1,-.02) [-.02,.02) [.02,.1) [.1,.3) [.3,1.1)', back: { n: d.length, mean: mean(d), hist: hist(d), brightNbPct: brightNb / nB * 100 }, front: { n: dF.length, mean: mean(dF), hist: hist(dF) } };
++  });
++  console.log(JSON.stringify(r)); require('fs').writeFileSync(out, JSON.stringify(r, null, 1));
++  await browser.close();
++})();
+diff --git a/scripts/lighting/factors2.cjs b/scripts/lighting/factors2.cjs
+new file mode 100644
+index 0000000..8093ddf
+--- /dev/null
++++ b/scripts/lighting/factors2.cjs
+@@ -0,0 +1,46 @@
++// hardprobs4 task B: factor decomposition of the CURRENT terrain pipeline (r73, environment.ts dcc46e3c) against the vanilla
++// model, per fine category. Clone: C = OETF_srgb(albedo_lin · vColor) · shade · LM(cSky) · (1 − K·(1 − sunVis)); vanilla:
++// V = albedo_s · AO_v · shade · LM(vSky). Per pixel:
++//   (1) AO transfer  = OETF(lin(alb)·cAO) / alb / vAO     (cAO = the clone's interpolated linear AO, AO_LUT = b^2.2)
++//   (2) light level  = LM(cSky) / LM(vSky)
++//   (3) sun shadow   = 1 − K·(1 − sf)                       (K = 0.10 · smoothstep of the sun height; 0 at t0.04 is ~0.27)
++//   (4) back-face    = 0.6 on leaf back faces (the extra interior factor), else 1
++// (3) applies only to faces turned to the sun (nl > 0.03, smoothstep 0.02..0.2 like the shader); elsewhere sunVis = 1.
++// Usage: node factors2.cjs samples.json [K=0.10] [filterRegex]
++const fs = require('fs');
++const { lightmap, lum } = require('./vanilla.cjs');
++const inBox = s => s.b && Math.abs(s.b[0] - 72) <= 55 && Math.abs(s.b[2] - 125) <= 55;
++const lin = x => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
++const oetf = x => (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055);
++const LMf = (s, sd) => { s = Math.max(0, Math.min(15, s)); const s0 = Math.floor(s), s1 = Math.min(15, s0 + 1), f = s - s0; return lum(...lightmap(s0, 0, { skyDarken: sd })) * (1 - f) + lum(...lightmap(s1, 0, { skyDarken: sd })) * f; };
++const gm = a => Math.exp(a.reduce((x, v) => x + Math.log(Math.max(1e-4, v)), 0) / a.length);
++const mean = a => a.reduce((x, v) => x + v, 0) / a.length;
++const scenes = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
++const K0 = +(process.argv[3] ?? '0.10');
++const re = new RegExp(process.argv[4] ?? '^(spruce_log|spruce_leaves|snow|snow_block)\\|');
++const K = t => { const sinA = Math.sin(t * Math.PI * 2), r = Math.min(1, Math.max(0, sinA / 0.5)); return K0 * r * r * (3 - 2 * r); };
++const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
++const G = {};
++for (const sc of scenes) {
++  const tn = sc.label.split('@')[1];
++  for (const s of sc.samples) {
++    if (s.vexp === null || s.vSky === null || !inBox(s) || sc.label.startsWith('palette')) continue;
++    const k = `${s.nm}|${s.face}|${s.back ? 'back' : 'front'}|${s.sun ? 'sun' : 'shade'} @${tn}`;
++    if (!re.test(k)) continue;
++    const g = (G[k] ??= { ao: [], li: [], sh: [], bf: [], pr: [], cv: [], fin: [], v: [] });
++    const a = Math.max(0.01, s.alb);
++    g.ao.push(oetf(lin(a) * s.cAO) / a / Math.max(0.05, s.vAO));
++    g.li.push(LMf(s.cSky, sc.skyDarken) / LMf(s.vSky, sc.skyDarken));
++    const fac = s.nl > 0.03 ? sstep(0.02, 0.2, s.nl) : 0, sv = 1 + (s.sf - 1) * fac;
++    g.sh.push(1 - K(sc.time) * (1 - sv));
++    g.bf.push(s.back && s.nm.endsWith('_leaves') ? 0.6 : 1);
++    g.pr.push(g.ao.at(-1) * g.li.at(-1) * g.sh.at(-1) * g.bf.at(-1));
++    g.cv.push(s.fin / Math.max(0.005, s.vexp)); g.fin.push(s.fin); g.v.push(s.vexp);
++  }
++}
++console.log('| 分類 @時刻 | n | (1) AO 伝達 | (2) 光量 | (3) 日影 | (4) 裏面係数 | 積 | 実測 C/V 幾何平均 | 平均比 ΣC/ΣV |');
++console.log('|---|---|---|---|---|---|---|---|---|');
++for (const [k, g] of Object.entries(G).sort()) {
++  if (g.ao.length < 40) continue;
++  console.log(`| ${k} | ${g.ao.length} | ${gm(g.ao).toFixed(3)} | ${gm(g.li).toFixed(3)} | ${gm(g.sh).toFixed(3)} | ${gm(g.bf).toFixed(3)} | ${gm(g.pr).toFixed(3)} | ${gm(g.cv).toFixed(3)} | ${(mean(g.fin) / mean(g.v)).toFixed(3)} |`);
++}
+diff --git a/scripts/lighting/leafclose.cjs b/scripts/lighting/leafclose.cjs
+new file mode 100644
+index 0000000..48091cc
+--- /dev/null
++++ b/scripts/lighting/leafclose.cjs
+@@ -0,0 +1,51 @@
++// hardprobs4 task B: leaf back faces at a resolution where they are measurable. A 4×4×4 spruce-leaves cube in open sky
++// (y 160, inside the oracle box of measure.cjs) is viewed from 0.7–1.5 blocks away, so the holes of the near face are
++// tens of pixels wide and the back faces behind them form solid regions. Only pixels whose 4 neighbours (±2 px) are back
++// faces of the same block face are used ("interior"), so the frame value is that face's own shading.
++// Usage: node leafclose.cjs dist/index.html out.json [times=0.25,0.0833]
++const { launch, settle } = require('./common.cjs');
++const path = require('path');
++(async () => {
++  const [dist, out, timesArg = '0.25,0.0833'] = process.argv.slice(2);
++  const { browser, page } = await launch(dist, { width: 640, height: 360, quality: 'high', distance: 4 });
++  await page.addScriptTag({ path: path.join(__dirname, 'page-measure.js') });
++  await page.evaluate(() => { window.__ltNewAO = true; const g = window.__game; g.time = 0.25; g.flying = true; g.teleport(64.5, 165, 130.5); });
++  await settle(page, 1500);
++  const X0 = 62, Y0 = 160, Z0 = 128, N = 4;
++  await page.evaluate(({ X0, Y0, Z0, N }) => { const g = window.__game, ids = g.w121.ids; for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) for (let z = 0; z < N; z++) g.setBlock(X0 + x, Y0 + y, Z0 + z, ids.spruce_leaves); }, { X0, Y0, Z0, N });
++  await settle(page, 1500);
++  await page.evaluate(({ X0, Y0, Z0 }) => window.__lt.oracle(X0 - 12, X0 + 16, Z0 - 12, Z0 + 16, Y0 - 8, Y0 + 14), { X0, Y0, Z0 });
++  const views = [
++    { name: 'south', pos: [X0 + 2, Y0 + 2, Z0 + 4 + 0.8], yaw: 0, pitch: 0 },
++    { name: 'north', pos: [X0 + 2, Y0 + 2, Z0 - 0.8], yaw: 180, pitch: 0 },
++    { name: 'east', pos: [X0 + 4 + 0.8, Y0 + 2, Z0 + 2], yaw: 90, pitch: 0 },
++    { name: 'west', pos: [X0 - 0.8, Y0 + 2, Z0 + 2], yaw: 270, pitch: 0 },
++    { name: 'below', pos: [X0 + 2, Y0 - 0.9 + 1.62, Z0 + 2], yaw: 0, pitch: 89 },
++    { name: 'above', pos: [X0 + 2, Y0 + 4 + 0.9, Z0 + 2], yaw: 0, pitch: -89 },
++  ];
++  const res = [];
++  for (const time of timesArg.split(',').map(Number)) for (const v of views) {
++    await page.evaluate(({ v, time }) => { const g = window.__game; g.time = time; g.flying = true; g.teleport(v.pos[0], v.pos[1] - 1.62, v.pos[2]); g.input.yaw = v.yaw * Math.PI / 180; g.input.pitch = v.pitch * Math.PI / 180; }, { v, time });
++    await settle(page, 1200, 1);
++    const sinA = Math.sin(time * Math.PI * 2), skyDarken = Math.min(1, Math.max(0, sinA * 2 + 0.2)) * 0.8 + 0.2;
++    const cap = await page.evaluate(({ v, skyDarken }) => window.__lt.capture({ step: 2, base: v.pos, label: v.name, skyDarken }), { v, skyDarken });
++    const mp = new Map(); for (const s of cap.samples) mp.set(s.px + ',' + s.py, s);
++    const acc = {};
++    for (const s of cap.samples) {
++      if (s.nm !== 'spruce_leaves' || s.vexp === null) continue;
++      const nb = [[2, 0], [-2, 0], [0, 2], [0, -2]].map(([dx, dy]) => mp.get((s.px + dx) + ',' + (s.py + dy)));
++      const interior = nb.every(r => r && r.back === s.back && r.b.join() === s.b.join() && r.face === s.face);
++      if (!interior) continue;
++      const k = s.back ? 'back' : 'front';
++      const a = (acc[k] ??= { n: 0, fin: 0, med: 0, v: 0, cAO: 0, vAO: 0, cSky: 0, vSky: 0 });
++      a.n++; a.fin += s.fin; a.med += s.medium; a.v += s.vexp; a.cAO += s.cAO; a.vAO += s.vAO; a.cSky += s.cSky; a.vSky += s.vSky;
++    }
++    for (const [k, a] of Object.entries(acc)) { for (const f of ['fin', 'med', 'v', 'cAO', 'vAO', 'cSky', 'vSky']) a[f] = +(a[f] / a.n).toFixed(4); a.ratioHigh = +(a.fin / a.v).toFixed(3); a.ratioMed = +(a.med / a.v).toFixed(3); }
++    const r = { view: v.name, time, acc }; res.push(r); console.log(JSON.stringify(r));
++  }
++  const tot = {};
++  for (const r of res) for (const [k, a] of Object.entries(r.acc)) { const t = (tot[k + '@' + r.time] ??= { n: 0, fin: 0, med: 0, v: 0 }); t.n += a.n; t.fin += a.fin * a.n; t.med += a.med * a.n; t.v += a.v * a.n; }
++  for (const [k, t] of Object.entries(tot)) console.log('TOTAL', k, 'n', t.n, 'High/V', (t.fin / t.v).toFixed(3), 'Med/V', (t.med / t.v).toFixed(3), 'C', (t.fin / t.n).toFixed(4), 'V', (t.v / t.n).toFixed(4));
++  require('fs').writeFileSync(out, JSON.stringify({ res, tot }, null, 1));
++  await browser.close();
++})();
+diff --git a/scripts/lighting/palblocks.cjs b/scripts/lighting/palblocks.cjs
+new file mode 100644
+index 0000000..796f659
+--- /dev/null
++++ b/scripts/lighting/palblocks.cjs
+@@ -0,0 +1,15 @@
++// hardprobs4 task B: per-block ratio C/V on the dark palette (y ≥ 150, palette scenes), for one or more captures.
++// Usage: node palblocks.cjs a_samples.json [b_samples.json ...]
++const fs = require('fs');
++const PAL = ['spruce_log', 'spruce_planks', 'stripped_spruce_log', 'dark_oak_log', 'dark_oak_planks', 'spruce_leaves', 'dark_oak_leaves', 'deepslate', 'cobbled_deepslate', 'blackstone', 'obsidian', 'coal_block', 'mud', 'tuff', 'mangrove_log', 'basalt', 'black_wool', 'gray_concrete'];
++const files = process.argv.slice(2), R = files.map(f => {
++  const acc = {};
++  for (const sc of JSON.parse(fs.readFileSync(f, 'utf8'))) {
++    if (!sc.label.startsWith('palette')) continue;
++    for (const s of sc.samples) { if (s.vexp === null || !PAL.includes(s.nm) || s.b[1] < 150) continue; const a = (acc[s.nm] ??= [0, 0, 0]); a[0] += s.fin; a[1] += s.vexp; a[2]++; }
++  }
++  return acc;
++});
++console.log('| block | n | ' + files.map((f, i) => 'C/V #' + (i + 1)).join(' | ') + ' |'); console.log('|---|---|' + files.map(() => '---|').join(''));
++for (const n of PAL) console.log(`| ${n} | ${R[0][n]?.[2] ?? 0} | ` + R.map(r => r[n] ? (r[n][0] / r[n][1]).toFixed(3) : '—').join(' | ') + ' |');
++console.log('| (全体) | | ' + R.map(r => { let c = 0, v = 0; for (const a of Object.values(r)) { c += a[0]; v += a[1]; } return (c / v).toFixed(3); }).join(' | ') + ' |');
+diff --git a/scripts/lighting/predict.cjs b/scripts/lighting/predict.cjs
+new file mode 100644
+index 0000000..7504e38
+--- /dev/null
++++ b/scripts/lighting/predict.cjs
+@@ -0,0 +1,42 @@
++// hardprobs4 task B: offline prediction from a base capture. For each sample the base frame value is rescaled by
++//   AO in display space: alb·cAO^(1/2.2) / OETF(lin(alb)·cAO)   (the r73 shader multiplies the linear AO into the linear
++//                        texel before the sRGB encode; the fix multiplies the texel's sRGB value by vColor^(1/2.2))
++//   sun-shadow strength: (1 − K'·(1 − sunVis)) / (1 − K·(1 − sunVis))
++//   aoFix=2: the per-vertex variant (AO converted to display space per vertex, interpolated like Java) — approximated by
++//   the vanilla corner AO bilinear (vAO) on the same pixel
++// and the same group ratios as analyze.cjs are printed. Usage: node predict.cjs samples.json K' [aoFix=1]
++const fs = require('fs');
++const [file, Karg = '0.10', aoArg = '1'] = process.argv.slice(2);
++const Kn = +Karg, AO = aoArg !== '0', AOV = aoArg === '2';
++const scenes = JSON.parse(fs.readFileSync(file, 'utf8'));
++const PALETTE = new Set(['spruce_log', 'spruce_planks', 'stripped_spruce_log', 'dark_oak_log', 'dark_oak_planks', 'spruce_leaves', 'dark_oak_leaves', 'deepslate', 'cobbled_deepslate', 'blackstone', 'obsidian', 'coal_block', 'mud', 'tuff', 'mangrove_log', 'basalt', 'black_wool', 'gray_concrete']);
++const inBox = s => s.b && Math.abs(s.b[0] - 72) <= 55 && Math.abs(s.b[2] - 125) <= 55;
++const lin = x => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
++const oetf = x => (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055);
++const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
++const Kt = t => { const s = Math.sin(t * Math.PI * 2), r = Math.min(1, Math.max(0, s / 0.5)); return r * r * (3 - 2 * r); };
++const G = {}, CRUSH = 16 / 255;
++for (const sc of scenes) {
++  const tn = sc.label.split('@')[1], k0 = 0.10 * Kt(sc.time), k1 = Kn * Kt(sc.time);
++  for (const s of sc.samples) {
++    if (s.vexp === null || !inBox(s)) continue;
++    let g = null; const n = s.nm, pal = sc.label.startsWith('palette');
++    if (pal) g = PALETTE.has(n) && s.b[1] >= 150 ? '暗色ブロック群' : null;
++    else if (n === 'spruce_log') g = 'トウヒの幹';
++    else if (n === 'spruce_leaves') g = s.back ? '葉・裏面' : '葉・表面';
++    else if ((n === 'snow' || n === 'snow_block') && s.face === 'up') g = s.sun ? '雪の地面・日向' : '雪の地面・日陰';
++    const fac = s.nl > 0.03 ? sstep(0.02, 0.2, s.nl) : 0, sv = 1 + (s.sf - 1) * fac;
++    const a = Math.max(0.005, s.alb);
++    const aoC = AO ? (a * (AOV ? (s.vAO ?? Math.pow(s.cAO, 1 / 2.2)) : Math.pow(s.cAO, 1 / 2.2))) / Math.max(1e-4, oetf(lin(a) * s.cAO)) : 1;
++    const shC = (1 - k1 * (1 - sv)) / (1 - k0 * (1 - sv));
++    const fin = Math.min(1, s.fin * aoC * shC);
++    const keys = [];
++    if (g) keys.push(g + ' @' + tn);
++    if ((n === 'snow' || n === 'snow_block') && s.face === 'up' && !pal) keys.push('雪の地面(全体) @' + tn);
++    if (sc.label.startsWith('forest_ground')) keys.push('森林の地面シーン(全体) @' + tn);
++    for (const k of keys) { const o = (G[k] ??= { f: 0, v: 0, n: 0, cr: 0, vcr: 0 }); o.f += fin; o.v += s.vexp; o.n++; if (fin < CRUSH) o.cr++; if (s.vexp < CRUSH) o.vcr++; }
++  }
++}
++console.log(`K'=${Kn} aoFix=${AO}`);
++console.log('| グループ @時刻 | n | 予測 C/V | 黒潰れ% C/V |'); console.log('|---|---|---|---|');
++for (const [k, o] of Object.entries(G).sort()) console.log(`| ${k} | ${o.n} | ${(o.f / o.v).toFixed(3)} | ${(o.cr / o.n * 100).toFixed(1)}/${(o.vcr / o.n * 100).toFixed(1)} |`);
+diff --git a/src/render/environment.ts b/src/render/environment.ts
+index 02ca3c4..37cd98c 100644
+--- a/src/render/environment.ts
++++ b/src/render/environment.ts
+@@ -1192,9 +1192,11 @@ export class Environment {
+       this.uniforms.uSkyDarken.value = dimension === 'overworld' ? f * 0.8 + 0.2 : 0.2;
+       this.waterUniforms.uSkyDarken.value = this.uniforms.uSkyDarken.value;
+       this.uniforms.uSkyFlash.value = dimension === 'overworld' && this.lightning > 0.05 ? 1 : 0;
+-      // Sun shadows (shader-pack extra): at most 10 % on sun-facing faces, fading in with the sun's height, weak under clouds.
++      // Sun shadows (shader-pack extra; Java has none): at most 5 % on sun-facing faces, fading in with the sun's height, weak
++      // under clouds. Measured against the Java lighting model (hardprobs4 task B) the former 10 % left shaded snow at 0.93
++      // of Java while sunlit snow sat at 1.02; 5 % keeps the shadow visible and brings shaded faces to ≈ 0.98–1.0.
+       const rise = Math.min(1, Math.max(0, sinA / 0.5)), sm = rise * rise * (3 - 2 * rise);
+-      this.uniforms.uShadowK.value = dimension === 'overworld' ? 0.10 * sm * (weather === 'clear' ? 1 : 0.3) : 0;
++      this.uniforms.uShadowK.value = dimension === 'overworld' ? 0.05 * sm * (weather === 'clear' ? 1 : 0.3) : 0;
+     }
+     this.waterUniforms.uDay.value = effDay;
+ 

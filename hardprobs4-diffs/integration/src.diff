@@ -1,0 +1,53 @@
+diff --git a/docs/world-generation.sha256 b/docs/world-generation.sha256
+index 9e33102..89b0a24 100644
+--- a/docs/world-generation.sha256
++++ b/docs/world-generation.sha256
+@@ -1,21 +1,21 @@
+-c05a83a3417828bea9b55c1df6d9c28389d694ee289534f407d7df180cae275b  src/world/terrain.ts
++ca7034c77dc678018a8a3078dea5e29f9c39e3a2a8b61e3ec70c6b27d8cc9723  src/world/terrain.ts
+ 0f9af1efd7b6a9c9c7c6ba2802ac3549a4336ef6353517cc4d45181e0814dd46  src/world/dungeons.ts
+-82c700ad6081bff7ae11416084409480746e819919e27b330b0a79b425d42c0a  src/world/vanillaDecoration.ts
++9c7f11965ccd52da1655ee9aa0238604ac17905dd6ee6314f3cbdcef07819d74  src/world/vanillaDecoration.ts
+ 660d6c90ecb7b8fe26867c52d7c6272d7329baead749e5ec613e487586d4b369  src/world/deepslate/worldgen/Carvers.ts
+-dbefd37ea54a17eca2d7444a19160f72b2085592b28a68470a429de182b3a8fa  src/world/struct/nbtStructure.ts
+-47d85f7fe7bc46f6d26b5e8dc2efd3af8fd27759a9eb379e80a0859a5a62de18  src/world/struct/vanillaJigsaw.ts
++f972f143c7d6a54cde87d9225f6b7d34b0e835d031f41f83b755b951b4ddec87  src/world/struct/nbtStructure.ts
++dbd3ca1b1c68fbcf8e3b3d591e3ee7266d08837ed4fbe2be46941878e6c5c9e5  src/world/struct/vanillaJigsaw.ts
+ 95746755593469248666e712b722db76eb5d6bdde51cb736ca380e373c9901db  src/world/struct/vanillaRuleProcessors.ts
+-da8bf7b276986727ee897678b25cf2bec53fead13973a1e1aba75372495a1f4d  src/world/struct/vanillaOceanRuin.ts
++517aaf261ddd702b89af4b3dda91486bc9a812a54884e114f642e3683ed39a37  src/world/struct/vanillaOceanRuin.ts
+ f6be4363540c8f8978cd550c70ba8d512467d4239bd39a2205d59a4a13d7e341  src/world/struct/vanillaOceanRuinData.ts
+-da2e77fe306bb02860368c95810d0b35343c8e9516e2b38ebfa67ae29517ec90  src/world/struct/vanillaRuinedPortal.ts
++ca165298090bba76836ace76aa1433386c238cd110dc5966f8fdaf183722dfd1  src/world/struct/vanillaRuinedPortal.ts
+ 438ee1a2c80f11b5a10b40b7288c5d4c0724a1727fbf757c3af1fce0564c9d9e  src/world/struct/vanillaRuinedPortalData.ts
+-094d0bd24470943da1a72f5f61f6ec272c32e41be75db9192c7012a3a460980f  src/world/struct/vanillaProcessors.ts
++fa8cd6218d68a435286ed95fa75574c4e57926e26a3fc3686ad31dad0f1d751f  src/world/struct/vanillaProcessors.ts
+ 2753f04329b3eb11fb41ce3b120d8859e41a52806b807186ea9802ac3eb45ff1  src/world/struct/vanillaProcessorData.ts
+-227dba23932b0c9faead164f3302fadcc94c043aa762faf547390269f2d269b3  src/world/struct/vanillaTemplatePlace.ts
++20d3e6ed07b1a1bbfc308574c3c322591db38b63d654ee70ff1e6a42713c4480  src/world/struct/vanillaTemplatePlace.ts
+ 9234dcf41ba4f84658a66afba3c751e43dc8aed0674693d733900447954a236b  src/world/struct/vanillaShipwreck.ts
+ 1eb0902af8bfb034dd8d234f66ee401388cceda173d23a6bd670758a95888ccd  src/world/struct/vanillaIgloo.ts
+ 216e27350840a7df27954457a262462e01f0ce43ac0f8244a5361578c32f3f30  src/world/struct/vanillaSmallStructures.ts
+ e8129fb827dcd0681b89a74a0c51e02b0372d69ff0b4fed99c1853900aac26f6  src/world/struct/vanillaEndCity.ts
+ 1aa3e8c00d779095ae36f8f1392badf685f277ddb2f1246a2a25fa9d54735509  src/world/struct/vanillaPieces.ts
+-312b1d76cb511986d2cc30ad8de549ed2502312187639158d65556c1ce1654a0  src/world/struct/vanillaScattered.ts
++3644a6633507dd0c14a3ebe62cfd8311a8092b216e54ca3435dbfe8d415d354c  src/world/struct/vanillaScattered.ts
+ bc8502180cb45770d9925655e0a5fed19e6501f7943cc823ad4f491828d7db89  src/world/deepslate/worldgen/NoiseChunkGenerator.ts
+diff --git a/scripts/verify-determinism-42.ts b/scripts/verify-determinism-42.ts
+index 75b3926..98ad1e9 100644
+--- a/scripts/verify-determinism-42.ts
++++ b/scripts/verify-determinism-42.ts
+@@ -26,8 +26,11 @@ const EXPECTED = {
+     // New (R65 M4..): nonAir=8_183_299 (+51), sha256='8d75241dba93020c0e689db7810019c44b1d05a7edd764209e33a1bb5b981554'
+     // Rationale: B-1 remaining 2 sites in src/world/vanillaMineshaft.ts (MineRoom.generateUpperHalfSphere &
+     // Corridor.spiderCorridor) switched from AIR(0) to CAVE_AIR(lv); Run1 === Run2 verified locally.
+-    nonAir: 8_183_299,
+-    sha256: '5b04dbb06967c9a918a727b58aec1a5764f200bfc01b50cfbf8c29c16c5bb8d3', // R68 M1: R67 M2 R61 terrain.ts ring-2 (1 chunk, 19 blocks granite/clay->smooth_basalt; prev 8d75241d...)
++    // hardprobs4 task A (2026-11-24): nonAir 8_183_299 / 5b04dbb0... -> 8_183_835 / 3e481034...
++    //   MineShaftCorridor.canHangChainBelow = Block.canSupportCenter(DOWN) (alone: 8_183_954 / 2ba6c0bb...) and the exact
++    //   java.util.HashSet<BlockPos> iteration order incl. treeify resizes (alone: 8_183_152 / 26cf25d0...); Run1 === Run2.
++    nonAir: 8_183_835,
++    sha256: '3e481034e449feee6efcd93c7213ea357e38a65feea080f60d8d23bec955143f', // prev 5b04dbb0... (R68 M1)
+   },
+   nether: {
+     nonAir: 431_493,

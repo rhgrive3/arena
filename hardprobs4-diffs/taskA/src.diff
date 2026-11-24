@@ -1,0 +1,460 @@
+diff --git a/scripts/parity/hardprobs4b/CenterProbe.java b/scripts/parity/hardprobs4b/CenterProbe.java
+new file mode 100644
+index 0000000..23df17a
+--- /dev/null
++++ b/scripts/parity/hardprobs4b/CenterProbe.java
+@@ -0,0 +1,25 @@
++package hp4;
++import java.lang.reflect.*;
++import java.util.*;
++// Prints, for every block's default state: name, isFaceSturdy(DOWN, CENTER), instanceof FallingBlock (diu).
++public class CenterProbe {
++  public static void main(String[] a) throws Exception {
++    Class.forName("ab").getMethod("a").invoke(null);          // SharedConstants.tryDetectVersion
++    Class.forName("akt").getMethod("a").invoke(null);         // Bootstrap.bootStrap
++    Object reg = Class.forName("lt").getField("e").get(null); // BuiltInRegistries.BLOCK
++    Object empty = Class.forName("dcl").getField("a").get(null);
++    Object zero = Class.forName("jd").getField("c").get(null);
++    Object down = Class.forName("ji").getField("a").get(null);
++    Object center = Class.forName("doa").getField("b").get(null);
++    Class<?> bget = Class.forName("dcc"), pos = Class.forName("jd"), dir = Class.forName("ji"), sup = Class.forName("doa");
++    Method sturdy = Class.forName("dtb$a").getMethod("a", bget, pos, dir, sup);
++    Method defState = Class.forName("dfy").getMethod("o");
++    Method getKey = Class.forName("jz").getMethod("b", Object.class);
++    Class<?> falling = Class.forName("diu");
++    for (Object b : (Iterable<?>) reg) {
++      Object st = defState.invoke(b);
++      boolean c = (Boolean) sturdy.invoke(st, empty, zero, down, center);
++      System.out.println(getKey.invoke(reg, b) + "\t" + (c ? 1 : 0) + "\t" + (falling.isInstance(b) ? 1 : 0));
++    }
++  }
++}
+diff --git a/scripts/parity/hardprobs4b/SetOrderBatch.java b/scripts/parity/hardprobs4b/SetOrderBatch.java
+new file mode 100644
+index 0000000..1072959
+--- /dev/null
++++ b/scripts/parity/hardprobs4b/SetOrderBatch.java
+@@ -0,0 +1,18 @@
++package hp4;
++import java.io.*;
++import java.util.*;
++// stdin: one case per line "x,y,z x,y,z ..." (insertion order); stdout: iteration order of a HashSet<BlockPos> per line.
++public class SetOrderBatch {
++  public static void main(String[] a) throws Exception {
++    java.lang.reflect.Constructor<?> c = Class.forName("jd").getConstructor(int.class, int.class, int.class);
++    BufferedReader r = new BufferedReader(new InputStreamReader(System.in)); String line; PrintStream out = new PrintStream(new FileOutputStream(a[0]));
++    while ((line = r.readLine()) != null) {
++      Set<Object> s = new HashSet<>();
++      for (String t : line.trim().split(" ")) { String[] p = t.split(","); s.add(c.newInstance(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]))); }
++      StringBuilder sb = new StringBuilder();
++      for (Object o : s) { java.lang.reflect.Method gx = o.getClass().getMethod("u"), gy = o.getClass().getMethod("v"), gz = o.getClass().getMethod("w"); sb.append(gx.invoke(o)).append(',').append(gy.invoke(o)).append(',').append(gz.invoke(o)).append(' '); }
++      out.println(sb.toString().trim());
++    }
++    out.close();
++  }
++}
+diff --git a/scripts/parity/hardprobs4b/column.mjs b/scripts/parity/hardprobs4b/column.mjs
+new file mode 100644
+index 0000000..5108687
+--- /dev/null
++++ b/scripts/parity/hardprobs4b/column.mjs
+@@ -0,0 +1,19 @@
++// print a column y0..y1 at x,z in clone dumps and vanilla worlds
++import fs from 'node:fs';
++const W = process.env.W;
++const { chunkBlocks } = await import(W + '/scripts/parity/anvil.mjs');
++const [x, z, y0, y1, bins, worlds] = process.argv.slice(2);
++const X = +x, Z = +z, cx = X >> 4, cz = Z >> 4, H = 384 * 256;
++const cols = [];
++for (const bin of (bins || '').split(',').filter(Boolean)) {
++  const meta = JSON.parse(fs.readFileSync(bin + '.json', 'utf8')); const [a, b, c, d] = meta.range;
++  const k = (cx - a) * (d - c + 1) + (cz - c);
++  const cl = new Uint16Array(fs.readFileSync(bin).buffer.slice(k * H * 2, (k + 1) * H * 2));
++  cols.push([bin.split('/').pop(), y => meta.names[cl[((y + 64) << 8) | ((Z & 15) << 4) | (X & 15)]]]);
++}
++for (const w of (worlds || '').split(',').filter(Boolean)) {
++  const v = chunkBlocks(w + '/region', cx, cz);
++  cols.push([w.split('/').slice(-2, -1)[0], y => v.names[v.ids[((y + 64) << 8) | ((Z & 15) << 4) | (X & 15)]].replace('minecraft:', '')]);
++}
++console.log('y\t' + cols.map(c => c[0]).join('\t'));
++for (let y = +y1; y >= +y0; y--) console.log(y + '\t' + cols.map(c => c[1](y)).join('\t'));
+diff --git a/scripts/parity/hardprobs4b/hashset-cases.mjs b/scripts/parity/hardprobs4b/hashset-cases.mjs
+new file mode 100644
+index 0000000..0fbf3a9
+--- /dev/null
++++ b/scripts/parity/hardprobs4b/hashset-cases.mjs
+@@ -0,0 +1,18 @@
++// random clustered position sets: diagonal bands, flat ceilings, blobs; sizes 5..600
++let s = 12345; const rnd = () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 4294967296; };
++const out = [];
++for (let c = 0; c < 3000; c++) {
++  const n = 5 + Math.floor(rnd() ** 2 * 600); const set = new Set(); const arr = [];
++  const ox = Math.floor(rnd() * 2000 - 1000), oy = Math.floor(rnd() * 300 - 64), oz = Math.floor(rnd() * 2000 - 1000);
++  const mode = c % 4; let tries = 0;
++  while (arr.length < n && tries++ < n * 20) {
++    let x, y, z;
++    if (mode === 0) { const t = Math.floor(rnd() * 30 - 15); x = ox + t + Math.floor(rnd() * 3); z = oz - t + Math.floor(rnd() * 3); y = oy + Math.floor(rnd() * 3); }
++    else if (mode === 1) { x = ox + Math.floor(rnd() * 17 - 8); z = oz + Math.floor(rnd() * 17 - 8); y = oy + Math.floor(rnd() * 2); }
++    else if (mode === 2) { x = ox + Math.floor(rnd() * 9 - 4); z = oz + Math.floor(rnd() * 9 - 4); y = oy + Math.floor(rnd() * 12); }
++    else { const t = Math.floor(rnd() * 40 - 20); x = ox + t; z = oz + Math.floor(rnd() * 5); y = oy + t + Math.floor(rnd() * 2); }
++    const k = x + ',' + y + ',' + z; if (set.has(k)) continue; set.add(k); arr.push(k);
++  }
++  out.push(arr.join(' '));
++}
++process.stdout.write(out.join('\n') + '\n');
+diff --git a/scripts/parity/hardprobs4b/hashset-check.mts b/scripts/parity/hardprobs4b/hashset-check.mts
+new file mode 100644
+index 0000000..3d965af
+--- /dev/null
++++ b/scripts/parity/hardprobs4b/hashset-check.mts
+@@ -0,0 +1,23 @@
++import fs from 'node:fs';
++await import(process.env.W + '/src/game/content.ts'); await import(process.env.W + '/src/game/content121.ts');
++const { javaHashSetOrder } = await import(process.env.W + '/src/world/vanillaDecoration.ts') as any;
++const cases = fs.readFileSync(process.argv[2], 'utf8').trim().split('\n'), java = fs.readFileSync(process.argv[3], 'utf8').trim().split('\n');
++const spread = (p: number[]) => { const h = (Math.imul(p[1] + Math.imul(p[2], 31), 31) + p[0]) | 0; return h ^ (h >>> 16); };
++const st = { ok: 0, bad: 0, badWithEqualHashInSameBin: 0, badOther: 0, okNoDup: 0 };
++for (let i = 0; i < cases.length; i++) {
++  const items = cases[i].split(' ').map(t => t.split(',').map(Number));
++  const got = javaHashSetOrder(items).map((p: number[]) => p.join(',')).join(' ');
++  const hs = items.map(spread); const dup = new Set(hs).size !== hs.length;
++  if (got === java[i]) { st.ok++; if (!dup) st.okNoDup++; } else { st.bad++; if (dup) st.badWithEqualHashInSameBin++; else st.badOther++; }
++}
++console.log(st);
++let treePath = 0, treePathOk = 0, resizeByTreeify = 0;
++for (let i = 0; i < cases.length; i++) {
++  const items = cases[i].split(' ').map(t => t.split(',').map(Number)); const hs = items.map(spread);
++  if (new Set(hs).size !== hs.length) continue;
++  let cap = 16, thr = 12, counts = new Int32Array(16), tree = false, tr = false;
++  for (let k = 0; k < hs.length; k++) { const b = hs[k] & (cap - 1); if (counts[b] >= 8) { if (cap >= 64) { tree = true; break; } tr = true; cap <<= 1; thr <<= 1; counts = new Int32Array(cap); for (let j = 0; j < k; j++) counts[hs[j] & (cap - 1)]++; } counts[hs[k] & (cap - 1)]++; if (k + 1 > thr) { cap <<= 1; thr <<= 1; counts = new Int32Array(cap); for (let j = 0; j <= k; j++) counts[hs[j] & (cap - 1)]++; } }
++  if (tr) resizeByTreeify++;
++  if (tree) { treePath++; if (javaHashSetOrder(items).map((p: number[]) => p.join(',')).join(' ') === java[i]) treePathOk++; }
++}
++console.log({ treePath, treePathOk, resizeByTreeify });
+diff --git a/scripts/parity/hardprobs4b/prestate-cmp.mjs b/scripts/parity/hardprobs4b/prestate-cmp.mjs
+new file mode 100644
+index 0000000..73555eb
+--- /dev/null
++++ b/scripts/parity/hardprobs4b/prestate-cmp.mjs
+@@ -0,0 +1,16 @@
++import fs from 'node:fs';
++const [baseBin, vlog, nline, cloneDump] = process.argv.slice(2);
++const meta = JSON.parse(fs.readFileSync(baseBin + '.json', 'utf8')); const [a, b, c, d] = meta.range; const H = 384 * 256;
++const buf = new Uint16Array(fs.readFileSync(baseBin).buffer.slice(0));
++const ALIAS = { grass: 'short_grass', cave_air: 'air', void_air: 'air' }; const norm = n => ALIAS[n] ?? n;
++const baseAt = (x, y, z) => { const cx = x >> 4, cz = z >> 4; const k = (cx - a) * (d - c + 1) + (cz - c); return norm(meta.names[buf[k * H + (((y + 64) << 8) | ((z & 15) << 4) | (x & 15))]]); };
++const v = new Map();
++const lines = fs.readFileSync(vlog, 'utf8').split('\n');
++for (let i = 0; i < +nline - 1; i++) { const l = lines[i]; if (!l.startsWith('W ')) continue; const m = /x=(-?\d+), y=(-?\d+), z=(-?\d+)\} Block\{minecraft:([a-z_]+)\}/.exec(l); if (m) v.set(`${m[1]},${m[2]},${m[3]}`, norm(m[4])); }
++let n = 0, diffs = [];
++for (const l of fs.readFileSync(cloneDump, 'utf8').split('\n')) {
++  const [x, y, z, name] = l.split(','); const k = `${x},${y},${z}`;
++  const van = v.get(k) ?? baseAt(+x, +y, +z); const cl = norm(name);
++  if (van !== cl) { n++; diffs.push(`${k} van=${van}${v.has(k) ? '(W)' : '(base)'} clone=${cl}`); }
++}
++console.log('diffs', n); console.log(diffs.join('\n'));
+diff --git a/scripts/parity/hardprobs4b/replay-summary.mjs b/scripts/parity/hardprobs4b/replay-summary.mjs
+new file mode 100644
+index 0000000..1597192
+--- /dev/null
++++ b/scripts/parity/hardprobs4b/replay-summary.mjs
+@@ -0,0 +1,18 @@
++// replay dump vs the logged vanilla world: total diffs, diffs not involving water/lava (fluid ticks), chunks with non-fluid diffs
++import fs from 'node:fs';
++const { chunkBlocks } = await import(process.env.W + '/scripts/parity/anvil.mjs');
++const [bin, world] = process.argv.slice(2);
++const meta = JSON.parse(fs.readFileSync(bin + '.json', 'utf8')); const [a, b, c, d] = meta.range; const H = 384 * 256;
++const cl = new Uint16Array(fs.readFileSync(bin).buffer.slice(0));
++const ALIAS = { grass: 'short_grass', cave_air: 'air', void_air: 'air', sculk_block: 'sculk', wall_torch: 'torch' };
++const norm = n => { n = n.replace('minecraft:', ''); return ALIAS[n] ?? n; };
++const FLOW = /^minecraft:(water|lava)\[.*level=([1-9]|1[0-5])(,|\])/;
++let tot = 0, nonFluid = 0, k = 0; const ch = {}; const pairs = {};
++for (let cx = a; cx <= b; cx++) for (let cz = c; cz <= d; cz++, k++) {
++  const v = chunkBlocks(world + '/region', cx, cz); const vn = v.names.map(norm); const flowing = v.names.map(n => FLOW.test(n));
++  for (let i = 0; i < H; i++) { const o = norm(meta.names[cl[k * H + i]]); const w = vn[v.ids[i]]; if (o === w) continue; tot++;
++    if (flowing[v.ids[i]] || (w === 'water' || w === 'lava') && o === 'air') continue;
++    nonFluid++; ch[cx + ',' + cz] = (ch[cx + ',' + cz] ?? 0) + 1; const p = w + '->' + o; pairs[p] = (pairs[p] ?? 0) + 1; }
++}
++const top = Object.entries(ch).sort((p, q) => q[1] - p[1]);
++console.log(JSON.stringify({ tot, nonFluid, chunksNonFluid: top.length, top: top.slice(0, 15), pairs: Object.entries(pairs).sort((p, q) => q[1] - p[1]).slice(0, 15) }));
+diff --git a/src/world/vanillaDecoration.ts b/src/world/vanillaDecoration.ts
+index c890186..4001258 100644
+--- a/src/world/vanillaDecoration.ts
++++ b/src/world/vanillaDecoration.ts
+@@ -2904,30 +2904,208 @@ const blockColumn: FeatureFn = (cfg, ctx, r, x, y, z) => {
+ };
+ 
+ // Vegetation patch ------------------------------------------------------------------------------------------------
+-/** Iteration order of a java.util.HashSet<BlockPos> after inserting `items` in order (no treeified bins). */
+-function javaHashSetOrder(items: [number, number, number][]): [number, number, number][] {
++/** BlockPos.hashCode (Vec3i: (y + z * 31) * 31 + x) after HashMap.hash's spread (h ^ h >>> 16). */
++const blockPosSpread = (p: [number, number, number]) => { const h = (Math.imul(p[1] + Math.imul(p[2], 31), 31) + p[0]) | 0; return h ^ (h >>> 16); };
++/**
++ * Iteration order of a java.util.HashSet<BlockPos> after inserting `items` (distinct positions) in order.
++ *
++ * java.util.HashMap starts at 16 buckets and doubles when the size exceeds 0.75 x capacity, but it also doubles when a put
++ * appends the 9th node to one bin while the table is smaller than 64 (treeifyBin -> resize). Positions of one patch are
++ * strongly correlated in (x + z - y) and pile up in a few buckets, so that second rule fires (hardprobs4 task A: a ceiling
++ * moss patch of 22 positions iterates at 64 buckets in vanilla, not 32). Resizes keep the insertion order inside every bin,
++ * so without real tree bins the order is (bucket at the final capacity, insertion index). Bins that do become red-black
++ * trees (table >= 64) reorder their linked list (moveRootToFront, putTreeVal inserting after the tree parent); that case
++ * runs a transcription of the JDK HashMap/TreeNode code (javaHashSetOrderExact).
++ */
++let hsCounts = new Int32Array(1024);
++export function javaHashSetOrder(items: [number, number, number][]): [number, number, number][] {
+   const n = items.length;
++  if (n === 0) return [];
++  const hs = new Int32Array(n);
++  for (let i = 0; i < n; i++) hs[i] = blockPosSpread(items[i]);
++  // replay the bin sizes to find the final capacity (and whether a real tree bin appears)
++  let cap = 16, thr = 12;
++  if (hsCounts.length < 16) hsCounts = new Int32Array(1024);
++  let counts = hsCounts; counts.fill(0, 0, 16);
++  const regrow = (upto: number) => { if (counts.length < cap) counts = hsCounts = new Int32Array(cap); counts.fill(0, 0, cap); for (let j = 0; j < upto; j++) counts[hs[j] & (cap - 1)]++; };
++  for (let i = 0; i < n; i++) {
++    if (counts[hs[i] & (cap - 1)] >= 8) {
++      if (cap >= 64) return javaHashSetOrderExact(items, hs);
++      cap <<= 1; thr <<= 1; regrow(i);
++    }
++    counts[hs[i] & (cap - 1)]++;
++    if (i + 1 > thr) { cap <<= 1; thr <<= 1; regrow(i + 1); }
++  }
+   if (n < 65536) {
+-    // sort (bucket, insertion index) packed into one number; same order as the (bucket, index) comparator below
+-    let cap = 16; while (n > cap * 0.75) cap *= 2;
++    // sort (bucket, insertion index) packed into one number
+     const keys = new Float64Array(n);
+-    for (let i = 0; i < n; i++) {
+-      const p = items[i];
+-      const h = (Math.imul(p[1] + Math.imul(p[2], 31), 31) + p[0]) | 0;
+-      keys[i] = ((h ^ (h >>> 16)) & (cap - 1)) * 65536 + i;
+-    }
++    for (let i = 0; i < n; i++) keys[i] = (hs[i] & (cap - 1)) * 65536 + i;
+     keys.sort();
+     const out = new Array<[number, number, number]>(n);
+     for (let j = 0; j < n; j++) out[j] = items[keys[j] & 65535];
+     return out;
+   }
+-  let cap = 16; while (items.length > cap * 0.75) cap *= 2;
+-  const withIdx = items.map((p, i) => {
+-    const h = (Math.imul(p[1] + Math.imul(p[2], 31), 31) + p[0]) | 0;
+-    return { p, i, b: (h ^ (h >>> 16)) & (cap - 1) };
+-  });
+-  withIdx.sort((a, b) => a.b - b.b || a.i - b.i);
+-  return withIdx.map(e => e.p);
++  const idx = Array.from({ length: n }, (_, i) => i);
++  idx.sort((a, b) => (hs[a] & (cap - 1)) - (hs[b] & (cap - 1)) || a - b);
++  return idx.map(i => items[i]);
++}
++/** JDK 21 java.util.HashMap node / TreeNode (keys only; distinct BlockPos keys with comparableClassFor(BlockPos) == null). */
++interface HNode { h: number; i: number; next: HNode | null; tree: boolean; parent: HNode | null; left: HNode | null; right: HNode | null; prev: HNode | null; red: boolean }
++function javaHashSetOrderExact(items: [number, number, number][], hs: Int32Array): [number, number, number][] {
++  const node = (h: number, i: number, next: HNode | null): HNode => ({ h, i, next, tree: false, parent: null, left: null, right: null, prev: null, red: false });
++  // tieBreakOrder only matters for equal spread hashes of distinct keys (identityHashCode, nondeterministic in vanilla too)
++  const dirOf = (h: number, ph: number, i: number, pi: number) => ph > h ? -1 : ph < h ? 1 : (i <= pi ? -1 : 1);
++  const rotateLeft = (root: HNode | null, p: HNode | null): HNode | null => {
++    let r: HNode | null, pp: HNode | null, rl: HNode | null;
++    if (p !== null && (r = p.right) !== null) {
++      if ((rl = p.right = r.left) !== null) rl.parent = p;
++      if ((pp = r.parent = p.parent) === null) (root = r).red = false;
++      else if (pp.left === p) pp.left = r; else pp.right = r;
++      r.left = p; p.parent = r;
++    }
++    return root;
++  };
++  const rotateRight = (root: HNode | null, p: HNode | null): HNode | null => {
++    let l: HNode | null, pp: HNode | null, lr: HNode | null;
++    if (p !== null && (l = p.left) !== null) {
++      if ((lr = p.left = l.right) !== null) lr.parent = p;
++      if ((pp = l.parent = p.parent) === null) (root = l).red = false;
++      else if (pp.right === p) pp.right = l; else pp.left = l;
++      l.right = p; p.parent = l;
++    }
++    return root;
++  };
++  const balanceInsertion = (root: HNode | null, x: HNode): HNode => {
++    x.red = true;
++    for (let xp: HNode | null, xpp: HNode | null, xppl: HNode | null, xppr: HNode | null; ;) {
++      if ((xp = x.parent) === null) { x.red = false; return x; }
++      else if (!xp.red || (xpp = xp.parent) === null) return root!;
++      if (xp === (xppl = xpp.left)) {
++        if ((xppr = xpp.right) !== null && xppr.red) { xppr.red = false; xp.red = false; xpp.red = true; x = xpp; }
++        else {
++          if (x === xp.right) { root = rotateLeft(root, x = xp); xpp = (xp = x.parent) === null ? null : xp.parent; }
++          if (xp !== null) { xp.red = false; if (xpp !== null) { xpp.red = true; root = rotateRight(root, xpp); } }
++        }
++      } else {
++        if (xppl !== null && xppl.red) { xppl.red = false; xp.red = false; xpp.red = true; x = xpp; }
++        else {
++          if (x === xp.left) { root = rotateRight(root, x = xp); xpp = (xp = x.parent) === null ? null : xp.parent; }
++          if (xp !== null) { xp.red = false; if (xpp !== null) { xpp.red = true; root = rotateLeft(root, xpp); } }
++        }
++      }
++    }
++  };
++  let tab: (HNode | null)[] = [], thr = 0;
++  const moveRootToFront = (root: HNode) => {
++    const index = (tab.length - 1) & root.h; const first = tab[index]!;
++    if (root !== first) {
++      tab[index] = root; const rn = root.next, rp = root.prev;
++      if (rn !== null) rn.prev = rp; if (rp !== null) rp.next = rn;
++      if (first !== null) first.prev = root;
++      root.next = first; root.prev = null;
++    }
++  };
++  const treeify = (head: HNode) => {
++    let root: HNode | null = null;
++    for (let x: HNode | null = head, next: HNode | null; x !== null; x = next) {
++      next = x.next; x.left = x.right = null;
++      if (root === null) { x.parent = null; x.red = false; root = x; }
++      else {
++        for (let p: HNode = root; ;) {
++          const dir = dirOf(x.h, p.h, x.i, p.i); const xp = p;
++          const c = dir <= 0 ? p.left : p.right;
++          if (c === null) { x.parent = xp; if (dir <= 0) xp.left = x; else xp.right = x; root = balanceInsertion(root, x); break; }
++          p = c;
++        }
++      }
++    }
++    moveRootToFront(root!);
++  };
++  const untreeify = (head: HNode): HNode => {
++    let hd: HNode | null = null, tl: HNode | null = null;
++    for (let q: HNode | null = head; q !== null; q = q.next) { const p = node(q.h, q.i, null); if (tl === null) hd = p; else tl.next = p; tl = p; }
++    return hd!;
++  };
++  const split = (newTab: (HNode | null)[], index: number, b: HNode, bit: number) => {
++    let loHead: HNode | null = null, loTail: HNode | null = null, hiHead: HNode | null = null, hiTail: HNode | null = null, lc = 0, hc = 0;
++    for (let e: HNode | null = b, next: HNode | null; e !== null; e = next) {
++      next = e.next; e.next = null;
++      if ((e.h & bit) === 0) { if ((e.prev = loTail) === null) loHead = e; else loTail!.next = e; loTail = e; ++lc; }
++      else { if ((e.prev = hiTail) === null) hiHead = e; else hiTail!.next = e; hiTail = e; ++hc; }
++    }
++    const saved = tab; tab = newTab; // treeify / moveRootToFront index into the new table
++    if (loHead !== null) { if (lc <= 6) newTab[index] = untreeify(loHead); else { newTab[index] = loHead; if (hiHead !== null) treeify(loHead); } }
++    if (hiHead !== null) { if (hc <= 6) newTab[index + bit] = untreeify(hiHead); else { newTab[index + bit] = hiHead; if (loHead !== null) treeify(hiHead); } }
++    tab = saved;
++  };
++  const resize = () => {
++    const oldCap = tab.length;
++    let newCap: number;
++    if (oldCap > 0) { newCap = oldCap << 1; thr = thr << 1; } else { newCap = 16; thr = 12; }
++    const newTab: (HNode | null)[] = new Array(newCap).fill(null);
++    for (let j = 0; j < oldCap; j++) {
++      const e = tab[j]; if (e === null) continue; tab[j] = null;
++      if (e.next === null) newTab[e.h & (newCap - 1)] = e;
++      else if (e.tree) split(newTab, j, e, oldCap);
++      else {
++        let loHead: HNode | null = null, loTail: HNode | null = null, hiHead: HNode | null = null, hiTail: HNode | null = null;
++        for (let q: HNode | null = e, next: HNode | null; q !== null; q = next) {
++          next = q.next;
++          if ((q.h & oldCap) === 0) { if (loTail === null) loHead = q; else loTail.next = q; loTail = q; }
++          else { if (hiTail === null) hiHead = q; else hiTail.next = q; hiTail = q; }
++        }
++        if (loTail !== null) { loTail.next = null; newTab[j] = loHead; }
++        if (hiTail !== null) { hiTail.next = null; newTab[j + oldCap] = hiHead; }
++      }
++    }
++    tab = newTab;
++  };
++  const treeifyBin = (h: number) => {
++    if (tab.length < 64) { resize(); return; }
++    const index = (tab.length - 1) & h; let e = tab[index];
++    if (e === null) return;
++    let hd: HNode | null = null, tl: HNode | null = null;
++    do {
++      const p = node(e!.h, e!.i, null); p.tree = true;
++      if ((p.prev = tl) === null) hd = p; else tl!.next = p;
++      tl = p;
++    } while ((e = e!.next) !== null);
++    if ((tab[index] = hd) !== null) treeify(hd!);
++  };
++  const putTreeVal = (first: HNode, h: number, i: number) => {
++    let root = first; while (root.parent !== null) root = root.parent;
++    for (let p: HNode = root; ;) {
++      const dir = dirOf(h, p.h, i, p.i); const xp = p;
++      const c = dir <= 0 ? p.left : p.right;
++      if (c === null) {
++        const xpn = xp.next; const x = node(h, i, xpn); x.tree = true;
++        if (dir <= 0) xp.left = x; else xp.right = x;
++        xp.next = x; x.parent = x.prev = xp;
++        if (xpn !== null) xpn.prev = x;
++        moveRootToFront(balanceInsertion(root, x));
++        return;
++      }
++      p = c;
++    }
++  };
++  let size = 0;
++  for (let i = 0; i < items.length; i++) {
++    const h = hs[i];
++    if (tab.length === 0) resize();
++    const b = (tab.length - 1) & h; const p0 = tab[b];
++    if (p0 === null) tab[b] = node(h, i, null);
++    else if (p0.tree) putTreeVal(p0, h, i);
++    else {
++      for (let binCount = 0, p: HNode = p0; ; ++binCount) {
++        if (p.next === null) { p.next = node(h, i, null); if (binCount >= 7) treeifyBin(h); break; }
++        p = p.next;
++      }
++    }
++    if (++size > thr) resize();
++  }
++  const out: [number, number, number][] = [];
++  for (const b of tab) for (let e = b; e !== null; e = e.next) out.push(items[e.i]);
++  return out;
+ }
+ function vegetationPatchGround(cfg: any, ctx: DecoContext, r: R, x: number, y: number, z: number, rx: number, rz: number): [number, number, number][] {
+   const reg = ctx.reg;
+@@ -5962,6 +6140,16 @@ function featureInRegion(reg: Region, name: string): boolean {
+ }
+ export { FEATURE_STEPS, PLACED_FEATURES, CONFIGURED_FEATURES, BIOME_TEMP };
+ 
++/**
++ * Blocks whose default state supports the centre from below (BlockStateBase.isFaceSturdy(DOWN, SupportType.CENTER)), read by
++ * reflection from the official 1.21.1 server jar (scripts/parity/hardprobs4b/CenterProbe.java). Full sturdy-DOWN faces
++ * (BLOCK_PROPS bit 8) are a subset; this list is the whole set. FALLING_BLOCK_NAMES = `instanceof FallingBlock` (`diu`).
++ */
++const CENTER_SUPPORT_DOWN = new Set<number>(["stone", "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite", "grass_block", "dirt", "coarse_dirt", "podzol", "cobblestone", "oak_planks", "spruce_planks", "birch_planks", "jungle_planks", "acacia_planks", "cherry_planks", "dark_oak_planks", "mangrove_planks", "bamboo_planks", "bamboo_mosaic", "bedrock", "sand", "suspicious_sand", "red_sand", "gravel", "suspicious_gravel", "gold_ore", "deepslate_gold_ore", "iron_ore", "deepslate_iron_ore", "coal_ore", "deepslate_coal_ore", "nether_gold_ore", "oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "cherry_log", "dark_oak_log", "mangrove_log", "mangrove_roots", "muddy_mangrove_roots", "bamboo_block", "stripped_spruce_log", "stripped_birch_log", "stripped_jungle_log", "stripped_acacia_log", "stripped_cherry_log", "stripped_dark_oak_log", "stripped_oak_log", "stripped_mangrove_log", "stripped_bamboo_block", "oak_wood", "spruce_wood", "birch_wood", "jungle_wood", "acacia_wood", "cherry_wood", "dark_oak_wood", "mangrove_wood", "stripped_oak_wood", "stripped_spruce_wood", "stripped_birch_wood", "stripped_jungle_wood", "stripped_acacia_wood", "stripped_cherry_wood", "stripped_dark_oak_wood", "stripped_mangrove_wood", "sponge", "wet_sponge", "glass", "lapis_ore", "deepslate_lapis_ore", "lapis_block", "dispenser", "sandstone", "chiseled_sandstone", "cut_sandstone", "note_block", "sticky_piston", "piston", "white_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "gray_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "brown_wool", "green_wool", "red_wool", "black_wool", "gold_block", "iron_block", "bricks", "tnt", "bookshelf", "chiseled_bookshelf", "mossy_cobblestone", "obsidian", "spawner", "oak_stairs", "chest", "diamond_ore", "deepslate_diamond_ore", "diamond_block", "crafting_table", "farmland", "furnace", "cobblestone_stairs", "oak_hanging_sign", "spruce_hanging_sign", "birch_hanging_sign", "acacia_hanging_sign", "cherry_hanging_sign", "jungle_hanging_sign", "dark_oak_hanging_sign", "crimson_hanging_sign", "warped_hanging_sign", "mangrove_hanging_sign", "bamboo_hanging_sign", "oak_wall_hanging_sign", "spruce_wall_hanging_sign", "birch_wall_hanging_sign", "acacia_wall_hanging_sign", "cherry_wall_hanging_sign", "jungle_wall_hanging_sign", "dark_oak_wall_hanging_sign", "mangrove_wall_hanging_sign", "crimson_wall_hanging_sign", "warped_wall_hanging_sign", "bamboo_wall_hanging_sign", "redstone_ore", "deepslate_redstone_ore", "snow", "ice", "snow_block", "cactus", "clay", "jukebox", "oak_fence", "netherrack", "soul_sand", "soul_soil", "basalt", "polished_basalt", "glowstone", "carved_pumpkin", "jack_o_lantern", "cake", "repeater", "white_stained_glass", "orange_stained_glass", "magenta_stained_glass", "light_blue_stained_glass", "yellow_stained_glass", "lime_stained_glass", "pink_stained_glass", "gray_stained_glass", "light_gray_stained_glass", "cyan_stained_glass", "purple_stained_glass", "blue_stained_glass", "brown_stained_glass", "green_stained_glass", "red_stained_glass", "black_stained_glass", "oak_trapdoor", "spruce_trapdoor", "birch_trapdoor", "jungle_trapdoor", "acacia_trapdoor", "cherry_trapdoor", "dark_oak_trapdoor", "mangrove_trapdoor", "bamboo_trapdoor", "stone_bricks", "mossy_stone_bricks", "cracked_stone_bricks", "chiseled_stone_bricks", "packed_mud", "mud_bricks", "infested_stone", "infested_cobblestone", "infested_stone_bricks", "infested_mossy_stone_bricks", "infested_cracked_stone_bricks", "infested_chiseled_stone_bricks", "brown_mushroom_block", "red_mushroom_block", "mushroom_stem", "iron_bars", "chain", "glass_pane", "pumpkin", "melon", "brick_stairs", "stone_brick_stairs", "mud_brick_stairs", "mycelium", "lily_pad", "nether_bricks", "nether_brick_fence", "nether_brick_stairs", "enchanting_table", "brewing_stand", "end_portal_frame", "end_stone", "dragon_egg", "redstone_lamp", "sandstone_stairs", "emerald_ore", "deepslate_emerald_ore", "ender_chest", "emerald_block", "spruce_stairs", "birch_stairs", "jungle_stairs", "command_block", "beacon", "cobblestone_wall", "mossy_cobblestone_wall", "flower_pot", "potted_torchflower", "potted_oak_sapling", "potted_spruce_sapling", "potted_birch_sapling", "potted_jungle_sapling", "potted_acacia_sapling", "potted_cherry_sapling", "potted_dark_oak_sapling", "potted_mangrove_propagule", "potted_fern", "potted_dandelion", "potted_poppy", "potted_blue_orchid", "potted_allium", "potted_azure_bluet", "potted_red_tulip", "potted_orange_tulip", "potted_white_tulip", "potted_pink_tulip", "potted_oxeye_daisy", "potted_cornflower", "potted_lily_of_the_valley", "potted_wither_rose", "potted_red_mushroom", "potted_brown_mushroom", "potted_dead_bush", "potted_cactus", "skeleton_skull", "wither_skeleton_skull", "zombie_head", "player_head", "creeper_head", "dragon_head", "piglin_head", "anvil", "chipped_anvil", "damaged_anvil", "trapped_chest", "comparator", "daylight_detector", "redstone_block", "nether_quartz_ore", "hopper", "quartz_block", "chiseled_quartz_block", "quartz_pillar", "quartz_stairs", "dropper", "white_terracotta", "orange_terracotta", "magenta_terracotta", "light_blue_terracotta", "yellow_terracotta", "lime_terracotta", "pink_terracotta", "gray_terracotta", "light_gray_terracotta", "cyan_terracotta", "purple_terracotta", "blue_terracotta", "brown_terracotta", "green_terracotta", "red_terracotta", "black_terracotta", "white_stained_glass_pane", "orange_stained_glass_pane", "magenta_stained_glass_pane", "light_blue_stained_glass_pane", "yellow_stained_glass_pane", "lime_stained_glass_pane", "pink_stained_glass_pane", "gray_stained_glass_pane", "light_gray_stained_glass_pane", "cyan_stained_glass_pane", "purple_stained_glass_pane", "blue_stained_glass_pane", "brown_stained_glass_pane", "green_stained_glass_pane", "red_stained_glass_pane", "black_stained_glass_pane", "acacia_stairs", "cherry_stairs", "dark_oak_stairs", "mangrove_stairs", "bamboo_stairs", "bamboo_mosaic_stairs", "slime_block", "barrier", "iron_trapdoor", "prismarine", "prismarine_bricks", "dark_prismarine", "prismarine_stairs", "prismarine_brick_stairs", "dark_prismarine_stairs", "prismarine_slab", "prismarine_brick_slab", "dark_prismarine_slab", "sea_lantern", "hay_block", "white_carpet", "orange_carpet", "magenta_carpet", "light_blue_carpet", "yellow_carpet", "lime_carpet", "pink_carpet", "gray_carpet", "light_gray_carpet", "cyan_carpet", "purple_carpet", "blue_carpet", "brown_carpet", "green_carpet", "red_carpet", "black_carpet", "terracotta", "coal_block", "packed_ice", "red_sandstone", "chiseled_red_sandstone", "cut_red_sandstone", "red_sandstone_stairs", "oak_slab", "spruce_slab", "birch_slab", "jungle_slab", "acacia_slab", "cherry_slab", "dark_oak_slab", "mangrove_slab", "bamboo_slab", "bamboo_mosaic_slab", "stone_slab", "smooth_stone_slab", "sandstone_slab", "cut_sandstone_slab", "petrified_oak_slab", "cobblestone_slab", "brick_slab", "stone_brick_slab", "mud_brick_slab", "nether_brick_slab", "quartz_slab", "red_sandstone_slab", "cut_red_sandstone_slab", "purpur_slab", "smooth_stone", "smooth_sandstone", "smooth_quartz", "smooth_red_sandstone", "spruce_fence", "birch_fence", "jungle_fence", "acacia_fence", "cherry_fence", "dark_oak_fence", "mangrove_fence", "bamboo_fence", "end_rod", "chorus_flower", "purpur_block", "purpur_pillar", "purpur_stairs", "end_stone_bricks", "pitcher_crop", "dirt_path", "repeating_command_block", "chain_command_block", "frosted_ice", "magma_block", "nether_wart_block", "red_nether_bricks", "bone_block", "observer", "shulker_box", "white_shulker_box", "orange_shulker_box", "magenta_shulker_box", "light_blue_shulker_box", "yellow_shulker_box", "lime_shulker_box", "pink_shulker_box", "gray_shulker_box", "light_gray_shulker_box", "cyan_shulker_box", "purple_shulker_box", "blue_shulker_box", "brown_shulker_box", "green_shulker_box", "red_shulker_box", "black_shulker_box", "white_glazed_terracotta", "orange_glazed_terracotta", "magenta_glazed_terracotta", "light_blue_glazed_terracotta", "yellow_glazed_terracotta", "lime_glazed_terracotta", "pink_glazed_terracotta", "gray_glazed_terracotta", "light_gray_glazed_terracotta", "cyan_glazed_terracotta", "purple_glazed_terracotta", "blue_glazed_terracotta", "brown_glazed_terracotta", "green_glazed_terracotta", "red_glazed_terracotta", "black_glazed_terracotta", "white_concrete", "orange_concrete", "magenta_concrete", "light_blue_concrete", "yellow_concrete", "lime_concrete", "pink_concrete", "gray_concrete", "light_gray_concrete", "cyan_concrete", "purple_concrete", "blue_concrete", "brown_concrete", "green_concrete", "red_concrete", "black_concrete", "white_concrete_powder", "orange_concrete_powder", "magenta_concrete_powder", "light_blue_concrete_powder", "yellow_concrete_powder", "lime_concrete_powder", "pink_concrete_powder", "gray_concrete_powder", "light_gray_concrete_powder", "cyan_concrete_powder", "purple_concrete_powder", "blue_concrete_powder", "brown_concrete_powder", "green_concrete_powder", "red_concrete_powder", "black_concrete_powder", "dried_kelp_block", "turtle_egg", "sniffer_egg", "dead_tube_coral_block", "dead_brain_coral_block", "dead_bubble_coral_block", "dead_fire_coral_block", "dead_horn_coral_block", "tube_coral_block", "brain_coral_block", "bubble_coral_block", "fire_coral_block", "horn_coral_block", "sea_pickle", "blue_ice", "potted_bamboo", "polished_granite_stairs", "smooth_red_sandstone_stairs", "mossy_stone_brick_stairs", "polished_diorite_stairs", "mossy_cobblestone_stairs", "end_stone_brick_stairs", "stone_stairs", "smooth_sandstone_stairs", "smooth_quartz_stairs", "granite_stairs", "andesite_stairs", "red_nether_brick_stairs", "polished_andesite_stairs", "diorite_stairs", "polished_granite_slab", "smooth_red_sandstone_slab", "mossy_stone_brick_slab", "polished_diorite_slab", "mossy_cobblestone_slab", "end_stone_brick_slab", "smooth_sandstone_slab", "smooth_quartz_slab", "granite_slab", "andesite_slab", "red_nether_brick_slab", "polished_andesite_slab", "diorite_slab", "brick_wall", "prismarine_wall", "red_sandstone_wall", "mossy_stone_brick_wall", "granite_wall", "stone_brick_wall", "mud_brick_wall", "nether_brick_wall", "andesite_wall", "red_nether_brick_wall", "sandstone_wall", "end_stone_brick_wall", "diorite_wall", "loom", "barrel", "smoker", "blast_furnace", "cartography_table", "fletching_table", "lectern", "smithing_table", "stonecutter", "bell", "lantern", "soul_lantern", "campfire", "soul_campfire", "warped_stem", "stripped_warped_stem", "warped_hyphae", "stripped_warped_hyphae", "warped_nylium", "warped_wart_block", "crimson_stem", "stripped_crimson_stem", "crimson_hyphae", "stripped_crimson_hyphae", "crimson_nylium", "shroomlight", "crimson_planks", "warped_planks", "crimson_slab", "warped_slab", "crimson_fence", "warped_fence", "crimson_trapdoor", "warped_trapdoor", "crimson_stairs", "warped_stairs", "structure_block", "jigsaw", "composter", "target", "bee_nest", "beehive", "honey_block", "honeycomb_block", "netherite_block", "ancient_debris", "crying_obsidian", "respawn_anchor", "potted_crimson_fungus", "potted_warped_fungus", "potted_crimson_roots", "potted_warped_roots", "lodestone", "blackstone", "blackstone_stairs", "blackstone_wall", "blackstone_slab", "polished_blackstone", "polished_blackstone_bricks", "cracked_polished_blackstone_bricks", "chiseled_polished_blackstone", "polished_blackstone_brick_slab", "polished_blackstone_brick_stairs", "polished_blackstone_brick_wall", "gilded_blackstone", "polished_blackstone_stairs", "polished_blackstone_slab", "polished_blackstone_wall", "chiseled_nether_bricks", "cracked_nether_bricks", "quartz_bricks", "candle", "white_candle", "orange_candle", "magenta_candle", "light_blue_candle", "yellow_candle", "lime_candle", "pink_candle", "gray_candle", "light_gray_candle", "cyan_candle", "purple_candle", "blue_candle", "brown_candle", "green_candle", "red_candle", "black_candle", "candle_cake", "white_candle_cake", "orange_candle_cake", "magenta_candle_cake", "light_blue_candle_cake", "yellow_candle_cake", "lime_candle_cake", "pink_candle_cake", "gray_candle_cake", "light_gray_candle_cake", "cyan_candle_cake", "purple_candle_cake", "blue_candle_cake", "brown_candle_cake", "green_candle_cake", "red_candle_cake", "black_candle_cake", "amethyst_block", "budding_amethyst", "amethyst_cluster", "large_amethyst_bud", "medium_amethyst_bud", "small_amethyst_bud", "tuff", "tuff_slab", "tuff_stairs", "tuff_wall", "polished_tuff", "polished_tuff_slab", "polished_tuff_stairs", "polished_tuff_wall", "chiseled_tuff", "tuff_bricks", "tuff_brick_slab", "tuff_brick_stairs", "tuff_brick_wall", "chiseled_tuff_bricks", "calcite", "tinted_glass", "sculk_sensor", "calibrated_sculk_sensor", "sculk", "sculk_catalyst", "sculk_shrieker", "copper_block", "exposed_copper", "weathered_copper", "oxidized_copper", "copper_ore", "deepslate_copper_ore", "oxidized_cut_copper", "weathered_cut_copper", "exposed_cut_copper", "cut_copper", "oxidized_chiseled_copper", "weathered_chiseled_copper", "exposed_chiseled_copper", "chiseled_copper", "waxed_oxidized_chiseled_copper", "waxed_weathered_chiseled_copper", "waxed_exposed_chiseled_copper", "waxed_chiseled_copper", "oxidized_cut_copper_stairs", "weathered_cut_copper_stairs", "exposed_cut_copper_stairs", "cut_copper_stairs", "oxidized_cut_copper_slab", "weathered_cut_copper_slab", "exposed_cut_copper_slab", "cut_copper_slab", "waxed_copper_block", "waxed_weathered_copper", "waxed_exposed_copper", "waxed_oxidized_copper", "waxed_oxidized_cut_copper", "waxed_weathered_cut_copper", "waxed_exposed_cut_copper", "waxed_cut_copper", "waxed_oxidized_cut_copper_stairs", "waxed_weathered_cut_copper_stairs", "waxed_exposed_cut_copper_stairs", "waxed_cut_copper_stairs", "waxed_oxidized_cut_copper_slab", "waxed_weathered_cut_copper_slab", "waxed_exposed_cut_copper_slab", "waxed_cut_copper_slab", "copper_trapdoor", "exposed_copper_trapdoor", "oxidized_copper_trapdoor", "weathered_copper_trapdoor", "waxed_copper_trapdoor", "waxed_exposed_copper_trapdoor", "waxed_oxidized_copper_trapdoor", "waxed_weathered_copper_trapdoor", "copper_grate", "exposed_copper_grate", "weathered_copper_grate", "oxidized_copper_grate", "waxed_copper_grate", "waxed_exposed_copper_grate", "waxed_weathered_copper_grate", "waxed_oxidized_copper_grate", "copper_bulb", "exposed_copper_bulb", "weathered_copper_bulb", "oxidized_copper_bulb", "waxed_copper_bulb", "waxed_exposed_copper_bulb", "waxed_weathered_copper_bulb", "waxed_oxidized_copper_bulb", "lightning_rod", "pointed_dripstone", "dripstone_block", "azalea", "flowering_azalea", "moss_carpet", "moss_block", "rooted_dirt", "mud", "deepslate", "cobbled_deepslate", "cobbled_deepslate_stairs", "cobbled_deepslate_slab", "cobbled_deepslate_wall", "polished_deepslate", "polished_deepslate_stairs", "polished_deepslate_slab", "polished_deepslate_wall", "deepslate_tiles", "deepslate_tile_stairs", "deepslate_tile_slab", "deepslate_tile_wall", "deepslate_bricks", "deepslate_brick_stairs", "deepslate_brick_slab", "deepslate_brick_wall", "chiseled_deepslate", "cracked_deepslate_bricks", "cracked_deepslate_tiles", "infested_deepslate", "smooth_basalt", "raw_iron_block", "raw_copper_block", "raw_gold_block", "potted_azalea_bush", "potted_flowering_azalea_bush", "ochre_froglight", "verdant_froglight", "pearlescent_froglight", "reinforced_deepslate", "decorated_pot", "crafter", "trial_spawner", "vault", "heavy_core"].map(n => B[n]).filter((v: number | undefined) => v !== undefined));
++const FALLING_BLOCK_NAMES = new Set<number>(["sand", "red_sand", "gravel", "dragon_egg", "anvil", "chipped_anvil", "damaged_anvil", "white_concrete_powder", "orange_concrete_powder", "magenta_concrete_powder", "light_blue_concrete_powder", "yellow_concrete_powder", "lime_concrete_powder", "pink_concrete_powder", "gray_concrete_powder", "light_gray_concrete_powder", "cyan_concrete_powder", "purple_concrete_powder", "blue_concrete_powder", "brown_concrete_powder", "green_concrete_powder", "red_concrete_powder", "black_concrete_powder"].map(n => B[n]).filter((v: number | undefined) => v !== undefined));
++/** Block.canSupportCenter(level, pos, DOWN) && !(block instanceof FallingBlock) (MineShaftCorridor.canHangChainBelow). */
++const hangChainBelow = (id: number) => { const c = cellId(id); return CENTER_SUPPORT_DOWN.has(c) && !inTag('unstable_bottom_center', c) && !FALLING_BLOCK_NAMES.has(c); };
++
+ /** MineLevel view of a decoration region for structure post-processing. */
+ export function regionStructureLevel(reg: Region) {
+   return {
+@@ -5973,6 +6161,7 @@ export function regionStructureLevel(reg: Region) {
+     isLiquid: (id: number) => id === WATER || id === LAVA,
+     sturdy: (id: number, face: 'up' | 'down' | 'side') => face === 'up' ? sturdyUp(id) : face === 'down' ? sturdyDown(id) : sturdySide(id),
+     solidRender: (id: number) => sturdyUp(id) && sturdyDown(id) && sturdySide(id) && isSolid(id),
++    hangChainBelow,
+     isFalling: (id: number) => { const n = nameOf(id); return n === 'sand' || n === 'red_sand' || n === 'gravel' || n === 'suspicious_sand' || n === 'suspicious_gravel' || n.endsWith('concrete_powder') || n.endsWith('anvil') || n === 'dragon_egg' || n === 'pointed_dripstone' || n === 'scaffolding'; },
+     ids: { planks: B.oak_planks, log: B.oak_log, fence: B.oak_fence, darkPlanks: B.dark_oak_planks, darkLog: B.dark_oak_log, darkFence: B.dark_oak_fence, chain: B.chain, cobweb: B.cobweb, rail: B.rail, torch: B.wall_torch ?? B.torch, spawner: B.spawner, glowLichen: B.glow_lichen, seagrass: B.seagrass, tallSeagrass: B.tall_seagrass, lava: LAVA, caveAir: CAVE_AIR },
+   };
+diff --git a/src/world/vanillaMineshaft.ts b/src/world/vanillaMineshaft.ts
+index e6251c7..01b25e0 100644
+--- a/src/world/vanillaMineshaft.ts
++++ b/src/world/vanillaMineshaft.ts
+@@ -38,6 +38,13 @@ export interface MineLevel {
+   sturdy(id: number, face: 'up' | 'down' | 'side'): boolean;
+   solidRender(id: number): boolean;
+   isFalling(id: number): boolean;
++  /**
++   * MineShaftCorridor.canHangChainBelow (1.21.1 `elv$a.b(dcz, jd, dtc)`): Block.canSupportCenter(level, pos, DOWN) — the
++   * bottom face covers the 2x2 centre (SupportType.CENTER, so fences / walls / chains / panes / lanterns count, not only
++   * full faces), minus #unstable_bottom_center — and the block is not a FallingBlock. Optional: falls back to the full-face
++   * test for hosts that do not provide it.
++   */
++  hangChainBelow?(id: number): boolean;
+   onEntity?: (e: { kind: string; x: number; y: number; z: number; loot?: string }) => void;
+   ids: { planks: number; log: number; fence: number; darkPlanks: number; darkLog: number; darkFence: number; chain: number; cobweb: number; rail: number; torch: number; spawner: number; glowLichen: number; seagrass: number; tallSeagrass: number; lava: number; caveAir?: number };
+ }
+@@ -413,7 +420,7 @@ class Corridor extends Piece {
+       if (up) {
+         const yy = Y0 + n; const b = lv.get(X, yy, Z);
+         const rep = this.replaceableByStructures(lv, b);
+-        if (!rep && lv.sturdy(b, 'down') && !lv.isFalling(b)) {
++        if (!rep && (lv.hangChainBelow ? lv.hangChainBelow(b) : lv.sturdy(b, 'down') && !lv.isFalling(b))) {
+           lv.set(X, Y0 + 1, Z, this.fence(lv));
+           for (let i = Y0 + 2; i < Y0 + n; i++) lv.set(X, i, Z, lv.ids.chain);
+           return;
