@@ -12,7 +12,8 @@ zip=$(ls "$root/$folder"/*.zip | tail -n1)
 echo "Using $zip"
 out="$root/.build/$name"
 rm -rf "$out" && mkdir -p "$out/src"
-unzip -q "$zip" -d "$out/src"
+# Python handles LZMA-compressed ZIPs that the unzip command cannot read.
+python3 -I -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$zip" "$out/src"
 
 pkg=$(find "$out/src" -maxdepth 3 -name package.json -not -path '*/node_modules/*' | head -n1)
 proj=$(dirname "$pkg")
