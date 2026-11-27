@@ -1,0 +1,26 @@
+PASS  1.1 All 1,060 official Java 1.21 blocks are registered with 0 missing
+PASS  1.2 Official 1.21 non-block items (boats, buckets, templates, debug_stick, seeds) are registered
+PASS  1.3 Non-cube 3D shapes for heavy_core, sniffer_egg, candle, cake, candle_cake, flower_pot
+PASS  2.1 Double Chest merges 3D geometry & omits inner seam faces
+PASS  2.2 Chest & Double Chest lid opening animation changes lid vertex Y above 14/16 when openProgress > 0
+PASS  2.3 Candle cakes & potted plants render dedicated multi-part 3D geometry (> 12 quads)
+PASS  3.1 Trial Chambers generates rooms at >= 2 distinct Y elevations with connecting vertical shafts
+PASS  4.1 Ancient City outer modules have clear cavern headroom & Ice Box has real piston redstone door
+PASS  5.1 Woodland Mansion MansionGrid builds multi-block 3-wide 3-storey exterior bays with pitched roofs
+PASS  6.1 Village builds distinct biome/role architectural silhouettes (two-storey temple tower & L-wing/porch)
+PASS  7.1 All 1,180 official Mojang .nbt structures are compiled & synchronously placeable with processors
+PASS  7.2 dirt_path is a 15/16 non-cube block in content, shapes (AABB maxY = 15/16), and mesher
+PASS  7.3 Terrain fragment shader has zero per-texel 3D bevel (no texelBevel / subBevel) and Mob projectiles exclude shooterMob
+PASS  7.4 Official Java 1.21.1 structure_set specifications (spacing, separation, salt, linear/triangular spread_type) match client.jar
+PASS  7.5 Sparse non-void voxel cache, chunk AABB culling & siteChunkCache deliver sub-2ms cached multi-chunk structure replay
+PASS  8.1 Step 1: BigInt 48-bit LegacyRandom matches Java reference (new Random(42).nextInt() == -1170105035, 64-bit seeds, nextDouble 1.110223e-16f)
+PASS  8.2 Step 2: 5-step evaluateVanillaStructureSet (RandomSpread + 4 frequency_reduction_methods + 10-chunk village exclusion_zone + weighted draw)
+PASS  8.3 Step 3: ConcentricRingsStructurePlacement generates 128 strongholds across 8 rings [3,6,10,15,21,28,36,9] with no fake origin stronghold
+PASS  8.4 Step 4: Extracted .nbt jigsaw blocks (973 templates), 186 template_pools, 35 processor_lists & JigsawPlacement assemble all 10 jigsaw structures
+PASS  9.1 VanillaWorldgenContext matches C cubiomes MC_1_21_WD biomes across Overworld (surface & caves), Nether, and End
+PASS  9.2 Terrain({ vanilla: true }).generate() runs full 1.21.1 DensityFunction + Aquifer + SurfaceRules + 5-step StructureSet + JigsawPlacement
+PASS  9.3 Vanilla mode generates 100% bedrock, 0 bare stone, ores, flora, and trees (logs+leaves) in < 500ms/chunk
+PASS  9.4 Vanilla mode locate() matches evaluateVanillaStructureSet and completes in < 1s
+PASS  9.5 Vanilla terrain shape: Y-varying density, multi-elevation surface relief, and ocean water > 1000
+
+=== Commercial Complete Suite: 24 passed ===

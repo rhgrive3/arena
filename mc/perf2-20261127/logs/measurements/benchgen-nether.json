@@ -1,0 +1,367 @@
+{
+ "name": "benchgen-nether",
+ "cmd": "npx tsx scripts/benchChunkGen.ts",
+ "summary": {
+  "totalMs": {
+   "base": [
+    2422,
+    2312,
+    2164
+   ],
+   "work": [
+    2086,
+    2472,
+    2035
+   ],
+   "baseMedian": 2312,
+   "workMedian": 2086,
+   "changePct": -9.8
+  },
+  "firstChunkColdMs": {
+   "base": [
+    1185,
+    1300,
+    1716
+   ],
+   "work": [
+    1192,
+    1611,
+    1286
+   ],
+   "baseMedian": 1300,
+   "workMedian": 1286,
+   "changePct": -1.1
+  },
+  "initPlusFirstChunkMs": {
+   "base": [
+    1210,
+    1316,
+    1732
+   ],
+   "work": [
+    1207,
+    1638,
+    1302
+   ],
+   "baseMedian": 1316,
+   "workMedian": 1302,
+   "changePct": -1.1
+  },
+  "medianMs": {
+   "base": [
+    10,
+    10,
+    10
+   ],
+   "work": [
+    9,
+    10,
+    9
+   ],
+   "baseMedian": 10,
+   "workMedian": 9,
+   "changePct": -10
+  },
+  "p90Ms": {
+   "base": [
+    77,
+    64,
+    58
+   ],
+   "work": [
+    60,
+    76,
+    64
+   ],
+   "baseMedian": 64,
+   "workMedian": 64,
+   "changePct": 0
+  }
+ },
+ "hashes": {
+  "base": [],
+  "work": []
+ },
+ "raw": {
+  "base": [
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     0,
+     0
+    ],
+    "initPlusFirstChunkMs": 1210,
+    "firstChunkColdMs": 1185,
+    "baseChunks": 564,
+    "deco": {
+     "calls": 1914,
+     "ms": 3082.7771489999845,
+     "baseMs": 1255.5534939999977,
+     "incRep": 19839,
+     "incRan": 31773,
+     "incRepW": 576404,
+     "incRanW": 1546249,
+     "attRep": 68908,
+     "attRan": 98723,
+     "stRep": 15928,
+     "stRan": 5126,
+     "L0": 455,
+     "L1": 404,
+     "same1": 49,
+     "L2": 350,
+     "same2": 141,
+     "L3": 204,
+     "L4": 160,
+     "same3": 58,
+     "same4": 43,
+     "L5": 128,
+     "L6": 96,
+     "same5": 47,
+     "same6": 39,
+     "L7": 65,
+     "L8": 52,
+     "same8": 17,
+     "same7": 23
+    },
+    "chunks": 81,
+    "totalMs": 2422,
+    "medianMs": "10",
+    "p90Ms": "77",
+    "maxMs": "339"
+   },
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     0,
+     0
+    ],
+    "initPlusFirstChunkMs": 1316,
+    "firstChunkColdMs": 1300,
+    "baseChunks": 564,
+    "deco": {
+     "calls": 1914,
+     "ms": 3065.5063940000014,
+     "baseMs": 1208.457005999994,
+     "incRep": 19839,
+     "incRan": 31773,
+     "incRepW": 576404,
+     "incRanW": 1546249,
+     "attRep": 68908,
+     "attRan": 98723,
+     "stRep": 15928,
+     "stRan": 5126,
+     "L0": 455,
+     "L1": 404,
+     "same1": 49,
+     "L2": 350,
+     "same2": 141,
+     "L3": 204,
+     "L4": 160,
+     "same3": 58,
+     "same4": 43,
+     "L5": 128,
+     "L6": 96,
+     "same5": 47,
+     "same6": 39,
+     "L7": 65,
+     "L8": 52,
+     "same8": 17,
+     "same7": 23
+    },
+    "chunks": 81,
+    "totalMs": 2312,
+    "medianMs": "10",
+    "p90Ms": "64",
+    "maxMs": "277"
+   },
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     0,
+     0
+    ],
+    "initPlusFirstChunkMs": 1732,
+    "firstChunkColdMs": 1716,
+    "baseChunks": 564,
+    "deco": {
+     "calls": 1914,
+     "ms": 3323.8530079999987,
+     "baseMs": 1329.0500959999954,
+     "incRep": 19839,
+     "incRan": 31773,
+     "incRepW": 576404,
+     "incRanW": 1546249,
+     "attRep": 68908,
+     "attRan": 98723,
+     "stRep": 15928,
+     "stRan": 5126,
+     "L0": 455,
+     "L1": 404,
+     "same1": 49,
+     "L2": 350,
+     "same2": 141,
+     "L3": 204,
+     "L4": 160,
+     "same3": 58,
+     "same4": 43,
+     "L5": 128,
+     "L6": 96,
+     "same5": 47,
+     "same6": 39,
+     "L7": 65,
+     "L8": 52,
+     "same8": 17,
+     "same7": 23
+    },
+    "chunks": 81,
+    "totalMs": 2164,
+    "medianMs": "10",
+    "p90Ms": "58",
+    "maxMs": "259"
+   }
+  ],
+  "work": [
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     0,
+     0
+    ],
+    "initPlusFirstChunkMs": 1207,
+    "firstChunkColdMs": 1192,
+    "baseChunks": 564,
+    "deco": {
+     "calls": 1914,
+     "ms": 2805.441918999989,
+     "baseMs": 1118.6288049999953,
+     "incRep": 19839,
+     "incRan": 31773,
+     "incRepW": 576404,
+     "incRanW": 1546249,
+     "attRep": 68908,
+     "attRan": 98723,
+     "stRep": 15928,
+     "stRan": 5126,
+     "L0": 455,
+     "L1": 404,
+     "same1": 49,
+     "L2": 350,
+     "same2": 141,
+     "L3": 204,
+     "L4": 160,
+     "same3": 58,
+     "same4": 43,
+     "L5": 128,
+     "L6": 96,
+     "same5": 47,
+     "same6": 39,
+     "L7": 65,
+     "L8": 52,
+     "same8": 17,
+     "same7": 23
+    },
+    "chunks": 81,
+    "totalMs": 2086,
+    "medianMs": "9",
+    "p90Ms": "60",
+    "maxMs": "246"
+   },
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     0,
+     0
+    ],
+    "initPlusFirstChunkMs": 1638,
+    "firstChunkColdMs": 1611,
+    "baseChunks": 564,
+    "deco": {
+     "calls": 1914,
+     "ms": 3456.2002189999907,
+     "baseMs": 1370.0600330000016,
+     "incRep": 19839,
+     "incRan": 31773,
+     "incRepW": 576404,
+     "incRanW": 1546249,
+     "attRep": 68908,
+     "attRan": 98723,
+     "stRep": 15928,
+     "stRan": 5126,
+     "L0": 455,
+     "L1": 404,
+     "same1": 49,
+     "L2": 350,
+     "same2": 141,
+     "L3": 204,
+     "L4": 160,
+     "same3": 58,
+     "same4": 43,
+     "L5": 128,
+     "L6": 96,
+     "same5": 47,
+     "same6": 39,
+     "L7": 65,
+     "L8": 52,
+     "same8": 17,
+     "same7": 23
+    },
+    "chunks": 81,
+    "totalMs": 2472,
+    "medianMs": "10",
+    "p90Ms": "76",
+    "maxMs": "283"
+   },
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     0,
+     0
+    ],
+    "initPlusFirstChunkMs": 1302,
+    "firstChunkColdMs": 1286,
+    "baseChunks": 564,
+    "deco": {
+     "calls": 1914,
+     "ms": 2841.9088949999955,
+     "baseMs": 1128.040547999999,
+     "incRep": 19839,
+     "incRan": 31773,
+     "incRepW": 576404,
+     "incRanW": 1546249,
+     "attRep": 68908,
+     "attRan": 98723,
+     "stRep": 15928,
+     "stRan": 5126,
+     "L0": 455,
+     "L1": 404,
+     "same1": 49,
+     "L2": 350,
+     "same2": 141,
+     "L3": 204,
+     "L4": 160,
+     "same3": 58,
+     "same4": 43,
+     "L5": 128,
+     "L6": 96,
+     "same5": 47,
+     "same6": 39,
+     "L7": 65,
+     "L8": 52,
+     "same8": 17,
+     "same7": 23
+    },
+    "chunks": 81,
+    "totalMs": 2035,
+    "medianMs": "9",
+    "p90Ms": "64",
+    "maxMs": "221"
+   }
+  ]
+ }
+}

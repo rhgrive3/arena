@@ -1,0 +1,98 @@
+{
+ "name": "job-nether",
+ "cmd": "npx tsx scripts/perf/job-hash.ts nether 4",
+ "summary": {
+  "totalMs": {
+   "base": [
+    8048,
+    8305,
+    8627
+   ],
+   "work": [
+    8362,
+    8711,
+    9544
+   ],
+   "baseMedian": 8305,
+   "workMedian": 8711,
+   "changePct": 4.9
+  },
+  "medianMs": {
+   "base": [
+    30.94,
+    35.69,
+    32.68
+   ],
+   "work": [
+    32.55,
+    35.55,
+    38
+   ],
+   "baseMedian": 32.68,
+   "workMedian": 35.55,
+   "changePct": 8.8
+  }
+ },
+ "hashes": {
+  "base": [
+   "5b1f30ef8f59c5b3a1cc65de42d5acf3ab6328b536dd097188b9dd2d51441ded"
+  ],
+  "work": [
+   "5b1f30ef8f59c5b3a1cc65de42d5acf3ab6328b536dd097188b9dd2d51441ded"
+  ]
+ },
+ "raw": {
+  "base": [
+   {
+    "dim": "nether",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 8048,
+    "medianMs": 30.94,
+    "sha256": "5b1f30ef8f59c5b3a1cc65de42d5acf3ab6328b536dd097188b9dd2d51441ded"
+   },
+   {
+    "dim": "nether",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 8305,
+    "medianMs": 35.69,
+    "sha256": "5b1f30ef8f59c5b3a1cc65de42d5acf3ab6328b536dd097188b9dd2d51441ded"
+   },
+   {
+    "dim": "nether",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 8627,
+    "medianMs": 32.68,
+    "sha256": "5b1f30ef8f59c5b3a1cc65de42d5acf3ab6328b536dd097188b9dd2d51441ded"
+   }
+  ],
+  "work": [
+   {
+    "dim": "nether",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 8362,
+    "medianMs": 32.55,
+    "sha256": "5b1f30ef8f59c5b3a1cc65de42d5acf3ab6328b536dd097188b9dd2d51441ded"
+   },
+   {
+    "dim": "nether",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 8711,
+    "medianMs": 35.55,
+    "sha256": "5b1f30ef8f59c5b3a1cc65de42d5acf3ab6328b536dd097188b9dd2d51441ded"
+   },
+   {
+    "dim": "nether",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 9544,
+    "medianMs": 38,
+    "sha256": "5b1f30ef8f59c5b3a1cc65de42d5acf3ab6328b536dd097188b9dd2d51441ded"
+   }
+  ]
+ }
+}

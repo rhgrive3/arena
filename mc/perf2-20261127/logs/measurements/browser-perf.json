@@ -1,0 +1,376 @@
+{
+ "name": "browser-perf",
+ "cmd": "node scripts/perf/browser-perf.mjs dist/index.html 4 20",
+ "summary": {
+  "firstChunkMs": {
+   "base": [
+    3199,
+    2772,
+    2558
+   ],
+   "work": [
+    2905,
+    2477,
+    2535
+   ],
+   "baseMedian": 2772,
+   "workMedian": 2535,
+   "changePct": -8.5
+  },
+  "readyMs": {
+   "base": [
+    7697,
+    7303,
+    7011
+   ],
+   "work": [
+    8266,
+    6334,
+    6381
+   ],
+   "baseMedian": 7303,
+   "workMedian": 6381,
+   "changePct": -12.6
+  },
+  "allLoadedMs": {
+   "base": [
+    23255,
+    20896,
+    21609
+   ],
+   "work": [
+    22116,
+    19817,
+    20329
+   ],
+   "baseMedian": 21609,
+   "workMedian": 20329,
+   "changePct": -5.9
+  },
+  "walk.p95": {
+   "base": [
+    33.2,
+    16.8,
+    16.8
+   ],
+   "work": [
+    16.7,
+    16.8,
+    16.8
+   ],
+   "baseMedian": 16.8,
+   "workMedian": 16.8,
+   "changePct": 0
+  },
+  "walk.p99": {
+   "base": [
+    33.4,
+    33.4,
+    33.4
+   ],
+   "work": [
+    16.8,
+    16.8,
+    16.8
+   ],
+   "baseMedian": 33.4,
+   "workMedian": 16.8,
+   "changePct": -49.7
+  },
+  "walk.max": {
+   "base": [
+    66.7,
+    66.7,
+    83.3
+   ],
+   "work": [
+    33.4,
+    50.1,
+    50.1
+   ],
+   "baseMedian": 66.7,
+   "workMedian": 50.1,
+   "changePct": -24.9
+  },
+  "walk.over33ms": {
+   "base": [
+    21,
+    16,
+    13
+   ],
+   "work": [
+    2,
+    4,
+    2
+   ],
+   "baseMedian": 16,
+   "workMedian": 2,
+   "changePct": -87.5
+  },
+  "walk.longTaskMs": {
+   "base": [
+    285,
+    224,
+    194
+   ],
+   "work": [
+    0,
+    184,
+    52
+   ],
+   "baseMedian": 224,
+   "workMedian": 52,
+   "changePct": -76.8
+  }
+ },
+ "hashes": {
+  "base": [],
+  "work": []
+ },
+ "raw": {
+  "base": [
+   {
+    "distance": 4,
+    "noRender": true,
+    "loadMs": 2289,
+    "firstChunkMs": 3199,
+    "arrivals10": [
+     3199,
+     6422,
+     7690,
+     8325,
+     8432,
+     8528,
+     8605,
+     9531,
+     9750,
+     9773
+    ],
+    "readyMs": 7697,
+    "allLoadedMs": 23255,
+    "chunks": 94,
+    "workers": 2,
+    "longTasksDuringLoad": 18,
+    "walk": {
+     "frames": 1130,
+     "fps": 56.7,
+     "p50": 16.7,
+     "p95": 33.2,
+     "p99": 33.4,
+     "max": 66.7,
+     "over33ms": 21,
+     "longTasks": 5,
+     "longTaskMs": 285,
+     "maxLongTask": 65,
+     "chunks": 97,
+     "queue": 0,
+     "heapMB": 181
+    },
+    "jsHeapMB": 61,
+    "errors": []
+   },
+   {
+    "distance": 4,
+    "noRender": true,
+    "loadMs": 1987,
+    "firstChunkMs": 2772,
+    "arrivals10": [
+     2772,
+     5856,
+     7011,
+     7279,
+     7683,
+     7823,
+     7938,
+     8005,
+     9060,
+     9112
+    ],
+    "readyMs": 7303,
+    "allLoadedMs": 20896,
+    "chunks": 94,
+    "workers": 2,
+    "longTasksDuringLoad": 11,
+    "walk": {
+     "frames": 1140,
+     "fps": 57.2,
+     "p50": 16.7,
+     "p95": 16.8,
+     "p99": 33.4,
+     "max": 66.7,
+     "over33ms": 16,
+     "longTasks": 4,
+     "longTaskMs": 224,
+     "maxLongTask": 67,
+     "chunks": 97,
+     "queue": 0,
+     "heapMB": 195
+    },
+    "jsHeapMB": 69,
+    "errors": []
+   },
+   {
+    "distance": 4,
+    "noRender": true,
+    "loadMs": 2088,
+    "firstChunkMs": 2558,
+    "arrivals10": [
+     2558,
+     5492,
+     6570,
+     6929,
+     7357,
+     7537,
+     7664,
+     8762,
+     8974,
+     10106
+    ],
+    "readyMs": 7011,
+    "allLoadedMs": 21609,
+    "chunks": 94,
+    "workers": 2,
+    "longTasksDuringLoad": 39,
+    "walk": {
+     "frames": 1145,
+     "fps": 57.4,
+     "p50": 16.7,
+     "p95": 16.8,
+     "p99": 33.4,
+     "max": 83.3,
+     "over33ms": 13,
+     "longTasks": 3,
+     "longTaskMs": 194,
+     "maxLongTask": 83,
+     "chunks": 97,
+     "queue": 1,
+     "heapMB": 191
+    },
+    "jsHeapMB": 68,
+    "errors": []
+   }
+  ],
+  "work": [
+   {
+    "distance": 4,
+    "noRender": true,
+    "loadMs": 2502,
+    "firstChunkMs": 2905,
+    "arrivals10": [
+     2905,
+     6573,
+     7895,
+     8246,
+     8710,
+     8893,
+     8982,
+     9100,
+     10393,
+     10431
+    ],
+    "readyMs": 8266,
+    "allLoadedMs": 22116,
+    "chunks": 94,
+    "workers": 2,
+    "longTasksDuringLoad": 12,
+    "walk": {
+     "frames": 1189,
+     "fps": 59.7,
+     "p50": 16.7,
+     "p95": 16.7,
+     "p99": 16.8,
+     "max": 33.4,
+     "over33ms": 2,
+     "longTasks": 0,
+     "longTaskMs": 0,
+     "maxLongTask": 0,
+     "chunks": 97,
+     "queue": 0,
+     "heapMB": 182
+    },
+    "jsHeapMB": 65,
+    "errors": []
+   },
+   {
+    "distance": 4,
+    "noRender": true,
+    "loadMs": 1839,
+    "firstChunkMs": 2477,
+    "arrivals10": [
+     2477,
+     5119,
+     6090,
+     6296,
+     6673,
+     6839,
+     6885,
+     6939,
+     7873,
+     8002
+    ],
+    "readyMs": 6334,
+    "allLoadedMs": 19817,
+    "chunks": 94,
+    "workers": 2,
+    "longTasksDuringLoad": 12,
+    "walk": {
+     "frames": 1187,
+     "fps": 59.6,
+     "p50": 16.7,
+     "p95": 16.8,
+     "p99": 16.8,
+     "max": 50.1,
+     "over33ms": 4,
+     "longTasks": 3,
+     "longTaskMs": 184,
+     "maxLongTask": 66,
+     "chunks": 97,
+     "queue": 0,
+     "heapMB": 200
+    },
+    "jsHeapMB": 74,
+    "errors": []
+   },
+   {
+    "distance": 4,
+    "noRender": true,
+    "loadMs": 1922,
+    "firstChunkMs": 2535,
+    "arrivals10": [
+     2535,
+     5427,
+     6046,
+     6285,
+     6359,
+     6803,
+     6968,
+     7066,
+     7154,
+     8037
+    ],
+    "readyMs": 6381,
+    "allLoadedMs": 20329,
+    "chunks": 94,
+    "workers": 2,
+    "longTasksDuringLoad": 7,
+    "walk": {
+     "frames": 1184,
+     "fps": 59.5,
+     "p50": 16.7,
+     "p95": 16.8,
+     "p99": 16.8,
+     "max": 50.1,
+     "over33ms": 2,
+     "longTasks": 1,
+     "longTaskMs": 52,
+     "maxLongTask": 52,
+     "chunks": 97,
+     "queue": 0,
+     "heapMB": 204
+    },
+    "jsHeapMB": 75,
+    "errors": []
+   }
+  ]
+ }
+}

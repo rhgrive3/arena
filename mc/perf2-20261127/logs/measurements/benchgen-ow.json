@@ -1,0 +1,313 @@
+{
+ "name": "benchgen-ow",
+ "cmd": "npx tsx scripts/benchChunkGen.ts",
+ "summary": {
+  "totalMs": {
+   "base": [
+    8022,
+    7795,
+    7264
+   ],
+   "work": [
+    6525,
+    6595,
+    6978
+   ],
+   "baseMedian": 7795,
+   "workMedian": 6595,
+   "changePct": -15.4
+  },
+  "firstChunkColdMs": {
+   "base": [
+    618,
+    586,
+    563
+   ],
+   "work": [
+    597,
+    568,
+    584
+   ],
+   "baseMedian": 586,
+   "workMedian": 584,
+   "changePct": -0.3
+  },
+  "initPlusFirstChunkMs": {
+   "base": [
+    797,
+    749,
+    718
+   ],
+   "work": [
+    744,
+    750,
+    784
+   ],
+   "baseMedian": 749,
+   "workMedian": 750,
+   "changePct": 0.1
+  },
+  "medianMs": {
+   "base": [
+    33,
+    35,
+    31
+   ],
+   "work": [
+    27,
+    27,
+    32
+   ],
+   "baseMedian": 33,
+   "workMedian": 27,
+   "changePct": -18.2
+  },
+  "p90Ms": {
+   "base": [
+    204,
+    174,
+    172
+   ],
+   "work": [
+    150,
+    151,
+    146
+   ],
+   "baseMedian": 174,
+   "workMedian": 150,
+   "changePct": -13.8
+  }
+ },
+ "hashes": {
+  "base": [],
+  "work": []
+ },
+ "raw": {
+  "base": [
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     -9,
+     -8
+    ],
+    "initPlusFirstChunkMs": 797,
+    "firstChunkColdMs": 618,
+    "baseChunks": 385,
+    "deco": {
+     "calls": 794,
+     "ms": 8036.920467999994,
+     "baseMs": 3271.0711970000034,
+     "incRep": 26551,
+     "incRan": 69960,
+     "incRepW": 1064662,
+     "incRanW": 4140476,
+     "attRep": 44237,
+     "attRan": 161184,
+     "stRep": 4998,
+     "stRan": 3736,
+     "L1": 209,
+     "L0": 306,
+     "L2": 144,
+     "L3": 94,
+     "same2": 28,
+     "same3": 36,
+     "L4": 41,
+     "same4": 14
+    },
+    "chunks": 81,
+    "totalMs": 8022,
+    "medianMs": "33",
+    "p90Ms": "204",
+    "maxMs": "1681"
+   },
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     -9,
+     -8
+    ],
+    "initPlusFirstChunkMs": 749,
+    "firstChunkColdMs": 586,
+    "baseChunks": 385,
+    "deco": {
+     "calls": 794,
+     "ms": 7795.769395000003,
+     "baseMs": 3146.504296000002,
+     "incRep": 26551,
+     "incRan": 69960,
+     "incRepW": 1064662,
+     "incRanW": 4140476,
+     "attRep": 44237,
+     "attRan": 161184,
+     "stRep": 4998,
+     "stRan": 3736,
+     "L1": 209,
+     "L0": 306,
+     "L2": 144,
+     "L3": 94,
+     "same2": 28,
+     "same3": 36,
+     "L4": 41,
+     "same4": 14
+    },
+    "chunks": 81,
+    "totalMs": 7795,
+    "medianMs": "35",
+    "p90Ms": "174",
+    "maxMs": "1721"
+   },
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     -9,
+     -8
+    ],
+    "initPlusFirstChunkMs": 718,
+    "firstChunkColdMs": 563,
+    "baseChunks": 385,
+    "deco": {
+     "calls": 794,
+     "ms": 7272.477375999984,
+     "baseMs": 2983.4513920000045,
+     "incRep": 26551,
+     "incRan": 69960,
+     "incRepW": 1064662,
+     "incRanW": 4140476,
+     "attRep": 44237,
+     "attRan": 161184,
+     "stRep": 4998,
+     "stRan": 3736,
+     "L1": 209,
+     "L0": 306,
+     "L2": 144,
+     "L3": 94,
+     "same2": 28,
+     "same3": 36,
+     "L4": 41,
+     "same4": 14
+    },
+    "chunks": 81,
+    "totalMs": 7264,
+    "medianMs": "31",
+    "p90Ms": "172",
+    "maxMs": "1629"
+   }
+  ],
+  "work": [
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     -9,
+     -8
+    ],
+    "initPlusFirstChunkMs": 744,
+    "firstChunkColdMs": 597,
+    "baseChunks": 385,
+    "deco": {
+     "calls": 794,
+     "ms": 6555.938062999993,
+     "baseMs": 2911.6597479999946,
+     "incRep": 26551,
+     "incRan": 69960,
+     "incRepW": 1064662,
+     "incRanW": 4140476,
+     "attRep": 44237,
+     "attRan": 161184,
+     "stRep": 4998,
+     "stRan": 3736,
+     "L1": 209,
+     "L0": 306,
+     "L2": 144,
+     "L3": 94,
+     "same2": 28,
+     "same3": 36,
+     "L4": 41,
+     "same4": 14
+    },
+    "chunks": 81,
+    "totalMs": 6525,
+    "medianMs": "27",
+    "p90Ms": "150",
+    "maxMs": "1350"
+   },
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     -9,
+     -8
+    ],
+    "initPlusFirstChunkMs": 750,
+    "firstChunkColdMs": 568,
+    "baseChunks": 385,
+    "deco": {
+     "calls": 794,
+     "ms": 6602.114480000013,
+     "baseMs": 2955.105722000004,
+     "incRep": 26551,
+     "incRan": 69960,
+     "incRepW": 1064662,
+     "incRanW": 4140476,
+     "attRep": 44237,
+     "attRan": 161184,
+     "stRep": 4998,
+     "stRan": 3736,
+     "L1": 209,
+     "L0": 306,
+     "L2": 144,
+     "L3": 94,
+     "same2": 28,
+     "same3": 36,
+     "L4": 41,
+     "same4": 14
+    },
+    "chunks": 81,
+    "totalMs": 6595,
+    "medianMs": "27",
+    "p90Ms": "151",
+    "maxMs": "1514"
+   },
+   {
+    "node": "v22.23.5",
+    "seed": "849281",
+    "spawnChunk": [
+     -9,
+     -8
+    ],
+    "initPlusFirstChunkMs": 784,
+    "firstChunkColdMs": 584,
+    "baseChunks": 385,
+    "deco": {
+     "calls": 794,
+     "ms": 6956.073171999987,
+     "baseMs": 3143.7208850000156,
+     "incRep": 26551,
+     "incRan": 69960,
+     "incRepW": 1064662,
+     "incRanW": 4140476,
+     "attRep": 44237,
+     "attRan": 161184,
+     "stRep": 4998,
+     "stRan": 3736,
+     "L1": 209,
+     "L0": 306,
+     "L2": 144,
+     "L3": 94,
+     "same2": 28,
+     "same3": 36,
+     "L4": 41,
+     "same4": 14
+    },
+    "chunks": 81,
+    "totalMs": 6978,
+    "medianMs": "32",
+    "p90Ms": "146",
+    "maxMs": "1464"
+   }
+  ]
+ }
+}

@@ -1,0 +1,1143 @@
+diff --git a/docs/perf2-20261127-report.md b/docs/perf2-20261127-report.md
+new file mode 100644
+index 0000000..696e369
+--- /dev/null
++++ b/docs/perf2-20261127-report.md
+@@ -0,0 +1,292 @@
++# パフォーマンス最適化 第2弾（perf2-20261127）報告書
++
++- 作業ベース: `base-integrated-r107.zip`（907 エントリ、SHA-256 `deeeec8eb10e0aa8a7dbd5fddd1c62606d9257a6a752f240154f67efa70c081d` — 取得後に照合して一致）
++- 納品物（このフォルダ）: `REPORT.md`（本書）、`minecraft-121-perf2-20261127.zip`（最終ツリー全体）、`fix.diff`（ベースとの差分、`git apply` 可能な binary patch）、`logs/`（計測・ガードの生ログ）
++- 方針: ゲームの挙動・生成結果・見た目は一切変えない。出力が 1 ビットでも変わる変更は採用しない。すべての変更について、変更前の処理と出力が同一であることを差分テスト／ハッシュで確認した。
++- 計測環境: クラウドのLinuxコンテナ（4 vCPU、Node v22.23.5、Playwright 同梱の Chromium（SwiftShader によるソフトウェア GL））。共有マシンのため **同一条件でも ±5〜10% 程度の揺れ** がある（コード変更の無い The End の生成でも −9% と出た。後述）。このため base と変更後を **交互に** 複数回実行し、中央値で比較した。
++
++---
++
++## 1. 結論（要約）
++
++| 項目 | 変更前（中央値） | 変更後（中央値） | 変化 |
++|---|---|---|---|
++| チャンク生成 `spot-849281` オーバーワールド 256 チャンク（5 回） | 12,088 ms | 10,279 ms | **−15.0%** |
++| `benchChunkGen` オーバーワールド 81 チャンク合計（3 回） | 7,795 ms | 6,595 ms | **−15.4%** |
++| `bench-chunk-pipeline` 81 チャンク合計（3 回） | 8,277 ms | 7,592 ms | **−8.3%** |
++| ワーカーのジョブ全体 `job-hash` オーバーワールド 121 ジョブ（3 回） | 15,335 ms | 14,373 ms | **−6.3%** |
++| ブラウザ: 歩行中のフレーム JS 時間 p95（3 回） | 27.2 ms | 11.9 ms | **−56%** |
++| ブラウザ: 25 ms 超のフレーム数／20 秒（3 回） | 70 | 6 | **−91%** |
++| ブラウザ: `farming.tick` の平均（ms/フレーム） | 3.72 | 0.47 | **−87%** |
++| ブラウザ: 33 ms 超のフレーム数（`browser-perf`、3 回） | 16 | 2 | −87.5% |
++| ブラウザ: ワールド開始→プレイ可能 `readyMs`（`browser-perf`、3 回） | 7,303 ms | 6,381 ms | −12.6%（揺れ大） |
++
++- 出力の同一性: 決定性アンカー 4 本（spot 849281 OW/Nether、seed 42 OW/Nether）がビット同一。追加したワーカージョブ全出力ハッシュ（メッシュ・境界・スカート・高さジョブまで含む）も OW / Nether / End で base と同一。メインスレッドの光計算は実ゲーム上でブロック光 49,000 点・天空光 43,000 点を「変更前の計算」と突き合わせて不一致 0。
++- ハードガード: すべて満点（§6）。
++- WASM: 新カーネルを 1 つ追加（R 木の「最良葉＋別キー同点判定」、`rtree.wasm` の新エクスポート `rtree_best_unique`）。TS 実装・変更前の参照実装との 3 者ビット同一差分テスト付き、TS フォールバックあり。他の候補は計測の結果見送り（§5）。
++
++---
++
++## 2. フェーズ0：変更前のホットスポットランキング（実測）
++
++### 2-1. 計測手段
++
++- ワーカー側（チャンク生成パイプライン）: `scripts/spot-849281.ts`、`scripts/benchChunkGen.ts`、`scripts/bench-chunk-pipeline.ts`、および今回追加した `scripts/perf/job-hash.ts`（`chunk.worker.ts` が実際に実行する `ChunkJobRunner.handleMessage` をそのまま回し、時間と全出力ハッシュを取る）。V8 CPU プロファイル（`node --cpu-prof`、0.5 ms 間隔）を取り、各サンプルをスタック上の関数でサブシステムに分類して集計した。
++- メインスレッド（実ゲーム）: `scripts/perf/browser-frames.mjs`（エンジンのサブシステムごとの 1 フレーム当たり時間）、`scripts/perf/browser-perf.mjs`（ロード時間・歩行中のフレーム・CPU プロファイル）、`scripts/perf/browser-load.mjs`。プロファイルは関数名を読むため `vite build --minify false` のビルドで取った。
++- `scripts/test-performance.ts`: 正しさ確認スイート（14/14、変更前後とも全通過）。
++
++### 2-2. ワーカー：チャンク生成パイプラインのサブシステム別（変更前）
++
++`job-hash.ts overworld 3`（81 ジョブ）の CPU プロファイル、全サンプルに対する割合:
++
++| 順位 | サブシステム | 割合 | 時間 |
++|---|---|---|---|
++| 1 | ノイズ地形（密度関数・帯水層。ノイズ本体は既存の WASM） | 27.2% | 2,568 ms |
++| 2 | **バイオーム検索**（気候サンプリング＋R 木探索＋fuzzy zoom） | 23.7% | 2,237 ms |
++| 3 | 装飾（鉱石・木・配置判定） | 19.0% | 1,792 ms |
++| 4 | 地表ルール（MaterialSystem） | 7.9% | 742 ms |
++| 5 | 起動・モジュール読み込み（tsx 含む） | 7.1% | 671 ms |
++| 6 | カーバー（洞窟） | 4.8% | 450 ms |
++| 7 | 構造物（ジグソー・ピース・NBT） | 4.2% | 398 ms |
++| 8 | メッシュ化（mesher） | 2.6% | 241 ms |
++| 9 | 地形のつなぎ（terrain.ts・境界） | 1.2% | 110 ms |
++| 10 | メッシュのパック（meshPack） | 0.9% | 81 ms |
++| 11 | ライティング（computeLights / widenLights） | 0.7% | 64 ms |
++
++`spot-849281.ts`（256 チャンク）のプロファイルでも同順位（バイオーム検索 30.0%、ノイズ 20.9%、装飾 19.8%）。バイオーム検索の内訳は **R 木の `searchQ` 9.6% ＋ `hasDistinctTieQ` 7.9% ＋ `distQ` 0.8% = 18.3%** で、単一の処理としては最大だった。計測すると 256 チャンクで `getLeaf` が 541,384 回、そのうち同距離の別バイオームが出たのは 847 回（0.16%）、距離 0 で一致したのは 56 回だけで、ほぼ全件が「根からの全探索＋同点の全探索」の 2 回走査になっていた。
++
++`bench-chunk-pipeline`（変更前の中央値）: 生成 1,478 ms / 境界・光リング（隣接チャンクの生成を含む）6,524 ms / メッシュ 325 ms / パック 35 ms。
++
++### 2-3. メインスレッド：実ゲーム（変更前）
++
++`browser-frames.mjs`（描画距離 4、20 秒歩行、GL 描画はスキップ）の 1 フレーム当たり平均（3 回の中央値）:
++
++| 順位 | サブシステム | ms/フレーム | 25 ms 超フレームでの平均 |
++|---|---|---|---|
++| 1 | `mobs.update`（エンティティ tick・AI・スポーン） | 3.86 | 8〜10 ms |
++| 2 | **`farming.tick`（ランダムティック）** | 3.72 | 17〜21 ms |
++| 3 | `gameplay.update`（天候・積雪など） | 0.38 | 1.6〜2.2 ms |
++| 4 | `simulation.update` | 0.21 | |
++| 5 | `mountChunk`（メッシュの GPU 転送準備） | 0.16 | |
++| 6 | `particles.update` | 0.08〜0.10 | |
++| 7 | `dispatch`（ワーカー投入） | 0.07 | |
++| 8 | `redstone.tick` | 0.09（遅いフレームのみ計上） | |
++
++CPU プロファイル（20 秒歩行、全サンプル比。アイドル 37.9%）の包含時間:
++
++| 処理 | 割合 | 備考 |
++|---|---|---|
++| **`Engine.blockLightAt`（ブロック光のフラッドフィル）** | **26.2%** | うち `farming.randomTick` 経由 23.8%。氷・雪・草・葉・溶岩のランダムティックが光レベルを問い合わせ、キャッシュに無い位置で毎回半径 15 の BFS（1 回 約 1.5 ms）が走っていた。15 秒間で 4,963 回中 2,166 回が BFS、合計 3.8 秒 |
++| `MobManager.update` → `_updateBody` | 24.4% / 22.7% | 天空光 `skyLightAt` 4.3%（列を y=319 から毎回走査）、`extraSpeciesGoals` 4.4%、`naturalSpawnTick` 3.5%、`animateMobs` 2.0%、`walk` 1.6% |
++| Gameplay（`tickWeatherAndSnow` 1.9%） | 2.0% | |
++| Fluids | 1.2% | |
++| Simulation | 1.2% | |
++| 物理 `physics` | 0.7% | |
++| `mountChunk` | 0.6% | |
++| パーティクル | 0.5% | |
++| React HUD | 約 0.4% | |
++| レッドストーン | 0.2% | |
++| 乗り物 / Environment / カリング | 各 0.2% | |
++| パスファインディング | 0.1% 未満 | サンプリング分解能以下 |
++
++描画（GL）について: この環境の GL は SwiftShader（CPU 実装）なので GPU 描画時間は実機を代表しない。描画まわりの CPU 側（`mountChunk`・`cullChunks`・`environment.update`）は上表のとおり各 1% 未満で、今回の対象外とした。
++
++### 2-4. ランキングから決めた着手順
++
++1. メインスレッドのブロック光 BFS（フレーム時間の最大要因、スパイクの主因）
++2. ワーカーの R 木バイオーム検索（生成の単一最大処理）
++3. メインスレッドの天空光の列走査
++（ノイズ地形・装飾は既に WASM 化／コード生成・細粒度最適化済みで、残りは多数の小さな関数に分散していた。§5 参照）
++
++---
++
++## 3. フェーズ1・2：変更内容（ファイルごと）
++
++### 変更 1: バイオーム R 木検索（ワーカー、JS アルゴリズム改善＋WASM カーネル追加）
++
++**何を**
++- `src/world/deepslate/worldgen/biome/Climate.ts`
++  - `RTree.assignKeys`: 構築時に各葉の `valKey`（バイオーム名）を整数 ID にし、各ノードに「配下の葉が全部同じキーならその ID、混在なら −1」（`ukey`）を持たせる。
++  - `RTree.findUniqueQ`: 「最小距離の葉」と「同じ最小距離に別キーの葉があるか」を 1 回の呼び出しで求める。探索は前回の答えをヒントにして開始（枝刈りが効く）、同点判定は `ukey` が最良キーと同じ部分木を丸ごと飛ばす（`RSubTree/RLeaf.hasOtherKeyQ`）。別キーの同点があれば `null` を返す。
++  - WASM が使えるときは `rtree.wasm` の `rtree_best_unique` を呼ぶ（無ければ同じアルゴリズムの TS 版）。
++  - `keysShareThing`: 同じキーの葉がすべて同一の `thing()` オブジェクトを返すかを構築時に確認。
++- `src/world/deepslate/worldgen/biome/MultiNoiseBiomeSource.ts`: `getLeaf` の **最上位呼び出し（depth 0）だけ** 上記の高速経路を使う。同点があった場合（0.16%）と再帰呼び出し（直前クォートの葉が次の探索のヒントになるため、葉の同一性が必要）は従来の厳密な経路のまま。
++- `src/world/vanillaWorldgen.ts`: オーバーワールド／ネザーのバイオーム `Identifier` をバイオーム名ごとに 1 オブジェクトに共有（同名の複数エントリが同じオブジェクトを返す）。これで `keysShareThing` が成立し、どの最小葉を返しても `getBiome` の戻り値が同一オブジェクトになる。
++- `src/world/wasm/rtree.wat` / `rtree.wasm` / `rtreeWasmBytes.ts` / `rtreeWasm.ts`: 新エクスポート `rtree_best_unique`（既存の `rtree_search` の探索＋新関数 `$has_other_key`）。ノード 128 バイトの未使用だった末尾 i32 に `ukey` を格納。`scripts/build-wasm.mjs` で再生成（他の 4 カーネルのバイトは変化なし）。
++
++**なぜ同一になるか**
++- 最上位の `getLeaf` が使うのは葉の `thing()` だけ。同点の別キーが無い場合、最小距離の葉はすべて同じキー＝（共有後は）同じ `Identifier` を返すので、どの最小葉を返しても結果は同じ。別キーの同点があるかどうかは「どの最小葉を best にしたか」に依存しない（最小距離に 2 種類以上のキーがあるか、という性質）ので、同点の有無の判定も変わらない。
++- 同点があるときは変更前と同じコード（`findLeafQ(null)`・`hasDistinctTieQ`・直前クォートへの再帰）をそのまま実行する。
++- ヒントは枝刈りの開始値にしか使わない（最小距離の値は分枝限定法で変わらない）。距離は量子化整数の 2 乗和で 2^53 未満なので、f64 の WASM と JS で丸め差は出ない（既存 `rtree_search` と同じ前提）。
++
++**検証**
++- 新規 `scripts/test-wasm-rtree-unique.ts`: 実際のオーバーワールド（7,593 葉）／ネザー（5 葉）の木と、同点が頻発するように作ったランダム木 3 種で各 20 万クエリ（連続歩行＋格子点で同点を作る）。参照（変更前の経路）・TS 版・WASM 版の 3 者で「同点の有無」と「返す `thing()` と距離」が全件一致（不一致 0、同点ケースは 24〜31,240 件含む）。WASM 無効化時のフォールバックも確認。
++- 既存 `test-wasm-rtree.ts`（50 万クエリ）も不一致 0。
++- 決定性アンカー 4 本、`job-hash` の全出力ハッシュが base と一致。
++
++**どれだけ速くなったか**
++- マイクロベンチ（オーバーワールドの木、同一の 40 万クエリ、3 回の最良値）: 変更前の経路 1,755 ms → TS 版 854 ms（約 2.1 倍）→ WASM 版 388 ms（約 4.5 倍）。ネザーの木（5 葉）: 49.7 ms → TS 版 62.4 ms → WASM 版 43.0 ms（実時間への影響は無視できる大きさ）。
++- `spot-849281` オーバーワールド（3 回の中央値、別セッションで JS のみと分離して計測）: 変更前 12,008 ms → JS アルゴリズムのみ 11,203 ms（−6.7%）→ ＋WASM 9,967 ms（−17.0%）。WASM 化に意味があることを確認したうえで両方を採用。
++- 最終計測は §4。
++
++### 変更 2: ブロック光の「発光源までの距離」による 0 判定（メインスレッド、JS アルゴリズム改善）
++
++**何を**（`src/game/engine.ts`）
++- `maxEmitLut`: ブロック ID ごとに「どの状態でも出しうる最大発光量」（固定の発光量と、状態依存の `dynamicEmission` を全 16 状態で試した最大値）を 1 回だけ作る。
++- `sectionEmitters`: チャンクの 16 段セクションごとに発光しうるセルの一覧（位置と最大発光量）を遅延作成し、そのチャンクの編集エポック（`setBlock` のたびに進む）が変わったら作り直す。
++- `mayReceiveBlockLight`: 問い合わせ点の周囲 3×3 チャンク・±15 段の発光源すべてについて `最大発光量 − (|dx|+|dy|+|dz|) ≤ 0` なら、光は届かないので 0 を返す。発光源が 4,096 個を超えたら判定をあきらめて従来の BFS を実行。
++- `blockLightAt`: 既存の「到達範囲に発光セクションが 1 つも無ければ 0」の判定とキャッシュ参照の後に、上の判定を追加。
++
++**なぜ同一になるか**
++- `directionalBlockLightAt` の答えは `max(自セルの発光, 発光量 − BFS 距離)` で、BFS は 1 歩ごとに軸方向へ 1 マス進むので距離は必ずマンハッタン距離以上。したがって全発光源で `発光量上限 − マンハッタン距離 ≤ 0` なら答えは必ず 0。発光しうる ID の集合と探索範囲（±15、3×3 チャンク、全チャンク読み込み済みのときだけ）は既存の 0 判定と同じ前提。発光源の一覧は `chunk.data` の唯一の書き込み箇所（`setBlock`）が進めるエポックで無効化される。
++- 0 判定で返した値はキャッシュに入れない（キャッシュは値を変えない memo なので結果に影響しない）。
++
++**検証**: 新規 `scripts/perf/browser-light-bound-check.mjs`（実ゲーム、Chromium）。オーバーワールドの地表・地下、16 種類の発光ブロック（溶岩・シーピクルス・ろうそく・リスポーンアンカー・光源ブロック等）の設置 3 ラウンド、ブロック除去、70 ブロック移動後（チャンクの出入り）、ネザー（溶岩の海で発光源が大量）で、計 49,000 点についてキャッシュを消して `blockLightAt` と変更前の BFS（`blockLightAtUncached`）を比較 → **不一致 0**。（既存の `scripts/perf/browser-equivalence-check.mjs` は、エンジンに存在しない `skyLightAtUncached` を呼ぶため **ベースの時点で例外終了する** ことを確認した。今回の対象外として手を入れていない。）
++
++**どれだけ速くなったか**（同じ 15 秒歩行、計測用ラッパーで実測、ビルドは非 minify）
++- `blockLightAt` の合計時間: 変更前 3,917 / 3,325 / 3,652 ms → 変更後 344 / 435 / 423 ms（約 −89%）
++- BFS の実行回数: 2,371 / 2,421 / 2,462 回 → 221 / 337 / 396 回
++- `farming.tick` の平均: 3.72 → 0.47 ms/フレーム（§4）
++
++### 変更 3: 天空光の列走査を「列の最上ブロック」から開始（メインスレッド、JS アルゴリズム改善）
++
++**何を**
++- `src/systems/lighting.ts`: `directionalSkyLightAt` / `directSkyLightAt` に省略可能な引数 `colTop(x, z)`（その列で ID≠0 の最上セル以上の y）を追加。指定があれば、遮蔽高さの走査と減衰の走査を y=319 からではなくそこから始める。
++- `src/game/engine.ts`: `skyColumnTop` — `getCell` と同じチャンク参照で、列ごとの最上非空気 y を 1 回だけ走査して `chunk._colTop` に保持。`setBlock` で ID≠0 のブロックが既知の最上より上に置かれたら引き上げる（下げることはしないので常に「上界」）。未読み込みのチャンクでは y=319 を返す（従来どおり）。
++
++**なぜ同一になるか**: 走査をとばす範囲のセルはすべて ID 0 で、元の 2 つのループはどちらも ID 0 のセルを `continue` するだけ。とばしたセルの `getCell` は読み込み済みチャンクからの配列読み出しで副作用が無い（未読み込みチャンクでは短縮しない）。
++
++**検証**: 上記 `browser-light-bound-check.mjs` に組み込み。上空の屋根（ガラス・葉・ハーフ・石）、水と丸石の塔、屋根の半分除去などを含むオーバーワールドの計 43,000 点で、境界を無効化した計算（`_skyColTopFn` を常に 1e9 にした変更前と同じ走査）と比較 → **不一致 0**。
++
++**どれだけ速くなったか**: `skyLightAt` 1 回当たりの平均（15 秒歩行・3 回）: 変更前 約 60 / 62 / 107 µs → 変更後 約 15 / 41 / 39 µs。ブラウザの実行は時間依存（フレームの dt でモブ AI の進み方が変わる）で呼び出し回数自体が回ごとに違うため、合計時間ではなく 1 回当たりで比較した。
++
++### 追加したスクリプト（ツリーに同梱）
++
++| ファイル | 用途 |
++|---|---|
++| `scripts/perf/job-hash.ts` | ワーカーのジョブ全体（生成・構造物エンティティ・光リング・固体／流体境界・メッシュ・スカート・パック・高さジョブ）の全出力 SHA-256 と時間。最適化の前後でハッシュ一致を確認する用 |
++| `scripts/test-wasm-rtree-unique.ts` | 新 WASM カーネル `rtree_best_unique` の 3 者差分テスト＋マイクロベンチ＋フォールバック確認 |
++| `scripts/perf/browser-light-bound-check.mjs` | 変更 2・3 の実ゲームでの厳密一致確認 |
++
++### 速くならなかったので戻した変更
++
++- 該当なし。採用した 3 件はいずれも計測で効果を確認した。ネザーの R 木（5 葉）では WASM 版の効果がほぼゼロだが、マイクロベンチで変更前より遅くならないこと（49.7 → 43.0 ms）と、7 回の交互計測で `job-hash` ネザーが −1.5%（揺れの範囲）であることを確認したうえで、木の大きさで分岐させずにそのままにした（§4 の注記参照）。
++
++---
++
++## 4. 変更前後の計測値（同一ハーネス・base と変更後を交互に実行・中央値）
++
++各セルは「各回の値 → **中央値**」。
++
++### ワーカー側（Node）
++
++| ハーネス | 指標 | 変更前 | 変更後 | 変化 | 出力ハッシュ |
++|---|---|---|---|---|---|
++| `spot-849281.ts overworld`（5 回） | ms | 12088 / 12451 / 11375 / 11948 / 12342 → **12,088** | 10749 / 10279 / 10268 / 11140 / 10252 → **10,279** | **−15.0%** | `7fd98526…` 同一 |
++| `spot-849281.ts nether`（5 回） | ms | 1848 / 1969 / 1916 / 2034 / 1921 → **1,921** | 2021 / 1813 / 1970 / 1856 / 1891 → **1,891** | −1.6% | `fd8e8639…` 同一 |
++| 同 再計測（7 回） | ms | → **1,859** | → **1,795** | −3.4% | 同一 |
++| `benchChunkGen.ts`（OW、3 回） | 81 チャンク合計 | 8022 / 7795 / 7264 → **7,795** | 6525 / 6595 / 6978 → **6,595** | **−15.4%** | |
++| | 中央値 / p90（ms/チャンク） | **33 / 174** | **27 / 150** | −18% / −14% | |
++| | 最初のチャンク（コールド） | **586** | **584** | −0.3% | |
++| `benchChunkGen.ts`（Nether、3 回） | 81 チャンク合計 | 2422 / 2312 / 2164 → **2,312** | 2086 / 2472 / 2035 → **2,086** | −9.8% | |
++| | 最初のチャンク（コールド） | **1,300** | **1,286** | −1.1% | |
++| `bench-chunk-pipeline.ts`（3 回） | 合計 | 8733 / 8277 / 8245 → **8,277** | 7534 / 7762 / 7592 → **7,592** | **−8.3%** | |
++| | 生成 / 境界・光リング / メッシュ / パック | 1,478 / 6,524 / 325 / 35 | 1,524 / 5,685 / 323 / 34 | +3.1% / −12.9% / −0.6% / −2.9% | |
++| `job-hash.ts overworld 4`（121 ジョブ、3 回） | 合計 | 14100 / 15335 / 15481 → **15,335** | 13314 / 15046 / 14373 → **14,373** | **−6.3%** | `a0dc440c…` 同一 |
++| `job-hash.ts nether 4`（3 回） | 合計 | 8048 / 8305 / 8627 → **8,305** | 8362 / 8711 / 9544 → **8,711** | +4.9% | `5b1f30ef…` 同一 |
++| 同 再計測（7 回） | 合計 | → **8,782** | → **8,650** | −1.5% | 同一 |
++| `job-hash.ts the_end 4`（3 回） | 合計 | 4760 / 5865 / 4948 → **4,948** | 5237 / 4505 / 4436 → **4,505** | −9.0% | `eb7f9aaa…` 同一 |
++
++注記（揺れについて）:
++- The End は今回の変更の影響を受けない（MultiNoise を使わない）のに −9.0% と出た。ネザーも 3 回では +4.9%、7 回では −1.5%。**この環境では ±5〜10% は計測の揺れ** と見るべきで、ネザー・The End の数値は「変化なし」と判断している。オーバーワールドの −15%（spot・benchChunkGen）は 5 回・3 回とも全回が変更前の最小値を下回っており、揺れを超えた差。
++- `bench-chunk-pipeline` の「生成」列が +3.1% なのは、このベンチでは生成の大半が前段（隣接チャンクの光リング）で済んでおり、計測対象がキャッシュ済みチャンクの取り出し（1 チャンク 1 ms 前後）になっているため。揺れの範囲。
++
++### メインスレッド（実ゲーム、Chromium、描画距離 4）
++
++| ハーネス | 指標 | 変更前 | 変更後 | 変化 |
++|---|---|---|---|---|
++| `browser-frames.mjs`（20 秒歩行、3 回） | フレーム JS 時間 p50 | 4.4 / 10.1 / 5.3 → **5.3 ms** | 4.1 / 4.6 / 4.1 → **4.1 ms** | −22.6% |
++| | p95 | 23.7 / 34.7 / 27.2 → **27.2 ms** | 10.5 / 13.0 / 11.9 → **11.9 ms** | **−56.3%** |
++| | p99 | 37.5 / 46.1 / 36.6 → **37.5 ms** | 16.5 / 20.3 / 19.5 → **19.5 ms** | **−48.0%** |
++| | 最大 | 74.3 / 103.4 / 53.3 → **74.3 ms** | 52.5 / 60.0 / 41.9 → **52.5 ms** | −29.3% |
++| | 25 ms 超のフレーム数 | 48 / 145 / 70 → **70** | 6 / 6 / 6 → **6** | **−91.4%** |
++| | `farming.tick` 平均 | 3.65 / 4.89 / 3.72 → **3.72 ms** | 0.47 / 0.54 / 0.47 → **0.47 ms** | **−87%** |
++| | `mobs.update` 平均 | 3.11 / 6.16 / 3.86 → **3.86 ms** | 3.20 / 3.74 / 3.57 → **3.57 ms** | −7.5%（揺れ大） |
++| | `gameplay.update` 平均 | 0.38 / 0.53 / 0.36 → **0.38 ms** | 0.07 / 0.08 / 0.07 → **0.07 ms** | −82% |
++| `browser-perf.mjs`（NORENDER=1、3 回） | 最初のチャンク到着 | 3199 / 2772 / 2558 → **2,772 ms** | 2905 / 2477 / 2535 → **2,535 ms** | −8.5% |
++| | プレイ可能まで（readyMs） | 7697 / 7303 / 7011 → **7,303 ms** | 8266 / 6334 / 6381 → **6,381 ms** | −12.6% |
++| | 描画範囲の全チャンク読み込み | 23255 / 20896 / 21609 → **21,609 ms** | 22116 / 19817 / 20329 → **20,329 ms** | −5.9% |
++| | 歩行中 p99（rAF 間隔） | **33.4 ms** | **16.8 ms** | −49.7% |
++| | 33 ms 超のフレーム数 | 21 / 16 / 13 → **16** | 2 / 4 / 2 → **2** | −87.5% |
++| | ロングタスク合計 | 285 / 224 / 194 → **224 ms** | 0 / 184 / 52 → **52 ms** | −76.8% |
++| `browser-load.mjs`（3 回） | ready | 6954 / 7197 / 7241 → **7,197 ms** | 7064 / 7100 / 6787 → **7,064 ms** | −1.8%（揺れの範囲） |
++
++注記: ブラウザでの実行はフレームの時間刻みに依存して進むため、回ごとにモブの数・行動・呼び出し回数が変わる（変更前どうしでも 25 ms 超フレームが 48〜145 と揺れる）。挙動の同一性はこれらの数値ではなく、§3 の関数単位の厳密比較とテストスイートで担保している。
++
++---
++
++## 5. WASM 化を検討して見送った候補とその理由
++
++| 候補 | 計測での比重（変更後） | 見送りの理由 |
++|---|---|---|
++| ノイズ／密度関数 | ノイズ地形 30%（ただしノイズ本体 `NoiseStack`/`BlendedNoise` は既に WASM で、その WASM 自体が約 14%） | 残る JS 部分は密度関数ツリーを `new Function` で生成した JS（`updateColAB` 4.1%、`doFill` 2.9%、`compute` 1.7%）。WASM 化には密度関数ツリーから WASM を生成するコンパイラが必要で、生成コードとのビット同一性の証明範囲も大きい。期待できる短縮は数 % で、リスクに見合わない |
++| 気候サンプリング（クォートごとに 6 つの密度関数） | バイオーム検索 17.9% の一部 | 上と同じ密度関数の評価そのもの。同じ理由で見送り |
++| ライティング伝播（ワーカーの `computeLights` / `widenLights`） | 0.7% | 比重が小さく、変換しても全体への効果がほぼ無い |
++| メッシュ化の内側ループ | 2.8% | 比重が小さい。出力は JS の型付き配列で、WASM メモリとの往復コピーが効果を相殺する |
++| 装飾の鉱石配置（`placeOreSimpleSingle`） | 3.1% | セクション配列・オーバーレイ・既訪問スタンプなど JS 側のデータ構造を直接書き換える処理で、領域データを WASM メモリへ移す大改修が必要。既に細粒度最適化済み |
++| メインスレッドのブロック光 BFS | 変更 2 の後は 15 秒で 221〜396 回 | 変更 2 で呼び出しが約 1/7 になった。BFS は `getCell`（複数チャンクにまたがる JS 配列）を読むため、WASM 化すると 31³ 領域のコピーが必要で、そのコスト自体が BFS と同程度 |
++
++追加したカーネルは 1 つ（`rtree_best_unique`）。無理に数を増やしていない。
++
++---
++
++## 6. ハードガード結果（最終ツリー）
++
++base と最終ツリーで同じスクリプトを実行（`logs/guards-base`、`logs/guards-work` に生ログ）。
++
++| ガード | 期待 | 最終ツリー |
++|---|---|---|
++| `./node_modules/.bin/tsc --noEmit` | エラー 0 | **エラー 0**（exit 0） |
++| spot 849281 Overworld | 8,219,347 / `7fd98526…` | **8,219,347 / `7fd98526f862a8573bf282423a85f026ad4526a438164bb160f8b6e33d3fc9a3`** |
++| spot 849281 Nether | 389,038 / `fd8e8639…` | **389,038 / `fd8e8639dd8d169cb63cc5a6f48b85ced0e03ab3617149b7b21895599444aa86`** |
++| determinism seed 42 Overworld | 8,184,276 / `56a71dc1…` | **8,184,276 / `56a71dc1c8b89d82a16a4a999c21eedc9bad250172b61bc667afa06544224c89`**（2 回とも一致） |
++| determinism seed 42 Nether | 431,493 / `4054d03e…` | **431,493 / `4054d03ed1f23597c29c42de9b6dec009728f420bbc01feb94cc29b08b5b8586`**（2 回とも一致） |
++| advancements | 5/5 | **5/5** |
++| model | 312/312 | **312/312** |
++| living-world | 19/19 | **19/19** |
++| render-batching | 11/11 | **11/11** |
++| parity-strict | 40/40 | **40/40** |
++| java121 | 31/31 | **31/31** |
++| mob-audit | 4/4 | **4/4** |
++| save-recovery | 220/220 | **220/220**（soak の mismatches 0） |
++| 既存 WASM カーネルテスト | 5/5 | **5/5**（aquifer / carver / fuzzyBiome / rng64 / rtree すべて diffMismatches 0） |
++| 新 WASM カーネルテスト（追加） | — | `test-wasm-rtree-unique` **不一致 0**（5 種類の木 × 20 万クエリ） |
++| `test-performance` | 全通過 | **14/14** |
++| ワーカージョブ全出力ハッシュ（追加） | base と同一 | OW `a0dc440c…` / Nether `5b1f30ef…` / End `eb7f9aaa…` **同一** |
++| 光の厳密比較（追加） | 不一致 0 | **ブロック光 49,000 点・天空光 43,000 点で不一致 0** |
++
++- 既知の対象外 `test-commercial-complete` 項目 9.3: 今回の環境では base・最終ツリーとも **通過**（24 passed）。この項目は「< 500 ms/チャンク」の時間条件を含むため、マシンの速さで結果が変わると思われる。指示どおり追っていない。
++- 挙動差分が出て破棄した変更: なし。テスト側の期待値は一切変更していない。
++
++---
++
++## 7. 納品と再現方法
++
++- ブランチ: `rhgrive3/arena` の **`ccr-perf2-20261127`**（`origin/main` から作成）、フォルダ `mc/perf2-20261127/`。
++- `fix.diff` の適用: ベース zip を展開したディレクトリで `git apply fix.diff`（`.wasm` の変更を含むため binary patch。`git init` 済みでなくても `git apply` で適用できる）。
++- 主要な確認コマンド（`npm ci` 後）:
++  ```bash
++  ./node_modules/.bin/tsc --noEmit
++  npx tsx scripts/spot-849281.ts overworld && npx tsx scripts/spot-849281.ts nether
++  npx tsx scripts/verify-determinism-42.ts
++  npx tsx scripts/test-wasm-rtree-unique.ts
++  npx tsx scripts/perf/job-hash.ts overworld 4     # 出力ハッシュ a0dc440c… になること
++  npx vite build && node scripts/perf/browser-light-bound-check.mjs dist/index.html
++  ```
++- WASM の再生成: `WAT2WASM=<wabt の wat2wasm> node scripts/build-wasm.mjs`（今回は npm の `wabt` パッケージの `wat2wasm` を使用。rtree 以外の 4 カーネルのバイト列は再生成しても変化しないことを確認済み）。
++
++## 8. `logs/` の内容
++
++- `logs/measurements/*.json`: §4 の最終計測（base／変更後を交互に実行した各回の生出力と中央値、出力ハッシュ）。`probe-light.txt` は変更 2・3 の光計算の時間・回数（15 秒歩行 × 各 2 回、表の 3 回目の値は開発中の同条件の計測）。
++- `logs/guards-base/`, `logs/guards-work/`: §6 のガードの生ログ（`summary.txt` に終了コードと所要時間）。
++- `logs/base-*.txt`: フェーズ0で最初に取ったベースラインの生ログ。`base-browser-perf.txt` の 1 回目は別の Node 計測と同時に走っていたため参考値（§4 の表には使っていない）。
+diff --git a/scripts/perf/browser-light-bound-check.mjs b/scripts/perf/browser-light-bound-check.mjs
+new file mode 100644
+index 0000000..d02edcd
+--- /dev/null
++++ b/scripts/perf/browser-light-bound-check.mjs
+@@ -0,0 +1,98 @@
++// Exactness check for Engine.blockLightAt's emitter-distance shortcut (mayReceiveBlockLight) and for skyLightAt's column
++// top bound (skyColumnTop): in the real game, compares blockLightAt with the uncached flood fill (blockLightAtUncached),
++// and skyLightAt with the same search scanning every column from the top of the world (bound disabled), at many cells — near the surface and underground, in the
++// Overworld and the Nether (lava seas: many emitters), before and after placing / removing emitters of every kind
++// (static, state-dependent and waterlogging-dependent) and opaque blocks — and counts how often the shortcut answered.
++// Usage: node scripts/perf/browser-light-bound-check.mjs dist/index.html
++import { createRequire } from 'node:module';
++import path from 'node:path';
++const require = createRequire(import.meta.url);
++const pw = require('playwright');
++const browser = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
++const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
++const errors = [];
++page.on('pageerror', e => errors.push(String(e).slice(0, 300)));
++await page.goto('file://' + path.resolve(process.argv[2] ?? 'dist/index.html'));
++await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
++const out = await page.evaluate(async () => {
++  const g = window.__game;
++  g.environment.waterPass.render = () => {};
++  g.setSettings({ ...g.settings, distance: 3, quality: 'low', adaptiveResolution: false });
++  const settle = async () => { while (g.queue.length || g.pending.size || g.uploadQueue.length || !g.ready) await new Promise(r => setTimeout(r, 50)); };
++  g.start({ id: 'lb', name: 'lb', seed: '849281', mode: 'creative', difficulty: 'normal', hardcore: false, structures: true, bonus: false, cheats: true, created: 0, updated: 0, playTime: 0 });
++  await settle();
++  let seed = 11; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
++  let shortcut = 0;
++  const orig = g.mayReceiveBlockLight.bind(g);
++  g.mayReceiveBlockLight = (...a) => { const r = orig(...a); if (!r) shortcut++; return r; };
++  const res = [];
++  const skyTop = g._skyColTopFn ?? ((x, z) => g.skyColumnTop(x, z));
++  const skyRef = (x, y, z) => { g._slCache.clear(); g._skyColTopFn = () => 1e9; const v = g.skyLightAt(x, y, z); g._skyColTopFn = skyTop; return v; };
++  const cmp = (label, n, spanXZ, y0, y1) => {
++    const P = g.position, X = Math.floor(P.x), Z = Math.floor(P.z);
++    let bad = 0, nz = 0, skyBad = 0, skyPartial = 0; const s0 = shortcut;
++    for (let i = 0; i < n; i++) {
++      const x = X + Math.floor(rnd() * 2 * spanXZ) - spanXZ, z = Z + Math.floor(rnd() * 2 * spanXZ) - spanXZ, y = y0 + Math.floor(rnd() * (y1 - y0));
++      g._blCache.clear();
++      const a = g.blockLightAt(x, y, z), c = g.blockLightAtUncached(x, y, z);
++      if (a !== c) { bad++; if (bad < 4) res.push({ mismatch: [x, y, z, a, c] }); }
++      if (c > 0) nz++;
++      if (g.dimension === 'overworld') {
++        g._slCache.clear(); g._skyColTopFn = skyTop;
++        const sa = g.skyLightAt(x, y, z), sr = skyRef(x, y, z);
++        if (sa !== sr) { skyBad++; if (skyBad < 4) res.push({ skyMismatch: [x, y, z, sa, sr] }); }
++        if (sr > 0 && sr < 15) skyPartial++;
++      }
++    }
++    res.push({ label, n, bad, nonZero: nz, shortcutZero: shortcut - s0, skyBad, skyPartial });
++  };
++  const Y = Math.floor(g.position.y);
++  cmp('overworld surface', 6000, 30, Y - 20, Y + 15);
++  cmp('overworld underground', 6000, 30, -60, 40);
++  const setNamed = (x, y, z, name) => g.command(`/setblock ${x} ${y} ${z} ${name}`);
++  const emitters = ['torch', 'glowstone', 'lava', 'sea_pickle', 'light', 'lit_furnace', 'jack_o_lantern', 'candle', 'redstone_torch', 'glow_lichen', 'magma_block', 'respawn_anchor', 'sea_lantern', 'soul_torch', 'end_rod', 'shroomlight'];
++  const placed = [];
++  for (let round = 0; round < 3; round++) {
++    const P = g.position, X = Math.floor(P.x), Z = Math.floor(P.z);
++    for (let i = 0; i < 24; i++) { const p = [X + Math.floor(rnd() * 40) - 20, Y + Math.floor(rnd() * 24) - 16, Z + Math.floor(rnd() * 40) - 20]; placed.push(p); setNamed(...p, emitters[(i + round * 5) % emitters.length]); }
++    for (let i = 0; i < 24; i++) setNamed(X + Math.floor(rnd() * 40) - 20, Y + Math.floor(rnd() * 24) - 16, Z + Math.floor(rnd() * 40) - 20, i % 3 ? 'stone' : 'air');
++    cmp('after placing emitters / blocks, round ' + round, 5000, 25, Y - 18, Y + 10);
++  }
++  // remove emitters again (the cached emitter lists must follow the edits)
++  for (let i = 0; i < placed.length; i += 2) setNamed(...placed[i], 'air');
++  // Sky light: roofs high up, towers, then removing them again (the column bound only ever rises).
++  { const P = g.position, X = Math.floor(P.x), Z = Math.floor(P.z);
++    for (let x = -8; x <= 8; x++) for (let z = -8; z <= 8; z++) setNamed(X + x, Y + 30 + ((x * z) & 3), Z + z, (x + z) % 4 === 0 ? 'glass' : (x + z) % 4 === 1 ? 'oak_leaves' : (x + z) % 4 === 2 ? 'stone_slab' : 'stone');
++    for (let i = 0; i < 12; i++) { const tx = X + Math.floor(rnd() * 30) - 15, tz = Z + Math.floor(rnd() * 30) - 15; for (let y = Y; y < Y + 60; y += 7) setNamed(tx, y, tz, i % 2 ? 'water' : 'cobblestone'); }
++    cmp('sky: after roofs / towers', 4000, 18, Y - 10, Y + 40);
++    for (let x = -8; x <= 8; x++) for (let z = -8; z <= 8; z++) if ((x + z) % 2 === 0) setNamed(X + x, Y + 30 + ((x * z) & 3), Z + z, 'air');
++    cmp('sky: after removing half the roof', 4000, 18, Y - 10, Y + 40); }
++  cmp('after removals', 3000, 25, Y - 18, Y + 10);
++  // Walk away (new chunks, unloads) and check again.
++  g.position.x += 70; await settle(); await new Promise(r => setTimeout(r, 500)); await settle();
++  cmp('after moving 70 blocks', 5000, 30, Math.floor(g.position.y) - 25, Math.floor(g.position.y) + 10);
++  // Nether: lava seas.
++  if (g.command) { g.command('/execute in minecraft:the_nether run tp @s 0 70 0'); }
++  return { res, dim: g.dimension };
++});
++// Nether in a second world start (the command above may not switch dimensions in this build).
++const out2 = await page.evaluate(async () => {
++  const g = window.__game;
++  const settle = async () => { while (g.queue.length || g.pending.size || g.uploadQueue.length || !g.ready) await new Promise(r => setTimeout(r, 50)); };
++  if (g.dimension !== 'nether' && g.changeDimension) { try { await g.changeDimension('nether'); } catch {} }
++  await settle(); await new Promise(r => setTimeout(r, 500)); await settle();
++  let seed = 99; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
++  const P = g.position, X = Math.floor(P.x), Z = Math.floor(P.z), Y = Math.floor(P.y);
++  let bad = 0, nz = 0;
++  for (let i = 0; i < 6000; i++) {
++    const x = X + Math.floor(rnd() * 60) - 30, z = Z + Math.floor(rnd() * 60) - 30, y = Math.max(1, Y + Math.floor(rnd() * 60) - 40);
++    g._blCache.clear();
++    const a = g.blockLightAt(x, y, z), c = g.blockLightAtUncached(x, y, z);
++    if (a !== c) bad++; if (c > 0) nz++;
++  }
++  return { label: 'second dimension: ' + g.dimension, n: 6000, bad, nonZero: nz };
++});
++out.res.push(out2);
++console.log(JSON.stringify({ ...out, errors }));
++await browser.close();
++if (out.res.some(r => r.bad || r.skyBad || r.mismatch || r.skyMismatch)) process.exit(1);
+diff --git a/scripts/perf/job-hash.ts b/scripts/perf/job-hash.ts
+new file mode 100644
+index 0000000..55d00c3
+--- /dev/null
++++ b/scripts/perf/job-hash.ts
+@@ -0,0 +1,53 @@
++// Bit-exactness + timing harness for the whole chunk-worker job (ChunkJobRunner.handleMessage, exactly what
++// chunk.worker.ts runs): generation, structure entities, light ring, solid/fluid borders, meshing, skirts and packing.
++// Every field of every reply (buffers, typed arrays and plain data) is fed into one SHA-256, so any output change shows.
++// Usage: npx tsx scripts/perf/job-hash.ts [overworld|nether|the_end] [radius=4] [cx=-6] [cz=0]
++import { createHash } from 'node:crypto';
++import { performance } from 'node:perf_hooks';
++import { ChunkJobRunner } from '../../src/world/chunkJob';
++
++const dim = process.argv[2] ?? 'overworld';
++const R = Number(process.argv[3] ?? 4), cx0 = Number(process.argv[4] ?? -6), cz0 = Number(process.argv[5] ?? 0);
++const seed = process.env.SEED ?? '849281';
++// Deterministic, varied tile table (tile indices are only copied into the mesh, but must still be checked).
++let s = 12345; const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) % 977);
++const tiles: number[][] = Array.from({ length: 4096 }, () => [rnd(), rnd(), rnd(), rnd(), rnd(), rnd()]);
++const runner = new ChunkJobRunner();
++const h = createHash('sha256');
++const feed = (v: unknown, path: string): void => {
++  h.update(path);
++  if (v instanceof ArrayBuffer) { h.update(new Uint8Array(v)); return; }
++  if (ArrayBuffer.isView(v)) { h.update(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); return; }
++  if (v instanceof Map) { for (const [k, x] of v) feed(x, path + '.' + String(k)); return; }
++  if (v instanceof Set) { for (const x of v) feed(x, path + '[]'); return; }
++  if (Array.isArray(v)) { h.update('A' + v.length); v.forEach((x, i) => feed(x, path + '[' + i + ']')); return; }
++  if (v && typeof v === 'object') { for (const k of Object.keys(v).sort()) feed((v as Record<string, unknown>)[k], path + '.' + k); return; }
++  h.update(JSON.stringify(v) ?? 'undefined');
++};
++const order: [number, number][] = [];
++for (let r = 0; r <= R + 1; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
++  if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
++  order.push([cx0 + dx, cz0 + dz]);
++}
++const times: number[] = [];
++let first = true, n = 0;
++const T0 = performance.now();
++for (const [cx, cz] of order) {
++  const sideOnly = Math.max(Math.abs(cx - cx0), Math.abs(cz - cz0)) > R;
++  const m = { key: cx + ',' + cz, cx, cz, version: 1, epoch: 1, multiface: [], sideOnly, seed, dimension: dim, edits: [], structures: true,
++    tiles: first ? tiles : undefined, cache: { base: 225, deco: 169 } };
++  first = false;
++  const a = performance.now();
++  const out = runner.handleMessage(m);
++  times.push(performance.now() - a);
++  if (out?.response?.type === 'error') throw new Error(out.response.message);
++  feed(out?.response, 'r' + n++);
++}
++// Preliminary-height jobs (idle workers) too.
++for (const [cx, cz] of order.slice(0, 6)) for (let q = 0; q < 4; q++) {
++  const out = runner.handleMessage({ heights: true, cx: cx + 9, cz: cz - 7, first: q * 64, count: 64, seed, dimension: dim, epoch: 1 });
++  feed(out?.response, 'h' + n++);
++}
++const total = performance.now() - T0;
++const sorted = [...times].sort((a, b) => a - b);
++console.log(JSON.stringify({ dim, seed, jobs: order.length, totalMs: Math.round(total), medianMs: +sorted[sorted.length >> 1].toFixed(2), sha256: h.digest('hex') }));
+diff --git a/scripts/test-wasm-rtree-unique.ts b/scripts/test-wasm-rtree-unique.ts
+new file mode 100644
+index 0000000..56f2613
+--- /dev/null
++++ b/scripts/test-wasm-rtree-unique.ts
+@@ -0,0 +1,123 @@
++/**
++ * Differential test for the R-tree "best leaf + distinct-key tie" kernel (`rtree.wasm` export `rtree_best_unique`,
++ * TS fallback `Climate.RTree.findUniqueQ`), used by MultiNoiseBiomeSource.getLeaf for every biome lookup.
++ *
++ * For every query, three implementations must agree bit for bit:
++ *   reference = the original exact path: findLeafQ(null) + hasDistinctTieQ (key strings, no subtree skipping);
++ *   ts        = findUniqueQ with the WASM kernel disabled (hinted search + key-id subtree skipping);
++ *   wasm      = findUniqueQ with the WASM kernel.
++ * "Agree" = all three report a tie (null), or none does and all return a leaf with the reference's distance and
++ * the identical thing(). Trees: the real Overworld / Nether biome parameter lists (as used by the game) and random
++ * trees on a coarse grid with few keys and duplicated boxes, where exact ties are frequent.
++ */
++import { Climate } from '../src/world/deepslate/worldgen/biome/Climate';
++import { getRTreeWasm, isRTreeWasmLoaded, setRTreeWasmEnabled } from '../src/world/wasm/rtreeWasm';
++import { getOverworldBiomeSource, getNetherBiomeSource } from '../src/world/vanillaWorldgen';
++
++if (!isRTreeWasmLoaded()) throw new Error('rtree WASM failed to load');
++
++let drv = 0x2545f491;
++function rnd(): number {
++  drv = (drv + 0x9e3779b9) | 0;
++  let z = drv;
++  z = Math.imul(z ^ (z >>> 16), 0x85ebca6b);
++  z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35);
++  return ((z ^ (z >>> 16)) >>> 0) / 4294967296;
++}
++
++function pointsOf(src: unknown): [Climate.ParamPoint, () => unknown][] {
++  const idx = (src as { parameters: { index: { root: Climate.RNode<unknown> } } }).parameters.index;
++  const out: [Climate.ParamPoint, () => unknown][] = [];
++  const walk = (n: Climate.RNode<unknown>) => {
++    if (n instanceof Climate.RSubTree) { for (const c of n.children) walk(c); return; }
++    const l = n as Climate.RLeaf<unknown>;
++    const sp = l.space;
++    out.push([new Climate.ParamPoint(sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6].min), l.thing]);
++  };
++  walk(idx.root);
++  return out;
++}
++
++function randomTree(n: number, keys: number, grid: number): [Climate.ParamPoint, () => unknown][] {
++  const things = Array.from({ length: keys }, (_, i) => ({ path: 'k' + i }));
++  const pts: [Climate.ParamPoint, () => unknown][] = [];
++  const g = () => Math.round((rnd() * 2 - 1) * grid) / grid;
++  const prm = () => { const a = g(); const b = Math.min(1, a + Math.round(rnd() * grid * 0.6) / grid); return Climate.param(a, b); };
++  for (let i = 0; i < n; i++) {
++    const p = new Climate.ParamPoint(prm(), prm(), prm(), prm(), prm(), prm(), rnd() < 0.8 ? 0 : Math.round(rnd() * 4) / 8);
++    const t = things[(rnd() * keys) | 0];
++    pts.push([p, () => t]);
++    // duplicate the box under another key now and then: exact ties between distinct keys
++    if (rnd() < 0.15) { const t2 = things[(rnd() * keys) | 0]; pts.push([p, () => t2]); }
++  }
++  return pts;
++}
++
++interface Case { name: string; points: [Climate.ParamPoint, () => unknown][]; span: number; step: number }
++const cases: Case[] = [
++  { name: 'overworld', points: pointsOf(getOverworldBiomeSource()), span: 15000, step: 300 },
++  { name: 'nether', points: pointsOf(getNetherBiomeSource()), span: 15000, step: 300 },
++  { name: 'random-few-keys', points: randomTree(400, 5, 8), span: 11000, step: 1250 },
++  { name: 'random-many-keys', points: randomTree(1500, 60, 20), span: 12000, step: 500 },
++  { name: 'random-grid-ties', points: randomTree(300, 3, 4), span: 10000, step: 2500 },
++];
++
++const N = Number(process.env.N ?? 200_000);
++const summary: Record<string, unknown> = {};
++let totalMismatch = 0;
++for (const c of cases) {
++  setRTreeWasmEnabled(false);
++  const ref = new Climate.RTree<unknown>(c.points);
++  const ts = new Climate.RTree<unknown>(c.points);
++  setRTreeWasmEnabled(true);
++  const wa = new Climate.RTree<unknown>(c.points);
++  const q = [0, 0, 0, 0, 0, 0, 0];
++  let ties = 0, mism = 0;
++  for (let i = 0; i < N; i++) {
++    if (i % 7 === 0) for (let d = 0; d < 6; d++) q[d] = Math.trunc((rnd() * 2 - 1) * c.span);
++    else { const d = (rnd() * 6) | 0; q[d] += Math.round((rnd() * 2 - 1) * c.step); }   // coherent walk (hint reuse)
++    if (i % 13 === 0) for (let d = 0; d < 6; d++) q[d] = Math.round(q[d] / c.step) * c.step; // grid points: exact ties
++    const [v0, v1, v2, v3, v4, v5, v6] = q;
++    setRTreeWasmEnabled(false);
++    const best = ref.searchLeafQ(v0, v1, v2, v3, v4, v5, v6, null);
++    const tie = ref.hasDistinctTieQ(v0, v1, v2, v3, v4, v5, v6, best);
++    const t = ts.findUniqueQ(v0, v1, v2, v3, v4, v5, v6);
++    setRTreeWasmEnabled(true);
++    const w = wa.findUniqueQ(v0, v1, v2, v3, v4, v5, v6);
++    if (tie) ties++;
++    const ok = (l: Climate.RLeaf<unknown> | null) => tie ? l === null
++      : l !== null && l.thing() === best.thing() && l.distQ(v0, v1, v2, v3, v4, v5, v6) === best.distQ(v0, v1, v2, v3, v4, v5, v6);
++    if (!ok(t) || !ok(w)) {
++      if (mism++ < 5) console.error(`MISMATCH ${c.name} i=${i} q=${q} tie=${tie} ts=${t?.valKey ?? null} wasm=${w?.valKey ?? null} ref=${best.valKey}`);
++    }
++  }
++  totalMismatch += mism;
++  summary[c.name] = { queries: N, ties, mismatches: mism, keysShareThing: wa.keysShareThing };
++}
++
++// Microbenchmark on the Overworld tree: reference path vs TS findUniqueQ vs WASM findUniqueQ, same query stream.
++const owPts = cases[0].points;
++setRTreeWasmEnabled(false);
++const bRef = new Climate.RTree<unknown>(owPts), bTs = new Climate.RTree<unknown>(owPts);
++setRTreeWasmEnabled(true);
++const bWa = new Climate.RTree<unknown>(owPts);
++const M = 400_000, qs = new Float64Array(M * 6);
++const qq = [0, 0, 0, 0, 0, 0];
++for (let i = 0; i < M; i++) {
++  if (i % 50 === 0) for (let d = 0; d < 6; d++) qq[d] = Math.trunc((rnd() * 2 - 1) * 12000);
++  else { const d = (rnd() * 6) | 0; qq[d] += Math.round((rnd() * 2 - 1) * 200); }
++  for (let d = 0; d < 6; d++) qs[i * 6 + d] = qq[d];
++}
++const bench = (f: (o: number) => unknown) => { const t = performance.now(); for (let i = 0; i < M; i++) f(i * 6); return +(performance.now() - t).toFixed(1); };
++setRTreeWasmEnabled(false);
++const refMs = bench(o => { const b = bRef.searchLeafQ(qs[o], qs[o + 1], qs[o + 2], qs[o + 3], qs[o + 4], qs[o + 5], 0, null); return bRef.hasDistinctTieQ(qs[o], qs[o + 1], qs[o + 2], qs[o + 3], qs[o + 4], qs[o + 5], 0, b); });
++const tsMs = bench(o => bTs.findUniqueQ(qs[o], qs[o + 1], qs[o + 2], qs[o + 3], qs[o + 4], qs[o + 5], 0));
++setRTreeWasmEnabled(true);
++const wasmMs = bench(o => bWa.findUniqueQ(qs[o], qs[o + 1], qs[o + 2], qs[o + 3], qs[o + 4], qs[o + 5], 0));
++setRTreeWasmEnabled(false);
++if (getRTreeWasm() !== null) throw new Error('fallback toggle failed');
++setRTreeWasmEnabled(true);
++
++console.log(JSON.stringify({ cases: summary, totalMismatches: totalMismatch, fallbackVerified: true,
++  microbench_400k_overworld: { referenceMs: refMs, tsFindUniqueMs: tsMs, wasmFindUniqueMs: wasmMs } }, null, 1));
++if (totalMismatch) process.exit(1);
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 77cb4c0..4d684fd 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -3942,6 +3942,10 @@ export class Engine {
+       if (em !== undefined && (Engine._emitterLut?.[id] ?? 1)) (chunk as Chunk & { _emitMask?: number })._emitMask = em | (1 << (index >> 12));
+     }
+     if (chunk._mapY !== undefined) chunk._mapY[(lz << 4) | lx] = -32768;
++    { // keep skyColumnTop an upper bound of the column's highest non-air cell
++      const tops = (chunk as Chunk & { _colTop?: Int16Array })._colTop;
++      if (tops !== undefined && (cell & 4095) !== 0 && tops[(lz << 4) | lx] !== -32768 && y > tops[(lz << 4) | lx]) tops[(lz << 4) | lx] = y;
++    }
+     if (this._lightCache !== undefined && previousId !== id) {
+       this._lightCache.onBlockChanged(x, y, z, this.cacheLightBlockId(previousId), this.cacheLightBlockId(id));
+     }
+@@ -13063,6 +13067,74 @@ const tdef = BLOCKS[t.id];
+     this._blUncacheable = keep;
+     return (Engine._emitterLut = lut);
+   }
++  /**
++   * Upper bound of the light (0‥15) each block id can emit in any state: its fixed emission or the largest dynamic one
++   * (dynamicEmission over every state). cellEmission(cell) never exceeds it. Built once, like emitterLut.
++   */
++  private static _maxEmitLut: Uint8Array | null = null;
++  private maxEmitLut(): Uint8Array {
++    let lut = Engine._maxEmitLut;
++    if (lut && lut.length === ALL_BLOCKS.length) return lut;
++    lut = new Uint8Array(ALL_BLOCKS.length);
++    const keep = this._blUncacheable;
++    for (let id = 1; id < lut.length; id++) {
++      let m = lightEmission(ALL_BLOCKS[id]);
++      for (let st = 0; st < 16; st++) { const d = this.dynamicEmission(0, MIN_Y - 1000, 0, makeCell(id, st)); if (d > m) m = d; }
++      lut[id] = m > 15 ? 15 : m;
++    }
++    this._blUncacheable = keep;
++    return (Engine._maxEmitLut = lut);
++  }
++  /**
++   * The emitters of 16-row section s of a chunk, as [packed index (ry << 8 | lz << 4 | lx), max emission] pairs, rebuilt
++   * when the chunk's edit epoch moves (every setBlock bumps it). Only asked for sections whose emit-mask bit is set.
++   */
++  private sectionEmitters(ch: Chunk & { _emitList?: (Int32Array | undefined)[]; _emitListEpoch?: number }, cx: number, cz: number, s: number): Int32Array {
++    const epoch = this.getChunkEditEpoch(cx, cz);
++    let lists = ch._emitList;
++    if (lists === undefined || ch._emitListEpoch !== epoch) { lists = ch._emitList = []; ch._emitListEpoch = epoch; }
++    let list = lists[s];
++    if (list !== undefined) return list;
++    const lut = this.maxEmitLut(), d = ch.data, n = lut.length;
++    const tmp = Engine._emitScratch;
++    let k = 0;
++    for (let i = s * 4096, end = Math.min(d.length, i + 4096); i < end; i++) {
++      const id = d[i] & 4095;
++      if (id < n && lut[id] !== 0) { tmp[k++] = i; tmp[k++] = lut[id]; }
++    }
++    list = lists[s] = tmp.slice(0, k);
++    return list;
++  }
++  private static readonly _emitScratch = new Int32Array(8192);
++  /**
++   * False when no cell the radius-15 light search could reach can light (bx, by, bz): every emitter in the 3×3 chunk
++   * columns satisfies maxEmission - |dx| - |dy| - |dz| <= 0. Light loses at least one level per step and a path is never
++   * shorter than the Manhattan distance, so directionalBlockLightAt then returns 0 (same as the empty-section shortcut,
++   * one level finer). Gives up (true) after a few thousand emitters; the exact search runs then.
++   */
++  private mayReceiveBlockLight(bx: number, by: number, bz: number, s0: number, s1: number, want: number): boolean {
++    const cx0 = (bx >> 4) - 1, cz0 = (bz >> 4) - 1;
++    let budget = 4096;
++    for (let i = 0; i < 9; i++) {
++      const ch = this._blChunks[i];
++      const m = this.chunkEmitMask(ch) & want;
++      if (m === 0) continue;
++      const ccx = cx0 + (i % 3), ccz = cz0 + ((i / 3) | 0);
++      const ox = bx - (ccx << 4), oz = bz - (ccz << 4), oy = by - MIN_Y;
++      for (let s = s0; s <= s1; s++) {
++        if ((m & (1 << s)) === 0) continue;
++        const list = this.sectionEmitters(ch, ccx, ccz, s);
++        budget -= list.length >> 1;
++        if (budget < 0) return true;
++        for (let j = 0; j < list.length; j += 2) {
++          const idx = list[j];
++          const ddx = (idx & 15) - ox, ddz = ((idx >> 4) & 15) - oz, ddy = (idx >> 8) - oy;
++          if (list[j + 1] - (ddx < 0 ? -ddx : ddx) - (ddy < 0 ? -ddy : ddy) - (ddz < 0 ? -ddz : ddz) > 0) return true;
++        }
++      }
++    }
++    return false;
++  }
+   /** Bit s set when 16-row section s of the chunk may hold a light emitter (computed once, then only ever widened by setBlock). */
+   private chunkEmitMask(ch: Chunk & { _emitMask?: number }): number {
+     if (ch._emitMask !== undefined) return ch._emitMask;
+@@ -13098,6 +13170,8 @@ const tdef = BLOCKS[t.id];
+         for (let i = 0; i < 18; i++) if (hs[i] !== sig[i]) { same = false; break; }
+         if (same) return hit.v;
+       }
++      // Every emitter in reach is too far to give any light: 0 without the flood fill.
++      if (s1 >= s0 && !this.mayReceiveBlockLight(bx, by, bz, s0, s1, s1 >= 31 ? -1 : ((1 << (s1 + 1)) - 1) & ~((1 << s0) - 1))) return 0;
+     }
+     this._blUncacheable = false;
+     const v = this.blockLightAtUncached(bx, by, bz);
+@@ -13168,6 +13242,34 @@ const tdef = BLOCKS[t.id];
+     return directionalBlockLightAt((qx, qy, qz) => this.getCell(qx, qy, qz), (px, py, pz, cell) => this.dynamicEmission(px, py, pz, cell), isDynamicId, bx, by, bz);
+   }
+ 
++  private _skyColTopFn?: (x: number, z: number) => number;
++  /**
++   * For directionalSkyLightAt: a y at or above the highest non-air (block id > 0) cell of column (x, z), from the chunk
++   * getCell would read (the top of the world when it is not loaded). Per chunk column, scanned once and only ever raised
++   * by setBlock, so it stays an upper bound.
++   */
++  private skyColumnTop(x: number, z: number): number {
++    const cx = x >> 4, cz = z >> 4;
++    let chunk = this._cellChunk;
++    if (chunk === null || cx !== this._cellCx || cz !== this._cellCz) {
++      const key = cx + ',' + cz;
++      chunk = this.chunks?.get(key) ?? this.sideChunks?.get(key) ?? null;
++      if (!chunk) return MIN_Y + HEIGHT - 1;
++    }
++    const ch = chunk as Chunk & { _colTop?: Int16Array };
++    let tops = ch._colTop;
++    if (tops === undefined) tops = ch._colTop = new Int16Array(256).fill(-32768);
++    const col = ((z & 15) << 4) | (x & 15);
++    let t = tops[col];
++    if (t === -32768) {
++      const d = ch.data;
++      t = MIN_Y - 1;
++      for (let i = Math.min(HEIGHT, d.length >> 8) - 1; i >= 0; i--) if ((d[(i << 8) | col] & 4095) !== 0) { t = MIN_Y + i; break; }
++      tops[col] = t;
++    }
++    return t;
++  }
++
+   /** [107-3][107-7][282-13] Skylight query propagating sideways under roofs with per-face directional occlusion, memoized. */
+   private _slCache = new Map<number, { v: number; sig: Float64Array }>();
+   skyLightAt(x: number, y: number, z: number): number {
+@@ -13186,7 +13288,7 @@ const tdef = BLOCKS[t.id];
+         if (same) return hit.v;
+       }
+     }
+-    const v = directionalSkyLightAt((qx, qy, qz) => this.getCell(qx, qy, qz), bx, by, bz, MIN_Y + HEIGHT - 1);
++    const v = directionalSkyLightAt((qx, qy, qz) => this.getCell(qx, qy, qz), bx, by, bz, MIN_Y + HEIGHT - 1, this._skyColTopFn ??= (qx, qz) => this.skyColumnTop(qx, qz));
+     if (cacheable) {
+       if (cache.size >= 8192) cache.clear();
+       cache.set(key, { v, sig: sig.slice() });
+diff --git a/src/systems/lighting.ts b/src/systems/lighting.ts
+index 925b7a9..aa1d79a 100644
+--- a/src/systems/lighting.ts
++++ b/src/systems/lighting.ts
+@@ -15,6 +15,11 @@ import { stairShapeAt } from '../world/shapes';
+ 
+ export type CellLookup = (x: number, y: number, z: number) => number;
+ export type DynamicLightLookup = (x: number, y: number, z: number, cell: number) => number;
++/**
++ * Optional: a y at or above the highest cell of column (x, z) whose block id is not 0 — every getCell above it returns
++ * an id-0 cell, without side effects. Lets the sky-light column scans start there instead of at maxY.
++ */
++export type ColumnTop = (x: number, z: number) => number;
+ 
+ export const FACE_PX = 1;  // +X (east)
+ export const FACE_NX = 2;  // -X (west)
+@@ -252,16 +257,20 @@ function directSkyLightAt(
+   minScanY: number,
+   colSlot: number,
+   gen: number,
++  colTop?: ColumnTop,
+ ): number {
+   const selfMask = blockFaceOcclusionMask(getCell, wx, wy, wz, cell);
+   if ((selfMask & FACE_PY) !== 0) return 0;
++  // Cells above the column's top bound are air (id 0), which both scans below skip anyway.
++  let top = maxY;
++  if (colTop !== undefined) { const t = colTop(wx, wz); if (t < top) top = t; }
+ 
+   // Fast column-level occlusion height cache: stores the highest Y that completely blocks vertical sky light
+   // (any block with FACE_PY or FACE_NY occluded).
+   if (skyColStamp[colSlot] !== gen) {
+     skyColStamp[colSlot] = gen;
+     let opqY = -1000000;
+-    for (let yy = maxY; yy >= minScanY; yy--) {
++    for (let yy = top; yy >= minScanY; yy--) {
+       const c = getCell(wx, yy, wz);
+       const bid = blockId(c);
+       if (bid <= 0) continue;
+@@ -278,7 +287,7 @@ function directSkyLightAt(
+ 
+   let sky = MAX_LIGHT;
+   // Attenuate through any filtering blocks above and in the cell itself.
+-  for (let yy = maxY; yy >= wy; yy--) {
++  for (let yy = top < wy ? wy : top; yy >= wy; yy--) {
+     const c = yy === wy ? cell : getCell(wx, yy, wz);
+     const bid = blockId(c);
+     if (bid <= 0) continue;
+@@ -301,6 +310,7 @@ export function directionalSkyLightAt(
+   y: number,
+   z: number,
+   maxY: number,
++  colTop?: ColumnTop,
+ ): number {
+   const bx = Math.floor(x);
+   const by = Math.floor(y);
+@@ -319,7 +329,7 @@ export function directionalSkyLightAt(
+ 
+   const centerCol = R * SIDE + R;
+   const minScanY = by - R;
+-  let best = directSkyLightAt(getCell, bx, by, bz, selfCell, maxY, minScanY, centerCol, gen);
++  let best = directSkyLightAt(getCell, bx, by, bz, selfCell, maxY, minScanY, centerCol, gen, colTop);
+   if (best >= MAX_LIGHT) return MAX_LIGHT;
+ 
+   let head = 0;
+@@ -367,7 +377,7 @@ export function directionalSkyLightAt(
+ 
+       skyStamp[nIdx] = gen;
+       const colSlot = (ndz + R) * SIDE + (ndx + R);
+-      const ds = directSkyLightAt(getCell, nwx, nwy, nwz, nCell, maxY, minScanY, colSlot, gen);
++      const ds = directSkyLightAt(getCell, nwx, nwy, nwz, nCell, maxY, minScanY, colSlot, gen, colTop);
+       if (ds - nd > best) {
+         best = ds - nd;
+         if (best >= MAX_LIGHT - nd) return best;
+diff --git a/src/world/deepslate/worldgen/biome/Climate.ts b/src/world/deepslate/worldgen/biome/Climate.ts
+index 61614f9..0526e7b 100644
+--- a/src/world/deepslate/worldgen/biome/Climate.ts
++++ b/src/world/deepslate/worldgen/biome/Climate.ts
+@@ -134,6 +134,16 @@ export namespace Climate {
+ 		public hasDistinctTieQ(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number, best: RLeaf<T>): boolean {
+ 			return this.index.hasDistinctTieQ(v0, v1, v2, v3, v4, v5, v6, best)
+ 		}
++
++		/** True when leaves with equal keys also return the identical `thing()` (so any minimum leaf of a key is interchangeable). */
++		public get keysShareThing(): boolean {
++			return this.index.keysShareThing
++		}
++
++		/** See RTree.findUniqueQ: a minimum-distance leaf when no other key ties with it, else null. */
++		public findUniqueQ(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number): RLeaf<T> | null {
++			return this.index.findUniqueQ(v0, v1, v2, v3, v4, v5, v6)
++		}
+ 	}
+ 
+ 	export class Sampler {
+@@ -180,15 +190,51 @@ export namespace Climate {
+ 		private wasmBase = -1
+ 		private wasmLastLeafIdx = -1
+ 		private wasmLeaves: RLeaf<T>[] | null = null
++		/** Hint for findUniqueQ (the previous answer): only speeds up the pruning, never changes which key wins. */
++		private uniqueHint: RLeaf<T> | null = null
++		private wasmUniqueHint = -1
++		/** See Parameters.keysShareThing. */
++		public readonly keysShareThing: boolean
+ 
+ 		constructor(points: [ParamPoint, () => T][]) {
+ 			if (points.length === 0) {
+ 				throw new Error('At least one point is required to build search tree')
+ 			}
+ 			this.root = RTree.build(points.map(([point, thing]) => new RLeaf(point, thing)))
++			this.keysShareThing = RTree.assignKeys(this.root)
+ 			this.initWasmFlatTree()
+ 		}
+ 
++		/**
++		 * Gives every leaf an integer id for its valKey and every node `ukey` = the id shared by all leaves below it (-1 when
++		 * they differ), so the tie test can skip whole subtrees that cannot hold another key. Returns whether leaves with the
++		 * same key all return the identical thing().
++		 */
++		private static assignKeys<T>(root: RNode<T>): boolean {
++			const ids = new Map<string, number>()
++			const things = new Map<string, T>()
++			let share = true
++			const visit = (n: RNode<T>): number => {
++				if (n instanceof RSubTree) {
++					let k = -2
++					for (let i = 0; i < n.children.length; i++) {
++						const c = visit(n.children[i])
++						k = k === -2 ? c : (k === c ? k : -1)
++					}
++					n.ukey = k < 0 ? -1 : k
++					return n.ukey
++				}
++				const leaf = n as RLeaf<T>
++				let id = ids.get(leaf.valKey)
++				if (id === undefined) { id = ids.size; ids.set(leaf.valKey, id); things.set(leaf.valKey, leaf.thing()) }
++				else if (things.get(leaf.valKey) !== leaf.thing()) share = false
++				leaf.ukey = id
++				return id
++			}
++			visit(root)
++			return share
++		}
++
+ 		private initWasmFlatTree(): void {
+ 			const k = getRTreeWasm()
+ 			if (!k) return
+@@ -224,7 +270,7 @@ export namespace Climate {
+ 				i32[iOff + 28] = childStart[i]
+ 				i32[iOff + 29] = childCount[i]
+ 				i32[iOff + 30] = leafId[i]
+-				i32[iOff + 31] = 0
++				i32[iOff + 31] = nodes[i].ukey
+ 			}
+ 			this.wasmBase = base
+ 			this.wasmLeaves = leaves
+@@ -340,11 +386,34 @@ export namespace Climate {
+ 			const bestDist = best.distQ(v0, v1, v2, v3, v4, v5, v6)
+ 			return this.root.hasDistinctTieQ(v0, v1, v2, v3, v4, v5, v6, bestDist, best.valKey)
+ 		}
++
++		/**
++		 * One search + tie test for the common case of MultiNoiseBiomeSource.getLeaf: returns a leaf at the minimum distance
++		 * when every leaf at that distance has its key, else null (the caller then runs the exact tie-breaking walk).
++		 * Same answer as findLeafQ(null) + !hasDistinctTieQ up to which equal-key leaf is returned: the search starts from the
++		 * previous answer (tighter pruning) and the tie test skips subtrees whose leaves all share the best key.
++		 */
++		public findUniqueQ(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number): RLeaf<T> | null {
++			const k = getRTreeWasm()
++			if (k && this.wasmBase >= 0 && this.wasmLeaves !== null) {
++				const node = k.fn.rtree_best_unique(this.wasmBase, v0, v1, v2, v3, v4, v5, v6, this.wasmUniqueHint)
++				if (node < 0) return null
++				this.wasmUniqueHint = node
++				return this.wasmLeaves[k.i32[(this.wasmBase + (node << 7) + 120) >> 2]]
++			}
++			const hint = this.uniqueHint
++			const best = hint !== null && hint.distQ(v0, v1, v2, v3, v4, v5, v6) === 0 ? hint : this.root.searchQ(v0, v1, v2, v3, v4, v5, v6, hint)
++			this.uniqueHint = best
++			const bestDist = best.distQ(v0, v1, v2, v3, v4, v5, v6)
++			return this.root.hasOtherKeyQ(v0, v1, v2, v3, v4, v5, v6, bestDist, best.ukey) ? null : best
++		}
+ 	}
+ 
+ 	export abstract class RNode<T> {
+ 		public readonly bounds: Float64Array
+ 		public readonly qBounds: Int32Array
++		/** Key id shared by every leaf below (a leaf: its own key id), -1 when they differ; set by RTree.assignKeys. */
++		public ukey = -1
+ 		constructor(public readonly space: Param[]) {
+ 			const b = new Float64Array(14)
+ 			const qb = new Int32Array(14)
+@@ -361,6 +430,7 @@ export namespace Climate {
+ 		public abstract search(values: number[], closest_leaf: RLeaf<T> | null, distance: DistanceMetric<T>): RLeaf<T>
+ 		public abstract searchQ(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number, closest_leaf: RLeaf<T> | null): RLeaf<T>
+ 		public abstract hasDistinctTieQ(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number, bestDist: number, bestKey: string): boolean
++		public abstract hasOtherKeyQ(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number, bestDist: number, bestKeyId: number): boolean
+ 
+ 		public distance(values: number[]) {
+ 			let result = 0
+@@ -446,6 +516,18 @@ export namespace Climate {
+ 			}
+ 			return false
+ 		}
++
++		/** hasDistinctTieQ by key id, skipping children whose leaves all have the best key (they cannot hold another key). */
++		hasOtherKeyQ(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number, bestDist: number, bestKeyId: number): boolean {
++			const children = this.children
++			for (let i = 0, len = children.length; i < len; i++) {
++				const node = children[i]
++				if (node.ukey === bestKeyId) continue
++				if (node.distQ(v0, v1, v2, v3, v4, v5, v6) > bestDist) continue
++				if (node.hasOtherKeyQ(v0, v1, v2, v3, v4, v5, v6, bestDist, bestKeyId)) return true
++			}
++			return false
++		}
+ 	}
+ 
+ 	export class RLeaf<T> extends RNode<T> {
+@@ -467,5 +549,9 @@ export namespace Climate {
+ 		hasDistinctTieQ(_v0: number, _v1: number, _v2: number, _v3: number, _v4: number, _v5: number, _v6: number, _bestDist: number, bestKey: string): boolean {
+ 			return this.valKey !== bestKey
+ 		}
++
++		hasOtherKeyQ(_v0: number, _v1: number, _v2: number, _v3: number, _v4: number, _v5: number, _v6: number, _bestDist: number, bestKeyId: number): boolean {
++			return this.ukey !== bestKeyId
++		}
+ 	}
+ }
+diff --git a/src/world/deepslate/worldgen/biome/MultiNoiseBiomeSource.ts b/src/world/deepslate/worldgen/biome/MultiNoiseBiomeSource.ts
+index d74d6bb..be8c505 100644
+--- a/src/world/deepslate/worldgen/biome/MultiNoiseBiomeSource.ts
++++ b/src/world/deepslate/worldgen/biome/MultiNoiseBiomeSource.ts
+@@ -6,15 +6,24 @@ import { Climate } from './Climate'
+ export class MultiNoiseBiomeSource implements BiomeSource {
+ 	private readonly parameters: Climate.Parameters<Identifier>
+ 	private readonly sampleBuf = new Float64Array(7)
++	private readonly fastUnique: boolean
+ 
+ 	constructor(entries: Array<[Climate.ParamPoint, () => Identifier]>) {
+ 		this.parameters = new Climate.Parameters(entries)
++		this.fastUnique = this.parameters.keysShareThing
+ 	}
+ 
+ 	private getLeaf(x: number, y: number, z: number, climateSampler: Climate.Sampler, depth: number): Climate.RLeaf<Identifier> {
+ 		const buf = this.sampleBuf
+ 		climateSampler.sampleInto(x, y, z, buf)
+ 		const v0 = buf[0], v1 = buf[1], v2 = buf[2], v3 = buf[3], v4 = buf[4], v5 = buf[5], v6 = buf[6]
++		// Fast path (top-level call only, whose leaf is used just for thing()): when no other key ties at the minimum
++		// distance, any minimum leaf gives the same thing(). Ties (and the recursive calls, whose exact leaf is the next
++		// search's hint) take the exact walk below.
++		if (depth === 0 && this.fastUnique) {
++			const leaf = this.parameters.findUniqueQ(v0, v1, v2, v3, v4, v5, v6)
++			if (leaf !== null) return leaf
++		}
+ 		const best = this.parameters.findLeafQ(v0, v1, v2, v3, v4, v5, v6, null)
+ 		if (depth < 64 && this.parameters.hasDistinctTieQ(v0, v1, v2, v3, v4, v5, v6, best)) {
+ 			// Vanilla LevelChunkSection.fillBiomesFromNoise iterates sections bottom-to-top, then lx=0..3, ly=0..3, lz=0..3,
+diff --git a/src/world/vanillaWorldgen.ts b/src/world/vanillaWorldgen.ts
+index df3fdea..d58e785 100644
+--- a/src/world/vanillaWorldgen.ts
++++ b/src/world/vanillaWorldgen.ts
+@@ -69,11 +69,18 @@ export function ensureVanillaWorldgenRegistries(): void {
+   }
+ }
+ 
++/** One Identifier object per biome name, so every R-tree leaf of a biome returns the identical thing(). */
++function internedBiomeIds(): (name: string) => Identifier {
++  const ids = new Map<string, Identifier>();
++  return (name) => { let id = ids.get(name); if (id === undefined) { id = Identifier.create(name); ids.set(name, id); } return id; };
++}
++
+ export function getOverworldBiomeSource(): MultiNoiseBiomeSource {
+   if (cachedOverworldBiomeSource) return cachedOverworldBiomeSource;
++  const biomeId = internedBiomeIds();
+   const entries: Array<[Climate.ParamPoint, () => Identifier]> = VANILLA_OW_BIOME_ENTRIES.map(row => {
+     const bName = VANILLA_OW_BIOME_NAMES[row[0]] ?? 'plains';
+-    const bId = Identifier.create(bName);
++    const bId = biomeId(bName);
+     const point = Climate.parameters(
+       Climate.param(row[1] / 10000, row[2] / 10000),
+       Climate.param(row[3] / 10000, row[4] / 10000),
+@@ -91,9 +98,10 @@ export function getOverworldBiomeSource(): MultiNoiseBiomeSource {
+ 
+ export function getNetherBiomeSource(): MultiNoiseBiomeSource {
+   if (cachedNetherBiomeSource) return cachedNetherBiomeSource;
++  const biomeId = internedBiomeIds();
+   const entries: Array<[Climate.ParamPoint, () => Identifier]> = VANILLA_NETHER_BIOMES.map(
+     ([name, t, h, c, e, d, w, off]) => {
+-      const bId = Identifier.create(name);
++      const bId = biomeId(name);
+       return [Climate.parameters(t, h, c, e, d, w, off), () => bId];
+     },
+   );
+diff --git a/src/world/wasm/rtree.wasm b/src/world/wasm/rtree.wasm
+index 23d50686ee3ecd38264eee4720689bd1c9b09b50..3120b9e9dc9520bb7c6d42f2267de03b8be94618 100644
+GIT binary patch
+delta 372
+zcmX9)OHRW;47KNzWHLn!H*nA_P&aJYHzR@Qs#i!0M1o2|(6kalk$eRzuD}I22{%GG
+zi8uCpWBWbNU-Id$VcWF`0C-_G$k=Z*Gb3*db3bIq{S*RpVgZ%br$v3W(7J6}1?T(2
+zzG>?FraRQfm*=-*19~=bU9;UkJb}r7Q~UFMQv8mF2?%3)*p-INrFtzb*$69B4X7u5
+zH}_<RS~?O{=}J(tK0_I^<5)`R)F>lq0i+&prIJ@tqzh%Lh;#2{NyJ@gXW)GV|AC4L
+zIY@gz(m|04nrtwX1WRd1BA1S`2<vfIHYgQvBi}N{R@kg`veivqAp&Iu3MI;J^p(><
+X=He(9f1?qWTby6X!ISXUQZN4jqZ2_Y
+
+delta 93
+zcmbQh`HxMDA+b1@k%57MQHnW%v7WIefw{iEp0PfGv%UrbfE;EPW(G#4i6-&VVoc1r
+rskuxHJVhl%sj2bBsfk6&84OHZw^^At9-7F+<iRlc0<+BIR2FRjk;)mv
+
+diff --git a/src/world/wasm/rtree.wat b/src/world/wasm/rtree.wat
+index 4e08dda..2084966 100644
+--- a/src/world/wasm/rtree.wat
++++ b/src/world/wasm/rtree.wat
+@@ -5,7 +5,7 @@
+   ;;   offset 112..115 : i32 childStart (-1 if leaf)
+   ;;   offset 116..119 : i32 childCount (0 if leaf)
+   ;;   offset 120..123 : i32 leafId     (index into JS leaf array if leaf, else -1)
+-  ;;   offset 124..127 : i32 pad
++  ;;   offset 124..127 : i32 ukey       (key id shared by every leaf below, -1 when they differ; see RTree.assignKeys)
+   (memory (export "mem") 32 512)
+ 
+   ;; Query coordinates cached in globals during a single search call (avoids passing 7 f64s on recursion)
+@@ -174,6 +174,64 @@
+ 
+     (local.get $leaf))
+ 
++  ;; Matches RSubTree.hasOtherKeyQ / RLeaf.hasOtherKeyQ in Climate.ts: is there a leaf below $nodeIdx at distance
++  ;; <= $bestDist whose key id differs from $bestKey? Children whose ukey (offset 124) equals $bestKey are skipped:
++  ;; all their leaves have the best key.
++  (func $has_other_key (param $base i32) (param $nodeIdx i32) (param $bestDist f64) (param $bestKey i32) (result i32)
++    (local $ptr i32)
++    (local $child i32)
++    (local $childEnd i32)
++    (local $cptr i32)
++    (local.set $ptr (i32.add (local.get $base) (i32.shl (local.get $nodeIdx) (i32.const 7))))
++    (local.set $child (i32.load offset=112 (local.get $ptr)))
++    ;; Leaf: its key differs?
++    (if (i32.lt_s (local.get $child) (i32.const 0))
++      (then (return (i32.ne (i32.load offset=124 (local.get $ptr)) (local.get $bestKey)))))
++    (local.set $childEnd (i32.add (local.get $child) (i32.load offset=116 (local.get $ptr))))
++    (block $done
++      (loop $iter
++        (br_if $done (i32.ge_s (local.get $child) (local.get $childEnd)))
++        (local.set $cptr (i32.add (local.get $base) (i32.shl (local.get $child) (i32.const 7))))
++        (if (i32.ne (i32.load offset=124 (local.get $cptr)) (local.get $bestKey))
++          (then
++            (if (i32.eqz (f64.gt (call $dist_flat (local.get $cptr)) (local.get $bestDist)))
++              (then
++                (if (call $has_other_key (local.get $base) (local.get $child) (local.get $bestDist) (local.get $bestKey))
++                  (then (return (i32.const 1))))))))
++        (local.set $child (i32.add (local.get $child) (i32.const 1)))
++        (br $iter)))
++    (i32.const 0))
++
++  ;; Export: rtree_best_unique(baseByte, v0..v6, hintNodeIdx) -> leaf nodeIdx at the minimum distance, or -1 when a leaf
++  ;; with another key ties with it (RTree.findUniqueQ). The search is rtree_search's; the hint only tightens pruning.
++  (func (export "rtree_best_unique")
++    (param $base i32)
++    (param $p0 f64) (param $p1 f64) (param $p2 f64) (param $p3 f64) (param $p4 f64) (param $p5 f64) (param $p6 f64)
++    (param $hint i32)
++    (result i32)
++    (local $best i32)
++    (local $bptr i32)
++    (global.set $v0 (local.get $p0))
++    (global.set $v1 (local.get $p1))
++    (global.set $v2 (local.get $p2))
++    (global.set $v3 (local.get $p3))
++    (global.set $v4 (local.get $p4))
++    (global.set $v5 (local.get $p5))
++    (global.set $v6 (local.get $p6))
++    (local.set $best (i32.const -1))
++    (if (i32.ge_s (local.get $hint) (i32.const 0))
++      (then
++        (if (f64.eq
++              (call $dist_flat (i32.add (local.get $base) (i32.shl (local.get $hint) (i32.const 7))))
++              (f64.const 0))
++          (then (local.set $best (local.get $hint))))))
++    (if (i32.lt_s (local.get $best) (i32.const 0))
++      (then (local.set $best (call $search_node (local.get $base) (i32.const 0) (local.get $hint)))))
++    (local.set $bptr (i32.add (local.get $base) (i32.shl (local.get $best) (i32.const 7))))
++    (if (call $has_other_key (local.get $base) (i32.const 0) (call $dist_flat (local.get $bptr)) (i32.load offset=124 (local.get $bptr)))
++      (then (return (i32.const -1))))
++    (local.get $best))
++
+   ;; Export: rtree_search(baseByte, v0..v6, lastLeafNodeIdx) -> winning leaf nodeIdx
+   (func (export "rtree_search")
+     (param $base i32)
+diff --git a/src/world/wasm/rtreeWasm.ts b/src/world/wasm/rtreeWasm.ts
+index 76c3a84..a71cd98 100644
+--- a/src/world/wasm/rtreeWasm.ts
++++ b/src/world/wasm/rtreeWasm.ts
+@@ -7,6 +7,11 @@ export interface RTreeWasmExports {
+     v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number,
+     lastLeafNodeIdx: number,
+   ): number;
++  rtree_best_unique(
++    baseByte: number,
++    v0: number, v1: number, v2: number, v3: number, v4: number, v5: number, v6: number,
++    hintNodeIdx: number,
++  ): number;
+ }
+ 
+ export interface RTreeKernel {
+diff --git a/src/world/wasm/rtreeWasmBytes.ts b/src/world/wasm/rtreeWasmBytes.ts
+index dc252b4..e3d3528 100644
+--- a/src/world/wasm/rtreeWasmBytes.ts
++++ b/src/world/wasm/rtreeWasmBytes.ts
+@@ -1,2 +1,2 @@
+-// AUTO-GENERATED by scripts/build-wasm.mjs from src/world/wasm/rtree.wat (894 bytes). Do not edit manually.
+-export const RTREE_WASM_BYTES = new Uint8Array([0,97,115,109,1,0,0,0,1,26,3,96,1,127,1,124,96,3,127,127,127,1,127,96,9,127,124,124,124,124,124,124,124,127,1,127,3,4,3,0,1,2,5,5,1,1,32,128,4,6,85,7,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,7,22,2,3,109,101,109,2,0,12,114,116,114,101,101,95,115,101,97,114,99,104,0,2,10,219,5,3,188,3,1,10,124,35,0,33,10,32,0,43,3,0,33,8,32,0,43,3,8,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,1,35,1,33,10,32,0,43,3,16,33,8,32,0,43,3,24,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,2,35,2,33,10,32,0,43,3,32,33,8,32,0,43,3,40,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,3,35,3,33,10,32,0,43,3,48,33,8,32,0,43,3,56,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,4,35,4,33,10,32,0,43,3,64,33,8,32,0,43,3,72,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,5,35,5,33,10,32,0,43,3,80,33,8,32,0,43,3,88,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,6,35,6,33,10,32,0,43,3,96,33,8,32,0,43,3,104,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,7,32,1,32,1,162,32,2,32,2,162,160,32,3,32,3,162,160,32,4,32,4,162,160,32,5,32,5,162,160,32,6,32,6,162,160,32,7,32,7,162,160,11,209,1,6,4,127,1,124,1,127,1,124,1,127,1,124,32,0,32,1,65,7,116,106,33,3,32,3,40,2,112,33,4,32,4,65,0,72,4,64,32,1,15,11,32,4,32,3,40,2,116,106,33,5,32,2,33,8,32,8,65,0,78,4,124,32,0,32,8,65,7,116,106,16,0,5,68,0,0,0,0,0,0,240,127,11,33,7,32,4,33,6,2,64,3,64,32,6,32,5,78,13,1,32,0,32,6,65,7,116,106,16,0,33,9,32,7,32,9,100,4,64,32,0,32,6,32,8,16,1,33,10,32,10,65,0,78,4,64,32,6,32,10,70,4,124,32,9,5,32,0,32,10,65,7,116,106,16,0,11,33,11,32,11,68,0,0,0,0,0,0,0,0,97,4,64,32,10,15,11,32,7,32,11,100,4,64,32,11,33,7,32,10,33,8,11,11,11,32,6,65,1,106,33,6,12,0,11,11,32,8,11,72,0,32,1,36,0,32,2,36,1,32,3,36,2,32,4,36,3,32,5,36,4,32,6,36,5,32,7,36,6,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,15,11,11,32,0,65,0,32,8,16,1,11]);
++// AUTO-GENERATED by scripts/build-wasm.mjs from src/world/wasm/rtree.wat (1168 bytes). Do not edit manually.
++export const RTREE_WASM_BYTES = new Uint8Array([0,97,115,109,1,0,0,0,1,34,4,96,1,127,1,124,96,3,127,127,127,1,127,96,4,127,127,124,127,1,127,96,9,127,124,124,124,124,124,124,124,127,1,127,3,6,5,0,1,2,3,3,5,5,1,1,32,128,4,6,85,7,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,7,42,3,3,109,101,109,2,0,17,114,116,114,101,101,95,98,101,115,116,95,117,110,105,113,117,101,0,3,12,114,116,114,101,101,95,115,101,97,114,99,104,0,4,10,207,7,5,188,3,1,10,124,35,0,33,10,32,0,43,3,0,33,8,32,0,43,3,8,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,1,35,1,33,10,32,0,43,3,16,33,8,32,0,43,3,24,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,2,35,2,33,10,32,0,43,3,32,33,8,32,0,43,3,40,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,3,35,3,33,10,32,0,43,3,48,33,8,32,0,43,3,56,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,4,35,4,33,10,32,0,43,3,64,33,8,32,0,43,3,72,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,5,35,5,33,10,32,0,43,3,80,33,8,32,0,43,3,88,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,6,35,6,33,10,32,0,43,3,96,33,8,32,0,43,3,104,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,7,32,1,32,1,162,32,2,32,2,162,160,32,3,32,3,162,160,32,4,32,4,162,160,32,5,32,5,162,160,32,6,32,6,162,160,32,7,32,7,162,160,11,209,1,6,4,127,1,124,1,127,1,124,1,127,1,124,32,0,32,1,65,7,116,106,33,3,32,3,40,2,112,33,4,32,4,65,0,72,4,64,32,1,15,11,32,4,32,3,40,2,116,106,33,5,32,2,33,8,32,8,65,0,78,4,124,32,0,32,8,65,7,116,106,16,0,5,68,0,0,0,0,0,0,240,127,11,33,7,32,4,33,6,2,64,3,64,32,6,32,5,78,13,1,32,0,32,6,65,7,116,106,16,0,33,9,32,7,32,9,100,4,64,32,0,32,6,32,8,16,1,33,10,32,10,65,0,78,4,64,32,6,32,10,70,4,124,32,9,5,32,0,32,10,65,7,116,106,16,0,11,33,11,32,11,68,0,0,0,0,0,0,0,0,97,4,64,32,10,15,11,32,7,32,11,100,4,64,32,11,33,7,32,10,33,8,11,11,11,32,6,65,1,106,33,6,12,0,11,11,32,8,11,120,1,4,127,32,0,32,1,65,7,116,106,33,4,32,4,40,2,112,33,5,32,5,65,0,72,4,64,32,4,40,2,124,32,3,71,15,11,32,5,32,4,40,2,116,106,33,6,2,64,3,64,32,5,32,6,78,13,1,32,0,32,5,65,7,116,106,33,7,32,7,40,2,124,32,3,71,4,64,32,7,16,0,32,2,100,69,4,64,32,0,32,5,32,2,32,3,16,2,4,64,65,1,15,11,11,11,32,5,65,1,106,33,5,12,0,11,11,65,0,11,122,1,2,127,32,1,36,0,32,2,36,1,32,3,36,2,32,4,36,3,32,5,36,4,32,6,36,5,32,7,36,6,65,127,33,9,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,33,9,11,11,32,9,65,0,72,4,64,32,0,65,0,32,8,16,1,33,9,11,32,0,32,9,65,7,116,106,33,10,32,0,65,0,32,10,16,0,32,10,40,2,124,16,2,4,64,65,127,15,11,32,9,11,72,0,32,1,36,0,32,2,36,1,32,3,36,2,32,4,36,3,32,5,36,4,32,6,36,5,32,7,36,6,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,15,11,11,32,0,65,0,32,8,16,1,11]);

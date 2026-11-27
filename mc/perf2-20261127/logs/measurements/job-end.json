@@ -1,0 +1,98 @@
+{
+ "name": "job-end",
+ "cmd": "npx tsx scripts/perf/job-hash.ts the_end 4",
+ "summary": {
+  "totalMs": {
+   "base": [
+    4760,
+    5865,
+    4948
+   ],
+   "work": [
+    5237,
+    4505,
+    4436
+   ],
+   "baseMedian": 4948,
+   "workMedian": 4505,
+   "changePct": -9
+  },
+  "medianMs": {
+   "base": [
+    26.69,
+    34.13,
+    23.99
+   ],
+   "work": [
+    26.08,
+    22.01,
+    22.49
+   ],
+   "baseMedian": 26.69,
+   "workMedian": 22.49,
+   "changePct": -15.7
+  }
+ },
+ "hashes": {
+  "base": [
+   "eb7f9aaa8d9fefe941327396355888c46f6319cdb130228653a261424a7a2bf0"
+  ],
+  "work": [
+   "eb7f9aaa8d9fefe941327396355888c46f6319cdb130228653a261424a7a2bf0"
+  ]
+ },
+ "raw": {
+  "base": [
+   {
+    "dim": "the_end",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 4760,
+    "medianMs": 26.69,
+    "sha256": "eb7f9aaa8d9fefe941327396355888c46f6319cdb130228653a261424a7a2bf0"
+   },
+   {
+    "dim": "the_end",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 5865,
+    "medianMs": 34.13,
+    "sha256": "eb7f9aaa8d9fefe941327396355888c46f6319cdb130228653a261424a7a2bf0"
+   },
+   {
+    "dim": "the_end",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 4948,
+    "medianMs": 23.99,
+    "sha256": "eb7f9aaa8d9fefe941327396355888c46f6319cdb130228653a261424a7a2bf0"
+   }
+  ],
+  "work": [
+   {
+    "dim": "the_end",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 5237,
+    "medianMs": 26.08,
+    "sha256": "eb7f9aaa8d9fefe941327396355888c46f6319cdb130228653a261424a7a2bf0"
+   },
+   {
+    "dim": "the_end",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 4505,
+    "medianMs": 22.01,
+    "sha256": "eb7f9aaa8d9fefe941327396355888c46f6319cdb130228653a261424a7a2bf0"
+   },
+   {
+    "dim": "the_end",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 4436,
+    "medianMs": 22.49,
+    "sha256": "eb7f9aaa8d9fefe941327396355888c46f6319cdb130228653a261424a7a2bf0"
+   }
+  ]
+ }
+}

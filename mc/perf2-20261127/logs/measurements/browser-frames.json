@@ -1,0 +1,450 @@
+{
+ "name": "browser-frames",
+ "cmd": "node scripts/perf/browser-frames.mjs dist/index.html 4 20",
+ "summary": {
+  "jsMsP50": {
+   "base": [
+    4.4,
+    10.1,
+    5.3
+   ],
+   "work": [
+    4.1,
+    4.6,
+    4.1
+   ],
+   "baseMedian": 5.3,
+   "workMedian": 4.1,
+   "changePct": -22.6
+  },
+  "jsMsP95": {
+   "base": [
+    23.7,
+    34.7,
+    27.2
+   ],
+   "work": [
+    10.5,
+    13,
+    11.9
+   ],
+   "baseMedian": 27.2,
+   "workMedian": 11.9,
+   "changePct": -56.3
+  },
+  "jsMsP99": {
+   "base": [
+    37.5,
+    46.1,
+    36.6
+   ],
+   "work": [
+    16.5,
+    20.3,
+    19.5
+   ],
+   "baseMedian": 37.5,
+   "workMedian": 19.5,
+   "changePct": -48
+  },
+  "jsMsMax": {
+   "base": [
+    74.3,
+    103.4,
+    53.3
+   ],
+   "work": [
+    52.5,
+    60,
+    41.9
+   ],
+   "baseMedian": 74.3,
+   "workMedian": 52.5,
+   "changePct": -29.3
+  },
+  "slowFrames": {
+   "base": [
+    48,
+    145,
+    70
+   ],
+   "work": [
+    6,
+    6,
+    6
+   ],
+   "baseMedian": 70,
+   "workMedian": 6,
+   "changePct": -91.4
+  },
+  "avgPartsAll.farming.tick": {
+   "base": [
+    null,
+    null,
+    null
+   ],
+   "work": [
+    null,
+    null,
+    null
+   ],
+   "baseMedian": null,
+   "workMedian": null,
+   "changePct": null
+  },
+  "avgPartsAll.mobs.update": {
+   "base": [
+    null,
+    null,
+    null
+   ],
+   "work": [
+    null,
+    null,
+    null
+   ],
+   "baseMedian": null,
+   "workMedian": null,
+   "changePct": null
+  },
+  "avgPartsAll.gameplay.update": {
+   "base": [
+    null,
+    null,
+    null
+   ],
+   "work": [
+    null,
+    null,
+    null
+   ],
+   "baseMedian": null,
+   "workMedian": null,
+   "changePct": null
+  }
+ },
+ "hashes": {
+  "base": [],
+  "work": []
+ },
+ "raw": {
+  "base": [
+   {
+    "frames": 1171,
+    "jsMsP50": 4.4,
+    "jsMsP95": 23.7,
+    "jsMsP99": 37.5,
+    "jsMsMax": 74.3,
+    "slowFrames": 48,
+    "avgPartsAll": {
+     "farming.tick": 3.65,
+     "mobs.update": 3.11,
+     "gameplay.update": 0.38,
+     "simulation.update": 0.19,
+     "mountChunk": 0.15,
+     "particles.update": 0.1,
+     "dispatch": 0.07
+    },
+    "avgPartsSlow": {
+     "farming.tick": 20.93,
+     "mobs.update": 8.08,
+     "gameplay.update": 1.9,
+     "simulation.update": 0.62,
+     "mountChunk": 0.31,
+     "dispatch": 0.13,
+     "particles.update": 0.12,
+     "vehicles.update": 0.1,
+     "w121.scanChunk": 0.08,
+     "environment.update": 0.07
+    },
+    "worst": [
+     {
+      "ms": 74.3,
+      "parts": {
+       "simulation.update": 1.6,
+       "mobs.update": 9.9,
+       "farming.tick": 60.1,
+       "mountChunk": 1.4
+      }
+     },
+     {
+      "ms": 54.5,
+      "parts": {
+       "gameplay.update": 3,
+       "mobs.update": 5.4,
+       "farming.tick": 42.3,
+       "mountChunk": 1.3
+      }
+     },
+     {
+      "ms": 52.7,
+      "parts": {
+       "gameplay.update": 22.1,
+       "mobs.update": 7.1,
+       "farming.tick": 21.3,
+       "mountChunk": 1.1
+      }
+     }
+    ]
+   },
+   {
+    "frames": 1057,
+    "jsMsP50": 10.1,
+    "jsMsP95": 34.7,
+    "jsMsP99": 46.1,
+    "jsMsMax": 103.4,
+    "slowFrames": 145,
+    "avgPartsAll": {
+     "mobs.update": 6.16,
+     "farming.tick": 4.89,
+     "gameplay.update": 0.53,
+     "simulation.update": 0.24,
+     "mountChunk": 0.22,
+     "particles.update": 0.12,
+     "dispatch": 0.08,
+     "environment.update": 0.07
+    },
+    "avgPartsSlow": {
+     "farming.tick": 19.16,
+     "mobs.update": 10.28,
+     "gameplay.update": 2.13,
+     "simulation.update": 0.73,
+     "mountChunk": 0.54,
+     "redstone.tick": 0.16,
+     "particles.update": 0.15,
+     "w121.scanChunk": 0.13,
+     "environment.update": 0.1,
+     "dispatch": 0.09,
+     "vehicles.update": 0.07
+    },
+    "worst": [
+     {
+      "ms": 103.4,
+      "parts": {
+       "mobs.update": 82,
+       "farming.tick": 19.2
+      }
+     },
+     {
+      "ms": 80.7,
+      "parts": {
+       "gameplay.update": 2.1,
+       "mobs.update": 9.5,
+       "farming.tick": 60.1
+      }
+     },
+     {
+      "ms": 68.3,
+      "parts": {
+       "gameplay.update": 3.2,
+       "mobs.update": 22.6,
+       "farming.tick": 40.7
+      }
+     }
+    ]
+   },
+   {
+    "frames": 1161,
+    "jsMsP50": 5.3,
+    "jsMsP95": 27.2,
+    "jsMsP99": 36.6,
+    "jsMsMax": 53.3,
+    "slowFrames": 70,
+    "avgPartsAll": {
+     "mobs.update": 3.86,
+     "farming.tick": 3.72,
+     "gameplay.update": 0.36,
+     "simulation.update": 0.21,
+     "mountChunk": 0.16,
+     "particles.update": 0.09,
+     "dispatch": 0.06
+    },
+    "avgPartsSlow": {
+     "farming.tick": 16.68,
+     "mobs.update": 10.39,
+     "gameplay.update": 1.81,
+     "simulation.update": 0.83,
+     "mountChunk": 0.35,
+     "w121.scanChunk": 0.12,
+     "redstone.tick": 0.11,
+     "particles.update": 0.09,
+     "dispatch": 0.07
+    },
+    "worst": [
+     {
+      "ms": 53.3,
+      "parts": {
+       "mobs.update": 51,
+       "mountChunk": 1.2
+      }
+     },
+     {
+      "ms": 52.1,
+      "parts": {
+       "mobs.update": 19.9,
+       "farming.tick": 30.3
+      }
+     },
+     {
+      "ms": 42.6,
+      "parts": {
+       "gameplay.update": 5.5,
+       "mobs.update": 6.1,
+       "farming.tick": 27.6,
+       "mountChunk": 1.8
+      }
+     }
+    ]
+   }
+  ],
+  "work": [
+   {
+    "frames": 1196,
+    "jsMsP50": 4.1,
+    "jsMsP95": 10.5,
+    "jsMsP99": 16.5,
+    "jsMsMax": 52.5,
+    "slowFrames": 6,
+    "avgPartsAll": {
+     "mobs.update": 3.2,
+     "farming.tick": 0.47,
+     "simulation.update": 0.2,
+     "mountChunk": 0.16,
+     "particles.update": 0.1,
+     "dispatch": 0.09,
+     "gameplay.update": 0.07,
+     "vehicles.update": 0.06
+    },
+    "avgPartsSlow": {
+     "mobs.update": 31.12,
+     "mountChunk": 2.18,
+     "simulation.update": 1.3,
+     "farming.tick": 0.37,
+     "particles.update": 0.17,
+     "dispatch": 0.13,
+     "environment.update": 0.12,
+     "w121.scanChunk": 0.1,
+     "vehicles.update": 0.07,
+     "gameplay.update": 0.07
+    },
+    "worst": [
+     {
+      "ms": 52.5,
+      "parts": {
+       "mobs.update": 51.4
+      }
+     },
+     {
+      "ms": 40.2,
+      "parts": {
+       "mobs.update": 39
+      }
+     },
+     {
+      "ms": 35.7,
+      "parts": {
+       "mobs.update": 34.9
+      }
+     }
+    ]
+   },
+   {
+    "frames": 1193,
+    "jsMsP50": 4.6,
+    "jsMsP95": 13,
+    "jsMsP99": 20.3,
+    "jsMsMax": 60,
+    "slowFrames": 6,
+    "avgPartsAll": {
+     "mobs.update": 3.74,
+     "farming.tick": 0.54,
+     "simulation.update": 0.22,
+     "mountChunk": 0.17,
+     "particles.update": 0.09,
+     "dispatch": 0.08,
+     "gameplay.update": 0.08,
+     "environment.update": 0.06
+    },
+    "avgPartsSlow": {
+     "mobs.update": 34.48,
+     "farming.tick": 3.77,
+     "simulation.update": 0.8,
+     "gameplay.update": 0.37,
+     "dispatch": 0.08,
+     "environment.update": 0.08,
+     "disposeChunk": 0.08,
+     "particles.update": 0.07
+    },
+    "worst": [
+     {
+      "ms": 60,
+      "parts": {
+       "mobs.update": 59.1
+      }
+     },
+     {
+      "ms": 54.8,
+      "parts": {
+       "mobs.update": 53.7
+      }
+     },
+     {
+      "ms": 36,
+      "parts": {
+       "mobs.update": 35.2
+      }
+     }
+    ]
+   },
+   {
+    "frames": 1197,
+    "jsMsP50": 4.1,
+    "jsMsP95": 11.9,
+    "jsMsP99": 19.5,
+    "jsMsMax": 41.9,
+    "slowFrames": 6,
+    "avgPartsAll": {
+     "mobs.update": 3.57,
+     "farming.tick": 0.47,
+     "simulation.update": 0.19,
+     "mountChunk": 0.14,
+     "gameplay.update": 0.07,
+     "particles.update": 0.07,
+     "dispatch": 0.06
+    },
+    "avgPartsSlow": {
+     "mobs.update": 29.1,
+     "gameplay.update": 0.58,
+     "simulation.update": 0.53,
+     "farming.tick": 0.25,
+     "mountChunk": 0.2,
+     "dispatch": 0.12,
+     "particles.update": 0.08
+    },
+    "worst": [
+     {
+      "ms": 41.9,
+      "parts": {
+       "mobs.update": 39.9,
+       "mountChunk": 1.2
+      }
+     },
+     {
+      "ms": 33.6,
+      "parts": {
+       "mobs.update": 32.6
+      }
+     },
+     {
+      "ms": 30,
+      "parts": {
+       "simulation.update": 2.3,
+       "gameplay.update": 1.8,
+       "mobs.update": 22.5
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

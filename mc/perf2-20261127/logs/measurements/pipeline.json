@@ -1,0 +1,250 @@
+{
+ "name": "pipeline",
+ "cmd": "npx tsx scripts/bench-chunk-pipeline.ts",
+ "summary": {
+  "sumMs.total": {
+   "base": [
+    8733,
+    8277,
+    8245
+   ],
+   "work": [
+    7534,
+    7762,
+    7592
+   ],
+   "baseMedian": 8277,
+   "workMedian": 7592,
+   "changePct": -8.3
+  },
+  "sumMs.gen": {
+   "base": [
+    1478,
+    1383,
+    1635
+   ],
+   "work": [
+    1524,
+    1440,
+    1563
+   ],
+   "baseMedian": 1478,
+   "workMedian": 1524,
+   "changePct": 3.1
+  },
+  "sumMs.fill": {
+   "base": [
+    6896,
+    6524,
+    6271
+   ],
+   "work": [
+    5651,
+    5950,
+    5685
+   ],
+   "baseMedian": 6524,
+   "workMedian": 5685,
+   "changePct": -12.9
+  },
+  "sumMs.mesh": {
+   "base": [
+    325,
+    330,
+    305
+   ],
+   "work": [
+    323,
+    338,
+    311
+   ],
+   "baseMedian": 325,
+   "workMedian": 323,
+   "changePct": -0.6
+  },
+  "sumMs.pack": {
+   "base": [
+    33,
+    39,
+    35
+   ],
+   "work": [
+    35,
+    34,
+    33
+   ],
+   "baseMedian": 35,
+   "workMedian": 34,
+   "changePct": -2.9
+  },
+  "medianMs.total": {
+   "base": [
+    26.45,
+    30.5,
+    24.77
+   ],
+   "work": [
+    27.39,
+    28.84,
+    25.27
+   ],
+   "baseMedian": 26.45,
+   "workMedian": 27.39,
+   "changePct": 3.6
+  }
+ },
+ "hashes": {
+  "base": [],
+  "work": []
+ },
+ "raw": {
+  "base": [
+   {
+    "center": [
+     -6,
+     0
+    ],
+    "chunks": 81,
+    "medianMs": {
+     "gen": 1.1,
+     "fill": 21.02,
+     "mesh": 2.81,
+     "pack": 0.28,
+     "total": 26.45
+    },
+    "sumMs": {
+     "gen": 1478,
+     "fill": 6896,
+     "mesh": 325,
+     "pack": 33,
+     "total": 8733
+    },
+    "solidVerts": 828136,
+    "waterVerts": 49004,
+    "uploadMB": 33.46
+   },
+   {
+    "center": [
+     -6,
+     0
+    ],
+    "chunks": 81,
+    "medianMs": {
+     "gen": 1.13,
+     "fill": 23.83,
+     "mesh": 3.03,
+     "pack": 0.31,
+     "total": 30.5
+    },
+    "sumMs": {
+     "gen": 1383,
+     "fill": 6524,
+     "mesh": 330,
+     "pack": 39,
+     "total": 8277
+    },
+    "solidVerts": 828136,
+    "waterVerts": 49004,
+    "uploadMB": 33.46
+   },
+   {
+    "center": [
+     -6,
+     0
+    ],
+    "chunks": 81,
+    "medianMs": {
+     "gen": 0.96,
+     "fill": 19.89,
+     "mesh": 2.74,
+     "pack": 0.3,
+     "total": 24.77
+    },
+    "sumMs": {
+     "gen": 1635,
+     "fill": 6271,
+     "mesh": 305,
+     "pack": 35,
+     "total": 8245
+    },
+    "solidVerts": 828136,
+    "waterVerts": 49004,
+    "uploadMB": 33.46
+   }
+  ],
+  "work": [
+   {
+    "center": [
+     -6,
+     0
+    ],
+    "chunks": 81,
+    "medianMs": {
+     "gen": 1.09,
+     "fill": 21.44,
+     "mesh": 2.97,
+     "pack": 0.3,
+     "total": 27.39
+    },
+    "sumMs": {
+     "gen": 1524,
+     "fill": 5651,
+     "mesh": 323,
+     "pack": 35,
+     "total": 7534
+    },
+    "solidVerts": 828136,
+    "waterVerts": 49004,
+    "uploadMB": 33.46
+   },
+   {
+    "center": [
+     -6,
+     0
+    ],
+    "chunks": 81,
+    "medianMs": {
+     "gen": 1.15,
+     "fill": 22.45,
+     "mesh": 3.31,
+     "pack": 0.3,
+     "total": 28.84
+    },
+    "sumMs": {
+     "gen": 1440,
+     "fill": 5950,
+     "mesh": 338,
+     "pack": 34,
+     "total": 7762
+    },
+    "solidVerts": 828136,
+    "waterVerts": 49004,
+    "uploadMB": 33.46
+   },
+   {
+    "center": [
+     -6,
+     0
+    ],
+    "chunks": 81,
+    "medianMs": {
+     "gen": 1,
+     "fill": 20.18,
+     "mesh": 2.89,
+     "pack": 0.28,
+     "total": 25.27
+    },
+    "sumMs": {
+     "gen": 1563,
+     "fill": 5685,
+     "mesh": 311,
+     "pack": 33,
+     "total": 7592
+    },
+    "solidVerts": 828136,
+    "waterVerts": 49004,
+    "uploadMB": 33.46
+   }
+  ]
+ }
+}

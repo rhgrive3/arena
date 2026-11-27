@@ -1,0 +1,22 @@
+{
+  "diffTestCases": 1060300,
+  "diffMismatches": 0,
+  "fallbackVerified": true,
+  "microbench": {
+    "javaRandom_2M": {
+      "tsMs": 217.26,
+      "wasmMs": 23.7,
+      "speedup": 9.17
+    },
+    "xoroAtNextFloat_5M": {
+      "tsMs": 220.33,
+      "wasmMs": 57.44,
+      "speedup": 3.84
+    },
+    "xoroUpgradeSeed_1M": {
+      "tsMs": 453.88,
+      "wasmMs": 101.35,
+      "speedup": 4.48
+    }
+  }
+}

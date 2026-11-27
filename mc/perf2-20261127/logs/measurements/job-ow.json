@@ -1,0 +1,98 @@
+{
+ "name": "job-ow",
+ "cmd": "npx tsx scripts/perf/job-hash.ts overworld 4",
+ "summary": {
+  "totalMs": {
+   "base": [
+    14100,
+    15335,
+    15481
+   ],
+   "work": [
+    13314,
+    15046,
+    14373
+   ],
+   "baseMedian": 15335,
+   "workMedian": 14373,
+   "changePct": -6.3
+  },
+  "medianMs": {
+   "base": [
+    48.04,
+    51.28,
+    54.4
+   ],
+   "work": [
+    48.32,
+    49.9,
+    45.02
+   ],
+   "baseMedian": 51.28,
+   "workMedian": 48.32,
+   "changePct": -5.8
+  }
+ },
+ "hashes": {
+  "base": [
+   "a0dc440ceccd8158fafce970f32ea4ee41a5e9226b85e649ddb6d2b688ab4ab9"
+  ],
+  "work": [
+   "a0dc440ceccd8158fafce970f32ea4ee41a5e9226b85e649ddb6d2b688ab4ab9"
+  ]
+ },
+ "raw": {
+  "base": [
+   {
+    "dim": "overworld",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 14100,
+    "medianMs": 48.04,
+    "sha256": "a0dc440ceccd8158fafce970f32ea4ee41a5e9226b85e649ddb6d2b688ab4ab9"
+   },
+   {
+    "dim": "overworld",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 15335,
+    "medianMs": 51.28,
+    "sha256": "a0dc440ceccd8158fafce970f32ea4ee41a5e9226b85e649ddb6d2b688ab4ab9"
+   },
+   {
+    "dim": "overworld",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 15481,
+    "medianMs": 54.4,
+    "sha256": "a0dc440ceccd8158fafce970f32ea4ee41a5e9226b85e649ddb6d2b688ab4ab9"
+   }
+  ],
+  "work": [
+   {
+    "dim": "overworld",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 13314,
+    "medianMs": 48.32,
+    "sha256": "a0dc440ceccd8158fafce970f32ea4ee41a5e9226b85e649ddb6d2b688ab4ab9"
+   },
+   {
+    "dim": "overworld",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 15046,
+    "medianMs": 49.9,
+    "sha256": "a0dc440ceccd8158fafce970f32ea4ee41a5e9226b85e649ddb6d2b688ab4ab9"
+   },
+   {
+    "dim": "overworld",
+    "seed": "849281",
+    "jobs": 121,
+    "totalMs": 14373,
+    "medianMs": 45.02,
+    "sha256": "a0dc440ceccd8158fafce970f32ea4ee41a5e9226b85e649ddb6d2b688ab4ab9"
+   }
+  ]
+ }
+}

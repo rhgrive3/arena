@@ -1,0 +1,33 @@
+PASS  Swords base damage: wood 4, gold 4, stone 5, iron 6, diamond 7, netherite 8
+PASS  Axes base damage: wood 7, gold 7, stone 9, iron 9, diamond 9, netherite 10
+PASS  Pickaxes base damage: wood 2, gold 2, stone 3, iron 4, diamond 5, netherite 6
+PASS  Shovels base damage: wood 2.5, gold 2.5, stone 3.5, iron 4.5, diamond 5.5, netherite 6.5
+PASS  Hoes base damage: 1 across all tiers
+PASS  Leather armor durability (×5): 55, 80, 75, 65
+PASS  Golden armor durability (×7): 77, 112, 105, 91
+PASS  Iron & Chainmail armor durability (×15): 165, 240, 225, 195
+PASS  Diamond armor durability (×33): 363, 528, 495, 429
+PASS  Netherite armor durability (×37): 407, 592, 555, 481
+PASS  Utility tool durabilities: bow 384, fishing_rod 64, flint_and_steel 64, shears 238, elytra 432, shield 336, crossbow 465, trident 250, mace 500, brush 64
+PASS  Light emission: magma_block=3, crying_obsidian=10, enchanting_table=7, ender_chest=7, end_rod=14, torch=14, glowstone=15
+PASS  Instant-break blocks (hardness 0): slime_block, honey_block, decorated_pot, tnt
+PASS  Netherite block & Respawn Anchor hardness 50 and require diamond pickaxe (tier 4)
+PASS  Ore harvest tiers: wooden pick harvests coal/nether_gold/nether_quartz; stone pick harvests iron/copper/lapis; iron pick harvests gold/redstone/emerald/diamond
+PASS  Item enchantability matches Java 1.21 (wood 15, stone 5, iron tool 14, iron armor 9, chainmail 12, diamond 10, gold tool 22, gold armor 25, netherite 15, mace 15, book/bow 1)
+PASS  Golden tools achieve higher modified enchantment levels than stone tools under identical RNG rolls
+PASS  All furnace smelting recipes take 10s (200 ticks) and fuel burn times match Java 1.21
+PASS  Mob maxHp matches Java 1.21: wither=300, warden=500, dragon=200, iron_golem=100, enderman=40, turtle=30, witch=26, pillager=24, blaze=20, villager=20, spider=16, sheep=8, wolf=8, chicken=4, rabbit=3, fish=3
+PASS  Mob XP drops match Java 1.21: dragon=500, wither=50, ravager=20, piglin_brute=20, blaze=10, guardian=10, elder_guardian=10, evoker=10, zombie=5, baby zombie=12, villager=0, bat=0, iron_golem=0, cow=1..3
+PASS  100k hot-path rayAABB + LUT queries complete in < 50ms (8.92ms)
+PASS  Independent Audit: all worldgen files match docs/world-generation.sha256 bit-for-bit
+PASS  Independent Audit: explosionBlocks precomputed rays & integer Set match reference bit-for-bit across 20 seeds
+PASS  Independent Audit: unrolled rayAABB matches reference bit-for-bit across 10,000 rays
+PASS  Deepslate transition strictly in Y = 0..8 (zero deepslate at Y >= 8, zero base stone at Y <= 0)
+PASS  Overworld OreFeature blobs are 6-connected swept ellipsoids (medians: coal >= 15, copper >= 7, gold >= 6, redstone >= 5, lapis >= 5, diamond mean >= 3.5)
+PASS  Underground Granite, Diorite, and Andesite blobs all generate naturally with 6-connected median >= 25
+PASS  6-face air-exposure discard keeps diamond air exposure < 3% and buried lapis spans below Y = -32 and above Y = 32
+PASS  Nether Quartz & Nether Gold generate as multi-block 6-connected OreFeature blobs (medians >= 12 and >= 8) and Nether Gravel blobs exist
+PASS  Ancient Debris generates via ScatterOreFeature (~1-2.5/chunk, reaches above Y=24, 0% 6-face air exposure)
+PASS  Java 1.21 ENCH_COST_TABLE maps modified power to exact enchantment levels (Efficiency V at 41+, Sharpness V at 45+, Fortune III at 33+)
+
+31/31 Java 1.21 audit & optimization checks passed

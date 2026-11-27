@@ -1,0 +1,27 @@
+=== 1. Damaged saves ===
+| 切り詰め位置 | バックアップ | 採用世代 | 読込 | 編集ブロック | ホットバー | バックアップ補完 | 修復 |
+|---|---|---|---|---|---|---|---|
+| 2.0% | あり | main(salvaged) | OK | 400/401 | 一致 | 124 | 0 |
+| 2.0% | なし | main(salvaged) | OK | 11/401 | 既定値 | 0 | 1 |
+| 10.0% | あり | main(salvaged) | OK | 400/401 | 一致 | 124 | 0 |
+| 10.0% | なし | main(salvaged) | OK | 158/401 | 既定値 | 0 | 1 |
+| 25.0% | あり | main(salvaged) | OK | 400/401 | 一致 | 116 | 0 |
+| 25.0% | なし | main(salvaged) | OK | 401/401 | 一致 | 0 | 0 |
+| 50.0% | あり | main(salvaged) | OK | 401/401 | 一致 | 94 | 0 |
+| 50.0% | なし | main(salvaged) | OK | 401/401 | 一致 | 0 | 0 |
+| 75.0% | あり | main(salvaged) | OK | 401/401 | 一致 | 93 | 0 |
+| 75.0% | なし | main(salvaged) | OK | 401/401 | 一致 | 0 | 0 |
+| 90.0% | あり | main(salvaged) | OK | 401/401 | 一致 | 52 | 0 |
+| 90.0% | なし | main(salvaged) | OK | 401/401 | 一致 | 0 | 0 |
+| 97.0% | あり | main(salvaged) | OK | 401/401 | 一致 | 17 | 0 |
+| 97.0% | なし | main(salvaged) | OK | 401/401 | 一致 | 0 | 0 |
+| 99.5% | あり | main(salvaged) | OK | 401/401 | 一致 | 1 | 0 |
+| 99.5% | なし | main(salvaged) | OK | 401/401 | 一致 | 0 | 0 |
+missing-field cases: 131/131 OK
+=== 2. Writes ===
+=== 3. State that used to be lost ===
+=== 4. Engine safety net (field isolation) ===
+=== 5. Salvage parser ===
+=== 6. Soak: generate -> save -> load x 150 ===
+soak: 150 cycles, 150 chunks generated, 858 edits tracked, 15 damaged saves injected, 10 loads completed from backup, edits rolled back by damage: 42, mismatches: 0, 188.0 s, heap MB 181 -> 177 -> 181 -> 201 -> 196 -> 201
+save recovery: 220 passed, 0 failed
