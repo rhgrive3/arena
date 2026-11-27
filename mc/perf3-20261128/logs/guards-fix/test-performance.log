@@ -1,0 +1,16 @@
+PASS  4x1x4 stone platform greedy-merges all 16 top faces into 1 quad (4 vertices) with zero duplicate faces
+PASS  fluid: enclosed 3×3 source pool → flat surface at y + 8/9
+PASS  fluid: corners next to a column with water above rise to the full block (calculateAverageHeight)
+PASS  fluid: a fully enclosed cell emits nothing
+PASS  Isolated transparent cube (glass) emits all 6 faces including -X/-Y/-Z
+PASS  makeAtlasDataArray caches dilated RGBA layers across invocations
+PASS  tilesFor returns cached face tile arrays per block ID
+PASS  Terrain.generate is 100% deterministic across instances
+PASS  Single Overworld chunk generation completes quickly (cold 91.2 ms, warm 36.8 ms)
+PASS  Single Overworld chunk meshing + lighting completes quickly (cold 47.8 ms, warm median 4.4 ms) with compact vertex buffer
+PASS  Pathfinding LUTs classify air, ladder, water, stone, and hazards accurately
+PASS  100 A* pathfinding queries complete in 1.92 ms (< 50 ms)
+PASS  100 Redstone solver ticks complete in 10.37 ms with signal decaying 15 -> 1
+PASS  Full 16-step map sweep + RGBA conversion completes in 4.18 ms
+
+14/14 performance & equivalence checks passed

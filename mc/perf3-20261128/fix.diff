@@ -1,0 +1,2070 @@
+diff --git a/docs/perf3-20261128-report.md b/docs/perf3-20261128-report.md
+new file mode 100644
+index 0000000..5cc2c9d
+--- /dev/null
++++ b/docs/perf3-20261128-report.md
+@@ -0,0 +1,298 @@
++# 性能・応答性の改善（PERF3 / 2026-11-28）報告書
++
++- 作業ベース: `base-integrated-r111.zip`（919 エントリ、SHA-256 `910573206f85df4a2f39f543d4b339a0066dbb3b20120e4cd17ac8a951a0f36d`。リポジトリの `mc/minecraft-121-fixed.zip` とバイト同一であることを確認）
++- 納品物（このフォルダ）: `REPORT.md`（本書）、`minecraft-121-perf3-20261128.zip`（ベース＋修正一式）、`fix.diff`（ベースとの差分。`git apply` 可能）、`logs/`（ベンチ・プロファイル・描画比較・ガードの生ログ）
++- 方針: 各件とも「再現 → 計測 → 原因特定 → 一般則での修正 → 同じハーネスで再計測」。最適化は結果を変えないものだけ採用し、変更ごとに等価性テストを付けた。
++- 計測環境: クラウドの Linux コンテナ（4 vCPU）、Node v22、Playwright 同梱 Chromium。GL は **SwiftShader（CPU 実装）**。この GL は 844×390・medium で毎秒 4 フレーム程度しか提示できず、描画ありの計測では「GPU プロセス待ち」が全体を支配する（§4-1）。このため実機 GPU 相当の比較は GL 描画を止めた条件（`NORENDER=1`、JS 側の処理はすべて実行）で行い、描画ありの値も併記した。共有マシンなので同条件でも ±10〜30% の揺れがあり、base と修正版を交互に複数回実行して比較した。
++
++---
++
++## 0. 結論（要約）
++
++| # | 問題 | 特定した原因 | 修正 | 改善（同一ハーネス） |
++|---|---|---|---|---|
++| 1 | 全体が重い | 歩行中の JS 時間の約 7 割が `mobs.update`。遅いフレームではブロック光の総当たり探索（BFS）、村人の職業ブロック探索（半径 48 の球 約 46 万セル）、ランダムティックの光判定が支配的 | 閾値付き光判定（発光源距離の上界＋判定確定で打ち切る BFS）、職業ブロック探索のセクション単位スキップ、水没判定のメモ化。いずれも答えが同一であることをテストで確認 | デスクトップ歩行 30 秒（3 回）: ロングタスク合計 **484 / 246 / 64 ms → 0 / 0 / 0 ms**、33 ms 超フレーム 18 / 14 / 5 → 5 / 1 / 3。スマホ相当（CPU 1/4）: 遅いフレーム中の farming **19〜22 ms → 3〜6 ms**、100 ms 超フレーム 38 / 19 / 25 → 25 / 6 / 3。光参照（ブロック光）の合計時間 0.98 / 0.91 s → **0.13 / 0.13 s**（30 秒あたり） |
++| 2 | チャンクが生成されないことがある | ① チケット付きチャンク（スポーン・ポータル・forceload）が遠方で「データのみ」ジョブとして生成されると、メッシュ無しのまま表示用の `chunks` に登録され、以後「読み込み済み」扱いで二度と生成されない（返信は来るが使えない結果を完了扱いにする、前回の release 不具合と同系統の取りこぼし）② スポーンチャンクの中心が `stream()` と `isChunkTicketed()` で食い違い ③ キューが移動に追従して並べ替えられない（優先度逆転） | チケット付きチャンクは常にメッシュ付きジョブ、データのみの結果は再キュー。スポーン中心を統一。`stream()` のたびにキュー全体を現在位置で再ランク | 再現シナリオ（遠方→ネザー往復→スポーンへ戻る）で、表示されないチャンク **24〜25 → 0**（ワーカー 2／メインスレッド代替の両方）。移動中の欠落チャンク平均 0.26 → 0.15、6.03 → 5.18。ポータル往復 ×50 は base・修正版とも 100/100 正常 |
++| 3 | ブロック破壊の反映が遅い | 再メッシュが ①ストリーミング中のジョブの後ろで空きワーカー待ち ②後から来たブロック更新（ランダムティック等）に毎回追い越される（`invalidate()` が先頭に積む）③アップロードキュー（1 フレーム 2 件）で配信チャンクの後ろに並ぶ。加えて **ポインタロック中の左クリックが `setPointerCapture` の例外で失われる** | プレイヤー操作による再メッシュを最優先（即時ディスパッチ・どの空きワーカーでも・追い越し不可・アップロード先頭）。`setPointerCapture` を例外安全に | 描画なし（実機 GPU 相当）: 破壊→表示 中央値 **170 → 118 ms**、ワーカー待ち中央値 **44 → 1.4 ms**、p90 520 → 391 ms。ロック中のクリック: 破壊成立 **1/10 → 10/10** |
++| 4 | 移動スティックが固まる | スマホ相当の CPU で 100 ms 超のメインスレッド・フレームが発生し、その間タッチ入力が処理されない（入力待ち p99 約 200〜290 ms、最大 0.5 s）。中身は問題 1 と同じ mobs / farming（問題 3 の再メッシュはワーカー側なので無関係） | 問題 1 の修正で対処 | CPU 1/4（3 回）: 入力待ち p99 288 / 203 / 217 → 249 / 143 / 113 ms、100 ms 超の入力待ち 86 / 64 / 48 → 91 / 37 / 16 件、100 ms 超フレーム 38 / 19 / 25 → 25 / 6 / 3。mobs 由来のスパイクは残る（§4-5） |
++| 5 | 葉の上の雪が葉越しにチカチカ | 雪レイヤーの底面と、その下の葉の上面が **同一平面に二重に描かれていた**（z-fighting）。葉は風で揺れるため毎フレーム頂点が動き、静止カメラでも勝ち負けが入れ替わる | 透過フルブロック（葉・ガラス・氷…）の面は、隣のサブブロック（雪レイヤー・ハーフブロック・カーペット・耕地・土の道）がその面全体を覆う箱を必ず描く場合に出さない（Java `Block.shouldRenderFace` の面遮蔽規則）。揺れは維持 | 実レンダリング静止 30 フレーム: 変化画素（>8）**平均 6,881 → 514 px/フレーム**（葉だけの場面の 693 と同等以下）、10 回以上変化した画素 7,022 → 18 px |
++
++ガード条件はすべて満たした（§7）。ただし **`src/world` 集約ハッシュは問題 5 の修正（`src/world/mesher.ts` のみ）で変化** している。生成コードは無変更で、生成アンカーはビット同一（§7-2、要判断事項）。
++
++---
++
++## 1. 計測用に追加したスクリプト（`scripts/perf3/`、ツリーに同梱）
++
++| ファイル | 用途 |
++|---|---|
++| `h3.mjs` | 実時間ハーネス（スマホ: coarse pointer・タッチ・CPU スロットリング） |
++| `stream-soak.mjs` | 問題 2: 長時間移動（直線・ジグザグ・円・徘徊、次元切替、ワーカー 0/2、スマホ）。視界内チャンクの欠落時間とパイプライン上の位置を 0.5 秒ごとに記録 |
++| `spawn-return.mjs` | 問題 2: 遠方 → ネザー → オーバーワールド → スポーンへ戻り、「読み込み済みだがメッシュ無し」を数える |
++| `portal-roundtrip.mjs` | ポータル往復 ×N（キットに無い T1-6/T1-7 再現スクリプトの再構成） |
++| `break-latency.mjs` | 問題 3: クリック → setBlock → ジョブ投入 → 受信 → マウント → 表示 の区間別時間 |
++| `edit-job-cost.ts` | 問題 3: 編集チャンクの再メッシュジョブの工程別コスト（Node） |
++| `stick-probe.mjs` | 問題 4: CDP の実タッチで仮想スティックを操作し、入力待ち・無反応区間・遅いフレームの内訳・LoAF を記録（`PROFILE=` で CPU プロファイル） |
++| `profile-top.mjs` / `profile-callees.mjs` / `profile-callers.mjs` / `profile-slowframes.mjs` | CPU プロファイル集計（遅いフレームだけの内訳も） |
++| `light-calls.mjs` | 光参照の回数・経路・時間 |
++| `snowleaf.mjs` / `flick.py` / `montage.py` | 問題 5: 実レンダリングの連続フレーム比較 |
++| `test-cover-cull.ts` | 問題 5: base と修正版のメッシュを 1×1 面に分解して比較 |
++| `test-opt-equivalence.ts` / `light-threshold-check.mjs` | 問題 1: 最適化の等価性テスト（Node／実ゲーム） |
++| `find-snowleaf.ts` / `gen-hash-20261267.ts` | 雪の積もった木のあるチャンク検索／seed -20261267 の生成ハッシュ |
++
++---
++
++## 2. 問題 2：チャンクが生成されないことがある
++
++### 2-1. 調査と再現
++- キュー／ワーカー調度（`engine.ts` の `stream / dispatch / receive / jobCancelled / mountChunk`、`chunkJob.ts`、`chunk.worker.ts`）を読み、ジョブが「返信なし」「返信はあるが使われない」「並び順で後回し」になる経路を洗い出した。
++- **前回と同じ轍（返信なしで枠が busy のまま）**: ワーカーが返信しない経路はコード上見つからなかった（`handleMessage` が null を返すのは release のみで、release はジョブではない。チャンク・高さ・prefetch はすべて try/catch で必ず返信。転送バッファは毎回新規生成で、重複・デタッチによる `postMessage` 例外の余地なし）。ポータル往復 ×50 でも busy 固着は 0。
++- **別の経路での再発（返信はあるが完了扱いのまま使われない）**: `dispatch()` はプレイヤーから遠いチャンクを「データのみ（`sideOnly`）」で依頼するが、`mountChunk()` は **チケット付き**（スポーンチャンク・ポータルチケット・forceload）だと再キューせず、メッシュ空のまま表示用の `chunks` に入れていた。以後 `stream()` は `chunks.has(key)` を見て二度と依頼しない。スポーンチャンクはアンロードもされないので、**ワールドを開き直すまで穴が残る**。
++- さらに、スポーンチャンクの中心が `stream()`（`worldSpawnPoint ?? 自然スポーン`）と `isChunkTicketed()`（`worldSpawnPoint ?? (0,0)`）で異なり、ロード直後に (0,0) 周辺 21 チャンクが「データのみ・メッシュ無し」で `chunks` に入っていた（ログ `p2/` のデバッグ出力）。
++
++再現（`spawn-return.mjs`、`SETSPAWN=1` = /setworldspawn 済みのワールド。シード 849281）:
++
++| | ワーカー 2 | メインスレッド代替（chunkWorkers 0） |
++|---|---|---|
++| base | スポーンに戻った時点で **24 チャンク** が「読み込み済み・メッシュ無し」、キューは 0（エンジンは完了と認識）。15 秒後も 19 | **25 チャンク** |
++| 修正版 | **0** | **0** |
++
++長時間移動ソーク（`stream-soak.mjs`、3 分、描画距離 4。base の全 8 パターン: 直線・ジグザグ・円・徘徊・次元切替・ワーカー 0・スマホ）では、10 秒以上欠けたままのチャンクは 0 件で、最悪 9.1 秒（次元切替あり）。移動速度に生成が追いつかない時間は、キューが移動に追従しないことで伸びていた（キュー長 最大 116〜122）。
++
++### 2-2. 原因
++1. 「データのみ」の結果を、表示用（`chunks`）に入るチャンクにも使っていた（依頼時と受信時で判定が食い違う）。
++2. スポーンチャンクの定義が 2 か所で食い違っていた。
++3. 新しいチャンクは常にキューの末尾に追加され、`stream()` は待ち行列を並べ替えない（読み込み中のみ並べ替え）。移動中は、既に通り過ぎた（アンロード距離内の）チャンクを先に生成し、前方のチャンクが待たされる（優先度逆転）。
++
++### 2-3. 修正（`src/game/engine.ts` のみ。`chunkJob.ts` などワーカー側は無変更）
++- `dispatch()`: チケット付きチャンクは常にメッシュ付きジョブ（`sideOnly` にしない）。
++- `mountChunk()`: データのみの結果は、チケット付き、または表示範囲に入ったチャンクには使わず再キュー（依頼後にチケットが付いた競合も吸収）。一般則: 「表示集合に入るものは表示に必要な結果でしか完了にしない」。
++- `isChunkTicketed()`: スポーン中心を `stream()` と同じ `worldSpawnPoint ?? 自然スポーン` に統一。
++- `stream()`: 位置が変わるたびにキュー全体を現在位置の優先度（視界方向を加味した距離順、データリングはその後ろ、編集済みチャンクの再メッシュは先頭）で再ランク。
++
++### 2-4. 修正後
++- スポーン帰還: 穴 24 / 25 → **0 / 0**（ログ `p2/ab/*-spawn-return-setspawn*.log`）。
++- 移動ソーク（3 分、速度 12 m/s、ワーカー 2）: 視界内の平均欠落 直線 0.26 → **0.15**、徘徊＋25 秒ごとの次元切替 6.03 → **5.18**、最悪欠落時間 2.5 → 2.1 秒、5.2 → 5.1 秒（`p2/ab/*.summary.json`）。
++- ポータル往復 ×50（`portal-roundtrip.mjs`、到着 0.3 秒後に再出発してジョブが残った状態で release を起こす）: base・修正版 × ワーカー 0 / 2 の全 4 構成で **100/100 区間が再びプレイ可能**、古いエポックのまま busy の枠 0（`p2/portal/`）。
++- ジョブ返信の監視タイマー（一定時間返信が無い枠の強制回収）は、返信の失われる経路が実測でもコード上も見つからなかったため入れていない（§6）。
++
++---
++
++## 3. 問題 3：ブロック破壊の反映が遅い
++
++### 3-1. 計測（`break-latency.mjs`、クリエイティブ、20 回）
++クリック（pointerdown の timeStamp）→ setBlock → 再メッシュジョブ投入 → ワーカー返信受信 → マウント → そのフレームの終わり（表示）。
++
++描画あり（SwiftShader）では base の合計が中央値 1.26 秒・最大 5.9 秒だったが、ワーカー内のジョブ自体は 2〜30 ms（診断ビルドでワーカー内時間を計測、`p3/diag-still.json`）で、残りはソフトウェア GL がメインスレッドを止めている時間だった。以下は実機 GPU 相当の描画なし条件（中央値）:
++
++| 区間 | base（静止） | 修正版（静止） | base（飛行 8 m/s） | 修正版（飛行 8 m/s） |
++|---|---|---|---|---|
++| 入力 → setBlock（次のフレームで採掘処理） | 61.6 | 59.9 | 50.6 | 56.0 |
++| setBlock → ジョブ投入（**空きワーカー待ち**） | **44.3** | **1.4** | 21.4 | 15.5 |
++| 投入 → 受信（ジョブ本体＋配信） | 16.8 | 20.9 | 7.7 | 18.3 |
++| 受信 → マウント（**アップロード待ち**） | 20.3 | 15.0 | 14.9 | 17.9 |
++| マウント → 表示 | 8.1 | 4.6 | 2.3 | 5.4 |
++| **合計 中央値 / p90 / 最大** | **170 / 520 / 1,349** | **118 / 391 / 396** | 103 / 223 / 223（5/20 回のみ成立） | **113 / 183 / 294**（16/20） |
++
++（`p3/final/*-norender.json`。base の飛行中は計測が成立した回が少なく参考値。）
++
++- base では待ち行列が 2〜3 件ある状態でクリックすると、再メッシュが **後から来たブロック更新（ランダムティック・流体など）に毎回先頭を奪われ**（`invalidate()` が常に先頭に積むため実質 LIFO）、さらにワーカーのタイル親和性選択で別ワーカーに回され、空きワーカー待ちが最大 1 秒になっていた。
++- 受信後もアップロードキュー（1 フレーム最大 2 件・FIFO）で配信チャンクの後ろに並ぶ（base p90 334 ms／描画あり）。
++- 再メッシュの同期実行について: 編集チャンクのジョブはワーカー（キャッシュ温）で 6 ms 程度（`edit-job-cost.ts`: 生成 1.5 ms・光リング 0.6 ms・メッシュ 2.6 ms）。メインスレッドには生成キャッシュが無く、同期実行は 100 ms 級のロングタスクになり問題 4 を悪化させるため採らなかった（§6）。
++- tick 境界: クリエイティブ／即時破壊はクリックしたフレームで処理される。サバイバルの採掘進行は 50 ms tick 単位（Java と同じ仕様）なので変更していない。
++
++**ポインタロック中のクリック**: デスクトップでは最初のクリックでポインタロックがかかる。ロック中に `canvas.setPointerCapture()` を呼ぶと Chromium は InvalidStateError を投げ（仕様どおり）、pointerdown ハンドラがそこで止まって `breakHeld = true` に到達しない。ロック状態のままクリックした 10 回で、base は破壊成立 **1 回**（ページエラー 9 件）、修正版は **10 回**（`p3/final/*-locked-norender.summary`）。
++
++### 3-2. 修正
++- `engine.ts`: プレイヤー操作（`breakTarget` / `use`）中に無効化されたチャンクを `urgentRemesh` として記録し、
++  - 操作直後に `dispatch()`（次フレームを待たない）、
++  - どの空きワーカーにも最優先で割り当て（親和性・アイドル作業・アップロード背圧より優先、後から来る更新に追い越されない）、
++  - 受信結果はアップロードキューの先頭に入れ、そのフレームの件数上限を超えてもマウント。
++  ランダムティック等の通常の更新は従来どおり（プレイヤー操作だけを特別扱いするのは Java クライアントの「プレイヤー起因のセクションは即時再構築」と同じ考え方）。
++- `input/controller.ts`: ポインタロック中は `setPointerCapture` を呼ばず、呼ぶ場合も例外を握りつぶす（キャプチャはドラッグをキャンバスに留めるための補助でしかない）。
++
++### 3-3. 修正後
++空きワーカー待ち中央値 44 → 1.4 ms、合計中央値 170 → 118 ms、最大 1,349 → 396 ms（静止）。ロック中クリック 1/10 → 10/10。
++残る 100 ms 前後は「クリック → 次のフレーム（約 2 フレーム）」「ジョブ（20 ms 前後）」「マウントまで 1 フレーム」で、フレームレートに比例する。描画ありの SwiftShader 環境では GPU 待ちが支配的で、ここでの改善は揺れに埋もれる（静止 1,261 → 1,097 ms、`p3/base|fix/*.summary`）。ロック中クリックの修正版は成立するようになったが所要時間の揺れが大きい（中央値 468 ms、10 回中 2 回が 1 秒超。メインスレッドの長いフレームと重なった回）。
++
++---
++
++## 4. 問題 4：移動スティックが固まる
++
++### 4-1. 計測（`stick-probe.mjs`）
++スマホ相当（coarse pointer、touch 設定、844×390、サバイバル・ノーマル、描画距離 3、ワーカー 2）で、CDP の実タッチ入力によって `.joystick` を 60 秒間操作（1.5 秒ごとに方向転換、6 秒ごとに採掘ボタンを 2.5 秒押す）。
++
++- **描画あり（SwiftShader）**: rAF が **毎秒 2〜4 回** しか回らず、タッチ入力の待ち時間が中央値 484 ms（CPU 1/4 では 607 ms）。JS のフレーム時間は中央値 11 ms で、待ちの原因はメインスレッドの JS ではなくソフトウェア GL の提示（入力はフレームに合わせて配送される）。この環境固有の要因として切り分け、以降は描画なしで比較した。実機でも GPU が重い設定ではフレーム提示が詰まり同じ症状になり得る（§8）。
++- **描画なし・CPU 等速**: 入力待ち p50 29 ms・最大 95 ms、無反応区間 最大 120 ms → 問題なし。
++- **描画なし・CPU 1/4（スマホ相当、3 回）**: 入力待ち p99 203〜288 ms・最大 0.5 秒、100 ms 超のフレームが 1 分に 19〜38 回。100 ms 超のフレームの間、タッチイベントは処理されず、スティック値も更新されない（無反応区間 最大 0.43〜0.52 秒）＝「固まった」と感じる状態。
++
++遅いフレーム（>50 ms）の内訳（平均 ms、base 3 回）: **mobs 44〜50**、**farming 19〜22**、gameplay 3.4〜4.4、mountChunk 3〜3.6、setBlock 1.4〜1.7、mining 0.9〜1.4。
++→ **問題 3（再メッシュ）とは同根ではない**（再メッシュはワーカー側で、メインスレッドに残るのは mountChunk 3 ms 程度）。ロングタスクの発生源は問題 1 と同じ mobs / farming。
++
++### 4-2. 修正と結果
++問題 1 の修正（§5）で対処。CPU 1/4・描画なし、base と修正版を交互に 3 回ずつ（`p4/final/`）:
++
++| 指標 | base（r1 / r2 / r3） | 修正版（r1 / r2 / r3） |
++|---|---|---|
++| 入力待ち p99（ms） | 288 / 203 / 217 | 249 / 143 / 113 |
++| 入力待ち 最大（ms） | 385 / 497 / 472 | 370 / 308 / 351 |
++| 100 ms 超の入力待ち（件） | 86 / 64 / 48 | 91 / 37 / 16 |
++| スティック無反応 最長（ms） | 417 / 524 / 431 | 402 / 335 / 345 |
++| 100 ms 超フレーム（件） | 38 / 19 / 25 | 25 / 6 / 3 |
++| 遅いフレーム中の farming（ms） | 18.9 / 21.5 / 20.9 | **3.8 / 5.8 / 2.7** |
++| ロングタスク合計（ms） | 28,274 / 19,074 / 18,308 | 25,852 / 14,778 / 12,787 |
++
++1 回目同士は揺れの範囲（モブの数・行動が回ごとに違う）だが、3 回の中央値で入力待ち p99 217 → 143 ms、100 ms 超フレーム 25 → 6 件。**mobs 由来のスパイク（遅いフレーム中 52〜59 ms）は残っており、完全には解消していない**（§8）。
++
++---
++
++## 5. 問題 1：全体が重い
++
++### 5-1. プロファイル（base）
++- デスクトップ歩行 30 秒（`browser-perf.mjs`、描画なし、非 minify ビルド、`p1/base-walk-top.txt`）: 全サンプルの 41.7% が JS、そのうち **`mobs.update` が 28.3%（JS の約 68%）**。内訳: 種別ごとの追加 AI 5.1%（うち `isWaterBlockAt` 2.0%）、自然スポーン 3.8%、天空光 3.7%、ブロック光 3.6%（うち BFS 2.6%）、モデルのアニメーション 2.8%、ランダムティック 3.2%。チャンク生成・メッシュ化はワーカー側で、メインスレッドの `mountChunk` は 1% 未満。
++- スマホ相当 CPU 1/4 の **遅いフレーム（>40 ms）だけ** の内訳（`p1/base-mobile-t4-slowframes.txt`）: mobs 60.6%、**ブロック光 BFS 17.4%**（ランダムティック経由が最大。雪・氷の融解判定 `>= 11/12`、作物の `>= 9` など）、**村人の職業ブロック探索 `findJobSite` 12.5%**（半径 48 の球 ≒ 46 万セルを毎回 getBlock）、自然スポーン 9.1%、天空光 7.5%、メインスレッドでの地表高さ（ノイズ）計算 4.7%。
++
++### 5-2. 変更（すべて「同じ答え」を保つもの）
++1. **閾値付きブロック光判定** `Engine.blockLightAtLeast(x, y, z, min)`（`engine.ts`）と、それを使う呼び出し側（`farming.ts`: 雪・氷の融解、作物・苗木の `lit`、`rawBrightnessAtLeast`、作物の枯れ判定 `<= 7`、キノコの拡散 `<= 12`。`spawning.ts`: オーバーワールドの暗さ判定「ブロック光 ≥ 1 なら不可」）。
++   - 前段: 周囲 3×3 チャンクの発光源すべてで「最大発光量 − マンハッタン距離 < min」なら BFS なしで false（perf2 の 0 判定を閾値に一般化。光は 1 歩ごとに 1 以上減り、経路はマンハッタン距離より短くならないので厳密）。
++   - BFS 本体（`systems/lighting.ts` の `directionalBlockLightAt` に省略可能な引数 `need`）: 幅優先の順序はそのままに、最大値が `need` に達した時点、または残り距離で `need` に届かなくなった時点で打ち切る（比較結果は同一。返す数値は `need` 未満のときのみ厳密）。
++   - 計測（`light-calls.mjs`、スマホ設定・CPU 等速・描画なしで 30 秒歩行、2 回ずつ、`p1/light-calls/`）: ブロック光参照の合計 base 985 / 909 ms（BFS 812 / 576 回）→ 修正版 **126 / 130 ms**（BFS 476 / 444 回、うち大半は閾値打ち切りの短い探索）。
++2. **職業ブロック探索のスキップ**（`villagers.ts` の `findJobSite` に省略可能な `mayHave`、`mobs.ts` から既存の `Engine.mayHaveBlocks`＝「その 16³ セクションに指定 ID が存在しうるか」の厳密判定を渡す）: 職業ブロックが存在し得ないセクションのセルは読まない（読んでも非職業ブロックで `continue` されるだけなので結果は同じ）。
++3. **`usesStateBit3ForWaterlog` のメモ化**（`blockState.ts`、ブロック定義ごと）: 名前の文字列比較を毎回していた（自己時間 1%）。
++
++### 5-3. 等価性の確認
++- `test-opt-equivalence.ts`（`p1/test-opt-equivalence.log`）: `findJobSite` 360 ケース（ランダム世界・請求済み・到達判定・職業指定）、水没判定 17,568 セル（base ツリーの実装と比較）、farming の閾値ヘルパー 260,000 ケース、スポーン暗さ判定 200,000 ケース（判定と **乱数の消費順** が base と一致）→ **不一致 0**。
++- `light-threshold-check.mjs`（実ゲーム、`p1/light-threshold-check.log`）: オーバーワールド自然／発光源 70 個配置、ネザー自然／発光源 70 個配置で、`blockLightAtLeast(min)` と BFS の厳密値 `blockLightAtUncached() >= min` を 90,000 比較（min 1〜15）→ **不一致 0**。
++- 生成アンカー・監査はすべて不変（§7）。
++
++### 5-4. 修正後（base と交互に 3 回、描画なし）
++| ハーネス | 指標 | base | 修正版 |
++|---|---|---|---|
++| `browser-perf.mjs`（デスクトップ、描画距離 4、30 秒歩行） | ロングタスク合計（ms） | 484 / 246 / 64 | **0 / 0 / 0** |
++| | 33 ms 超フレーム | 18 / 14 / 5 | **5 / 1 / 3** |
++| | 最大フレーム（ms） | 100 / 83 / 67 | 100 / 33 / 50 |
++| | プレイ可能まで（ms） | 6,423 / 7,285 / 5,751 | 7,808 / 6,002 / 5,469（揺れの範囲） |
++| `stick-probe.mjs`（スマホ相当） | §4-2 の表 | | |
++
++### 5-5. 不採用・再評価しなかった候補
++| 候補 | 判断 |
++|---|---|
++| ノイズ／密度関数の WASM 化、メッシャー内ループの WASM 化（perf2 で不採用） | **再評価しない**。今回のプロファイルではチャンク生成・メッシュ化はワーカー内で、歩行中のフレーム時間・入力遅延には現れない（メインスレッドの `mountChunk` は 1% 未満、編集再メッシュのジョブ本体も 2〜30 ms）。前回と違う実測根拠が無い |
++| 再メッシュのメインスレッド同期実行（Java の compileSync 相当） | メインスレッドに生成キャッシュが無く 1 回 100 ms 級のロングタスクになる（問題 4 を悪化）。ワーカーで最優先に処理する方式を採用 |
++| メインスレッドの地表高さ（ノイズ）計算の削減 | 遅いフレームの 4〜5%。既存のアイドル高さジョブとの整合の検証範囲が大きく、今回は見送り |
++| モブ AI の天空光・自然スポーンの高速化 | §8 の残課題。呼び出しごとに位置が違いキャッシュが効かず、厳密性を保った改修の検証範囲が大きい |
++
++---
++
++## 6. 問題 5：葉の上の雪を葉越しに見るとチカチカする
++
++### 6-1. 再現（実レンダリングのピクセル比較）
++`snowleaf.mjs`: y=200 の空中に永続の樫の葉 9×9 を置き、その上に雪レイヤー 1 層。カメラは葉の下 3 ブロックから見上げ（葉の隙間越しに雪の底が見える）、**静止カメラ**で 30 フレームを固定時間刻みで描画（手動フレーム駆動、乱数固定、SwiftShader、#shaders=1、quality high）。`flick.py` で連続フレーム間の変化画素（RGB 差 > 8）を数えた（`p5/flicker-metrics.json`、比較画像 `p5/compare-below.png`）。
++
++| 場面 | 変化画素 平均 / 最大（px/フレーム） | 29 組中 10 回以上変化した画素 |
++|---|---|---|
++| base: 葉の上に雪 | **6,881 / 8,675** | **7,022** |
++| base: 葉だけ（雪なし） | 693 / 3,696 | 5 |
++| base: 葉の上に雪・揺れを止めた（診断用、`FREEZE_UTIME=1`） | 0 / 0 | 0 |
++| **修正版: 葉の上に雪** | **514 / 780** | **18** |
++| 修正版: 葉だけ | 589 / 840 | 2 |
++
++`compare-below.png` の 1 段目（base）は雪の見える穴がブロック単位で明滅（赤）し、2 段目（修正版）は葉の縁の揺れ（細い線）だけになる。揺れを止めると base でも 0 になることから、**揺れと連動した現象** と確定。
++
++### 6-2. 原因
++- 雪レイヤー（`snow_layer`、汎用サブブロック経路）は箱の 6 面を常に描き、底面は y+1 の全面。
++- 下の葉（透過フルブロック）の上面も、上が「フルブロックでない」ため出力されていた（`LUT_GREEDY_PAIR`）。
++- 同じ平面 y+1 に **雪の底面（静止）と葉の上面（風で毎フレーム頂点が水平移動）** が重なり、深度の量子化誤差で勝ち負けが毎フレーム入れ替わる（z-fighting）。葉の上面は葉越しに見ると裏面（葉の内側として DoubleSide で描画）になるので、下から見ると雪と葉のテクスチャが交互にちらつく。
++- 描画順・裏面破棄の問題ではない（同一マテリアル・同一メッシュ内の 2 枚の同一平面）。
++
++### 6-3. 修正（`src/world/mesher.ts`）
++Java の `Block.shouldRenderFace`（隣のブロックの面形状がその面を覆えば描かない）に合わせ、
++- サブブロックのうち、モデルの箱を **近傍に関係なく 6 面とも必ず描く** もの（雪レイヤー・ハーフブロック〈汎用経路〉、カーペット・耕地・土の道〈`emitBox`〉）について、セル状態ごとに「境界の単位正方形を 1 つの箱で覆う面」を `LUT_CELL_COVER` に持たせ、
++- **透過フルブロック**（葉・ガラス・氷など。不透明フルブロックは接面が見えないので対象外にし、変更範囲を最小化）の面が、隣のその覆い面と接するとき、グリーディーマスクから外す。
++- 葉の風揺れ（`environment.ts` のシェーダー）は一切変更していない。修正後も葉だけの場面で 589 px/フレームの揺れによる変化が残ることで確認。
++
++### 6-4. 検証
++- 描画: 6-1 の表（変化画素 6,881 → 514）。
++- メッシュ（`test-cover-cull.ts`、`p5/test-cover-cull.log`）: base と修正版のメッシュを 1×1 の面に分解して比較。ランダム 40 場面（葉・ガラス・氷・石・雪 0〜7 層・ハーフ・カーペット・耕地・土の道・階段・板ガラス・トラップドア）、対象 21 パターン、実地形 16 チャンクで、
++  - 修正版に新しく現れた面: **0**（頂点色・光・タイル・風の値まで一致）
++  - 消えた面はすべて「透過フルブロックの、覆い面に接する面」（13,442 面、違反 0）、覆い面自体はすべて残っている（穴 0。チャンク境界の外側の覆い面 123 件は隣チャンク側のメッシュに属するので対象外）
++  - 雪タイガの実チャンク（12,6 付近と −12,−6 付近）で 1 チャンクあたり 109〜178 面の重複面が減った。それ以外のチャンクはメッシュ不変。
++- 雪が葉に積もるチャンクの検索: `find-snowleaf.ts`。
++
++---
++
++## 7. ガード条件（最終ツリー、`logs/guards-fix/`。base は `logs/guards-base/`）
++
++### 7-1. 結果
++| ガード | 期待 | 最終ツリー |
++|---|---|---|
++| `tsc --noEmit` | 0 件 | **0 件** |
++| spot 849281 Overworld | 8,219,347 / `7fd98526…` | **8,219,347 / `7fd98526f862a8573bf282423a85f026ad4526a438164bb160f8b6e33d3fc9a3`** |
++| spot 849281 Nether | 389,038 / `fd8e8639…` | **389,038 / `fd8e8639dd8d169cb63cc5a6f48b85ced0e03ab3617149b7b21895599444aa86`** |
++| determinism 42 Overworld | 8,184,276 / `56a71dc1…`、run1=run2 | **一致（run2=MATCH）** |
++| determinism 42 Nether | 431,493 / `4054d03e…` | **一致** |
++| seed -20261267 水／空気ミスマッチ 836 | 836 | 本家ダンプ（`out-20261267/blocks.bin`）がキットに無く直接は再計算できない。代わりに同じ比較範囲（OW −4..3）のクローン側生成結果の SHA-256 を base と比較 → **`a960733f…` で一致**（生成結果が同一なのでミスマッチ数も不変） |
++| advancements | 5/5 | **5/5** |
++| model | 312/312 | **312/312** |
++| living-world | 19/19 | **19/19** |
++| render-batching | 11/11 | **11/11** |
++| parity-strict | 40/40 | **40/40** |
++| java121 | 31/31 | **31/31** |
++| mob-audit | 4/4 | **4/4** |
++| test-save-recovery | 220/220 | **220/220**（soak mismatches 0） |
++| ポータル往復（T1-6/T1-7 相当 ×50） | 全て正常 | **ワーカー 0 / 2 とも 100/100**（§2-4。元のスクリプトはキットに無いため再構成） |
++| ドラゴン 2 ファイル・`src/render/environment.ts` | 無変更 | **SHA-256 が base と同一**（`7513cb55…`、`c7f0ec33…`、`0ee9bfae…`） |
++| test-performance（参考） | — | 14/14 |
++
++### 7-2. `src/world` 集約ハッシュについて（要判断）
++- base: `41381107ca0a92f926cf78c56b13ba93c05ea0c1a3ea8b49fd529700197c7f62` → 最終: **`2d474cc36e6769f5955c5a5bcd5f2023b6c695be74f44cc9840ff6b9a2cce095`**
++- 変更は **`src/world/mesher.ts` 1 ファイルのみ**（問題 5。描画メッシュの面カリング）。`mesher.ts` を除く 195 ファイルの集約は base と同一（`8200e4a6…`）。ワールド生成コード・`chunkJob.ts`（問題 2 はエンジン側だけで修正）は無変更で、生成アンカー 4 本と seed -20261267 の生成ハッシュはビット同一。
++- 問題 5 の原因はメッシャーの面の出し方そのもので、変更禁止の `environment.ts`（シェーダー）以外に直せる場所が無かった。集約ハッシュを厳密に維持する必要がある場合は、`fix.diff` から `src/world/mesher.ts` の差分を除けば問題 5 以外の修正はそのまま成立する（その場合ハッシュは `41381107…` に戻る）。
++
++---
++
++## 8. 未解決・残課題（正直な記載）
++1. **モブ AI のスパイク**（問題 1・4）: 修正後も CPU 1/4 の遅いフレームの約 6 割が `mobs.update`（`p1/fix-final-mobile-t4-slowframes.txt`）。内訳は自然スポーン 14%、天空光 `skyLightAt` 13%（モブごと・位置ごとの列走査。キャッシュは位置キーで、歩くモブにはほぼ当たらない）、種別ごとの追加 AI 5%、`findJobSite` 5%（職業ブロックのあるセクションは読む必要がある）、メインスレッドでの地表高さノイズ 4%。入力待ちの最大 0.3〜0.37 秒はここから来ている。次の一手は「モブの tick を複数フレームに分散する（1 フレームの予算を設ける）」か「天空光をチャンク単位の高さマップから引く」だが、挙動の同一性の検証範囲が大きく今回は入れていない。
++2. **描画が重い端末での入力遅延**: SwiftShader では rAF が毎秒 4 回程度で、入力も同じ頻度でしか処理されない。実機でも GPU が詰まる画質設定では同じ症状になり得る。JS 側では解決できず、画質の自動調整（既存の `adaptiveResolution`）の閾値調整などが別途必要。
++3. **ポータル往復テストの再構成**: T1-6/T1-7 の元スクリプトがキットに無いため、`travelNetherPortal()` による往復 ×50（到着直後の再出発でジョブを残したまま release）として再構成した。元テストと完全に同じ条件である保証は無い。
++4. **seed -20261267 の 836**: 本家ダンプが無いため数値そのものは再計算していない（生成ハッシュ一致で代替、§7-1）。
++5. 計測は共有クラウドマシン上で揺れが大きい（同条件の base 同士でも 100 ms 超フレームが 19〜38 回）。改善幅は 3 回交互実行の範囲で読むこと。
++
++---
++
++## 9. 変更ファイル一覧
++| ファイル | 問題 | 内容 |
++|---|---|---|
++| `src/game/engine.ts` | 2, 3, 1 | チケット付きチャンクの sideOnly 禁止と再キュー、スポーン中心の統一、キュー再ランク、プレイヤー編集の最優先再メッシュ、`blockLightAtLeast`、ホストへの受け渡し |
++| `src/input/controller.ts` | 3 | ポインタロック中の `setPointerCapture` 例外でクリックが失われる不具合 |
++| `src/systems/lighting.ts` | 1 | BFS の閾値打ち切り（`need` 引数、既定 0 で従来どおり） |
++| `src/systems/farming.ts` | 1 | ランダムティックの光判定を閾値判定に |
++| `src/entities/spawning.ts` | 1 | 暗さ判定の閾値化（乱数消費順は不変） |
++| `src/entities/villagers.ts` / `src/entities/mobs.ts` | 1 | `findJobSite` のセクションスキップ、ホスト型 |
++| `src/game/blockState.ts` | 1 | `usesStateBit3ForWaterlog` のメモ化 |
++| `src/world/mesher.ts` | 5 | 覆い面に接する透過フルブロックの面を出さない |
++| `scripts/perf3/*` | — | 再現・計測・検証スクリプト（§1） |
++| `docs/perf3-20261128-report.md` | — | 本書の写し |
++
++## 10. 再現方法
++```bash
++npm ci
++./node_modules/.bin/tsc --noEmit
++npx tsx scripts/spot-849281.ts overworld && npx tsx scripts/spot-849281.ts nether && npx tsx scripts/verify-determinism-42.ts
++npx tsx scripts/perf3/test-opt-equivalence.ts <base を展開して npm ci したディレクトリ>
++npx tsx scripts/perf3/test-cover-cull.ts <同上>
++npx vite build
++node scripts/perf3/light-threshold-check.mjs dist/index.html
++SETSPAWN=1 node scripts/perf3/spawn-return.mjs dist/index.html out.json 1200 2
++node scripts/perf3/portal-roundtrip.mjs dist/index.html out.json 50 0
++NORENDER=1 node scripts/perf3/break-latency.mjs dist/index.html out.json 20 0 creative
++NORENDER=1 node scripts/perf3/stick-probe.mjs dist/index.html out.json 60 4 1
++node scripts/perf3/snowleaf.mjs dist/index.html outdir snow-below snow below 30 && python3 scripts/perf3/flick.py 'outdir/snow-below_0*.png'
++```
++
++## 11. `logs/` の内容
++- `guards-base/`, `guards-fix/`: §7 のガード生ログ（`summary.txt` に終了コード・所要時間・ハッシュ）
++- `p1/`: CPU プロファイル（`*.cpuprofile`）とその集計、歩行 A/B（`ab/`）、等価性テスト、光参照の内訳
++- `p2/`: 移動ソーク（base 8 パターン `base/`、A/B `ab/`）、スポーン帰還、ポータル往復（`portal/`）
++- `p3/`: 破壊レイテンシ（描画あり `base/` `fix/`、描画なし最終 `final/`、ワーカー内時間の診断 `diag-still.json`）
++- `p4/`: スティック計測（描画あり／なし、CPU 等速／1/4、最終 A/B `final/`）
++- `p5/`: 描画比較の連続フレーム PNG（`base/` `fix/`。主証拠の `snow-below` は 30 フレーム全部、`bare-below`・`snow-side`・`snowfrz-below` は容量の都合で先頭 3 フレームのみ。集計 `flicker-metrics.json` は全 30 フレームから計算済み）、比較画像 `compare-below.png`、メッシュ比較テスト `test-cover-cull.log`
+diff --git a/scripts/perf3/break-latency.mjs b/scripts/perf3/break-latency.mjs
+new file mode 100644
+index 0000000..eefd3e8
+--- /dev/null
++++ b/scripts/perf3/break-latency.mjs
+@@ -0,0 +1,82 @@
++// Problem 3: time from the click (pointerdown on the canvas) to the frame that shows the broken block, split into
++//   input → setBlock (mining / tick boundary) → job posted to a worker (dispatch) → reply received (worker) → mounted (upload queue) → frame end.
++//   node scripts/perf3/break-latency.mjs <dist/index.html> <out.json> [trials] [moveSpeed] [mode]
++// moveSpeed > 0 flies sideways while breaking so chunks keep streaming in (busy workers / upload queue).
++import fs from 'node:fs';
++import { openGame, startWorld, sleep } from './h3.mjs';
++const [dist, out, trialsS = '20', speedS = '0', mode = 'creative', workersS = '2'] = process.argv.slice(2);
++const { browser, page, errors } = await openGame(dist, { w: 640, h: 360 });
++await startWorld(page, { settings: { distance: 4, chunkWorkers: +workersS, quality: 'low' }, mode });
++// NORENDER=1 skips the GL draw (software GL here: each presented frame costs the GPU process ~0.1–0.5 s and holds up the
++// main thread's tasks — worker replies included — which a real GPU does not).
++if (process.env.NORENDER === '1') await page.evaluate(() => { const g = window.__game; g.renderer.render = () => {}; if (g.environment.waterPass) g.environment.waterPass.render = () => {}; });
++await page.evaluate(() => {
++  const g = window.__game;
++  const P = window.__P = { cur: null, done: [], frameEnds: [] };
++  const wrap = (obj, name, fn) => { const o = obj[name].bind(obj); obj[name] = function (...a) { return fn(o, a); }; };
++  // the block actually broken by this click (the aim can move while flying)
++  wrap(g, 'breakTarget', (o, a) => { const c = P.cur; if (c && !c.locked) { c.x = a[0].x; c.y = a[0].y; c.z = a[0].z; c.locked = true; } return o(...a); });
++  wrap(g, 'setBlock', (o, a) => { const r = o(...a); const c = P.cur; if (c && !c.tSet && a[0] === c.x && a[1] === c.y && a[2] === c.z && a[3] === 0) { c.tSet = performance.now(); c.key = Math.floor(a[0] / 16) + ',' + Math.floor(a[2] / 16); c.ver = g.versions.get(c.key) ?? 0; c.queueLenAtSet = g.queue.length; c.busyAtSet = g.workers.filter(w => w.busy).length; c.uploadsAtSet = g.uploadQueue.length; c.pendingAtSet = g.pending.has(c.key); } return r; });
++  const hookSlots = () => { for (const s of g.workers) { if (s.worker.__p3) continue; s.worker.__p3 = true; const o = s.worker.postMessage.bind(s.worker); s.worker.postMessage = (m, t) => { const c = P.cur; if (c && c.tSet && !c.tPost && m && m.key === c.key && m.version >= c.ver) c.tPost = performance.now(); return o(m, t); }; } };
++  hookSlots(); setInterval(hookSlots, 200);
++  P.diag = [];
++  wrap(g, 'receive', (o, a) => { const m = a[0], c = P.cur; if (m && m.__diag) P.diag.push({ ...m.__diag, edit: !!(c && m.key === c.key), wire: Date.now() - (m.__diag.recvAt ?? 0) }); if (c && c.tPost && !c.tRecv && m && m.type === 'chunk' && m.key === c.key && m.version >= c.ver) { c.tRecv = performance.now(); c.diag = m.__diag; } return o(...a); });
++  wrap(g, 'mountChunk', (o, a) => { const r = o(...a); const m = a[0], c = P.cur; if (c && c.tRecv && !c.tMount && m && m.key === c.key && m.version >= c.ver && g.chunks.get(c.key)?.version === m.version) c.tMount = performance.now(); return r; });
++  const sf = g.stepFrame.bind(g);
++  g.stepFrame = (now) => {
++    const t0 = performance.now();
++    const v = window.__P.speed || 0; if (v) { g.position.x += v / 60; }
++    sf(now);
++    const t1 = performance.now();
++    const c = P.cur; if (c && c.tMount && !c.tShown) { c.tShown = t1; }
++    P.frameEnds.push([t0, t1]); if (P.frameEnds.length > 4000) P.frameEnds.splice(0, 2000);
++  };
++  cancelAnimationFrame(g.raf); g.frame = (n) => g.stepFrame(n); g.raf = requestAnimationFrame(g.frame);
++  window.addEventListener('pointerdown', (e) => { if (P.cur && !P.cur.tInput) P.cur.tInput = e.timeStamp; }, true);
++});
++// wait until loading has settled
++for (let i = 0; i < 240; i++) { const b = await page.evaluate(() => { const g = window.__game; return g.queue.length + g.pending.size + g.uploadQueue.length; }); if (b === 0) break; await sleep(500); }
++const res = [];
++const trials = +trialsS;
++await page.evaluate((v) => { const g = window.__game; g.flying = true; g.position.y += 0; window.__P.speed = 0; }, 0);
++for (let i = 0; i < trials; i++) {
++  // aim straight down at the ground 3 blocks below, on a fresh column each trial
++  const setup = await page.evaluate(([i, speed]) => {
++    const g = window.__game, P = window.__P;
++    const x = Math.floor(g.position.x) + (speed ? 0 : 2), z = Math.floor(g.position.z);
++    let gy = 200; while (gy > -60 && !(g.getBlock(x, gy, z) > 0)) gy--;
++    g.flying = true; g.position.set(x + 0.5, gy + 2.2, z + 0.5); g.velocity.set(0, 0, 0);
++    g.input.pitch = -Math.PI / 2 + 0.001; g.input.yaw = 0;
++    P.speed = speed; P.cur = null;
++    return { x, y: gy, z };
++  }, [i, +speedS]);
++  await sleep(speedS > 0 ? 400 : 150);
++  const tgt = await page.evaluate(() => { const g = window.__game; const t = g.target; if (!t) return null; window.__P.cur = { x: t.x, y: t.y, z: t.z, id: t.id, locked: false }; return { x: t.x, y: t.y, z: t.z, id: t.id }; });
++  if (!tgt) { res.push({ i, skip: 'no target' }); continue; }
++  // The engine requests pointer lock on the first click; under lock the base build's pointerdown handler throws
++  // (setPointerCapture → InvalidStateError) before it sets breakHeld. Measure the click from the unlocked state
++  // (LOCKED=1 keeps the lock to reproduce that).
++  if (process.env.LOCKED !== '1') { await page.evaluate(() => document.pointerLockElement && document.exitPointerLock()); await sleep(30); }
++  await page.mouse.move(320, 180);
++  await page.mouse.down();
++  await sleep(60);
++  await page.mouse.up();
++  const t0 = Date.now();
++  while (Date.now() - t0 < 8000) { const ok = await page.evaluate(() => !!window.__P.cur?.tShown); if (ok) break; await sleep(20); }
++  const c = await page.evaluate(() => { const c = window.__P.cur; window.__P.cur = null; return c; });
++  const seg = c && c.tShown ? { input2set: c.tSet - c.tInput, set2post: c.tPost - c.tSet, post2recv: c.tRecv - c.tPost, recv2mount: c.tMount - c.tRecv, mount2shown: c.tShown - c.tMount, total: c.tShown - c.tInput } : null;
++  res.push({ i, tgt, seg, state: c && { queueLenAtSet: c.queueLenAtSet, busyAtSet: c.busyAtSet, uploadsAtSet: c.uploadsAtSet, pendingAtSet: c.pendingAtSet, key: c.key }, raw: c });
++  await sleep(250);
++}
++await page.evaluate(() => { window.__P.speed = 0; });
++const ok = res.filter(r => r.seg);
++const med = (k) => { const a = ok.map(r => r.seg[k]).sort((x, y) => x - y); return a.length ? +a[Math.floor(a.length / 2)].toFixed(1) : null; };
++const p90 = (k) => { const a = ok.map(r => r.seg[k]).sort((x, y) => x - y); return a.length ? +a[Math.min(a.length - 1, Math.floor(a.length * 0.9))].toFixed(1) : null; };
++const keys = ['input2set', 'set2post', 'post2recv', 'recv2mount', 'mount2shown', 'total'];
++const fpsInfo = await page.evaluate(() => { const f = window.__P.frameEnds; if (f.length < 2) return null; return +((f.length - 1) / ((f[f.length - 1][1] - f[0][0]) / 1000)).toFixed(1); });
++const summary = { noRender: process.env.NORENDER === '1', locked: process.env.LOCKED === '1', rafFps: fpsInfo, speed: +speedS, mode, trials, measured: ok.length, median: Object.fromEntries(keys.map(k => [k, med(k)])), p90: Object.fromEntries(keys.map(k => [k, p90(k)])), max: Object.fromEntries(keys.map(k => [k, ok.length ? +Math.max(...ok.map(r => r.seg[k])).toFixed(1) : null])), errors: errors.slice(0, 3) };
++const diag = await page.evaluate(() => window.__P.diag);
++if (diag.length) { const j = diag.map(d => d.jobMs).sort((a, b) => a - b), q = diag.filter(d => d.sentAt).map(d => d.recvAt - d.sentAt).sort((a, b) => a - b); summary.workerDiag = { jobs: j.length, jobMsP50: +j[j.length >> 1].toFixed(1), jobMsP90: +j[Math.floor(j.length * 0.9)].toFixed(1), postToWorkerStartP50: q[q.length >> 1], postToWorkerStartP90: q[Math.floor(q.length * 0.9)], peerMsMean: +(diag.reduce((a, b) => a + b.peerMs, 0) / diag.length).toFixed(1), shareMsMean: +(diag.reduce((a, b) => a + b.shareMs, 0) / diag.length).toFixed(1), editJobs: diag.filter(d => d.edit).map(d => [Math.round(d.jobMs), d.sentAt ? d.recvAt - d.sentAt : null, Math.round(d.peerMs)]) }; }
++fs.writeFileSync(out, JSON.stringify({ summary, trials: res, diag }, null, 1));
++console.log(JSON.stringify(summary));
++await browser.close();
+diff --git a/scripts/perf3/edit-job-cost.ts b/scripts/perf3/edit-job-cost.ts
+new file mode 100644
+index 0000000..4d8a215
+--- /dev/null
++++ b/scripts/perf3/edit-job-cost.ts
+@@ -0,0 +1,43 @@
++// Problem 3: what a remesh job for an edited chunk costs in the worker, step by step (warm caches, as after streaming).
++// Replays exactly the steps of ChunkJobRunner.handleMessage (world/chunkJob.ts) with timers, plus the whole job and
++// an idle "heights" job (what an idle worker is busy with when the edit arrives).
++//   npx tsx scripts/perf3/edit-job-cost.ts [cx=0] [cz=0] [reps=15]
++import { performance } from 'node:perf_hooks';
++import { ChunkJobRunner } from '../../src/world/chunkJob';
++import { Terrain } from '../../src/world/terrain';
++import { meshChunk, meshSkirts, fillFluidBorderFromNeighbors } from '../../src/world/mesher';
++import { packMesh } from '../../src/world/meshPack';
++import { blendedWaterColors } from '../../src/world/waterColor';
++const cx = Number(process.argv[2] ?? 0), cz = Number(process.argv[3] ?? 0), reps = Number(process.argv[4] ?? 15);
++const seed = '849281';
++let s = 12345; const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) % 977);
++const tiles: number[][] = Array.from({ length: 4096 }, () => [rnd(), rnd(), rnd(), rnd(), rnd(), rnd()]);
++const runner = new ChunkJobRunner();
++const job = (x: number, z: number, edits: [string, number][], version = 1) => ({ key: x + ',' + z, cx: x, cz: z, version, epoch: 1, multiface: [], sideOnly: false, seed, dimension: 'overworld', edits, structures: true, tiles, cache: { base: 225, deco: 169 } });
++// warm: the 5×5 around the chunk, as streaming leaves the worker
++for (let r = 0; r <= 2; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) if (Math.max(Math.abs(dx), Math.abs(dz)) === r) runner.handleMessage(job(cx + dx, cz + dz, []));
++const t = runner.terrain!;
++const surf = t.height(cx * 16 + 5, cz * 16 + 7);
++const steps: Record<string, number[]> = { generate: [], borderRing: [], solidBorder: [], fluidBorder: [], meshChunk: [], skirts: [], pack: [], wholeJob: [] };
++for (let i = 0; i < reps; i++) {
++  const edits: [string, number][] = [[`${cx * 16 + 5 + (i % 8)},${surf},${cz * 16 + 7}`, 0]];
++  let a = performance.now();
++  const g = t.generate(cx, cz, edits, true); steps.generate.push(performance.now() - a);
++  t.structTags.clear(); t.genBlockEntities.clear();
++  const padded = g.padded.slice(), tint = g.tint.slice();
++  a = performance.now(); const ring = t.borderRing(cx, cz, Terrain.LIGHT_RING, edits); steps.borderRing.push(performance.now() - a);
++  a = performance.now(); t.fillSolidBorder(cx, cz, padded, edits, ring); steps.solidBorder.push(performance.now() - a);
++  const extras: any = { multiface: new Map(), waterlogged: new Set(), originX: cx * 16, originZ: cz * 16 };
++  if (ring.r >= 2) extras.lightRing = ring;
++  const fb: number[] = [];
++  a = performance.now(); fillFluidBorderFromNeighbors(cx, cz, g.data, padded, g.maxY, (x, z) => t.generate(x, z, [], true).data, edits, fb); steps.fluidBorder.push(performance.now() - a);
++  if (fb.length) extras.fluidBorder = fb;
++  a = performance.now(); const mm = meshChunk(padded, g.maxY, tiles, tint, blendedWaterColors((lx, lz) => String(t.biome(cx * 16 + lx, cz * 16 + lz))), extras); steps.meshChunk.push(performance.now() - a);
++  a = performance.now(); const sk = meshSkirts(padded, g.maxY, tiles); steps.skirts.push(performance.now() - a);
++  a = performance.now(); packMesh(mm.solid); packMesh(mm.water); packMesh(sk.mesh); steps.pack.push(performance.now() - a);
++  a = performance.now(); runner.handleMessage(job(cx, cz, edits, 2 + i)); steps.wholeJob.push(performance.now() - a);
++}
++const hj: number[] = [];
++for (let q = 0; q < 8; q++) { const a = performance.now(); runner.handleMessage({ heights: true, cx: cx + (q >> 2), cz, first: (q & 3) * 64, count: 64, seed, dimension: 'overworld', epoch: 1 }); hj.push(performance.now() - a); }
++const med = (a: number[]) => +[...a].sort((x, y) => x - y)[a.length >> 1].toFixed(2);
++console.log(JSON.stringify({ cx, cz, reps, medianMs: Object.fromEntries(Object.entries(steps).map(([k, v]) => [k, med(v)])), heightsJobMedianMs: med(hj), heightsJobMaxMs: +Math.max(...hj).toFixed(2), lightRing: Terrain.LIGHT_RING }));
+diff --git a/scripts/perf3/find-snowleaf.ts b/scripts/perf3/find-snowleaf.ts
+new file mode 100644
+index 0000000..85bea32
+--- /dev/null
++++ b/scripts/perf3/find-snowleaf.ts
+@@ -0,0 +1,15 @@
++// Finds generated chunks (seed 849281, overworld) where a snow layer lies on leaves. npx tsx scripts/perf3/find-snowleaf.ts [R]
++import '../../src/game/content';
++import '../../src/game/content121';
++import { BLOCKS, ID } from '../../src/game/data';
++import { Terrain, MIN_Y } from '../../src/world/terrain';
++const R = Number(process.argv[2] ?? 12);
++const t = new Terrain('849281', 'overworld', { vanilla: true });
++const res: [number, number, number][] = [];
++for (let cx = -R; cx < R; cx += 3) for (let cz = -R; cz < R; cz += 3) {
++  const d = t.generate(cx, cz).data; let n = 0;
++  for (let i = 256; i < d.length; i++) if ((d[i] & 4095) === ID.snow_layer && BLOCKS[d[i - 256] & 4095]?.name.endsWith('_leaves')) n++;
++  if (n) res.push([cx, cz, n]);
++}
++res.sort((a, b) => b[2] - a[2]);
++console.log(JSON.stringify(res.slice(0, 10)));
+diff --git a/scripts/perf3/flick.py b/scripts/perf3/flick.py
+new file mode 100644
+index 0000000..09739dd
+--- /dev/null
++++ b/scripts/perf3/flick.py
+@@ -0,0 +1,27 @@
++# Frame-to-frame flicker metrics for a PNG sequence (static camera).
++#   python3 flick.py '<glob>' [heatmap.png]
++# changed_gt8: pixels whose RGB changed by > 8 between consecutive frames.
++# snow_toggles: pixels that switch between "snow-like" (bright, unsaturated) and anything else between consecutive frames —
++#   z-fighting between a snow face and a coplanar leaf face shows up as such toggles over whole areas.
++import sys, glob, json
++import numpy as np
++from PIL import Image
++files = sorted(glob.glob(sys.argv[1]))
++imgs = [np.asarray(Image.open(f).convert('RGB')).astype(np.int16) for f in files]
++def snowy(a):
++    mn = a.min(axis=2); mx = a.max(axis=2)
++    return (mn > 150) & ((mx - mn) < 45)
++ch, tg = [], []
++heat = np.zeros(imgs[0].shape[:2], np.int32)
++for i in range(1, len(imgs)):
++    d = np.abs(imgs[i] - imgs[i - 1]).max(axis=2)
++    t = snowy(imgs[i]) != snowy(imgs[i - 1])
++    ch.append(int((d > 8).sum())); tg.append(int(t.sum())); heat += t
++out = {'frames': len(imgs), 'snow_px_frame0': int(snowy(imgs[0]).sum()), 'changed_gt8_sum': sum(ch), 'changed_gt8_mean': round(sum(ch) / len(ch), 1),
++       'snow_toggles_sum': sum(tg), 'snow_toggles_mean': round(sum(tg) / len(tg), 1), 'snow_toggles_max': max(tg), 'pixels_toggling_ge3': int((heat >= 3).sum()), 'per_pair_toggles': tg}
++if len(sys.argv) > 2:
++    h = np.clip(heat * 40, 0, 255).astype(np.uint8)
++    base = (imgs[0] * 0.35).astype(np.uint8)
++    base[..., 0] = np.maximum(base[..., 0], h)
++    Image.fromarray(base).save(sys.argv[2])
++print(json.dumps(out))
+diff --git a/scripts/perf3/gen-hash-20261267.ts b/scripts/perf3/gen-hash-20261267.ts
+new file mode 100644
+index 0000000..bf9f337
+--- /dev/null
++++ b/scripts/perf3/gen-hash-20261267.ts
+@@ -0,0 +1,11 @@
++// Clone-side generation hash for seed -20261267, overworld chunks -4..3 (the range scripts/d-20261267-compare-r60.ts compares
++// with the vanilla dump, which is not in the kit). Identical hashes before/after mean the water/air mismatch count (836)
++// cannot have changed. npx tsx scripts/perf3/gen-hash-20261267.ts
++import { createHash } from 'node:crypto';
++import '../../src/game/content';
++import '../../src/game/content121';
++import { Terrain } from '../../src/world/terrain';
++const t = new Terrain('-20261267', 'overworld', { vanilla: true });
++const h = createHash('sha256'); let water = 0;
++for (let cx = -4; cx < 4; cx++) for (let cz = -4; cz < 4; cz++) { const d = t.generate(cx, cz).data; h.update(Buffer.from(d.buffer, d.byteOffset, d.byteLength)); }
++console.log(JSON.stringify({ seed: '-20261267', chunks: 64, sha256: h.digest('hex') }));
+diff --git a/scripts/perf3/h3.mjs b/scripts/perf3/h3.mjs
+new file mode 100644
+index 0000000..47f8510
+--- /dev/null
++++ b/scripts/perf3/h3.mjs
+@@ -0,0 +1,31 @@
++// Shared real-time harness for perf3 (headless Chromium + SwiftShader, dist/index.html built by `npx vite build`).
++import { createRequire } from 'node:module';
++import path from 'node:path';
++const require = createRequire(import.meta.url);
++const pw = require('playwright');
++
++export async function openGame(dist, { w = 640, h = 360, mobile = false, cpuThrottle = 0 } = {}) {
++  const args = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-precise-memory-info'];
++  const browser = await pw.chromium.launch({ args });
++  const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: mobile, isMobile: false });
++  const page = await ctx.newPage();
++  await page.addInitScript(() => { let s = 0x9e3779b9 >>> 0; Math.random = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; });
++  if (mobile) await page.addInitScript(() => { const mm = window.matchMedia.bind(window); window.matchMedia = (q) => q.includes('pointer: coarse') ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : mm(q); });
++  const errors = [];
++  page.on('pageerror', e => errors.push(String(e).slice(0, 300)));
++  page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 300)); });
++  await page.goto('file://' + path.resolve(dist) + '#shaders=1');
++  await page.waitForFunction(() => window.__game, null, { timeout: 120000 });
++  if (cpuThrottle > 1) { const cdp = await ctx.newCDPSession(page); await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuThrottle }); }
++  return { browser, page, errors };
++}
++
++export async function startWorld(page, { seed = '849281', settings = {}, mode = 'creative', difficulty = 'peaceful' } = {}) {
++  await page.evaluate(([seed, settings, mode, difficulty]) => {
++    const g = window.__game;
++    g.setSettings({ ...g.settings, adaptiveResolution: false, touch: false, ...settings });
++    g.start({ id: 'h-' + seed, name: 'h', seed, mode, difficulty, hardcore: false, structures: true, bonus: false, cheats: true, created: 0, updated: 0, playTime: 0 });
++  }, [seed, settings, mode, difficulty]);
++  await page.waitForFunction(() => window.__game.ready && window.__game.active, null, { timeout: 300000 });
++}
++export const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+diff --git a/scripts/perf3/light-calls.mjs b/scripts/perf3/light-calls.mjs
+new file mode 100644
+index 0000000..e3d7e6e
+--- /dev/null
++++ b/scripts/perf3/light-calls.mjs
+@@ -0,0 +1,22 @@
++// Counts and times the block-light queries of a 40 s walk in the mobile survival setting (NORENDER): per caller kind,
++// how many reach the flood fill and what it costs. node scripts/perf3/light-calls.mjs <dist/index.html> [secs=40]
++import { openGame, startWorld, sleep } from './h3.mjs';
++const [dist, secsS = '40'] = process.argv.slice(2);
++const { browser, page } = await openGame(dist, { mobile: true, w: 844, h: 390 });
++await startWorld(page, { settings: { distance: 3, chunkWorkers: 2, quality: 'medium', touch: true }, mode: 'survival', difficulty: 'normal' });
++await page.evaluate(() => {
++  const g = window.__game; g.renderer.render = () => {};
++  const C = window.__LC = { atLeast: {}, bfs: { n: 0, ms: 0, byNeed: {} }, full: { n: 0, ms: 0 } };
++  if (g.blockLightAtLeast) { const o = g.blockLightAtLeast.bind(g); g.blockLightAtLeast = (x, y, z, m) => { const e = (C.atLeast[m] ??= { n: 0, ms: 0, t: 0, notCacheable: 0, viaFull: 0 }); if (!g.blockLightSignature(Math.floor(x) >> 4, Math.floor(z) >> 4, new Float64Array(18))) e.notCacheable++; const f0 = C.full.n; const t = performance.now(); const r = o(x, y, z, m); e.ms += performance.now() - t; e.n++; if (r) e.t++; if (C.full.n !== f0) e.viaFull++; return r; }; }
++  const u = g.blockLightAtUncached.bind(g); g.blockLightAtUncached = (x, y, z, need = 0) => { const t = performance.now(); const r = u(x, y, z, need); const d = performance.now() - t; C.bfs.n++; C.bfs.ms += d; const b = (C.bfs.byNeed[need] ??= { n: 0, ms: 0 }); b.n++; b.ms += d; return r; };
++  const ba = g.blockLightAt.bind(g); g.blockLightAt = (x, y, z) => { const t = performance.now(); const r = ba(x, y, z); C.full.n++; C.full.ms += performance.now() - t; return r; };
++  const W = (name) => { const o = g[name].bind(g); const e = (C[name] = { n: 0, ms: 0 }); g[name] = (...a) => { const t = performance.now(); const r = o(...a); e.ms += performance.now() - t; e.n++; return r; }; };
++  W('mayReceiveBlockLight'); W('blockLightSignature'); W('sectionEmitters');
++  const se = g.sectionEmitters; C.emitScan = 0; g.sectionEmitters = (...a) => { const r = se(...a); C.emitScan += r.length >> 1; return r; };
++  g.flying = false;
++  const sf = g.stepFrame.bind(g); let last = performance.now(); g.stepFrame = (now) => { const dt = (now - last) / 1000; last = now; g.input.stickForward = 1; return sf(now); };
++  cancelAnimationFrame(g.raf); g.frame = (n) => g.stepFrame(n); g.raf = requestAnimationFrame(g.frame);
++});
++await sleep(+secsS * 1000);
++console.log(JSON.stringify(await page.evaluate(() => window.__LC), (k, v) => typeof v === 'number' ? +v.toFixed(1) : v));
++await browser.close();
+diff --git a/scripts/perf3/light-threshold-check.mjs b/scripts/perf3/light-threshold-check.mjs
+new file mode 100644
+index 0000000..2684b02
+--- /dev/null
++++ b/scripts/perf3/light-threshold-check.mjs
+@@ -0,0 +1,47 @@
++// perf3 problem 1: Engine.blockLightAtLeast(x, y, z, min) must equal blockLightAtUncached(x, y, z) >= min (the exact flood fill,
++// no cache, no shortcuts) for every min 1‥15 — in the overworld with light sources placed around (torches, lanterns, lava,
++// glowstone, sea lanterns, light blocks of every level, lit furnaces, candles …) and in the nether (lava seas).
++//   node scripts/perf3/light-threshold-check.mjs <dist/index.html> [points=1500]
++import { openGame, startWorld } from './h3.mjs';
++const [dist, ptsS = '1500'] = process.argv.slice(2);
++const { browser, page, errors } = await openGame(dist);
++await startWorld(page, { settings: { distance: 3, chunkWorkers: 2, quality: 'low' }, mode: 'creative' });
++const settle = () => page.evaluate(async () => { const g = window.__game; for (let i = 0; i < 600 && (g.queue.length || g.pending.size || g.uploadQueue.length || !g.ready); i++) await new Promise(r => setTimeout(r, 100)); });
++await settle();
++const check = (label, place) => page.evaluate(([label, place, N]) => {
++  const g = window.__game, I = g.w121.ids;
++  let s = 1234567; const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 4294967296);
++  const px = Math.floor(g.position.x), pz = Math.floor(g.position.z);
++  let gy = 200; while (gy > -60 && !(g.getBlock(px, gy, pz) > 0)) gy--;
++  if (place) {
++    const em = ['torch', 'lantern', 'glowstone', 'sea_lantern', 'lava', 'redstone_torch', 'jack_o_lantern', 'shroomlight', 'end_rod', 'soul_torch', 'candle', 'light', 'furnace', 'campfire', 'magma_block', 'crying_obsidian'].filter(n => I[n] !== undefined);
++    for (let i = 0; i < 70; i++) {
++      const n = em[i % em.length], x = px + Math.floor(rnd() * 36 - 18), z = pz + Math.floor(rnd() * 36 - 18), y = gy + Math.floor(rnd() * 12 - 6);
++      const st = n === 'light' ? Math.floor(rnd() * 16) : n === 'furnace' ? 4 : n === 'candle' ? (Math.floor(rnd() * 4) | 4) : 0;
++      g.setBlock(x, y, z, I[n], st);
++    }
++    for (let i = 0; i < 120; i++) g.setBlock(px + Math.floor(rnd() * 36 - 18), gy + Math.floor(rnd() * 12 - 6), pz + Math.floor(rnd() * 36 - 18), I.stone, 0); // walls
++  }
++  let n = 0, bad = 0, trueCount = 0, sample = [];
++  for (let i = 0; i < N; i++) {
++    const x = px + Math.floor(rnd() * 40 - 20), y = gy + Math.floor(rnd() * 20 - 10), z = pz + Math.floor(rnd() * 40 - 20);
++    const exact = g.blockLightAtUncached(x, y, z);
++    for (let min = 1; min <= 15; min++) {
++      const v = g.blockLightAtLeast(x, y, z, min); n++;
++      if (v) trueCount++;
++      if (v !== (exact >= min)) { bad++; if (sample.length < 5) sample.push({ x, y, z, min, exact, v }); }
++    }
++  }
++  return { label, comparisons: n, trueAnswers: trueCount, mismatches: bad, sample };
++}, [label, place, +ptsS]);
++const res = [];
++res.push(await check('overworld natural', false));
++res.push(await check('overworld + 70 emitters', true));
++await page.evaluate(() => window.__game.travelNetherPortal()); await settle();
++res.push(await check('nether', false));
++res.push(await check('nether + 70 emitters', true));
++const fails = res.reduce((a, r) => a + r.mismatches, 0);
++console.log(JSON.stringify({ res, errors: errors.slice(0, 3) }, null, 1));
++console.log(fails ? 'LIGHT-THRESHOLD: FAIL' : 'LIGHT-THRESHOLD: PASS');
++await browser.close();
++process.exit(fails ? 1 : 0);
+diff --git a/scripts/perf3/montage.py b/scripts/perf3/montage.py
+new file mode 100644
+index 0000000..4d12f15
+--- /dev/null
++++ b/scripts/perf3/montage.py
+@@ -0,0 +1,21 @@
++# Side-by-side evidence: for each tree, frame 0, frame 1 and a heat map of pixels changing by > 8 between consecutive frames.
++#   python3 montage.py <out.png> <crop x0,y0,x1,y1> <label>=<glob> ...
++import sys, glob
++import numpy as np
++from PIL import Image, ImageDraw
++out, crop = sys.argv[1], [int(v) for v in sys.argv[2].split(',')]
++rows = []
++for spec in sys.argv[3:]:
++    label, pat = spec.split('=', 1)
++    fs = sorted(glob.glob(pat))
++    im = [np.asarray(Image.open(f).convert('RGB')).astype(np.int16) for f in fs]
++    heat = np.zeros(im[0].shape[:2], np.int32)
++    for i in range(1, len(im)): heat += (np.abs(im[i] - im[i - 1]).max(axis=2) > 8)
++    x0, y0, x1, y1 = crop
++    a = im[0][y0:y1, x0:x1].astype(np.uint8); b = im[1][y0:y1, x0:x1].astype(np.uint8)
++    h = np.clip(heat[y0:y1, x0:x1] * 255 // max(1, len(im) - 1) * 3, 0, 255).astype(np.uint8)
++    hm = np.stack([h, h // 4, h // 4], 2)
++    row = Image.fromarray(np.concatenate([a, b, hm], 1)).resize(((x1 - x0) * 6, (y1 - y0) * 2), Image.NEAREST)
++    d = ImageDraw.Draw(row); d.rectangle([0, 0, 520, 18], fill=(0, 0, 0)); d.text((4, 3), f"{label}: frame0 | frame1 | changed>8 over {len(im)-1} frame pairs (red) = {int((heat>0).sum())} px", fill=(255, 255, 0))
++    rows.append(np.asarray(row))
++Image.fromarray(np.concatenate(rows, 0)).save(out)
+diff --git a/scripts/perf3/portal-roundtrip.mjs b/scripts/perf3/portal-roundtrip.mjs
+new file mode 100644
+index 0000000..71d07b1
+--- /dev/null
++++ b/scripts/perf3/portal-roundtrip.mjs
+@@ -0,0 +1,39 @@
++// Portal round trips (reconstruction of the T1-6 / T1-7 deadlock repro, whose scripts are not in the kit): travel through
++// the nether portal (Engine.travelNetherPortal → survival.netherTravel → changeDimension → clearChunks → worker "release")
++// and back, N times, right after arriving (jobs still queued / running), and check every leg becomes playable again with no
++// worker slot left busy on a job of an earlier world epoch.
++//   node scripts/perf3/portal-roundtrip.mjs <dist/index.html> <out.json> [rounds=50] [workers=0] [dwellMs=300]
++import fs from 'node:fs';
++import { openGame, startWorld, sleep } from './h3.mjs';
++const [dist, out, roundsS = '50', workersS = '0', dwellS = '300'] = process.argv.slice(2);
++const { browser, page, errors } = await openGame(dist);
++await startWorld(page, { settings: { distance: 3, chunkWorkers: +workersS, quality: 'low' }, mode: 'creative' });
++const legs = [];
++let ok = 0, fail = 0;
++for (let r = 0; r < +roundsS * 2; r++) {
++  const t0 = Date.now();
++  await page.evaluate(() => { const g = window.__game; g.travelNetherPortal(); });
++  let st = null;
++  while (Date.now() - t0 < 90000) {
++    st = await page.evaluate(() => {
++      const g = window.__game, cx = Math.floor(g.position.x / 16), cz = Math.floor(g.position.z / 16);
++      let near = 0; for (let z = -1; z <= 1; z++) for (let x = -1; x <= 1; x++) { const c = g.chunks.get((cx + x) + ',' + (cz + z)); if (c && !c.dataOnly) near++; }
++      const stale = g.workers.filter(w => w.busy && w.epoch !== g.worldEpoch).length;
++      return { dim: g.dimension, ready: g.ready, near, stale, busy: g.workers.map(w => w.busy), queue: g.queue.length, pending: g.pending.size, epoch: g.worldEpoch };
++    });
++    if (st.ready && st.near === 9) break;
++    await sleep(100);
++  }
++  const ms = Date.now() - t0;
++  const good = st && st.ready && st.near === 9;
++  if (good) ok++; else fail++;
++  legs.push({ leg: r, ms, ...st, good });
++  if (!good) console.log('STUCK', JSON.stringify(legs[legs.length - 1]));
++  await sleep(+dwellS);   // leave again while the rest of the view is still loading (jobs queued / in flight)
++}
++const ms = legs.map(l => l.ms).sort((a, b) => a - b);
++const summary = { rounds: +roundsS, legs: legs.length, workers: +workersS, ok, fail, legMsP50: ms[ms.length >> 1], legMsMax: ms[ms.length - 1], errors: errors.slice(0, 3) };
++fs.writeFileSync(out, JSON.stringify({ summary, legs }, null, 1));
++console.log(JSON.stringify(summary));
++await browser.close();
++process.exit(fail ? 1 : 0);
+diff --git a/scripts/perf3/profile-callees.mjs b/scripts/perf3/profile-callees.mjs
+new file mode 100644
+index 0000000..830bf01
+--- /dev/null
++++ b/scripts/perf3/profile-callees.mjs
+@@ -0,0 +1,15 @@
++// Inclusive time of the direct callees of a function in a .cpuprofile (share of all samples).
++//   node scripts/perf3/profile-callees.mjs <file.cpuprofile> <functionName[:line]> [N=30]
++import fs from 'node:fs';
++const p = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), want = process.argv[3], N = Number(process.argv[4] ?? 30);
++const nodes = new Map(p.nodes.map(n => [n.id, n]));
++const cnt = new Map(); for (const s of p.samples) cnt.set(s, (cnt.get(s) ?? 0) + 1);
++const total = p.samples.length;
++const sub = new Map();
++const tot = (id) => { if (sub.has(id)) return sub.get(id); const n = nodes.get(id); let t = cnt.get(id) ?? 0; for (const c of n.children ?? []) t += tot(c); sub.set(id, t); return t; };
++const label = (n) => `${n.callFrame.functionName || '(anon)'}:${n.callFrame.lineNumber + 1}`;
++const match = (n) => { const [f, l] = want.split(':'); return n.callFrame.functionName === f && (!l || String(n.callFrame.lineNumber + 1) === l); };
++const agg = new Map(); let self = 0, all = 0;
++for (const n of p.nodes) if (match(n)) { all += tot(n.id); self += cnt.get(n.id) ?? 0; for (const c of n.children ?? []) { const l = label(nodes.get(c)); agg.set(l, (agg.get(l) ?? 0) + tot(c)); } }
++console.log(`${want}: inclusive ${(100 * all / total).toFixed(1)}%, self ${(100 * self / total).toFixed(1)}%`);
++for (const [k, v] of [...agg].sort((a, b) => b[1] - a[1]).slice(0, N)) console.log(`${(100 * v / total).toFixed(2).padStart(6)}%  ${k}`);
+diff --git a/scripts/perf3/profile-callers.mjs b/scripts/perf3/profile-callers.mjs
+new file mode 100644
+index 0000000..3d415c6
+--- /dev/null
++++ b/scripts/perf3/profile-callers.mjs
+@@ -0,0 +1,19 @@
++// Inclusive time of a function split by its direct callers (share of all samples).
++//   node scripts/perf3/profile-callers.mjs <file.cpuprofile> <functionName[:line]> [N=20]
++import fs from 'node:fs';
++const p = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), want = process.argv[3], N = Number(process.argv[4] ?? 20);
++const nodes = new Map(p.nodes.map(n => [n.id, n]));
++const parent = new Map(); for (const n of p.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
++const cnt = new Map(); for (const s of p.samples) cnt.set(s, (cnt.get(s) ?? 0) + 1);
++const total = p.samples.length;
++const sub = new Map();
++const tot = (id) => { if (sub.has(id)) return sub.get(id); const n = nodes.get(id); let t = cnt.get(id) ?? 0; for (const c of n.children ?? []) t += tot(c); sub.set(id, t); return t; };
++const label = (n) => `${n.callFrame.functionName || '(anon)'}:${n.callFrame.lineNumber + 1}`;
++const match = (n) => { const [f, l] = want.split(':'); return n.callFrame.functionName === f && (!l || String(n.callFrame.lineNumber + 1) === l); };
++const agg = new Map();
++for (const n of p.nodes) if (match(n)) { // skip recursive nesting
++  let a = parent.get(n.id), nested = false; while (a !== undefined) { if (match(nodes.get(a))) { nested = true; break; } a = parent.get(a); } if (nested) continue;
++  const chain = []; let c = parent.get(n.id); for (let k = 0; k < 3 && c !== undefined; k++) { chain.push(label(nodes.get(c))); c = parent.get(c); }
++  const l = chain.join(' < '); agg.set(l, (agg.get(l) ?? 0) + tot(n.id));
++}
++for (const [k, v] of [...agg].sort((a, b) => b[1] - a[1]).slice(0, N)) console.log(`${(100 * v / total).toFixed(2).padStart(6)}%  ${k}`);
+diff --git a/scripts/perf3/profile-slowframes.mjs b/scripts/perf3/profile-slowframes.mjs
+new file mode 100644
+index 0000000..bde1163
+--- /dev/null
++++ b/scripts/perf3/profile-slowframes.mjs
+@@ -0,0 +1,21 @@
++// Where the time goes inside the slow frames only: a frame is a run of consecutive samples under stepFrame; for runs
++// longer than the threshold, every function on the stack is credited once per sample (inclusive), as a share of slow-frame time.
++//   node scripts/perf3/profile-slowframes.mjs <file.cpuprofile> [thresholdMs=40] [N=40]
++import fs from 'node:fs';
++const p = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), thr = Number(process.argv[3] ?? 40), N = Number(process.argv[4] ?? 40);
++const nodes = new Map(p.nodes.map(n => [n.id, n]));
++const parent = new Map(); for (const n of p.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
++const label = (n) => `${n.callFrame.functionName || '(anon)'}:${n.callFrame.lineNumber + 1}`;
++const stackOf = new Map();
++const stack = (id) => { if (stackOf.has(id)) return stackOf.get(id); const out = []; let c = id; while (c !== undefined) { out.push(label(nodes.get(c))); c = parent.get(c); } stackOf.set(id, out); return out; };
++const frames = []; let cur = null;
++for (let i = 0; i < p.samples.length; i++) {
++  const st = stack(p.samples[i]), dt = (p.timeDeltas[i + 1] ?? p.timeDeltas[i]) / 1000;
++  if (st.some(l => l.startsWith('stepFrame:'))) { if (!cur) { cur = { ms: 0, samples: [] }; frames.push(cur); } cur.ms += dt; cur.samples.push([st, dt]); }
++  else cur = null;
++}
++const slow = frames.filter(f => f.ms > thr);
++const agg = new Map(); let tot = 0;
++for (const f of slow) for (const [st, dt] of f.samples) { tot += dt; for (const l of new Set(st)) agg.set(l, (agg.get(l) ?? 0) + dt); }
++console.log(`frames ${frames.length}, slow (> ${thr} ms) ${slow.length}, slow-frame time ${tot.toFixed(0)} ms, longest ${Math.max(...frames.map(f => f.ms)).toFixed(0)} ms`);
++for (const [k, v] of [...agg].sort((a, b) => b[1] - a[1]).slice(0, N)) console.log(`${(100 * v / tot).toFixed(1).padStart(5)}%  ${k}`);
+diff --git a/scripts/perf3/profile-top.mjs b/scripts/perf3/profile-top.mjs
+new file mode 100644
+index 0000000..f14235e
+--- /dev/null
++++ b/scripts/perf3/profile-top.mjs
+@@ -0,0 +1,17 @@
++// Summarises a V8 .cpuprofile: top functions by self time and by inclusive time (share of all samples).
++//   node scripts/perf3/profile-top.mjs <file.cpuprofile> [N=40]
++import fs from 'node:fs';
++const p = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), N = Number(process.argv[3] ?? 40);
++const nodes = new Map(p.nodes.map(n => [n.id, n]));
++const parent = new Map(); for (const n of p.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
++const cnt = new Map(); for (const s of p.samples) cnt.set(s, (cnt.get(s) ?? 0) + 1);
++const total = p.samples.length;
++const label = (n) => `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url ? n.callFrame.url.split('/').pop() : ''}:${n.callFrame.lineNumber + 1}`;
++const self = new Map(), incl = new Map();
++for (const [id, c] of cnt) {
++  const n = nodes.get(id); const l = label(n); self.set(l, (self.get(l) ?? 0) + c);
++  const seen = new Set(); let cur = id;
++  while (cur !== undefined) { const ln = label(nodes.get(cur)); if (!seen.has(ln)) { seen.add(ln); incl.set(ln, (incl.get(ln) ?? 0) + c); } cur = parent.get(cur); }
++}
++const fmt = (m) => [...m].sort((a, b) => b[1] - a[1]).slice(0, N).map(([k, v]) => `${(100 * v / total).toFixed(1).padStart(5)}%  ${k}`).join('\n');
++console.log(`samples ${total}, ${((p.endTime - p.startTime) / 1e6).toFixed(1)} s\n--- self ---\n${fmt(self)}\n--- inclusive ---\n${fmt(incl)}`);
+diff --git a/scripts/perf3/snowleaf.mjs b/scripts/perf3/snowleaf.mjs
+new file mode 100644
+index 0000000..a6ae090
+--- /dev/null
++++ b/scripts/perf3/snowleaf.mjs
+@@ -0,0 +1,39 @@
++// Problem 5 repro: snow layers lying on leaves, looked at through the leaves, static camera, real renderer (manual frames).
++//   node scripts/perf3/snowleaf.mjs <dist/index.html> <outDir> <tag> [scene=snow|bare] [view=below|side] [N=30] [dtMs=16.7]
++// FREEZE_UTIME=1 keeps the shader clock (the leaf sway) still — diagnosis only, to show the flicker follows the sway.
++// Writes <tag>_NNN.png per frame and <tag>_meta.json (camera, scene, frame count).
++import fs from 'node:fs';
++import path from 'node:path';
++import { openGame, startWorld } from '../renderfix-20261126/h.mjs';
++const [dist, outDir, tag, scene = 'snow', view = 'below', N = '30', dt = '16.7', quality = 'high'] = process.argv.slice(2);
++fs.mkdirSync(outDir, { recursive: true });
++const { browser, page, errors } = await openGame(dist, { w: 640, h: 360 });
++await startWorld(page, { settings: { quality, distance: 3 } });
++await page.evaluate(() => window.__H.manual());
++const BX = 8, BZ = 8, Y0 = 200;
++await page.evaluate(([bx, bz, y0, scene]) => {
++  const g = window.__game, I = g.w121.ids; window.__H.freeze(0.25);
++  const leaf = I.oak_leaves, snow = I.snow_layer;
++  for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) {
++    g.setBlock(bx + x, y0, bz + z, leaf, (1 << 1) | 1);       // persistent leaves
++    g.setBlock(bx + x, y0 + 1, bz + z, scene === 'snow' ? snow : 0, 0); // one snow layer on top
++  }
++}, [BX, BZ, Y0, scene]);
++const cam = view === 'below' ? [BX + 0.5, Y0 - 3.2, BZ + 5.5, 0, 0.62] : [BX + 0.5, Y0 + 0.35, BZ + 9.5, 0, 0.08];
++await page.evaluate(([x, y, z, yaw, pitch]) => { window.__H.look(x, y, z, yaw, pitch); }, cam);
++await page.evaluate(() => window.__H.settle(150000));
++await page.evaluate(([fz]) => {
++  const g = window.__game;
++  for (const c of g.camera.children) c.traverse(o => o.layers.set(31));    // hide the hand
++  g.scene.traverse(o => { if (o.isPoints) o.layers.set(31); });            // weather / ambient particles
++  if (fz) { const u = g.environment.uniforms.uTime; Object.defineProperty(u, 'value', { get: () => 100, set: () => {} }); }
++  window.__H.step(10);
++}, [process.env.FREEZE_UTIME === '1']);
++for (let f = 0; f < +N; f++) {
++  const b64 = await page.evaluate((dt) => window.__H.png(dt), +dt);
++  fs.writeFileSync(path.join(outDir, `${tag}_${String(f).padStart(3, '0')}.png`), Buffer.from(b64, 'base64'));
++}
++const info = await page.evaluate(([bx, bz, y0]) => { const g = window.__game; return { blockBelowSnow: g.getBlock(bx, y0, bz), snowCell: g.getCell(bx, y0 + 1, bz), pos: g.position.toArray() }; }, [BX, BZ, Y0]);
++fs.writeFileSync(path.join(outDir, `${tag}_meta.json`), JSON.stringify({ tag, scene, view, N: +N, dt: +dt, cam, freezeUTime: process.env.FREEZE_UTIME === '1', info, errors: errors.slice(0, 3) }));
++console.log(JSON.stringify({ tag, scene, view, info, errors: errors.slice(0, 3) }));
++await browser.close();
+diff --git a/scripts/perf3/spawn-return.mjs b/scripts/perf3/spawn-return.mjs
+new file mode 100644
+index 0000000..4a6ef09
+--- /dev/null
++++ b/scripts/perf3/spawn-return.mjs
+@@ -0,0 +1,42 @@
++// Problem 2 repro (ticketed chunks): go far from the world spawn, cross dimensions (a portal trip reloads every chunk while
++// the player is far away, so the spawn chunks — always kept loaded — are regenerated from far away), then travel back.
++// Counts chunks inside the view distance that are "loaded" but have no mesh (data-only), i.e. never drawn.
++//   node scripts/perf3/spawn-return.mjs <dist/index.html> <out.json> [far=1200] [workers=2]
++import fs from 'node:fs';
++import { openGame, startWorld, sleep } from './h3.mjs';
++const [dist, out, farS = '1200', workers = '2'] = process.argv.slice(2);
++const { browser, page, errors } = await openGame(dist);
++await startWorld(page, { settings: { distance: 4, chunkWorkers: +workers, quality: 'low' } });
++const idle = async (ms = 90000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const b = await page.evaluate(() => { const g = window.__game; return g.ready ? g.queue.length + g.pending.size + g.uploadQueue.length : 1; }); if (b === 0) return Date.now() - t0; await sleep(250); } return -1; };
++const probe = () => page.evaluate(() => {
++  const g = window.__game, R = g.settings.distance - 1, pcx = Math.floor(g.position.x / 16), pcz = Math.floor(g.position.z / 16);
++  let inRange = 0, notLoaded = 0, noMesh = 0; const noMeshKeys = [];
++  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
++    if (dx * dx + dz * dz > R * R) continue; inRange++;
++    const k = (pcx + dx) + ',' + (pcz + dz), c = g.chunks.get(k);
++    if (!c) notLoaded++; else if (c.dataOnly) { noMesh++; noMeshKeys.push(k); }
++  }
++  const spawn = g.worldSpawnPoint ?? null;
++  let dataOnlyInChunks = 0; for (const c of g.chunks.values()) if (c.dataOnly) dataOnlyInChunks++;
++  return { dim: g.dimension, pos: [Math.round(g.position.x), Math.round(g.position.z)], inRange, notLoaded, noMesh, noMeshKeys: noMeshKeys.slice(0, 30), dataOnlyInChunks, queue: g.queue.length, spawn };
++});
++const log = [];
++const step = async (label, fn, wait = 0) => { if (fn) await page.evaluate(fn); if (wait) await sleep(wait); const w = await idle(); const p = await probe(); log.push({ label, idleMs: w, ...p }); console.log(label, JSON.stringify(p)); };
++await page.evaluate(() => { const g = window.__game; g.flying = true; });
++// SETSPAWN=1: the player runs /setworldspawn where they stand (worldSpawnPoint set, as after the command or in a world saved
++// with it) — then stream() and isChunkTicketed() agree on where the spawn chunks are.
++if (process.env.SETSPAWN === '1') await page.evaluate(() => window.__game.command('/setworldspawn'));
++await step('at spawn', null);
++const sp = await page.evaluate(() => [window.__game.position.x, window.__game.position.y, window.__game.position.z]);
++await step('teleported far', `(() => { const g = window.__game; g.teleport(${sp[0] + +farS}, 180, ${sp[2]}); })()`, 1000);
++await step('to nether', `(() => { const g = window.__game; g.changeDimension('nether'); })()`, 1500);
++await step('back to overworld (far)', `(() => { const g = window.__game; g.changeDimension('overworld'); g.teleport(${sp[0] + +farS}, 180, ${sp[2]}); })()`, 1500);
++await step('return to spawn', `(() => { const g = window.__game; g.teleport(${sp[0]}, 180, ${sp[2]}); })()`, 1500);
++await sleep(15000);
++await step('15 s later at spawn', null);
++// walk around the spawn area too
++await step('spawn +40', `(() => { const g = window.__game; g.teleport(${sp[0] + 40}, 180, ${sp[2] + 24}); })()`, 1500);
++fs.writeFileSync(out, JSON.stringify({ log, errors: errors.slice(0, 5) }, null, 1));
++const last = log[log.length - 3];
++console.log(JSON.stringify({ result: last.noMesh > 0 ? 'HOLES' : 'OK', noMeshAtSpawn: last.noMesh, keys: last.noMeshKeys }));
++await browser.close();
+diff --git a/scripts/perf3/stick-probe.mjs b/scripts/perf3/stick-probe.mjs
+new file mode 100644
+index 0000000..6bb2a3e
+--- /dev/null
++++ b/scripts/perf3/stick-probe.mjs
+@@ -0,0 +1,85 @@
++// Problem 4: the mobile movement stick, driven with real touch input (CDP Input.dispatchTouchEvent on the .joystick
++// element) while walking through a streaming survival world, breaking blocks with the mine button now and then.
++// Measures how long each touch event waits before its handler runs (event.timeStamp → handler), the gaps during which the
++// finger moved but the stick value did not change, and which engine work filled the long frames (long tasks / LoAF).
++//   node scripts/perf3/stick-probe.mjs <dist/index.html> <out.json> [seconds=60] [cpuThrottle=1] [mine=1]
++import fs from 'node:fs';
++import { openGame, startWorld, sleep } from './h3.mjs';
++const [dist, out, secsS = '60', thrS = '1', mineS = '1'] = process.argv.slice(2);
++const { browser, page, errors } = await openGame(dist, { mobile: true, w: 844, h: 390 });
++await startWorld(page, { settings: { distance: 3, chunkWorkers: 2, quality: 'medium', touch: true }, mode: 'survival', difficulty: 'normal' });
++// NORENDER=1 skips the GL draw: the software GL (SwiftShader) of this machine presents only a few frames per second, and
++// input is delivered in step with frames, so with rendering on the measured input delay is mostly the GPU process.
++if (process.env.NORENDER === '1') await page.evaluate(() => { const g = window.__game; g.renderer.render = () => {}; if (g.environment.waterPass) g.environment.waterPass.render = () => {}; });
++await page.evaluate(() => {
++  const g = window.__game, P = window.__S4 = { moves: [], sticks: [], frames: [], lt: [], loaf: [], ev: [] };
++  addEventListener('pointermove', (e) => { if (e.pointerType === 'touch') P.moves.push([e.timeStamp, performance.now()]); }, true);
++  addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') P.moves.push([e.timeStamp, performance.now(), 1]); }, true);
++  const ss = g.input.setStick.bind(g.input); g.input.setStick = (dx, dy, r) => { P.sticks.push([performance.now(), dx, dy]); return ss(dx, dy, r); };
++  // per-frame breakdown of the engine's main pieces
++  const acc = {}; let cur = null;
++  const wrap = (obj, name, label) => { if (!obj || typeof obj[name] !== 'function') return; const o = obj[name].bind(obj); obj[name] = function (...a) { const t = performance.now(); try { return o(...a); } finally { const d = performance.now() - t; if (cur) cur[label] = (cur[label] ?? 0) + d; } }; };
++  wrap(g, 'stream', 'stream'); wrap(g, 'dispatch', 'dispatch'); wrap(g, 'mountChunk', 'mountChunk'); wrap(g, 'receive', 'receive'); wrap(g, 'disposeChunk', 'disposeChunk');
++  wrap(g.mobs, 'update', 'mobs'); wrap(g.farming, 'tick', 'farming'); wrap(g, 'physics', 'physics'); wrap(g, 'mining', 'mining'); wrap(g, 'setBlock', 'setBlock');
++  wrap(g.renderer, 'render', 'render'); wrap(g.environment, 'update', 'environment'); wrap(g.particles, 'update', 'particles'); wrap(g.simulation, 'update', 'simulation');
++  wrap(g, 'cullChunks', 'cull'); wrap(g.redstone, 'tick', 'redstone'); wrap(g.gameplay, 'update', 'gameplay'); wrap(g.w121, 'update', 'w121');
++  const sf = g.stepFrame.bind(g);
++  g.stepFrame = (now) => { cur = { t0: performance.now() }; try { return sf(now); } finally { cur.dur = performance.now() - cur.t0; P.frames.push(cur); if (P.frames.length > 20000) P.frames.shift(); cur = null; } };
++  cancelAnimationFrame(g.raf); g.frame = (n) => g.stepFrame(n); g.raf = requestAnimationFrame(g.frame);
++  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) P.lt.push([e.startTime, e.duration]); }).observe({ type: 'longtask', buffered: true }); } catch {}
++  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) P.loaf.push([e.startTime, e.duration, e.blockingDuration, (e.scripts || []).slice(0, 3).map(s => [s.invoker || s.name, Math.round(s.duration), s.sourceFunctionName || ''])]); }).observe({ type: 'long-animation-frame', buffered: true }); } catch {}
++  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.name.startsWith('pointer')) P.ev.push([e.name, e.startTime, e.processingStart - e.startTime, e.duration]); }).observe({ type: 'event', durationThreshold: 16, buffered: true }); } catch {}
++});
++const cdp = await page.context().newCDPSession(page);
++if (+thrS > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: +thrS });
++const joy = await page.evaluate(() => { const r = document.querySelector('.joystick').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width * 0.34]; });
++const mine = await page.evaluate(() => { const b = document.querySelector('.touch-action.mine'); if (!b) return null; const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
++const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id, radiusX: 4, radiusY: 4, force: 1 })) });
++const [cx, cy, R] = joy;
++await page.evaluate(() => { window.__game.input.pitch = -0.35; });
++const dirs = [[0, -1], [-0.7, -0.7], [0, -1], [0.7, -0.7], [1, 0], [0, -1], [-1, 0]];
++if (process.env.PROFILE) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 250 }); await cdp.send('Profiler.start'); }
++const T = +secsS * 1000, t0 = Date.now();
++let sent = 0, di = 0, mineDown = false;
++await touch('touchStart', [[cx, cy, 1]]);
++while (Date.now() - t0 < T) {
++  const el = Date.now() - t0;
++  const d = dirs[Math.floor(el / 1500) % dirs.length];
++  const wob = Math.sin(el / 90) * 3;
++  const pts = [[cx + d[0] * R + wob, cy + d[1] * R - wob, 1]];
++  if (+mineS && mine) {
++    const want = (el % 6000) > 3500;               // hold the mine button 2.5 s out of every 6 s
++    if (want) pts.push([mine[0], mine[1], 2]);
++    if (want && !mineDown) { await touch('touchStart', pts); mineDown = true; }
++    else if (!want && mineDown) { await touch('touchEnd', [[cx + d[0] * R, cy + d[1] * R, 1]]); mineDown = false; }   // releases touch 2
++    else await touch('touchMove', pts);
++  } else await touch('touchMove', pts);
++  sent++;
++  await sleep(33);
++}
++await touch('touchEnd', []);
++if (process.env.PROFILE) { const { profile } = await cdp.send('Profiler.stop'); fs.writeFileSync(process.env.PROFILE, JSON.stringify(profile)); }
++await sleep(500);
++const S = await page.evaluate(() => window.__S4);
++const moves = S.moves.map(([ts, run]) => run - ts).sort((a, b) => a - b);
++const pct = (a, p) => a.length ? +a[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(1) : null;
++// gaps: longest intervals without a setStick while the finger kept moving
++const st = S.sticks.map(s => s[0]).sort((a, b) => a - b);
++let gaps = []; for (let i = 1; i < st.length; i++) gaps.push(st[i] - st[i - 1]); gaps.sort((a, b) => b - a);
++const frames = S.frames.filter(f => f.dur !== undefined);
++const fd = frames.map(f => f.dur).sort((a, b) => a - b);
++const slow = frames.filter(f => f.dur > 50);
++const sumKeys = {}; for (const f of slow) for (const [k, v] of Object.entries(f)) if (k !== 't0' && k !== 'dur') sumKeys[k] = (sumKeys[k] ?? 0) + v;
++const top = Object.entries(sumKeys).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k, +(v / Math.max(1, slow.length)).toFixed(1)]);
++const ltTotal = S.lt.reduce((a, b) => a + b[1], 0);
++const summary = {
++  secs: +secsS, cpuThrottle: +thrS, noRender: process.env.NORENDER === '1', rafFps: frames.length ? +(frames.length / +secsS).toFixed(1) : null, touchMovesSent: sent, pointerEvents: moves.length,
++  inputDelayMs: { p50: pct(moves, 0.5), p95: pct(moves, 0.95), p99: pct(moves, 0.99), max: pct(moves, 1) }, delayedOver100: moves.filter(x => x > 100).length, delayedOver250: moves.filter(x => x > 250).length,
++  stickUpdates: st.length, longestStickGapsMs: gaps.slice(0, 5).map(g => +g.toFixed(0)),
++  frameMs: { p50: pct(fd, 0.5), p95: pct(fd, 0.95), p99: pct(fd, 0.99), max: pct(fd, 1) }, framesOver50: slow.length, framesOver100: frames.filter(f => f.dur > 100).length,
++  slowFrameMeanBreakdownMs: top, longTasks: S.lt.length, longTaskTotalMs: Math.round(ltTotal), loaf: S.loaf.length,
++  eventTimingSlowPointer: S.ev.length, errors: errors.slice(0, 3),
++};
++fs.writeFileSync(out, JSON.stringify({ summary, slowFrames: slow.slice(0, 200), loaf: S.loaf.slice(0, 200), ev: S.ev.slice(0, 300) }, null, 1));
++console.log(JSON.stringify(summary));
++await browser.close();
+diff --git a/scripts/perf3/stream-soak.mjs b/scripts/perf3/stream-soak.mjs
+new file mode 100644
+index 0000000..e9c6b49
+--- /dev/null
++++ b/scripts/perf3/stream-soak.mjs
+@@ -0,0 +1,61 @@
++// Problem 2 repro: keep moving for a long time and watch for chunks inside the view distance that never get generated.
++//   node scripts/perf3/stream-soak.mjs <dist/index.html> <out.jsonl> [pattern] [seconds] [workers] [speed] [dimSwitchEvery]
++// pattern: line | zigzag | circle | wander.  workers: settings.chunkWorkers (0 = main-thread fallback).
++// Every 0.5 s it records, for every chunk key within (distance - 1) of the player, whether it is mounted, and for the
++// missing ones where it is in the pipeline (queue / pending / upload) and how long it has been missing while in range.
++import fs from 'node:fs';
++import { openGame, startWorld, sleep } from './h3.mjs';
++const [dist, out, pattern = 'line', secs = '120', workers = '2', speed = '20', dimEvery = '0', mobile = '0'] = process.argv.slice(2);
++const { browser, page, errors } = await openGame(dist, { mobile: mobile === '1' });
++await startWorld(page, { settings: { distance: 4, chunkWorkers: +workers, quality: 'low' } });
++await page.evaluate(([pattern, speed, dimEvery]) => {
++  const g = window.__game;
++  g.flying = true;
++  const st = window.__S = { t: 0, missing: new Map(), samples: [], dimSwitches: 0, lastDim: 0, maxAge: 0, stuck: new Map(), slotBusySince: [] };
++  const x0 = g.position.x, z0 = g.position.z;
++  const orig = g.stepFrame.bind(g);
++  let last = performance.now();
++  g.stepFrame = (now) => {
++    const dt = Math.min(0.1, (now - last) / 1000); last = now; st.t += dt;
++    const v = speed;
++    let x = g.position.x, z = g.position.z;
++    if (pattern === 'line') { x += v * dt; }
++    else if (pattern === 'zigzag') { const seg = Math.floor(st.t / 12) % 2; x += v * dt * 0.7; z += (seg ? 1 : -1) * v * dt * 0.7; }
++    else if (pattern === 'circle') { const R = 140, w = v / R; x = x0 + R * Math.cos(st.t * w); z = z0 + R * Math.sin(st.t * w); }
++    else if (pattern === 'wander') { const a = Math.sin(st.t * 0.07) * 3 + Math.sin(st.t * 0.013) * 5; x += Math.cos(a) * v * dt; z += Math.sin(a) * v * dt; }
++    g.position.x = x; g.position.z = z; g.position.y = 160; g.velocity.set(0, 0, 0); g.flying = true;
++    g.input.yaw = pattern === 'line' ? -Math.PI / 2 : g.input.yaw;
++    if (dimEvery > 0 && st.t - st.lastDim > dimEvery) { st.lastDim = st.t; st.dimSwitches++; g.changeDimension(g.dimension === 'overworld' ? 'nether' : 'overworld'); }
++    return orig(now);
++  };
++  g.raf && cancelAnimationFrame(g.raf); g.frame = (n) => g.stepFrame(n); g.raf = requestAnimationFrame(g.frame);
++}, [pattern, +speed, +dimEvery]);
++const lines = [];
++const T = +secs * 1000, t0 = Date.now();
++let worst = { age: 0 };
++while (Date.now() - t0 < T) {
++  await sleep(500);
++  const s = await page.evaluate(() => {
++    const g = window.__game, st = window.__S, now = st.t;
++    const R = g.settings.distance - 1, pcx = Math.floor(g.position.x / 16), pcz = Math.floor(g.position.z / 16);
++    const inRange = new Set();
++    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) if (dx * dx + dz * dz <= R * R) inRange.add((pcx + dx) + ',' + (pcz + dz));
++    // shown = loaded with its meshes (a data-only chunk in `chunks` is never drawn)
++    const shown = (k) => { const c = g.chunks.get(k); return !!c && !c.dataOnly; };
++    for (const k of [...st.missing.keys()]) if (!inRange.has(k) || shown(k)) st.missing.delete(k);
++    const miss = [];
++    for (const k of inRange) if (!shown(k)) { if (!st.missing.has(k)) st.missing.set(k, now); miss.push(k); }
++    let maxAge = 0, maxKey = null;
++    for (const [k, t] of st.missing) if (now - t > maxAge) { maxAge = now - t; maxKey = k; }
++    const where = (k) => k == null ? null : ({ queued: g.queued.has(k), qIndex: g.queue.indexOf(k), pending: g.pending.has(k), upload: g.queuedUploads.has(k), side: g.sideChunks.has(k) ? (g.sideChunks.get(k).dataOnly ? 'dataOnly' : 'meshed') : null });
++    const slots = g.workers.map(w => ({ busy: w.busy, key: w.key ?? null, ep: w.epoch, cur: w.epoch === g.worldEpoch, fb: !!w.fallback, pf: !!w.prefetching }));
++    return { t: +now.toFixed(1), dim: g.dimension, fps: g.fps, pos: [Math.round(g.position.x), Math.round(g.position.z)], inRange: inRange.size, missing: miss.length, queue: g.queue.length, pending: g.pending.size, uploads: g.uploadQueue.length, maxAge: +maxAge.toFixed(1), maxKey, maxWhere: where(maxKey), slots, dimSwitches: st.dimSwitches };
++  });
++  lines.push(JSON.stringify(s));
++  if (s.maxAge > worst.age) worst = { age: s.maxAge, at: s.t, key: s.maxKey, where: s.maxWhere, slots: s.slots, queue: s.queue };
++}
++fs.writeFileSync(out, lines.join('\n') + '\n');
++const arr = lines.map(l => JSON.parse(l));
++const summary = { pattern, secs: +secs, workers: +workers, speed: +speed, dimEvery: +dimEvery, mobile: mobile === '1', samples: arr.length, meanMissing: +(arr.reduce((a, b) => a + b.missing, 0) / arr.length).toFixed(2), maxQueue: Math.max(...arr.map(a => a.queue)), worstMissingAge: worst, over10s: arr.filter(a => a.maxAge > 10).length, meanFps: +(arr.reduce((a, b) => a + b.fps, 0) / arr.length).toFixed(1), errors: errors.slice(0, 5) };
++console.log(JSON.stringify(summary));
++await browser.close();
+diff --git a/scripts/perf3/test-cover-cull.ts b/scripts/perf3/test-cover-cull.ts
+new file mode 100644
+index 0000000..4bea169
+--- /dev/null
++++ b/scripts/perf3/test-cover-cull.ts
+@@ -0,0 +1,157 @@
++// Problem 5 verification at mesh level: the fixed mesher (this tree) against a reference tree's mesher (the base).
++// Every mesh is cut into unit faces (greedy quads are split into 1×1 faces; other quads are kept whole), and the test checks
++//   1. nothing appears that the reference does not draw (fixed ⊆ reference, with all vertex attributes),
++//   2. every face the reference draws and the fix does not is a face of a transparent full block (leaves, glass, ice …)
++//      lying on a whole-square face of a covering sub-block (snow layer, slab, carpet, farmland, dirt path), and
++//   3. that covering face itself is drawn (no hole).
++// Scenes: random 16×16×12 blocks of leaves / glass / ice / stone / air / snow layers / slabs / carpets / farmland, and real
++// generated chunks (snowy taiga with snow on the trees, and a forest) meshed exactly as chunkJob does.
++//   npx tsx scripts/perf3/test-cover-cull.ts <reference tree root>
++import path from 'node:path';
++const refRoot = path.resolve(process.argv[2] ?? '../base');
++const here = path.resolve(new URL('../..', import.meta.url).pathname);
++type Mod = { mesher: any; data: any; terrain: any; water: any };
++async function load(root: string): Promise<Mod> {
++  await import(path.join(root, 'src/game/content.ts'));
++  await import(path.join(root, 'src/game/content121.ts'));
++  return { mesher: await import(path.join(root, 'src/world/mesher.ts')), data: await import(path.join(root, 'src/game/data.ts')), terrain: await import(path.join(root, 'src/world/terrain.ts')), water: await import(path.join(root, 'src/world/waterColor.ts')) };
++}
++const ref = await load(refRoot), fix = await load(here);
++const { MIN_Y, HEIGHT } = fix.terrain;
++const ID = fix.data.ID, BLOCKS = fix.data.BLOCKS;
++let s = 12345; const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) % 977);
++const tiles: number[][] = Array.from({ length: 4096 }, () => [rnd(), rnd(), rnd(), rnd(), rnd(), rnd(), rnd(), rnd()]);
++const r2 = (v: number) => Math.round(v * 4096) / 4096;
++function faces(md: any): Map<string, number> {
++  const m = new Map<string, number>();
++  const P = md.position, N = md.normal, T = md.tile, W = md.wind, C = md.color, L = md.light;
++  const nq = P.length / 12;
++  for (let q = 0; q < nq; q++) {
++    const v = q * 4;
++    // greedy faces are pushed out by the seam inset (mesher SEAM = 0.002): snap those to the block grid
++    const sn = (x: number) => (Math.abs(x - Math.round(x)) <= 0.0025 ? Math.round(x) : x);
++    const xs = [P[v * 3], P[v * 3 + 3], P[v * 3 + 6], P[v * 3 + 9]].map(sn), ys = [P[v * 3 + 1], P[v * 3 + 4], P[v * 3 + 7], P[v * 3 + 10]].map(sn), zs = [P[v * 3 + 2], P[v * 3 + 5], P[v * 3 + 8], P[v * 3 + 11]].map(sn);
++    const nx = N[v * 3], ny = N[v * 3 + 1], nz = N[v * 3 + 2];
++    const attrs = `t${T[v]}|w${r2(W[v])}|c${[0, 1, 2, 3].map(k => r2(C[(v + k) * 3]) + ',' + r2(C[(v + k) * 3 + 1]) + ',' + r2(C[(v + k) * 3 + 2])).join(';')}|l${[0, 1, 2, 3].map(k => r2(L[(v + k) * 2]) + ',' + r2(L[(v + k) * 2 + 1])).join(';')}`;
++    const ax = Math.abs(nx) === 1 ? 0 : Math.abs(ny) === 1 ? 1 : Math.abs(nz) === 1 ? 2 : -1;
++    const lo = [Math.min(...xs), Math.min(...ys), Math.min(...zs)], hi = [Math.max(...xs), Math.max(...ys), Math.max(...zs)];
++    const intAligned = ax >= 0 && lo.every((x, i) => i === ax || Math.abs(x - Math.round(x)) < 1e-9) && hi.every((x, i) => i === ax || Math.abs(x - Math.round(x)) < 1e-9) && hi[ax] - lo[ax] < 1e-9 && Math.abs(lo[ax] - Math.round(lo[ax])) < 1e-9;
++    if (intAligned) {
++      // split every grid-aligned quad into its 1×1 cells; a cell keeps the quad's attributes (corner shading in vertex
++      // order), so a greedy run that the fix cuts into shorter runs still compares equal cell by cell
++      const u = (ax + 1) % 3, w = (ax + 2) % 3;
++      for (let a = Math.round(lo[u]); a < Math.round(hi[u]); a++) for (let b = Math.round(lo[w]); b < Math.round(hi[w]); b++) {
++        const k = `U|${ax}|${nx + ny + nz}|${Math.round(lo[ax])}|${u}:${a}|${w}:${b}|${attrs}`;
++        m.set(k, (m.get(k) ?? 0) + 1);
++      }
++    } else {
++      const k = `Q|${nx},${ny},${nz}|${[0, 1, 2, 3].map(k => r2(xs[k]) + ',' + r2(ys[k]) + ',' + r2(zs[k])).sort().join(';')}|${attrs}`;
++      m.set(k, (m.get(k) ?? 0) + 1);
++    }
++  }
++  return m;
++}
++const COVER_NAMES = (n: string) => n === 'snow_layer' || n === 'snow' || n.endsWith('_slab') || n.endsWith('_carpet') || n === 'farmland' || n === 'farmland_moist' || n === 'dirt_path';
++let fails = 0, removedTotal = 0, cases = 0, borderSkips = 0;
++const report: any[] = [];
++function compare(name: string, padded: Uint16Array, maxY: number, tint?: Float32Array, extras?: any, wc?: any) {
++  cases++;
++  const a = ref.mesher.meshChunk(padded.slice(), maxY, tiles, tint, wc, extras && { ...extras }).solid;
++  const fa = faces(a);
++  const b = fix.mesher.meshChunk(padded.slice(), maxY, tiles, tint, wc, extras && { ...extras }).solid;
++  const fb = faces(b);
++  let added = 0, removed = 0, badRemoved = 0, holes = 0;
++  const ox = extras?.originX ?? 0, oz = extras?.originZ ?? 0;
++  const cellAt = (x: number, y: number, z: number) => padded[(y - MIN_Y) * 324 + (z - oz + 1) * 18 + (x - ox + 1)];
++  for (const [k, n] of fb) { const r = fa.get(k) ?? 0; if (n > r) { added += n - r; if (added <= 3) report.push({ name, added: k }); } }
++  for (const [k, n] of fa) {
++    const r = fb.get(k) ?? 0; if (n <= r) continue;
++    removed += n - r;
++    const p = k.split('|');
++    let ax: number, sign: number, plane: number, uA: number, uV: number, wA: number, wV: number;
++    if (p[0] === 'U') {
++      ax = +p[1]; sign = +p[2]; plane = +p[3];
++      [uA, uV] = p[4].split(':').map(Number); [wA, wV] = p[5].split(':').map(Number);
++    } else {
++      // a 1×1 face with per-corner shading (greedy never merges those): classify it the same way
++      const nrm = p[1].split(',').map(Number), pts = p[2].split(';').map(t => t.split(',').map(Number));
++      ax = nrm.findIndex(x => Math.abs(x) === 1); sign = ax >= 0 ? nrm[ax] : 0;
++      const lo = [0, 1, 2].map(i => Math.min(...pts.map(q => q[i]))), hi = [0, 1, 2].map(i => Math.max(...pts.map(q => q[i])));
++      uA = (ax + 1) % 3; wA = (ax + 2) % 3;
++      const unit = ax >= 0 && lo[ax] === hi[ax] && Number.isInteger(lo[ax]) && Number.isInteger(lo[uA]) && Number.isInteger(lo[wA]) && hi[uA] - lo[uA] === 1 && hi[wA] - lo[wA] === 1;
++      if (!unit) { badRemoved += n - r; report.push({ name, removedNonUnit: k.slice(0, 160) }); continue; }
++      plane = lo[ax]; uV = lo[uA]; wV = lo[wA];
++    }
++    const pos = [0, 0, 0]; pos[ax] = plane; pos[uA] = uV; pos[wA] = wV;
++    // the face's own block is behind it (normal points away from it); the neighbour across the face covers it
++    const own = [...pos], nb = [...pos];
++    if (sign > 0) { own[ax] = plane - 1; } else { nb[ax] = plane - 1; }
++    // positions are chunk-local (mesh origin 0) for x/z
++    const oc = padded[(own[1] - MIN_Y) * 324 + (own[2] + 1) * 18 + (own[0] + 1)], nc = padded[(nb[1] - MIN_Y) * 324 + (nb[2] + 1) * 18 + (nb[0] + 1)];
++    const od = BLOCKS[oc & 4095], nd = BLOCKS[nc & 4095];
++    const ok = od && nd && od.shape === 'cube' && od.transparent && COVER_NAMES(nd.name);
++    if (!ok) { badRemoved += n - r; if (badRemoved <= 3) report.push({ name, badRemoved: k.slice(0, 120), own: od?.name, nb: nd?.name }); continue; }
++    // the covering block's coplanar face (opposite normal) must still be drawn by the fix
++    const inChunk = nb[0] >= 0 && nb[0] <= 15 && nb[2] >= 0 && nb[2] <= 15;
++    if (!inChunk) { borderSkips++; continue; }
++    const hasCover = [...fb.keys()].some(kk => kk.startsWith(`U|${ax}|${-sign}|${plane}|${uA}:${uV}|${wA}:${wV}|`)) || [...fb.keys()].some(kk => kk.startsWith('Q|') && kk.includes(`|${ax === 0 ? -sign : 0},${ax === 1 ? -sign : 0},${ax === 2 ? -sign : 0}|`) && quadCovers(kk, ax, plane, uA, uV, wA, wV));
++    if (!hasCover) { holes++; if (holes <= 3) report.push({ name, hole: k.slice(0, 120), own: od.name, nb: nd.name }); }
++  }
++  removedTotal += removed;
++  const ok = added === 0 && badRemoved === 0 && holes === 0;
++  if (!ok) fails++;
++  return { name, refFaces: [...fa.values()].reduce((x, y) => x + y, 0), fixFaces: [...fb.values()].reduce((x, y) => x + y, 0), removed, added, badRemoved, holes, ok };
++}
++function quadCovers(k: string, ax: number, plane: number, uA: number, uV: number, wA: number, wV: number) {
++  const pts = k.split('|')[2].split(';').map(t => t.split(',').map(Number));
++  const lo = [0, 1, 2].map(i => Math.min(...pts.map(p => p[i]))), hi = [0, 1, 2].map(i => Math.max(...pts.map(p => p[i])));
++  return Math.abs(lo[ax] - plane) < 1e-6 && Math.abs(hi[ax] - plane) < 1e-6 && lo[uA] <= uV + 1e-6 && hi[uA] >= uV + 1 - 1e-6 && lo[wA] <= wV + 1e-6 && hi[wA] >= wV + 1 - 1e-6;
++}
++// 1) random scenes
++const pal: [number, number][] = [];
++const add = (n: string, st: number[]) => { if (ID[n] !== undefined) for (const x of st) pal.push([ID[n], x]); };
++add('oak_leaves', [3]); add('spruce_leaves', [3]); add('birch_leaves', [3]); add('glass', [0]); add('ice', [0]); add('stone', [0]);
++add('snow_layer', [0, 1, 2, 3, 4, 5, 6, 7]); add('oak_slab', [0, 1]); add('stone_slab', [0, 1]); add('white_carpet', [0]); add('moss_carpet', [0]);
++add('farmland', [0]); add('dirt_path', [0]); add('oak_stairs', [0, 4]); add('glass_pane', [0]); add('oak_trapdoor', [0]);
++const summary: any[] = [];
++for (let seed = 1; seed <= 40; seed++) {
++  s = seed * 7919; const pad = new Uint16Array(18 * 18 * HEIGHT);
++  for (let y = 64; y < 76; y++) for (let z = -1; z <= 16; z++) for (let x = -1; x <= 16; x++) {
++    const r = rnd() % 100;
++    if (r < 35) continue;
++    const [id, st] = pal[rnd() % pal.length];
++    pad[(y - MIN_Y) * 324 + (z + 1) * 18 + (x + 1)] = (st << 12) | id;
++  }
++  summary.push(compare('random-' + seed, pad, 78));
++}
++// 2) targeted: a flat 14×14 leaf layer with one cover type on top / below / beside (both orders)
++for (const cover of [['snow_layer', 0], ['snow_layer', 7], ['oak_slab', 0], ['oak_slab', 1], ['white_carpet', 0], ['farmland', 0], ['dirt_path', 0]] as [string, number][]) {
++  for (const leaf of ['oak_leaves', 'glass', 'ice']) {
++    const pad = new Uint16Array(18 * 18 * HEIGHT);
++    for (let z = 1; z < 15; z++) for (let x = 1; x < 15; x++) {
++      pad[(70 - MIN_Y) * 324 + (z + 1) * 18 + (x + 1)] = (3 << 12) * (leaf.endsWith('leaves') ? 1 : 0) | ID[leaf];
++      pad[(71 - MIN_Y) * 324 + (z + 1) * 18 + (x + 1)] = (cover[1] << 12) | ID[cover[0]];
++      pad[(69 - MIN_Y) * 324 + (z + 1) * 18 + (x + 1)] = (cover[1] << 12) | ID[cover[0]];
++    }
++    summary.push(compare(`pad-${leaf}-${cover[0]}:${cover[1]}`, pad, 74));
++  }
++}
++// 3) real chunks, meshed as chunkJob does (generate + light ring + borders), reference vs fix
++const T = fix.terrain.Terrain;
++const t = new T('849281', 'overworld', { vanilla: true, structures: true });
++for (const [name, cx0, cz0] of [['spot-1', -2, -2], ['spot-2', 3, 1], ['snowy-1', 12, 6], ['snowy-2', -12, -6]] as [string, number, number][]) {
++  for (let dz = 0; dz < 2; dz++) for (let dx = 0; dx < 2; dx++) {
++    const cx = cx0 + dx, cz = cz0 + dz;
++    const g = t.generate(cx, cz, [], true); t.structTags.clear(); t.genBlockEntities.clear();
++    const padded = g.padded.slice(), tint = g.tint.slice();
++    const ring = t.borderRing(cx, cz, T.LIGHT_RING, []);
++    t.fillSolidBorder(cx, cz, padded, [], ring);
++    const extras: any = { multiface: new Map(), waterlogged: new Set(), originX: 0, originZ: 0 };
++    if (ring.r >= 2) extras.lightRing = ring;
++    summary.push(compare(`${name}:${cx},${cz}`, padded, g.maxY, tint, extras, fix.water.blendedWaterColors(() => 'plains')));
++  }
++}
++const real = summary.filter(x => x.name.startsWith('spot') || x.name.startsWith('snowy'));
++console.log(JSON.stringify({ reference: refRoot, cases, fails, removedTotal, borderCoverNotCheckedHere: borderSkips, real: real.map(r => `${r.name} ref=${r.refFaces} fix=${r.fixFaces} removed=${r.removed}`), pads: summary.filter(x => x.name.startsWith('pad')).map(r => `${r.name} removed=${r.removed} ok=${r.ok}`), randomRemoved: summary.filter(x => x.name.startsWith('random')).reduce((a, b) => a + b.removed, 0), notes: report.slice(0, 10) }, null, 1));
++console.log(fails === 0 ? 'COVER-CULL: PASS' : 'COVER-CULL: FAIL');
++process.exit(fails === 0 ? 0 : 1);
+diff --git a/scripts/perf3/test-opt-equivalence.ts b/scripts/perf3/test-opt-equivalence.ts
+new file mode 100644
+index 0000000..4a15052
+--- /dev/null
++++ b/scripts/perf3/test-opt-equivalence.ts
+@@ -0,0 +1,93 @@
++// perf3 problem 1: the main-thread optimizations give the same answers as before.
++//  A. findJobSite with the section pre-filter (mayHave) == without it, on random sparse worlds (job sites, claimed sites,
++//     reachability, required profession), many centres and radii. mayHave is computed exactly from the same world.
++//  B. usesStateBit3ForWaterlog (memoized) == the reference tree's implementation for every block and state (isCellWaterlogged).
++//   npx tsx scripts/perf3/test-opt-equivalence.ts <reference tree root>
++import path from 'node:path';
++import '../../src/game/content';
++import '../../src/game/content121';
++import { BLOCKS, ALL_BLOCKS } from '../../src/game/data';
++import { findJobSite, getJobSiteIds, getJobSiteById } from '../../src/entities/villagers';
++import { isCellWaterlogged, usesStateBit3ForWaterlog } from '../../src/game/blockState';
++const refRoot = path.resolve(process.argv[2] ?? '../base-run');
++await import(path.join(refRoot, 'src/game/content.ts'));
++await import(path.join(refRoot, 'src/game/content121.ts'));
++const ref = await import(path.join(refRoot, 'src/game/blockState.ts'));
++const refData = await import(path.join(refRoot, 'src/game/data.ts'));
++let fails = 0;
++// ---- A
++let s = 99; const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 4294967296);
++const ids = getJobSiteIds(); const byId = getJobSiteById();
++let casesA = 0, foundA = 0;
++for (let w = 0; w < 30; w++) {
++  const world = new Map<string, number>();
++  const nSites = Math.floor(rnd() * 60);
++  const sec = new Set<string>();
++  for (let i = 0; i < nSites; i++) {
++    const x = Math.floor(rnd() * 160 - 80), y = Math.floor(rnd() * 80 + 30), z = Math.floor(rnd() * 160 - 80);
++    world.set(x + ',' + y + ',' + z, ids[Math.floor(rnd() * ids.length)]);
++    sec.add((x >> 4) + ',' + (y >> 4) + ',' + (z >> 4));
++  }
++  for (let i = 0; i < 300; i++) world.set(Math.floor(rnd() * 160 - 80) + ',' + Math.floor(rnd() * 80 + 30) + ',' + Math.floor(rnd() * 160 - 80), 1 + Math.floor(rnd() * 20)); // other blocks
++  const getBlock = (x: number, y: number, z: number) => world.get(x + ',' + y + ',' + z) ?? 0;
++  const mayHave = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
++    for (let a = x0 >> 4; a <= x1 >> 4; a++) for (let b = y0 >> 4; b <= y1 >> 4; b++) for (let c = z0 >> 4; c <= z1 >> 4; c++) if (sec.has(a + ',' + b + ',' + c)) return true;
++    return false;
++  };
++  const sites = [...world].filter(([, v]) => byId[v]).map(([k]) => k);
++  for (let q = 0; q < 12; q++) {
++    const x = rnd() * 120 - 60, y = rnd() * 60 + 40, z = rnd() * 120 - 60, radius = [8, 16, 48][q % 3];
++    const claimed = new Set<string>(sites.filter(() => rnd() < 0.3));
++    const req = q % 4 === 0 && sites.length ? byId[world.get(sites[0])!] : undefined;
++    const reach = q % 5 === 0 ? (jx: number, _jy: number, jz: number) => ((jx + jz) & 1) === 0 : undefined;
++    const a = findJobSite(getBlock, x, y, z, claimed, radius, 48, req, reach);
++    const b = findJobSite(getBlock, x, y, z, claimed, radius, 48, req, reach, mayHave);
++    casesA++; if (a) foundA++;
++    if (JSON.stringify(a) !== JSON.stringify(b)) { fails++; if (fails < 5) console.log('findJobSite mismatch', { x, y, z, radius, a, b }); }
++  }
++}
++// ---- B
++let casesB = 0;
++for (let id = 0; id < ALL_BLOCKS.length; id++) {
++  const def = BLOCKS[id];
++  if (refData.BLOCKS[id]?.name !== def?.name) { fails++; console.log('registry differs', id); continue; }
++  if (usesStateBit3ForWaterlog(def) !== ref.usesStateBit3ForWaterlog(refData.BLOCKS[id])) { fails++; console.log('bit3 mismatch', def?.name); }
++  if (usesStateBit3ForWaterlog(def) !== ref.usesStateBit3ForWaterlog(refData.BLOCKS[id])) { fails++; console.log('bit3 mismatch (memo hit)', def?.name); }
++  for (let st = 0; st < 16; st++) { casesB++; const cell = (st << 12) | id; if (isCellWaterlogged(cell) !== ref.isCellWaterlogged(cell)) { fails++; if (fails < 10) console.log('waterlogged mismatch', def?.name, st); } }
++}
++// ---- C: Farming threshold helpers == the full light values compared with the threshold
++const { Farming } = await import('../../src/systems/farming');
++let casesC = 0;
++for (let i = 0; i < 20000; i++) {
++  const sky = Math.floor(rnd() * 16), blk = Math.floor(rnd() * 16), vis = rnd() < 0.5, day = rnd();
++  const withSky = rnd() < 0.8;
++  const host: any = { getCell: () => 0, skyVisible: () => vis, blockLight: () => blk, blockLightAtLeast: (_x: number, _y: number, _z: number, m: number) => blk >= m, daylight: () => day };
++  if (withSky) host.skyLight = () => sky;
++  const f = new Farming(host, () => 0.5) as any;
++  for (const max of [7, 12, 0, 15]) {
++    casesC += 2;
++    if (f.lightLevelAtMost(1, 2, 3, max, day) !== (f.lightLevel(1, 2, 3, day) <= max)) { fails++; if (fails < 5) console.log('lightLevelAtMost', { sky, blk, vis, day, max }); }
++    if (f.rawBrightnessUnshadedAtMost(1, 2, 3, max) !== (f.rawBrightnessUnshaded(1, 2, 3) <= max)) { fails++; if (fails < 5) console.log('rawBrightnessUnshadedAtMost', { sky, blk, vis, max }); }
++  }
++  for (const min of [9, 11, 12, 1]) { casesC++; if (f.rawBrightnessAtLeast(1, 2, 3, min, day) !== (f.rawBrightness(1, 2, 3, day) >= min)) { fails++; if (fails < 5) console.log('rawBrightnessAtLeast', { sky, blk, min }); } }
++  casesC++; const litRef = (() => { const sl = Math.round(15 * Math.min(1, Math.max(0, day))); return (sl >= 9 && vis) || blk >= 9; })();
++  if (f.lit(1, 2, 3, day) !== litRef) { fails++; if (fails < 5) console.log('lit', { blk, vis, day }); }
++}
++// ---- D: isDarkEnoughToSpawn with the threshold callback == the reference tree's (same answers, same random draws)
++const refSpawn = await import(path.join(refRoot, 'src/entities/spawning.ts'));
++const { isDarkEnoughToSpawn } = await import('../../src/entities/spawning');
++let casesD = 0;
++for (let i = 0; i < 200000; i++) {
++  const sky = Math.floor(rnd() * 16), blk = Math.floor(rnd() * 16) * (rnd() < 0.6 ? 0 : 1), dark = Math.floor(rnd() * 12), th = rnd() < 0.2;
++  const dim = ['overworld', 'nether', 'end'][Math.floor(rnd() * 3)];
++  const seed = Math.floor(rnd() * 1e9);
++  const mk = () => { let t = seed; return () => ((t = (Math.imul(t, 1103515245) + 12345) >>> 0) / 4294967296); };
++  const r1 = mk(), r2 = mk();
++  const a = refSpawn.isDarkEnoughToSpawn(sky, () => blk, dark, th, dim, r1);
++  const b = isDarkEnoughToSpawn(sky, () => blk, dark, th, dim, r2, (m: number) => blk >= m);
++  casesD++;
++  if (a !== b || r1() !== r2()) { fails++; if (fails < 5) console.log('isDarkEnoughToSpawn', { sky, blk, dark, th, dim }); }
++}
++console.log(JSON.stringify({ findJobSiteCases: casesA, withSiteFound: foundA, waterlogCases: casesB, farmingThresholdCases: casesC, spawnDarkCases: casesD, fails }));
++console.log(fails ? 'OPT-EQUIVALENCE: FAIL' : 'OPT-EQUIVALENCE: PASS');
++process.exit(fails ? 1 : 0);
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 2e44fd0..ecfb1d8 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -47,7 +47,7 @@ import { precipitationAt } from '../render/visuals';
+ import {
+   newVillager, addTradeXp, updateJob, restock, decayDemand, wanderingTrader, price,
+   PROFESSIONS, offersForLevel, getTradeOffers, addGossip, reputation, decayGossips, shareGossips,
+-  findJobSite, employ, isJobSiteReachable, // [B-2][213-13][B-12][213-14]
++  findJobSite, getJobSiteIds, employ, isJobSiteReachable, // [B-2][213-13][B-12][213-14]
+   type VillagerData, type Offer as VillagerOffer,
+ } from './villagers';
+ import { blockId, blockState, canSnowSurviveOn, hasFullTopFace, isCellWaterlogged, isConnectablePane, isFenceBlock, isWallBlock, isWaterloggedAt, paneCollisionBoxesAt, fenceCollisionBoxesAt, wallCollisionBoxesAt, chainBoxes, pointedDripstoneCollisionBoxes, BAMBOO_COLLISION_BOX } from '../game/blockState'; // [137-S9][S131-52][248-S2][D290][364-15]
+@@ -365,6 +365,8 @@ export interface MobHost {
+   loadedChunkData?(cx: number, cz: number): Uint16Array | undefined;
+   /** False only if no cell of the box can be one of `ids` (Engine.mayHaveBlocks); lets scans for rare blocks skip. */
+   mayHaveBlocks?(ids: readonly number[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean;
++  /** blockLight(x, y, z) >= min without the light search when it cannot reach min (Engine.blockLightAtLeast). */
++  blockLightAtLeast?(x: number, y: number, z: number, min: number): boolean;
+   setBlock?(x: number, y: number, z: number, id: number, state?: number): boolean;
+   activateRedstoneOre?(x: number, y: number, z: number): void; // [D282-3]
+   toggleDoor?(x: number, y: number, z: number, open?: boolean): void; // [191-8]
+@@ -9459,6 +9461,7 @@ export class MobManager {
+         return sky;
+       },
+       blockLight: (x, y, z) => this.host.blockLight?.(x, y, z) ?? 0,
++      blockLightAtLeast: this.host.blockLightAtLeast ? (x, y, z, min) => this.host.blockLightAtLeast!(x, y, z, min) : undefined,
+       skyDarken: () => darken,
+       thundering: () => env.thundering,
+       moonBrightness: () => [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75][((day % 8) + 8) % 8],
+@@ -10474,7 +10477,9 @@ export class MobManager {
+                 if (m.jobScanAt === undefined) m.jobScanAt = this.timeline + this.rnd();
+                 if (this.timeline >= m.jobScanAt) {
+                   const reqProf = isTradedJobless ? m.villager.profession : undefined;
+-                  const found = findJobSite(jobWorld.getBlock, m.group.position.x, m.group.position.y, m.group.position.z, occupied, 48, 48, reqProf, canReach);
++                  const mayHaveBlocks = this.host.mayHaveBlocks;
++                  const found = findJobSite(jobWorld.getBlock, m.group.position.x, m.group.position.y, m.group.position.z, occupied, 48, 48, reqProf, canReach,
++                    mayHaveBlocks ? (x0, y0, z0, x1, y1, z1) => mayHaveBlocks(getJobSiteIds(), x0, y0, z0, x1, y1, z1) : undefined);
+                   if (found) {
+                     if (isTradedJobless) {
+                       m.villager.job = found.pos; // [B-11][213-7] Rebind traded villager without resetting xp/level/offers
+diff --git a/src/entities/spawning.ts b/src/entities/spawning.ts
+index 65bb69b..d3a3539 100644
+--- a/src/entities/spawning.ts
++++ b/src/entities/spawning.ts
+@@ -81,14 +81,23 @@ export function lightRule(dimension: string): LightRule {
+   return { blockLimit: 0, test: rnd => Math.floor(rnd() * 8) };
+ }
+ /** Monster.isDarkEnoughToSpawn. `skyDarken` is 0 at noon … 11 at midnight (10 is forced during thunderstorms). */
+-export function isDarkEnoughToSpawn(sky: number, blockLight: number | (() => number), skyDarken: number, thundering: boolean, dimension: string, rnd: () => number): boolean {
++export function isDarkEnoughToSpawn(sky: number, blockLight: number | (() => number), skyDarken: number, thundering: boolean, dimension: string, rnd: () => number,
++  /** blockLight >= min without the full light search (Engine.blockLightAtLeast); used when only "any block light?" matters. */
++  blockLightAtLeast?: (min: number) => boolean): boolean {
+   if (sky > Math.floor(rnd() * 32)) return false;
+   const rule = lightRule(dimension);
+   // Raw brightness is at least the darkened sky light: when that alone exceeds the highest possible test value (7) the block
+   // light does not need to be probed at all.
+   if (dimension !== 'nether' && sky - (thundering ? Math.max(skyDarken, 10) : skyDarken) > 7) return false; // [72-17]
+-  const block = typeof blockLight === 'function' ? blockLight() : blockLight;
+-  if (block > rule.blockLimit) return false;
++  let block: number;
++  if (rule.blockLimit === 0 && blockLightAtLeast && typeof blockLight === 'function') {
++    // Overworld / End: any block light at all forbids the spawn, and with none the light is 0 — the value is not needed.
++    if (blockLightAtLeast(1)) return false;
++    block = 0;
++  } else {
++    block = typeof blockLight === 'function' ? blockLight() : blockLight;
++    if (block > rule.blockLimit) return false;
++  }
+   const raw = Math.max(block, sky - (thundering ? Math.max(skyDarken, 10) : skyDarken));
+   return raw <= rule.test(rnd);
+ }
+@@ -328,6 +337,8 @@ export interface SpawnWorld {
+   biome(x: number, z: number, y?: number): string;
+   skyLight(x: number, y: number, z: number): number;
+   blockLight(x: number, y: number, z: number): number;
++  /** blockLight(x, y, z) >= min, without the light search when it cannot reach min. */
++  blockLightAtLeast?(x: number, y: number, z: number, min: number): boolean;
+   /** 0 (noon) … 11 (midnight). */
+   skyDarken(): number;
+   thundering?(): boolean;
+@@ -421,7 +432,7 @@ export class NaturalSpawner {
+       if (!(here & CELL.WATER) || w.cell(x, y + 1, z) & CELL.FULL) return false;
+       if (!this.boxFree(w, species, x, y, z, true)) return false;
+       if (species === 'drowned') {
+-        if (peaceful || !isDarkEnoughToSpawn(w.skyLight(x, y, z), () => w.blockLight(x, y, z), w.skyDarken(), !!w.thundering?.(), w.dimension, rnd)) return false;
++        if (peaceful || !isDarkEnoughToSpawn(w.skyLight(x, y, z), () => w.blockLight(x, y, z), w.skyDarken(), !!w.thundering?.(), w.dimension, rnd, w.blockLightAtLeast ? (m) => w.blockLightAtLeast!(x, y, z, m) : undefined)) return false;
+         const b = w.biome(x, z);
+         return b.includes('river') ? Math.floor(rnd() * 15) === 0 : Math.floor(rnd() * 40) === 0 && y < w.seaLevel - 5;
+       }
+@@ -489,7 +500,7 @@ export class NaturalSpawner {
+           && Math.max(blockAt(), sky - darken) <= Math.floor(rnd() * 8)) return true;
+         return Math.floor(rnd() * 10) === 0 && isSlimeChunk(w.seed ?? 0, x >> 4, z >> 4) && y < 40;
+       }
+-      if (!isDarkEnoughToSpawn(sky, blockAt, darken, !!w.thundering?.(), w.dimension, rnd)) return false;
++      if (!isDarkEnoughToSpawn(sky, blockAt, darken, !!w.thundering?.(), w.dimension, rnd, w.blockLightAtLeast ? (m) => (blockCache >= 0 ? blockCache >= m : w.blockLightAtLeast!(x, y, z, m)) : undefined)) return false;
+       if (species === 'husk' || species === 'stray') return sky > 0;            // need to see the sky
+       return true;
+     }
+diff --git a/src/entities/villagers.ts b/src/entities/villagers.ts
+index d6c511b..ce6bc29 100644
+--- a/src/entities/villagers.ts
++++ b/src/entities/villagers.ts
+@@ -293,6 +293,16 @@ export function getJobSiteById(): (Profession | undefined)[] {
+   ensureJobSiteTables();
+   return jobSiteById;
+ }
++let jobSiteIds: number[] | null = null, jobSiteIdsFor: (Profession | undefined)[] | null = null;
++/** Block ids that are job sites (the non-empty entries of getJobSiteById). */
++export function getJobSiteIds(): readonly number[] {
++  const byId = getJobSiteById();
++  if (jobSiteIds && jobSiteIdsFor === byId) return jobSiteIds;
++  const out: number[] = [];
++  for (let i = 1; i < byId.length; i++) if (byId[i]) out.push(i);
++  jobSiteIdsFor = byId;
++  return (jobSiteIds = out);
++}
+ // Per-tick generation-stamped 5-block vertical column scan cache for updateJob (opt-in via world._jobScanGen)
+ const _jobColX = new Int32Array(2048);
+ const _jobColY = new Int32Array(2048);
+@@ -503,6 +513,13 @@ export function findJobSite(
+   vertical = 48, // [B-10][213-4] 3D Euclidean sphere radius (default vertical matches 48m sphere)
+   requiredProfession?: string, // [B-11][213-7]
+   canReach?: (jx: number, jy: number, jz: number) => boolean, // [B-2][213-13][B-12][213-14]
++  /**
++   * Optional exact pre-filter (Engine.mayHaveBlocks with the job-site ids): false when no cell of the box can be a job
++   * site. Cells of such 16³ sections are skipped — getBlock there could only give a non-job-site id, which the scan
++   * skips anyway — so the result is the same. The 48-block sphere is ~460,000 cells; scanning them all was the biggest
++   * single item of the slow frames in villages (perf3 problem 1).
++   */
++  mayHave?: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => boolean,
+ ): { profession: Profession; pos: [number, number, number] } | null {
+   const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+   const byId = getJobSiteById();
+@@ -510,6 +527,19 @@ export function findJobSite(
+   const hasClaimed = claimed.size > 0;
+   const r2 = radius * radius; // [B-10][213-4] Strict 3D sphere bound (dx^2 + dy^2 + dz^2 <= radius^2)
+   const maxDy = Math.min(vertical, radius);
++  let sec: Uint8Array | null = null, sx0 = 0, sy0 = 0, sz0 = 0, nsx = 0, nsz = 0;
++  if (mayHave) {
++    sx0 = (bx - radius) >> 4; sz0 = (bz - radius) >> 4; sy0 = (by - maxDy) >> 4;
++    nsx = ((bx + radius) >> 4) - sx0 + 1; nsz = ((bz + radius) >> 4) - sz0 + 1;
++    const nsy = ((by + maxDy) >> 4) - sy0 + 1;
++    sec = new Uint8Array(nsx * nsy * nsz);
++    let any = false;
++    for (let iy = 0; iy < nsy; iy++) for (let iz = 0; iz < nsz; iz++) for (let ix = 0; ix < nsx; ix++) {
++      const X = (sx0 + ix) << 4, Y = (sy0 + iy) << 4, Z = (sz0 + iz) << 4;
++      if (mayHave(X, Y, Z, X + 15, Y + 15, Z + 15)) { sec[(iy * nsz + iz) * nsx + ix] = 1; any = true; }
++    }
++    if (!any) return null;
++  }
+   let bestProf: Profession | null = null, bestX = 0, bestY = 0, bestZ = 0, bestD = r2 + 1;
+   for (let dy = -maxDy; dy <= maxDy; dy++) {
+     const yy = by + dy;
+@@ -525,6 +555,7 @@ export function findJobSite(
+         const d = dx2dy2 + dz * dz;
+         if (d > r2 || d >= bestD) continue;
+         const zz = bz + dz;
++        if (sec !== null && sec[(((yy >> 4) - sy0) * nsz + ((zz >> 4) - sz0)) * nsx + ((xx >> 4) - sx0)] === 0) continue;
+         const id = getBlock(xx, yy, zz);
+         if (id <= 0 || id >= byIdLen) continue;
+         const profession = byId[id];
+diff --git a/src/game/blockState.ts b/src/game/blockState.ts
+index ab196a6..8168f68 100644
+--- a/src/game/blockState.ts
++++ b/src/game/blockState.ts
+@@ -120,8 +120,17 @@ export function makeLeafState(distance: number, persistent: boolean): number {
+ }
+ 
+ /** [S132-71][201-19] True when a waterloggable block stores its waterlogged flag in cell state bit 3 (blocks using bit 3 for state use waterloggedCoords only). */
++// Memo per block definition (the answer depends only on static block data): isCellWaterlogged runs for most cells mobs look
++// at, and the name tests below were ~1 % of the main thread while walking (perf3 problem 1).
++const _bit3Memo = new WeakMap<BlockDef, boolean>();
+ export function usesStateBit3ForWaterlog(def: BlockDef | undefined): boolean {
+-  if (!def || !canWaterlog(def)) return false;
++  if (!def) return false;
++  let v = _bit3Memo.get(def);
++  if (v === undefined) { v = usesStateBit3ForWaterlogUncached(def); _bit3Memo.set(def, v); }
++  return v;
++}
++function usesStateBit3ForWaterlogUncached(def: BlockDef): boolean {
++  if (!canWaterlog(def)) return false;
+   return !(isLeavesBlock(def) || def.shape === 'trapdoor' || def.shape === 'door' || def.name === 'grindstone' || def.name === 'bell' || def.name === 'pointed_dripstone' || def.name === 'rail' || def.name === 'powered_rail' || def.name === 'detector_rail' || def.name === 'activator_rail' || def.name === 'mangrove_propagule' || def.name === 'big_dripleaf' || def.name === 'big_dripleaf_stem'); // [201-S5] // [93-1][93-2][91-S10][S132-71][176-S6][201-19]
+ }
+ 
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index ac9a3f9..180b4b9 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -937,6 +937,14 @@ export class Engine {
+   queue: string[] = [];
+   queued = new Set<string>();
+   pending = new Set<string>();
++  /**
++   * Chunks invalidated by the player's own break / place / use (perf3 problem 3). Their remesh is dispatched before any
++   * other job, to the first free worker, and mounted ahead of streamed chunks in the same frame it arrives. Without this the
++   * broken block stayed on screen for ~0.5–6 s: the remesh waited behind streaming jobs, was overtaken by every later
++   * block update (invalidate() queues at the front) and then queued again behind streamed uploads (2 per frame).
++   */
++  private urgentRemesh = new Set<string>();
++  private playerEditDepth = 0;
+   versions = new Map<string, number>();
+   edits: Map<string, number> = new TrackedEditMap();
+   private static _blockFlags: Uint8Array | null = null;
+@@ -1848,6 +1856,7 @@ export class Engine {
+       loadedChunkData: (cx: number, cz: number) => { const k = cx + ',' + cz; return (this.chunks.get(k) ?? this.sideChunks.get(k))?.data; },
+       mayHaveBlocks: (ids: readonly number[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => this.mayHaveBlocks(ids, x0, y0, z0, x1, y1, z1),
+       blockLight: (x, y, z) => this.blockLightAt(x, y, z),
++      blockLightAtLeast: (x, y, z, min) => this.blockLightAtLeast(x, y, z, min),
+       skyLight: (x, y, z) => this.skyLightAt(x, y, z),
+       raining: () => this.effectiveWeather() !== 'clear',
+       thundering: () => this.effectiveWeather() === 'storm',
+@@ -1990,6 +1999,7 @@ export class Engine {
+ 
+     this.farming = new Farming({
+       getCell: (x, y, z) => this.getCell(x, y, z),
++      blockLightAtLeast: (x, y, z, min) => this.blockLightAtLeast(x, y, z, min),
+       skyLight: (x, y, z) => this.skyLightAt(x, y, z),
+       skyDarken: () => skyDarkenOf(this.daylightAt(this.time), this.weather !== 'clear', this.weather === 'storm'),
+       setBlock: (x, y, z, id, state = 0) => this.setBlock(x, y, z, id, state),
+@@ -3221,6 +3231,7 @@ export class Engine {
+     this.queue = [];
+     this.queued.clear();
+     this.pending.clear();
++    this.urgentRemesh.clear();
+     this.uploadQueue = [];
+     while (this.disposeQueue.length) this.disposeChunk(this.disposeQueue.pop()!);
+     this.queuedUploads.clear();
+@@ -4259,6 +4270,17 @@ export class Engine {
+   invalidate(key: string) {
+     this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
+     if (!this.queued.has(key)) { this.queue.unshift(key); this.queued.add(key); }
++    if (this.playerEditDepth > 0 && this.chunks.has(key)) this.urgentRemesh.add(key);
++  }
++
++  /** Runs a player action (break / place / use); the chunks it invalidates are remeshed first (urgentRemesh). */
++  private asPlayerEdit<T>(fn: () => T): T {
++    this.playerEditDepth++;
++    let out: T;
++    try { out = fn(); } finally { this.playerEditDepth--; }
++    // Hand the remesh to a free worker now instead of at the next frame's dispatch.
++    if (this.playerEditDepth === 0 && this.urgentRemesh.size > 0) this.dispatch();
++    return out;
+   }
+ 
+   portalTickets = new Map<string, { dim: Dimension; cx: number; cz: number; ticks: number }>();
+@@ -4628,13 +4650,26 @@ export class Engine {
+         this.queued.add(key);
+       }
+     }
+-    if (!this.ready && this.queue.length > 1) {
+-      // Chunks queued before this (block reads during start(), e.g. the spawn search) keep their arbitrary order otherwise:
+-      // while loading, put the whole queue in the stream's priority order so the 3×3 the loading screen waits for goes first.
++    if (this.queue.length > 1) {
++      // Re-rank the whole queue for where the player is now. New chunks used to be appended behind everything queued at
++      // earlier positions, so while moving, the workers first generated chunks the player had already left behind (still
++      // within the unload distance) and the ones coming into view waited (perf3 problem 2: chunks missing for seconds).
++      // While loading this also puts the 3×3 the loading screen waits for first (chunks queued by block reads during
++      // start(), e.g. the spawn search, came in arbitrary order). Keys outside the stream's list (the data ring, block
++      // reads) follow it by distance. A loaded chunk waiting for a remesh stays in front, as invalidate() queues it.
+       const rank = new Map<string, number>();
+       for (let i = 0; i < desired.length; i++) rank.set(desired[i].key, i);
+-      const r = (k: string) => rank.get(k) ?? 1e9;
+-      this.queue.sort((a, b) => r(a) - r(b));
++      const n = desired.length, pr = new Map<string, number>();
++      for (const k of this.queue) {
++        let r = rank.get(k);
++        if (r === undefined) {
++          const sep = k.indexOf(','), dx = Number(k.slice(0, sep)) - cx, dz = Number(k.slice(sep + 1)) - cz;
++          r = this.ready ? n + dx * dx + dz * dz : 1e9;
++        }
++        if (this.ready && this.chunks.has(k)) r -= 1e9;
++        pr.set(k, r);
++      }
++      this.queue.sort((a, b) => pr.get(a)! - pr.get(b)!);
+     }
+     for (const [key, c] of this.chunks) {
+       const dimCk = `${this.dimension}:${c.cx},${c.cz}`;
+@@ -4643,6 +4678,7 @@ export class Engine {
+         c.solid.visible = false; c.water.visible = false;
+         this.disposeQueue.push(c);
+         this.chunks.delete(key);
++        this.urgentRemesh.delete(key);
+         this._chunkListDirty = true;
+       }
+     }
+@@ -4665,19 +4701,30 @@ export class Engine {
+   }
+ 
+   dispatch() {
+-    // Backpressure bounds transferred buffers instead of growing the upload queue.
+-    if (document.hidden || this.uploadQueue.length >= this.workers.length * 2) return;
++    if (document.hidden) return;
++    // Backpressure bounds transferred buffers instead of growing the upload queue — except for the player's own edits.
++    const backpressure = this.uploadQueue.length >= this.workers.length * 2;
++    if (backpressure && this.urgentRemesh.size === 0) return;
+     const nWorkers = this.workers.length;
+     for (let wi = 0; wi < nWorkers; wi++) {
+       const slot = this.workers[wi];
+       if (slot.busy) continue;
+       if (!this.queue.length) { this.dispatchIdleWork(slot); continue; }
++      // The player's edit first, on whichever worker is free (no tile affinity, no idle work, not behind later updates).
++      let urgent = -1;
++      if (this.urgentRemesh.size > 0) {
++        for (let i = 0; i < this.queue.length; i++) {
++          const k = this.queue[i];
++          if (this.urgentRemesh.has(k) && !this.pending.has(k) && !this.queuedUploads.has(k)) { urgent = i; break; }
++        }
++      }
++      if (urgent < 0 && backpressure) continue;
+       // Title screen: one worker at a time warms the likely next world while the others load the panorama.
+       if (this._prefetch && this.meta.id === DEFAULT_WORLD.id && !this.pendingPlay && !this.active && this.workers.length > 1 && !this.workers.some(w => w.prefetching) && this.dispatchPrefetch(slot)) continue;
+       // Prefer a chunk of this worker's own 4×4 tiles (its caches already hold the neighbours) among the next few in
+       // priority order; otherwise take the most urgent one so no worker idles.
+       let next = -1, first = -1;
+-      for (let i = 0; i < this.queue.length; i++) {
++      for (let i = 0; urgent < 0 && i < this.queue.length; i++) {
+         const key = this.queue[i];
+         if (this.pending.has(key) || this.queuedUploads.has(key)) continue;
+         if (first < 0) first = i;
+@@ -4689,6 +4736,7 @@ export class Engine {
+         if (i - first >= 12) break;
+       }
+       if (next < 0) next = first;
++      if (urgent >= 0) next = urgent;
+       if (next < 0) continue;
+       const [key] = this.queue.splice(next, 1);
+       this.queued.delete(key);
+@@ -4724,7 +4772,10 @@ export class Engine {
+       }
+       slot.worker.postMessage({
+         key, cx, cz, version, epoch: this.worldEpoch, multiface,
+-        sideOnly: !this.chunks.has(key) && dataOnlyChunk(cx, cz,
++        // A ticketed chunk (spawn / portal / forceload) is mounted into `chunks` (kept loaded and drawn) wherever the player
++        // is, so it always needs its meshes: a data-only job for it ended as a loaded chunk without a mesh that stream()
++        // never asked for again (holes at the spawn after a portal trip, perf3 problem 2).
++        sideOnly: !this.chunks.has(key) && !this.isChunkTicketed(cx, cz) && dataOnlyChunk(cx, cz,
+           this.pendingPlay || this.active || this.meta.id !== 'greenwood' ? Math.floor(this.position.x / 16) : 0,
+           this.pendingPlay || this.active || this.meta.id !== 'greenwood' ? Math.floor(this.position.z / 16) : 0,
+           this.settings.distance),
+@@ -4854,7 +4905,9 @@ export class Engine {
+       return;
+     }
+     this.queuedUploads.add(m.key);
+-    this.uploadQueue.push({ m });
++    // The player's own edit goes in front of the streamed chunks waiting to be mounted.
++    if (this.urgentRemesh.has(m.key)) this.uploadQueue.unshift({ m });
++    else this.uploadQueue.push({ m });
+   }
+ 
+   /**
+@@ -4887,8 +4940,9 @@ export class Engine {
+     const pcz8 = usePosition ? Math.floor(this.position.z / 16) : 0;
+     const ticketed = this.isChunkTicketed(m.cx, m.cz); // [179-9][179-11]
+     if (!ticketed && Math.hypot(m.cx - pcx8, m.cz - pcz8) > this.settings.distance + 2) return;
+-    // The player may enter this ring while its data-only job is still in flight.
+-    if (m.sideOnly && !ticketed && !dataOnlyChunk(m.cx, m.cz, pcx8, pcz8, this.settings.distance)) {
++    // The player may enter this ring while its data-only job is still in flight; a chunk that got a ticket meanwhile is kept in
++    // `chunks` (drawn) as well. Either way a data-only result cannot be shown: ask for the full job instead.
++    if (m.sideOnly && (ticketed || !dataOnlyChunk(m.cx, m.cz, pcx8, pcz8, this.settings.distance))) {
+       if (!this.queued.has(m.key)) { this.queue.unshift(m.key); this.queued.add(m.key); }
+       return;
+     }
+@@ -4959,6 +5013,7 @@ export class Engine {
+       return;
+     }
+     this.chunks.set(m.key, chunk);
++    if (this.urgentRemesh.size > 0 && (this.versions.get(m.key) ?? 0) === m.version) this.urgentRemesh.delete(m.key);
+     this.mobs?.restoreChunk?.(m.cx, m.cz);
+     this._chunkListDirty = true;
+     this.evictLightNeighbors(m.cx, m.cz);
+@@ -6741,6 +6796,10 @@ export class Engine {
+ 
+   /** Breaks the targeted block: drops, tool wear, block updates, sounds, statistics and experience. */
+   private breakTarget(t: { x: number; y: number; z: number; id: number }, b: (typeof BLOCKS)[number], held: Engine['hotbar'][number] | undefined, tool: ReturnType<typeof resolve> | undefined) {
++    this.asPlayerEdit(() => this.breakTargetNow(t, b, held, tool));
++  }
++
++  private breakTargetNow(t: { x: number; y: number; z: number; id: number }, b: (typeof BLOCKS)[number], held: Engine['hotbar'][number] | undefined, tool: ReturnType<typeof resolve> | undefined) {
+     if (!this.isWithinWorldBorder(t.x, t.z)) { this.breaking = 0; return; } // [178-S6]
+     if (t.id === ID.item_frame) {
+       const key = `${t.x},${t.y},${t.z}`;
+@@ -7524,7 +7583,7 @@ export class Engine {
+    */
+   use() {
+     if (this.dead) return;
+-    SV.useBothHands(this, () => this.useInHand());
++    this.asPlayerEdit(() => SV.useBothHands(this, () => this.useInHand()));
+   }
+ 
+   /** One hand's right-click: returns true when this hand's item / the targeted block consumed the click (Java: not PASS). */
+@@ -13091,7 +13150,7 @@ const tdef = BLOCKS[t.id];
+    * shorter than the Manhattan distance, so directionalBlockLightAt then returns 0 (same as the empty-section shortcut,
+    * one level finer). Gives up (true) after a few thousand emitters; the exact search runs then.
+    */
+-  private mayReceiveBlockLight(bx: number, by: number, bz: number, s0: number, s1: number, want: number): boolean {
++  private mayReceiveBlockLight(bx: number, by: number, bz: number, s0: number, s1: number, want: number, need = 1): boolean {
+     const cx0 = (bx >> 4) - 1, cz0 = (bz >> 4) - 1;
+     let budget = 4096;
+     for (let i = 0; i < 9; i++) {
+@@ -13108,7 +13167,7 @@ const tdef = BLOCKS[t.id];
+         for (let j = 0; j < list.length; j += 2) {
+           const idx = list[j];
+           const ddx = (idx & 15) - ox, ddz = ((idx >> 4) & 15) - oz, ddy = (idx >> 8) - oy;
+-          if (list[j + 1] - (ddx < 0 ? -ddx : ddx) - (ddy < 0 ? -ddy : ddy) - (ddz < 0 ? -ddz : ddz) > 0) return true;
++          if (list[j + 1] - (ddx < 0 ? -ddx : ddx) - (ddy < 0 ? -ddy : ddy) - (ddz < 0 ? -ddz : ddz) >= need) return true;
+         }
+       }
+     }
+@@ -13125,6 +13184,33 @@ const tdef = BLOCKS[t.id];
+     }
+     return (ch._emitMask = mask);
+   }
++  /**
++   * blockLightAt(x, y, z) >= min. Random ticks (ice / snow melting at 11 / 12, crops and saplings at 9) only compare the
++   * light with a threshold: when every emitter in reach satisfies maxEmission − Manhattan distance < min, the flood fill
++   * cannot reach min (the same bound as mayReceiveBlockLight, one threshold up), so it is skipped (perf3 problem 1: the
++   * flood fill near torches / lava was the largest part of the slow frames' random ticks).
++   */
++  blockLightAtLeast(x: number, y: number, z: number, min: number): boolean {
++    if (min <= 0) return true;
++    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
++    const sig = (this._blSig ??= new Float64Array(18));
++    if (this.blockLightSignature(bx >> 4, bz >> 4, sig)) {
++      const s0 = Math.max(0, (by - 15 - MIN_Y) >> 4), s1 = Math.min(23, (by + 15 - MIN_Y) >> 4);
++      if (s1 >= s0) {
++        if (!this.mayReceiveBlockLight(bx, by, bz, s0, s1, s1 >= 31 ? -1 : ((1 << (s1 + 1)) - 1) & ~((1 << s0) - 1), min)) return false;
++        // A remembered exact value answers at once; otherwise a search that stops once the comparison is decided (not cached:
++        // its number is exact only below `min`).
++        const hit = this._blCache?.get(((bx + 1048576) * 2097152 + (bz + 1048576)) * 1024 + (by + 512));
++        if (hit !== undefined) {
++          let same = true;
++          for (let i = 0; i < 18; i++) if (hit.sig[i] !== sig[i]) { same = false; break; }
++          if (same) return hit.v >= min;
++        }
++      }
++    }
++    // Every other way blockLightAt answers is this exact search (or its memo of it); the comparison only needs it up to `min`.
++    return this.blockLightAtUncached(bx, by, bz, min) >= min;
++  }
+   blockLightAt(x: number, y: number, z: number): number {
+     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+     const cache = (this._blCache ??= new Map());
+@@ -13210,7 +13296,7 @@ const tdef = BLOCKS[t.id];
+     return 0;
+   }
+ 
+-  private blockLightAtUncached(bx: number, by: number, bz: number): number {
++  private blockLightAtUncached(bx: number, by: number, bz: number, need = 0): number {
+     const isDynamicId = (bid: number): boolean => {
+       if (bid <= 0) return false;
+       if (bid === ID.light || bid === ID.sea_pickle || bid === ID.respawn_anchor || bid === ID.cave_vines || bid === ID.cave_vines_plant || bid === ID.cauldron) return true; // [137-9]
+@@ -13218,7 +13304,7 @@ const tdef = BLOCKS[t.id];
+       if (!nm) return false;
+       return nm === 'candle' || nm.endsWith('_candle') || nm === 'candle_cake' || nm.endsWith('_candle_cake');
+     };
+-    return directionalBlockLightAt((qx, qy, qz) => this.getCell(qx, qy, qz), (px, py, pz, cell) => this.dynamicEmission(px, py, pz, cell), isDynamicId, bx, by, bz);
++    return directionalBlockLightAt((qx, qy, qz) => this.getCell(qx, qy, qz), (px, py, pz, cell) => this.dynamicEmission(px, py, pz, cell), isDynamicId, bx, by, bz, need);
+   }
+ 
+   private _skyColTopFn?: (x: number, z: number) => number;
+@@ -18329,7 +18415,9 @@ const tdef = BLOCKS[t.id];
+     if (this.dimension === 'overworld') {
+       const spawnRad = Math.max(0, Math.min(32, Math.floor(this.gamerules?.spawnChunkRadius ?? 2)));
+       if (spawnRad > 0) {
+-        const ws = this.worldSpawnPoint;
++        // The same centre as stream() keeps loaded ([W-228]): the world spawn point, else the natural spawn. Falling back to
++        // (0, 0) here while stream() used the natural spawn made two different sets of "spawn chunks" (perf3 problem 2).
++        const ws = this.worldSpawnPoint ?? this._worldSpawn;
+         const wcx = ws ? Math.floor(ws[0] / 16) : 0;
+         const wcz = ws ? Math.floor(ws[2] / 16) : 0;
+         if (Math.abs(cx - wcx) <= spawnRad && Math.abs(cz - wcz) <= spawnRad) return true;
+@@ -19686,7 +19774,7 @@ const tdef = BLOCKS[t.id];
+     let uploaded = 0;
+     const uploadStart = performance.now();
+     const budget = uploadBudget(this.active && this.ready);
+-    while (this.uploadQueue.length > 0 && uploaded < (this.active ? 2 : 4) && (uploaded === 0 || performance.now() - uploadStart < budget)) {
++    while (this.uploadQueue.length > 0 && ((uploaded < (this.active ? 2 : 4) && (uploaded === 0 || performance.now() - uploadStart < budget)) || this.urgentRemesh.has(this.uploadQueue[0].m.key))) {
+       const item = this.uploadQueue.shift()!;
+       this.queuedUploads.delete(item.m.key);
+       this.mountChunk(item.m);
+diff --git a/src/input/controller.ts b/src/input/controller.ts
+index 07ecfe1..149288c 100644
+--- a/src/input/controller.ts
++++ b/src/input/controller.ts
+@@ -26,7 +26,9 @@ export class InputController {
+     }) as EventListener);
+     on(window,'keyup',((e:KeyboardEvent)=>{if(e.code==='F3'){const chord=this.f3Chord;this.f3Chord=false;this.keys.delete('F3');if(!chord&&this.active)this.action('debug');return;}this.keys.delete(e.code);if(e.code===this.k('forward'))this.sprintLatch=false;}) as EventListener); // [A-25]
+     on(canvas,'pointerdown',((e:PointerEvent)=>{
+-      if(!this.active)return;e.preventDefault();canvas.setPointerCapture(e.pointerId);
++      // setPointerCapture throws (InvalidStateError) while the pointer is locked: the click was lost before it set breakHeld.
++      // Capture only keeps drags on the canvas; under pointer lock every event goes to the canvas anyway (perf3 problem 3).
++      if(!this.active)return;e.preventDefault();if(document.pointerLockElement!==canvas){try{canvas.setPointerCapture(e.pointerId);}catch{/* capture is optional */}}
+       if(e.pointerType==='touch'){if(this.lookPointer!==null){this.tapPointers.set(e.pointerId,{t:e.timeStamp,x:e.clientX,y:e.clientY,moved:0});return;}this.lookPointer=e.pointerId;this.lastX=e.clientX;this.lastY=e.clientY;this.downAt=performance.now();this.moved=0;this.touchBreaking=false;}
+       else if(e.button===0){this.breakHeld=true;if(!document.pointerLockElement)this.lock();this.lookPointer=e.pointerId;this.lastX=e.clientX;this.lastY=e.clientY;}
+       else if(e.button===1){this.action('pick');}
+@@ -51,7 +53,7 @@ export class InputController {
+       const tp=this.tapPointers.get(e.pointerId);if(tp){this.tapPointers.delete(e.pointerId);if(e.type!=='pointercancel'&&e.timeStamp-tp.t<260&&tp.moved<14)this.action('use');}
+       if(e.pointerType==='touch'&&e.pointerId===this.lookPointer){if(e.type!=='pointercancel'&&performance.now()-this.downAt<220&&this.moved<12)this.action('use');this.lookPointer=null;this.breakHeld=false;this.touchBreaking=false;}
+       else if(e.pointerType!=='touch'){if(e.button===0)this.breakHeld=false;if(e.button===2)this.useHeld=false;this.lookPointer=null;}
+-      if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
++      try{if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);}catch{/* already released */}
+     };
+     on(canvas,'pointerup',release as EventListener);on(canvas,'pointercancel',release as EventListener);
+     on(canvas,'contextmenu',((e:Event)=>e.preventDefault()) as EventListener);
+diff --git a/src/systems/farming.ts b/src/systems/farming.ts
+index d55825f..74c09ae 100644
+--- a/src/systems/farming.ts
++++ b/src/systems/farming.ts
+@@ -46,6 +46,8 @@ export interface FarmHost {
+   seed?: number;
+   daylight?(): number;
+   blockLight?(x: number, y: number, z: number): number;
++  /** blockLight(x, y, z) >= min, answered without the light search when it cannot reach min (Engine.blockLightAtLeast). */
++  blockLightAtLeast?(x: number, y: number, z: number, min: number): boolean;
+   /** Propagated sky light 0‥15 (no darkening) and Java's skyDarken (0 day … 11 night, more in rain / thunder). */
+   skyLight?(x: number, y: number, z: number): number;
+   skyDarken?(): number;
+@@ -930,7 +932,7 @@ export class Farming {
+     const host = this.host;
+     const skyLight = Math.round(15 * Math.min(1, Math.max(0, daylight)));
+     if (skyLight >= 9 && this.isSkyVisible(x, y, z)) return true;
+-    if (host.blockLight) return host.blockLight(x, y, z) >= 9;
++    if (host.blockLight) return host.blockLightAtLeast ? host.blockLightAtLeast(x, y, z, 9) : host.blockLight(x, y, z) >= 9;
+     const offs = Farming.litOffsets;
+     const len = offs.length;
+     if (len === 0) return false;
+@@ -985,6 +987,7 @@ export class Farming {
+     if (!h.skyLight) return this.lightLevel(x, y, z, daylight) >= min;
+     const darken = h.skyDarken ? h.skyDarken() : Math.round(15 - 15 * Math.min(1, Math.max(0, daylight)));
+     if (Math.max(0, h.skyLight(x, y, z) - darken) >= min) return true;
++    if (h.blockLight && h.blockLightAtLeast) return h.blockLightAtLeast(x, y, z, min);
+     return (h.blockLight ? h.blockLight(x, y, z) : 0) >= min;
+   }
+ 
+@@ -996,6 +999,24 @@ export class Farming {
+     return sl > bl ? sl : bl;
+   }
+ 
++  /** lightLevel(x, y, z, daylight) <= max, without the block light search when it cannot exceed max (perf3 problem 1). */
++  lightLevelAtMost(x: number, y: number, z: number, max: number, daylight = this.host.daylight?.() ?? 1): boolean {
++    const host = this.host;
++    if (!host.blockLight || !host.blockLightAtLeast) return this.lightLevel(x, y, z, daylight) <= max;
++    const skyLight = Math.round(15 * Math.min(1, Math.max(0, daylight)));
++    if (skyLight > 0 && skyLight > max && this.isSkyVisible(x, y, z)) return false;
++    return !host.blockLightAtLeast(x, y, z, max + 1);
++  }
++
++  /** rawBrightnessUnshaded(x, y, z) <= max, without the block light search when it cannot exceed max (perf3 problem 1). */
++  rawBrightnessUnshadedAtMost(x: number, y: number, z: number, max: number): boolean {
++    const host = this.host;
++    if (!host.blockLight || !host.blockLightAtLeast) return this.rawBrightnessUnshaded(x, y, z) <= max;
++    const sl = host.skyLight ? host.skyLight(x, y, z) : (this.isSkyVisible(x, y, z) ? 15 : 0);
++    if (sl > max) return false;
++    return !host.blockLightAtLeast(x, y, z, max + 1);
++  }
++
+   lightLevel(x: number, y: number, z: number, daylight = this.host.daylight?.() ?? 1): number {
+     const host = this.host;
+     let best = 0;
+@@ -2060,7 +2081,7 @@ export class Farming {
+           if (stage < max && rng() < 0.1) this.grow(x, y, z, id, stage + 1);
+           return;
+         }
+-        if ((sub === 0 || sub === 2) && !this.isSkyVisible(x, y, z) && this.lightLevel(x, y, z, daylight) <= 7) {
++        if ((sub === 0 || sub === 2) && !this.isSkyVisible(x, y, z) && this.lightLevelAtMost(x, y, z, 7, daylight)) {
+           this.popCrop(x, y, z, BLOCKS[id]!.name, st);
+           return;
+         }
+@@ -2161,7 +2182,7 @@ export class Farming {
+         const lightExempt = bn === 'mycelium' || bn === 'podzol' || bn === 'crimson_nylium' || bn === 'warped_nylium';
+         const validSoil = lightExempt || (below > 0 && below < 2048 && Farming.lutOpaque[below] === 1);
+         if (!validSoil) return;
+-        if (lightExempt || this.rawBrightnessUnshaded(tx, ty, tz) <= 12) { // [W-552]
++        if (lightExempt || this.rawBrightnessUnshadedAtMost(tx, ty, tz, 12)) { // [W-552]
+           this.host.setBlock(tx, ty, tz, id, 0);
+           this.growing.addXYZ(key(tx, ty, tz), tx, ty, tz);
+         }
+@@ -2221,9 +2242,9 @@ export class Farming {
+         return;
+       }
+       case 26: { // [179-9][D286-S1] Vanilla IceBlock / SnowLayerBlock randomTick: Ice melts at blockLight >= 11 (adjacent >= 12), SnowLayer at >= 12 within 128m & simDistance
+-        const bl = this.host.blockLight ? this.host.blockLight(x, y, z) : 0;
+         const meltLight = id === ID.ice ? 11 : 12;
+-        if (bl >= meltLight) {
++        const host = this.host;
++        if (host.blockLight ? (host.blockLightAtLeast ? host.blockLightAtLeast(x, y, z, meltLight) : host.blockLight(x, y, z) >= meltLight) : 0 >= meltLight) {
+           const dim = this.host.dimension?.() ?? 'overworld';
+           const melted = id === ID.ice ? (dim === 'nether' ? 0 : (ID.water ?? 0)) : 0;
+           this.host.setBlock(x, y, z, melted, 0);
+@@ -3046,7 +3067,7 @@ export class Farming {
+     const bn = nameOf(below);
+     if (bn === 'mycelium' || bn === 'podzol' || bn === 'crimson_nylium' || bn === 'warped_nylium') return true;
+     if (below <= 0 || below >= 2048 || Farming.lutOpaque[below] !== 1) return false;
+-    return this.rawBrightnessUnshaded(x, y, z) <= 12;
++    return this.rawBrightnessUnshadedAtMost(x, y, z, 12);
+   }
+ 
+   canSugarCaneSurvive(x: number, y: number, z: number): boolean {
+@@ -3075,7 +3096,7 @@ export class Farming {
+   growHugeMushroom(x: number, y: number, z: number, isRed: boolean): boolean {
+     const soil = nameOf(idOf(this.host.getCell(x, y - 1, z)));
+     if (!HUGE_MUSHROOM_SOILS.has(soil)) return false; // [S129-5][D286-1] Java 1.21.1 #dirt + #mushroom_grow_block (farmland excluded)
+-    if (soil !== 'mycelium' && soil !== 'podzol' && soil !== 'crimson_nylium' && soil !== 'warped_nylium' && this.rawBrightnessUnshaded(x, y, z) > 12) return false; // [W-552]
++    if (soil !== 'mycelium' && soil !== 'podzol' && soil !== 'crimson_nylium' && soil !== 'warped_nylium' && !this.rawBrightnessUnshadedAtMost(x, y, z, 12)) return false; // [W-552]
+     for (let dy = 1; dy <= 6; dy++) {
+       const a = idOf(this.host.getCell(x, y + dy, z));
+       if (a < 0 || (a > 0 && BLOCKS[a]?.solid && BLOCKS[a]?.pattern !== 'leaves')) return false;
+diff --git a/src/systems/lighting.ts b/src/systems/lighting.ts
+index aa1d79a..a49e36f 100644
+--- a/src/systems/lighting.ts
++++ b/src/systems/lighting.ts
+@@ -146,6 +146,12 @@ export function directionalBlockLightAt(
+   x: number,
+   y: number,
+   z: number,
++  /**
++   * > 0: the caller only asks "light >= need?" (perf3). The search then stops as soon as that is decided: at a light of
++   * `need`, or at the distance where nothing can still give `need` (15 − distance < need). The breadth-first order is the
++   * same, so the answer to the comparison is the same; the returned number is exact only when it is below `need`.
++   */
++  need = 0,
+ ): number {
+   const bx = Math.floor(x);
+   const by = Math.floor(y);
+@@ -156,6 +162,7 @@ export function directionalBlockLightAt(
+   let best = cellEmission(bx, by, bz, selfCell, dynamicLight, isDynamicId);
+ 
+   if (selfMask === FACE_ALL || best >= MAX_LIGHT - 1) return best;
++  if (need > 0 && best >= need) return best;
+ 
+   if (++blockGen === 0xffffffff) {
+     blockStamp.fill(0);
+@@ -174,7 +181,7 @@ export function directionalBlockLightAt(
+     const idx = entry & 0x7fff;
+     const dist = entry >>> 15;
+     const nd = dist + 1;
+-    if (MAX_LIGHT - nd <= best) break;
++    if (MAX_LIGHT - nd <= best || MAX_LIGHT - nd < need) break;
+ 
+     const dx = (idx % SIDE) - R;
+     const tmp = (idx / SIDE) | 0;
+@@ -211,7 +218,7 @@ export function directionalBlockLightAt(
+         const em = cellEmission(nwx, nwy, nwz, nCell, dynamicLight, isDynamicId);
+         if (em - nd > best) {
+           best = em - nd;
+-          if (best >= MAX_LIGHT - nd) return best;
++          if (best >= MAX_LIGHT - nd || (need > 0 && best >= need)) return best;
+         }
+         blockStamp[nIdx] = gen;
+         continue;
+@@ -225,10 +232,10 @@ export function directionalBlockLightAt(
+       const em = cellEmission(nwx, nwy, nwz, nCell, dynamicLight, isDynamicId);
+       if (em - nd > best) {
+         best = em - nd;
+-        if (best >= MAX_LIGHT - nd) return best;
++        if (best >= MAX_LIGHT - nd || (need > 0 && best >= need)) return best;
+       }
+ 
+-      if (MAX_LIGHT - nd - 1 > best) {
++      if (MAX_LIGHT - nd - 1 > best && MAX_LIGHT - nd - 1 >= need) {
+         blockQueue[tail++] = (nd << 15) | nIdx;
+       }
+     }
+diff --git a/src/world/mesher.ts b/src/world/mesher.ts
+index da935e1..5bf6da9 100644
+--- a/src/world/mesher.ts
++++ b/src/world/mesher.ts
+@@ -150,6 +150,15 @@ const LUT_CELL_WATERLOGGED = new Uint8Array(65536);
+ const LUT_CELL_FLUID_OR_WL = new Uint8Array(65536);
+ const LUT_CELL_LIGHT_FLAGS = new Uint8Array(65536);
+ const LUT_CELL_GREEDY = new Uint8Array(65536);
++/**
++ * Faces of a sub-block cell that its model draws as a whole unit square on the cell boundary, whatever the neighbours are:
++ * bit 2·d for the −d face, 2·d+1 for the +d face (d: 0 x, 1 y, 2 z). Only blocks whose boxes are always emitted with all
++ * six faces (snow layers and slabs through modelBoxes, carpets, farmland / dirt path through emitBox).
++ * A transparent full block (leaves, glass, ice …) does not draw its own face against such a face (Java Block.shouldRenderFace:
++ * a face is skipped when the neighbour's face shape covers it). Both used to be drawn in the same plane, and the swaying leaf
++ * face z-fought with the snow layer lying on the leaves — the snow flickered when seen through the leaves.
++ */
++const LUT_CELL_COVER = new Uint8Array(65536);
+ const LUT_GREEDY_PAIR = new Int8Array(64);
+ for (let ga = 0; ga < 8; ga++) {
+   for (let gb = 0; gb < 8; gb++) {
+@@ -170,6 +179,18 @@ const LUT_LOCAL_FACE = new Uint8Array(MAX_IDS * 16 * 6);
+ let lutBuiltCount = -1;
+ const _subFlags = new Uint8Array(4096);
+ 
++/** LUT_CELL_COVER bits of one cell: the unit-square boundary faces covered by a single box of its model. */
++function coverBits(def: BlockDef, state: number): number {
++  let bits = 0;
++  for (const b of modelBoxes(def, state)) {
++    const fx = b[0] <= 0 && b[3] >= 1, fy = b[1] <= 0 && b[4] >= 1, fz = b[2] <= 0 && b[5] >= 1;
++    if (fy && fz) { if (b[0] <= 0) bits |= 1; if (b[3] >= 1) bits |= 2; }
++    if (fx && fz) { if (b[1] <= 0) bits |= 4; if (b[4] >= 1) bits |= 8; }
++    if (fx && fy) { if (b[2] <= 0) bits |= 16; if (b[5] >= 1) bits |= 32; }
++  }
++  return bits;
++}
++
+ function ensureLuts() {
+   if (lutBuiltCount === ALL_BLOCKS.length) return;
+   lutBuiltCount = ALL_BLOCKS.length;
+@@ -292,6 +313,7 @@ function ensureLuts() {
+     const dampen1 = (i === (ID.water | 0) || i === (ID.lava | 0) || LUT_WIND[i] === 1 || nm === 'ice' || nm === 'frosted_ice') ? 1 : 0;
+     const isTr = LUT_TRANSPARENT[i];
+     const isPistonBase = nm === 'piston' || nm === 'sticky_piston';
++    const coverKind = (def.shape === 'slab' && (slab || nm === 'snow_layer' || nm === 'snow')) || nm.endsWith('_carpet') || nm === 'dirt_path' || nm === 'farmland' || nm === 'farmland_moist';
+     for (let state = 0; state < 16; state++) {
+       const cell = (state << 12) | i;
+       const dbl = state === 2 || state === 10;
+@@ -312,6 +334,7 @@ function ensureLuts() {
+       LUT_CELL_FLUID_OR_WL[cell] = fluidOrWl;
+       LUT_CELL_LIGHT_FLAGS[cell] = opqVal | (subVal << 1) | (fluidOrWl << 2) | ((dampen1 | wl) << 3);
+       LUT_CELL_GREEDY[cell] = opqVal | (fullNoGateVal << 1) | ((extPiston ? 1 : isTr) << 2);
++      LUT_CELL_COVER[cell] = coverKind && fullNoGateVal === 0 ? coverBits(def, state) : 0;
+ 
+       const lfBase = (state * MAX_IDS + i) * 6;
+       if (nm === 'sculk_catalyst' && (state & 1)) {
+@@ -1216,6 +1239,7 @@ function buildMaskD1(padded: Uint16Array, baseSliceIdx: number, mask: Int32Array
+       if (a === b) continue;
+       const p = LUT_GREEDY_PAIR[(LUT_CELL_GREEDY[a] << 3) | LUT_CELL_GREEDY[b]];
+       if (p === 0) continue;
++      if (p === 1 ? (LUT_CELL_COVER[b] & 4) !== 0 && LUT_CELL_OPQ[a] === 0 : p < 0 && (LUT_CELL_COVER[a] & 8) !== 0 && LUT_CELL_OPQ[b] === 0) continue;
+       const mVal = p === 1 ? a : p < 0 ? -b : ((a & 4095) !== (b & 4095) ? a : 0);
+       if (mVal !== 0) {
+         mask[n] = mVal;
+@@ -1243,6 +1267,7 @@ function buildMaskD2(padded: Uint16Array, baseSliceIdx: number, dimsY: number, j
+         if (a === b) continue;
+         const p = LUT_GREEDY_PAIR[(LUT_CELL_GREEDY[a] << 3) | LUT_CELL_GREEDY[b]];
+         if (p === 0) continue;
++        if (p === 1 ? (LUT_CELL_COVER[b] & 16) !== 0 && LUT_CELL_OPQ[a] === 0 : p < 0 && (LUT_CELL_COVER[a] & 32) !== 0 && LUT_CELL_OPQ[b] === 0) continue;
+         const mVal = p === 1 ? a : p < 0 ? -b : ((a & 4095) !== (b & 4095) ? a : 0);
+         if (mVal !== 0) {
+           mask[n] = mVal;
+@@ -1263,6 +1288,7 @@ function buildMaskD2(padded: Uint16Array, baseSliceIdx: number, dimsY: number, j
+         if (a === b) continue;
+         const p = LUT_GREEDY_PAIR[(LUT_CELL_GREEDY[a] << 3) | LUT_CELL_GREEDY[b]];
+         if (p === 0) continue;
++        if (p === 1 ? (LUT_CELL_COVER[b] & 16) !== 0 && LUT_CELL_OPQ[a] === 0 : p < 0 && (LUT_CELL_COVER[a] & 32) !== 0 && LUT_CELL_OPQ[b] === 0) continue;
+         let mVal = 0;
+         if (p === 1) { if (aValid) mVal = a; }
+         else if (p < 0) { if (bValid) mVal = -b; }
+@@ -1293,6 +1319,7 @@ function buildMaskD0(padded: Uint16Array, baseSliceIdx: number, dimsY: number, i
+         if (a === b) continue;
+         const p = LUT_GREEDY_PAIR[(LUT_CELL_GREEDY[a] << 3) | LUT_CELL_GREEDY[b]];
+         if (p === 0) continue;
++        if (p === 1 ? (LUT_CELL_COVER[b] & 1) !== 0 && LUT_CELL_OPQ[a] === 0 : p < 0 && (LUT_CELL_COVER[a] & 2) !== 0 && LUT_CELL_OPQ[b] === 0) continue;
+         const mVal = p === 1 ? a : p < 0 ? -b : ((a & 4095) !== (b & 4095) ? a : 0);
+         if (mVal !== 0) {
+           mask[mj] = mVal;
+@@ -1313,6 +1340,7 @@ function buildMaskD0(padded: Uint16Array, baseSliceIdx: number, dimsY: number, i
+         if (a === b) continue;
+         const p = LUT_GREEDY_PAIR[(LUT_CELL_GREEDY[a] << 3) | LUT_CELL_GREEDY[b]];
+         if (p === 0) continue;
++        if (p === 1 ? (LUT_CELL_COVER[b] & 1) !== 0 && LUT_CELL_OPQ[a] === 0 : p < 0 && (LUT_CELL_COVER[a] & 2) !== 0 && LUT_CELL_OPQ[b] === 0) continue;
+         let mVal = 0;
+         if (p === 1) { if (aValid) mVal = a; }
+         else if (p < 0) { if (bValid) mVal = -b; }

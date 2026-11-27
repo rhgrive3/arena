@@ -1,0 +1,18 @@
+tsc exit=0 sec=33 :: 
+world-aggregate 2d474cc36e6769f5955c5a5bcd5f2023b6c695be74f44cc9840ff6b9a2cce095  -
+7513cb551d13076144ca8991d6bb650bdf7eaae34fa906673ccb7cceaf6fd655  src/render/enderDragonModel.ts
+c7f0ec33c6dfb70911cfc73f20f7c5624685bf147f3320c4f9804102fcb6d803  src/render/enderDragonTextures.ts
+0ee9bfae23397b283ccc2723d9f2c4a81da587ea2729cabfffea7d928a3da9f0  src/render/environment.ts
+spot-ow exit=0 sec=13 :: {"dim":"overworld","seed":"849281","chunks":256,"ms":11690,"nonAir":8219347,"sha256":"7fd98526f862a8573bf282423a85f026ad4526a438164bb160f8b6e33d3fc9a3","watch":{"sculk":0,"sculk_vein":0,"sculk_sensor":0,"sculk_shrieker":0,"sculk_catalyst":0,"snow":14387,"jigsaw":0}} 
+spot-nether exit=0 sec=3 :: {"dim":"nether","seed":"849281","chunks":16,"ms":2226,"nonAir":389038,"sha256":"fd8e8639dd8d169cb63cc5a6f48b85ced0e03ab3617149b7b21895599444aa86","watch":{"sculk":0,"sculk_vein":0,"sculk_sensor":0,"sculk_shrieker":0,"sculk_catalyst":0,"snow":0,"jigsaw":0}} 
+det42 exit=0 sec=41 :: [PASS] Seed '42' Overworld 16x16 (cx=-8..7, cz=-8..7): nonAir=8,184,276 (run2=8,184,276, expected=8,184,276), sha256=56a71dc1c8b89d82a16a4a999c21eedc9bad250172b61bc667afa06544224c89 (run2=MATCH), time=18948ms / 17259ms [PASS] Seed '42' Nether 4x4 (cx=-2..1, cz=-2..1): nonAir=431,493 (run2=431,493, e
+test-advancements-audit exit=0 sec=2 ::   AD-5 measured: 8/8 vanilla 1.21.1 criteria verified (explore_nether, adventuring_time, monsters_hunted, two_by_two, balanced_diet, complete_catalogue, whole_pack, leash_all_frog_variants) PASS: AD-5 Vanilla JE 1.21.1 Criteria & Trackers for All 8 Target Advancements AD_PASS=5/5 
+test-model-audit exit=0 sec=1 :: Model audit: 312 passed, 0 failed 
+test-living-world exit=0 sec=3 :: PASS  3D mob rigs (villager crossed arms/outfits, enderman jaw, shulker lid, warden core/ears, sitting pose), special block shapes, and grass_block top tint  19/19 unified living-world checks passed 
+test-render-batching exit=0 sec=1 :: PASS  Chunk GPU payload shrinks 7.59 MB → 4.94 MB (−35%)  11 render-optimisation checks passed. 
+test-vanilla-parity-strict exit=0 sec=2 :: PASS  5.3 Redstone 0-Tick & Moving Piston: zeroTickPiston spits block to (x+2) in 0 ticks and movingPistonBox interpolates collision AABB  === SUMMARY: 40 passed, 0 failed === 
+test-java121-audit exit=0 sec=2 :: PASS  Java 1.21 ENCH_COST_TABLE maps modified power to exact enchantment levels (Efficiency V at 41+, Sharpness V at 45+, Fortune III at 33+)  31/31 Java 1.21 audit & optimization checks passed 
+test-mob-audit exit=0 sec=2 ::   MA-4 measured: wsDmg=8+wither10s, beeStingDies=true, wardenMelee=30, sonicBoom=10 PASS: MA-4 Live AI Special Attacks & Loot (warden, wither_skeleton, bee sting death, spider, enderman) MA_PASS=4/4 
+test-save-recovery exit=0 sec=177 :: === 6. Soak: generate -> save -> load x 150 === soak: 150 cycles, 150 chunks generated, 858 edits tracked, 15 damaged saves injected, 10 loads completed from backup, edits rolled back by damage: 42, mismatches: 0, 163.1 s, heap MB 174 -> 172 -> 192 -> 177 -> 193 -> 185 save recovery: 220 passed, 0 f
+gen-20261267 exit=0 sec=9 :: {"seed":"-20261267","chunks":64,"sha256":"a960733f4123b4fe82ef5226a92abd223a6069070c7d769a24f05a20690bc782"} 
+ALLDONE
