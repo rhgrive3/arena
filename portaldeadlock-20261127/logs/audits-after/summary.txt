@@ -1,0 +1,7 @@
+test-advancements-audit exit=0 sec=1 ::   AD-5 measured: 8/8 vanilla 1.21.1 criteria verified (explore_nether, adventuring_time, monsters_hunted, two_by_two, balanced_diet, complete_catalogue, whole_pack, leash_all_frog_variants) PASS: AD-5
+test-model-audit exit=0 sec=1 :: Model audit: 312 passed, 0 failed 
+test-living-world exit=0 sec=2 :: PASS  3D mob rigs (villager crossed arms/outfits, enderman jaw, shulker lid, warden core/ears, sitting pose), special block shapes, and grass_block top tint  19/19 unified living-world checks passed 
+test-render-batching exit=0 sec=2 :: PASS  Chunk GPU payload shrinks 7.59 MB → 4.94 MB (−35%)  11 render-optimisation checks passed. 
+test-vanilla-parity-strict exit=0 sec=1 :: PASS  5.3 Redstone 0-Tick & Moving Piston: zeroTickPiston spits block to (x+2) in 0 ticks and movingPistonBox interpolates collision AABB  === SUMMARY: 40 passed, 0 failed === 
+test-java121-audit exit=0 sec=2 :: PASS  Java 1.21 ENCH_COST_TABLE maps modified power to exact enchantment levels (Efficiency V at 41+, Sharpness V at 45+, Fortune III at 33+)  31/31 Java 1.21 audit & optimization checks passed 
+ALLDONE

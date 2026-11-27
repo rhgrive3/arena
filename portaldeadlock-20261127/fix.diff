@@ -1,0 +1,88 @@
+--- base/src/world/chunkJob.ts	2026-11-26 19:35:40.000000000 +0000
++++ work/src/world/chunkJob.ts	2026-11-27 06:45:42.280531119 +0000
+@@ -216,6 +216,17 @@
+ }
+ 
+ /**
++ * The reply a job gets when it is dropped unrun (MainThreadChunkWorker on "release"). Every job posted to a chunk worker
++ * gets exactly one reply: the Engine marks a worker slot busy when it posts a job and frees it only when the reply arrives.
++ */
++export function cancelledReply(m: any) {
++  const job = m?.prefetch ? "prefetch" : m?.heights ? "heights" : "chunk";
++  return { type: "cancelled", job, key: m?.key, epoch: m?.epoch, cx: m?.cx, cz: m?.cz, first: m?.first, dimension: m?.dimension };
++}
++
++const CANCELLED = Symbol("cancelled");
++
++/**
+  * Worker-compatible main-thread fallback used automatically when Web Worker is unavailable
+  * (or when `settings.chunkWorkers === 0`). Schedules each job asynchronously via `setTimeout(0)`
+  * so the Engine's dispatch/receive lifecycle runs identically without re-entrancy.
+@@ -232,7 +243,13 @@
+     if (this.terminated) return;
+     if (m?.peerReset || m?.peer) return;
+     if (m?.type === "release") {
+-      this.queue.length = 0;
++      // Jobs still queued were posted before the release (a world / dimension switch): they are not run, but each one
++      // still gets its reply, in order and asynchronously, as a Web Worker answers every job it was sent. Clearing the
++      // queue silently left the Engine's slot busy forever (no reply ever freed it) and chunk loading stopped for good.
++      for (let i = 0; i < this.queue.length; i++) {
++        const q = this.queue[i];
++        if (!q?.[CANCELLED]) this.queue[i] = { [CANCELLED]: cancelledReply(q) };
++      }
+       this.runner.release();
+       return;
+     }
+@@ -247,6 +264,14 @@
+     this.scheduled = false;
+     if (this.terminated || !this.queue.length) return;
+     const m = this.queue.shift();
++    if (m?.[CANCELLED]) {
++      if (!this.terminated) this.onmessage?.({ data: m[CANCELLED] });
++      if (!this.terminated && this.queue.length) {
++        this.scheduled = true;
++        setTimeout(() => this.drainOne(), 0);
++      }
++      return;
++    }
+     try {
+       const out = this.runner.handleMessage(m);
+       if (out && !this.terminated) this.onmessage?.({ data: out.response });
+--- base/src/game/engine.ts	2026-11-26 19:35:40.000000000 +0000
++++ work/src/game/engine.ts	2026-11-27 06:45:42.287846076 +0000
+@@ -4794,6 +4794,7 @@
+       slot.jobsDone = (slot.jobsDone ?? 0) + 1;
+     }
+     if (m.type === 'prefetch') { slot.prefetching = false; return; }
++    if (m.type === 'cancelled') { this.jobCancelled(m, slot); return; }
+     if (m.type === 'heights') {
+       if (!this.disposed && m.epoch === this.worldEpoch && m.dimension === this.dimension && m.h) this.terrain.setPreliminaryHeights(m.cx, m.cz, m.first, new Int16Array(m.h));
+       return;
+@@ -4813,6 +4814,27 @@
+     this.uploadQueue.push({ m });
+   }
+ 
++  /**
++   * A job the worker dropped unrun (world/chunkJob.ts cancelledReply: the main-thread fallback drops what is still queued
++   * when it is released on a world switch). The slot is already free again (receive); a job of the current world that was
++   * dropped is handed back so it runs again, one of an older world is simply forgotten like any stale reply.
++   */
++  private jobCancelled(m: any, slot: WorkerSlot) {
++    if (m.job === 'prefetch') {
++      slot.prefetching = false;
++      if (Number.isFinite(m.cx) && Number.isFinite(m.cz)) this._prefetchSent.delete(m.cx + ',' + m.cz);
++      return;
++    }
++    if (this.disposed || m.epoch !== this.worldEpoch) return;
++    if (m.job === 'heights') {
++      if (m.dimension === this.dimension && Number.isFinite(m.first)) this._heightsReq.delete(m.cx + ',' + m.cz + ',' + (m.first >> 6));
++      return;
++    }
++    if (typeof m.key !== 'string') return;
++    this.pending.delete(m.key);
++    if (!this.queued.has(m.key)) { this.queue.unshift(m.key); this.queued.add(m.key); }
++  }
++
+   private mountChunk(m: any) {
+     if (m.epoch !== this.worldEpoch || (this.versions.get(m.key) ?? 0) !== m.version) return;
+     if (this._cellChunk && this._cellCx === m.cx && this._cellCz === m.cz) this._cellChunk = null;

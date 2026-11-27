@@ -1,0 +1,208 @@
+{
+  "rssStartMB": 165.4,
+  "defaultWorkerLimit": 2,
+  "fallbackVerified": true,
+  "abab": [
+    {
+      "case": "spot-849281 OW (256ch)",
+      "offMs": [
+        10809.6,
+        10476.7
+      ],
+      "onMs": [
+        8000.2,
+        7970.8
+      ],
+      "offMeanMs": 10643.2,
+      "onMeanMs": 7985.5,
+      "speedup": 1.33,
+      "deltaPct": -24.97,
+      "offMaxBlockMs": 704.4,
+      "onMaxBlockMs": 6,
+      "offRssMB": 1128.6,
+      "onRssMB": 1191.7,
+      "workerStats": [
+        {
+          "type": "stats",
+          "baseSize": 512,
+          "decoRecsSize": 256,
+          "prelimSize": 12574,
+          "prelimChunksSize": 0,
+          "baseComps": 975
+        },
+        {
+          "type": "stats",
+          "baseSize": 512,
+          "decoRecsSize": 256,
+          "prelimSize": 13274,
+          "prelimChunksSize": 0,
+          "baseComps": 1041
+        }
+      ],
+      "anchorMatch": true
+    },
+    {
+      "case": "spot-849281 Nether (16ch)",
+      "offMs": [
+        1514.2,
+        1408.2
+      ],
+      "onMs": [
+        1493.9,
+        1342.9
+      ],
+      "offMeanMs": 1461.2,
+      "onMeanMs": 1418.4,
+      "speedup": 1.03,
+      "deltaPct": -2.93,
+      "offMaxBlockMs": 928.3,
+      "onMaxBlockMs": 8.3,
+      "offRssMB": 1203,
+      "onRssMB": 1210.1,
+      "workerStats": [
+        {
+          "type": "stats",
+          "baseSize": 342,
+          "decoRecsSize": 256,
+          "prelimSize": 0,
+          "prelimChunksSize": 0,
+          "baseComps": 657
+        },
+        {
+          "type": "stats",
+          "baseSize": 342,
+          "decoRecsSize": 224,
+          "prelimSize": 0,
+          "prelimChunksSize": 0,
+          "baseComps": 600
+        }
+      ],
+      "anchorMatch": true
+    },
+    {
+      "case": "det42 OW (256ch)",
+      "offMs": [
+        18120.8,
+        17892.5
+      ],
+      "onMs": [
+        14626.8,
+        13803.1
+      ],
+      "offMeanMs": 18006.6,
+      "onMeanMs": 14215,
+      "speedup": 1.27,
+      "deltaPct": -21.06,
+      "offMaxBlockMs": 2305.1,
+      "onMaxBlockMs": 14.1,
+      "offRssMB": 1467.8,
+      "onRssMB": 1472.5,
+      "workerStats": [
+        {
+          "type": "stats",
+          "baseSize": 512,
+          "decoRecsSize": 256,
+          "prelimSize": 15756,
+          "prelimChunksSize": 0,
+          "baseComps": 1099
+        },
+        {
+          "type": "stats",
+          "baseSize": 512,
+          "decoRecsSize": 256,
+          "prelimSize": 16108,
+          "prelimChunksSize": 0,
+          "baseComps": 1211
+        }
+      ],
+      "anchorMatch": true
+    },
+    {
+      "case": "det42 Nether (16ch)",
+      "offMs": [
+        1319.4,
+        1273.8
+      ],
+      "onMs": [
+        1226.4,
+        1220.5
+      ],
+      "offMeanMs": 1296.6,
+      "onMeanMs": 1223.4,
+      "speedup": 1.06,
+      "deltaPct": -5.64,
+      "offMaxBlockMs": 802.8,
+      "onMaxBlockMs": 4,
+      "offRssMB": 1482.8,
+      "onRssMB": 1506.3,
+      "workerStats": [
+        {
+          "type": "stats",
+          "baseSize": 326,
+          "decoRecsSize": 232,
+          "prelimSize": 0,
+          "prelimChunksSize": 0,
+          "baseComps": 588
+        },
+        {
+          "type": "stats",
+          "baseSize": 326,
+          "decoRecsSize": 255,
+          "prelimSize": 0,
+          "prelimChunksSize": 0,
+          "baseComps": 610
+        }
+      ],
+      "anchorMatch": true
+    }
+  ],
+  "seed20261267": {
+    "offMs": 7747.6,
+    "onMs": 6152.9,
+    "nonAir": 1949657,
+    "sha256": "a960733f4123b4fe82ef5226a92abd223a6069070c7d769a24f05a20690bc782",
+    "anchorMatch": true
+  },
+  "lruProof": {
+    "capBase": 225,
+    "capDecoRecs": 256,
+    "beforeRelease": [
+      {
+        "type": "stats",
+        "baseSize": 225,
+        "decoRecsSize": 256,
+        "prelimSize": 12879,
+        "prelimChunksSize": 0,
+        "baseComps": 431
+      },
+      {
+        "type": "stats",
+        "baseSize": 225,
+        "decoRecsSize": 256,
+        "prelimSize": 13207,
+        "prelimChunksSize": 0,
+        "baseComps": 461
+      }
+    ],
+    "afterRelease": [
+      {
+        "type": "stats",
+        "baseSize": 0,
+        "decoRecsSize": 0,
+        "prelimSize": 0,
+        "prelimChunksSize": 0,
+        "baseComps": 431
+      },
+      {
+        "type": "stats",
+        "baseSize": 0,
+        "decoRecsSize": 0,
+        "prelimSize": 0,
+        "prelimChunksSize": 0,
+        "baseComps": 461
+      }
+    ],
+    "rssMB": 1509.5
+  }
+}
+exit=0

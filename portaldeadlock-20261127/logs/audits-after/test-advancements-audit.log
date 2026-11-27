@@ -1,0 +1,23 @@
+▲ [WARNING] This case clause will never be evaluated because it duplicates an earlier case clause [duplicate-case]
+
+    src/render/particles.ts:1520:6:
+      1520 │       case 34: { // [D288-5] Vanilla BaseFireBlock.animateTick: ...
+           ╵       ~~~~
+
+  The earlier case clause is here:
+
+    src/render/particles.ts:1509:6:
+      1509 │       case 34: { // [D277-7][277-20] Vanilla FallingBlock.animat...
+           ╵       ~~~~
+
+  AD-1 measured: total=123, tabs={"minecraft":16,"nether":24,"end":9,"adventure":45,"husbandry":29}
+PASS: AD-1 Registry Count (123 Vanilla 1.21.1 Advancements across 5 tabs, 0 non-vanilla)
+  AD-2 measured: implemented=123, incomplete=0, missing=0
+PASS: AD-2 Source Trigger Coverage (123 implemented triggers + 0 incompleteReason = 123, 0 missing)
+  AD-3 measured: itemGain=verified, xp=300
+PASS: AD-3 Live Engine Item-Gain & Non-Vanilla Rejection Triggers
+  AD-4 measured: deflect_arrow=true, tame_an_animal=true, return_to_sender=true, uneasy_alliance=true
+PASS: AD-4 Live Shield Deflect, Mob Tame/Kill, Overworld Ghast & XP Rewards
+  AD-5 measured: 8/8 vanilla 1.21.1 criteria verified (explore_nether, adventuring_time, monsters_hunted, two_by_two, balanced_diet, complete_catalogue, whole_pack, leash_all_frog_variants)
+PASS: AD-5 Vanilla JE 1.21.1 Criteria & Trackers for All 8 Target Advancements
+AD_PASS=5/5
