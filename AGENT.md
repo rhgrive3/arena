@@ -56,7 +56,7 @@ page.add_init_script(path="/tools/node/lib/node_modules/spectorjs/dist/spector.b
 # ページ内: const s = new SPECTOR.Spector(); s.captureCanvas(canvas); s.onCapture.add(c => ...)
 ```
 
-本番ビルドには入れない（`?debag` などのデバッグ経路か、テスト用ハーネスの中だけで使う）。
+本番ビルドには入れない（`?debug` などのデバッグ経路か、テスト用ハーネスの中だけで使う）。
 
 ## 作業ルール
 
