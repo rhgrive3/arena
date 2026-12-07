@@ -1,0 +1,87 @@
+diff --git a/src/render/environment.ts b/src/render/environment.ts
+index a7f0680..a37a33e 100644
+--- a/src/render/environment.ts
++++ b/src/render/environment.ts
+@@ -1120,6 +1120,30 @@ export class Environment {
+         return vnoise(p * 0.45 + vec2(t * 0.16, t * 0.11)) * 0.52 + vnoise(p * 1.15 - vec2(t * 0.27, -t * 0.19)) * 0.28
+              + vnoise(p * 2.70 + vec2(-t * 0.43, t * 0.35)) * 0.14 + vnoise(p * 6.30 + vec2(t * 0.71, t * 0.57)) * 0.06;
+       }
++      // [P54-01] vnoise at p, px and py at once. Same values as three vnoise() calls: when a shifted point lies in p's
++      // lattice cell the four corner hashes of that cell are reused (the cell, its corners and the hashes are identical),
++      // otherwise that point runs vnoise() as before.
++      vec3 vnoise3(vec2 p, vec2 px, vec2 py){
++        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
++        float h00 = hash(i), h10 = hash(i + vec2(1.0, 0.0)), h01 = hash(i + vec2(0.0, 1.0)), h11 = hash(i + vec2(1.0, 1.0));
++        vec3 v;
++        v.x = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
++        if (floor(px) == i) { vec2 g = fract(px); g = g * g * (3.0 - 2.0 * g); v.y = mix(mix(h00, h10, g.x), mix(h01, h11, g.x), g.y); }
++        else v.y = vnoise(px);
++        if (floor(py) == i) { vec2 g = fract(py); g = g * g * (3.0 - 2.0 * g); v.z = mix(mix(h00, h10, g.x), mix(h01, h11, g.x), g.y); }
++        else v.z = vnoise(py);
++        return v;
++      }
++      // [P54-01] waveH(p, t), waveH(p + (e, 0), t), waveH(p + (0, e), t) with the same arguments and sums as waveH().
++      vec3 waveH3(vec2 p, float e, float t){
++        vec2 px = p + vec2(e, 0.0), py = p + vec2(0.0, e);
++        vec2 o1 = vec2(t * 0.16, t * 0.11), o2 = vec2(t * 0.27, -t * 0.19), o3 = vec2(-t * 0.43, t * 0.35), o4 = vec2(t * 0.71, t * 0.57);
++        vec3 n1 = vnoise3(p * 0.45 + o1, px * 0.45 + o1, py * 0.45 + o1);
++        vec3 n2 = vnoise3(p * 1.15 - o2, px * 1.15 - o2, py * 1.15 - o2);
++        vec3 n3 = vnoise3(p * 2.70 + o3, px * 2.70 + o3, py * 2.70 + o3);
++        vec3 n4 = vnoise3(p * 6.30 + o4, px * 6.30 + o4, py * 6.30 + o4);
++        return n1 * 0.52 + n2 * 0.28 + n3 * 0.14 + n4 * 0.06;
++      }
+       float linZ(float d){ return uCamNF.x * uCamNF.y / (uCamNF.y - d * (uCamNF.y - uCamNF.x)); }
+       vec3 s2l(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+       vec3 l2s(vec3 c){ c = max(c, vec3(0.0)); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+@@ -1127,7 +1151,10 @@ export class Environment {
+       vec3 skyRefl(vec3 r){
+         vec3 s = mix(uSkyHorizon, uSkyTop, pow(clamp(r.y, 0.0, 1.0), 0.32));
+         vec2 cp = r.xz / max(r.y, 0.08) * 2.2 + vec2(uTime * 0.02, 0.0);
+-        float cl = smoothstep(0.55, 0.85, vnoise(cp) * 0.65 + vnoise(cp * 2.3) * 0.35) * smoothstep(0.02, 0.25, r.y);
++        // [P54-01] The cloud noise only matters where its weight (horizon fade × daylight) is not 0.
++        float clW = smoothstep(0.02, 0.25, r.y);
++        if (clW == 0.0 || uDay == 0.0) return s;
++        float cl = smoothstep(0.55, 0.85, vnoise(cp) * 0.65 + vnoise(cp * 2.3) * 0.35) * clW;
+         return mix(s, mix(uSkyTop * 1.2, vec3(0.97, 0.97, 0.95), uDay), cl * 0.3 * uDay);
+       }
+       // Screen-space reflection (shader pack water, High / Ultra): march the reflected ray through the depth of the scene
+@@ -1194,9 +1221,11 @@ export class Environment {
+           vec3 lightCol = s2l(lightS);
+           // ---- surface normal from the wave field (advected along the current), calmer in the distance
+           vec2 wp = along - flowDir * t * (side ? 2.6 : 1.5) * flowAmt;
+-          float e = 0.07, h0 = waveH(wp, t);
+-          vec2 g = vec2(waveH(wp + vec2(e, 0.0), t) - h0, waveH(wp + vec2(0.0, e), t) - h0) / e;
+-          g += flowAmt * (vec2(vnoise(wp * vec2(1.0, 4.0) * 1.6), vnoise(wp * vec2(1.0, 4.0) * 1.6 + 5.3)) - 0.5) * 0.6;
++          float e = 0.07;
++          vec3 hw = waveH3(wp, e, t);                                       // [P54-01] h0, h(+x), h(+z)
++          float h0 = hw.x;
++          vec2 g = vec2(hw.y - h0, hw.z - h0) / e;
++          if (flowAmt > 0.0) g += flowAmt * (vec2(vnoise(wp * vec2(1.0, 4.0) * 1.6), vnoise(wp * vec2(1.0, 4.0) * 1.6 + 5.3)) - 0.5) * 0.6; // [P54-01] 0 when still
+           g *= 0.28 / (1.0 + dist * 0.045);
+           vec3 n = normalize(vNormal);
+           if (vTop > 0.5) n = normalize(vec3(-g.x, 1.0, -g.y));
+@@ -1245,19 +1274,21 @@ export class Environment {
+             col = below ? under : min(mix(under, refl, fres) + spec, vec3(0.92));
+             // Shoreline / intersection foam where only a little water separates the surface from the ground.
+             // A soft, broken fringe only (no solid line where the water meets the ground: that read as white lines in shallows).
+-            if (vTop > 0.5 && !below) foam = (1.0 - smoothstep(0.0, 0.16, thick0)) * smoothstep(0.55, 0.85, vnoise(wp * 4.0 + vec2(t * 0.3, -t * 0.2))) * 0.45;
++            float foamW = 1.0 - smoothstep(0.0, 0.16, thick0);           // [P54-01] noise only where the fringe can show
++            if (vTop > 0.5 && !below && foamW > 0.0) foam = foamW * smoothstep(0.55, 0.85, vnoise(wp * 4.0 + vec2(t * 0.3, -t * 0.2))) * 0.45;
+           } else {
+             // ---- fallback: the water layer alpha-blended by the GPU (alpha 180/255 as Java; no depth-dependent opacity or
+             // darkening — the floor behind is already darker under deep water through its light), Fresnel reflection on top.
+             col = min(mix(layer, refl, fres) + spec, vec3(0.92));
+             alpha = mix(WATER_A, 1.0, fres);
+-            foam = smoothstep(0.82, 0.99, vShore) * smoothstep(0.6, 0.88, vnoise(wp * 3.4 + vec2(t * 0.22, -t * 0.16))) * 0.3 * vTop;
++            float shoreW = smoothstep(0.82, 0.99, vShore);              // [P54-01] noise only near a shore
++            if (shoreW > 0.0) foam = shoreW * smoothstep(0.6, 0.88, vnoise(wp * 3.4 + vec2(t * 0.22, -t * 0.16))) * 0.3 * vTop;
+             if (below) { col = layer; alpha = WATER_A; }
+           }
+           // Light streaks down falls and along currents, in the water's own (lighter) colour like Java's water_flow texture,
+           // not white: white streaks made flowing water look chalky.
+           vec2 fr = side ? vec2(along.x, wp.y) : vec2(dot(vWorld.xz, vec2(-flowDir.y, flowDir.x)), dot(wp, flowDir));
+-          float streak = flowAmt * smoothstep(0.66, 0.94, vnoise(vec2(fr.x * 9.0, fr.y * 0.6))) * (side ? 0.16 : 0.05);
++          float streak = flowAmt > 0.0 ? flowAmt * smoothstep(0.66, 0.94, vnoise(vec2(fr.x * 9.0, fr.y * 0.6))) * (side ? 0.16 : 0.05) : 0.0; // [P54-01]
+           vec3 foamCol = mix(sqrt(wc), vec3(0.92, 0.96, 1.0), 0.55) * lightCol;
+           col = mix(col, foamCol, clamp(foam * 0.55, 0.0, 1.0));
+           col = mix(col, mix(sqrt(wc), vec3(1.0), 0.3) * lightCol, clamp(streak, 0.0, 1.0));
