@@ -1,0 +1,53 @@
+=== INTEGRATED LONG-TERM SOAK MEMORY LEAK VERIFICATION (Baseline 8d34406 vs Integrated ec55630) ===
+Protocol: 20 cycles per independent --expose-gc process (2x global.gc() per cycle; steady-state = cycles 4..19, 16 cycles)
+Workload per cycle: 3x3 chunk lighting slices + 24 hoppers/chests/furnaces churn+teardown + 20 mobs spawn/tick/clear + 150 fx/60 drops/fluids churn+clear
+
+--- Base_8d34406 ---
+  Steady-state cycle 4 -> 19: heapUsed 76214.7KB -> 76666KB (net 451.3KB)
+  Slopes: heapUsed=44.245 KB/cycle, external=0.000 KB/cycle, rss=78.994 KB/cycle
+    [cycle 00] heapUsed=74855KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=179072KB
+    [cycle 01] heapUsed=75334.3KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=193568KB
+    [cycle 02] heapUsed=75379.4KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=196040KB
+    [cycle 03] heapUsed=76272.3KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=199112KB
+    [cycle 04] heapUsed=76214.7KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=199752KB
+    [cycle 05] heapUsed=76276KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=201288KB
+    [cycle 06] heapUsed=76243.3KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=201644KB
+    [cycle 07] heapUsed=76147.2KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=202540KB
+    [cycle 08] heapUsed=76452.7KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=201980KB
+    [cycle 09] heapUsed=77003.4KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=201584KB
+    [cycle 10] heapUsed=76851KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=202352KB
+    [cycle 11] heapUsed=76818.8KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=202588KB
+    [cycle 12] heapUsed=76718.2KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=203188KB
+    [cycle 13] heapUsed=76599.6KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=202028KB
+    [cycle 14] heapUsed=76611.8KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=202796KB
+    [cycle 15] heapUsed=77017.9KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=202324KB
+    [cycle 16] heapUsed=76635.3KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=202520KB
+    [cycle 17] heapUsed=77034.7KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=201296KB
+    [cycle 18] heapUsed=76974.1KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=201764KB
+    [cycle 19] heapUsed=76666KB  external=34829.5KB  arrayBuffers=33314.2KB  rss=202648KB
+
+--- Int_ec55630 ---
+  Steady-state cycle 4 -> 19: heapUsed 76498.4KB -> 77349.5KB (net 851.1KB)
+  Slopes: heapUsed=59.576 KB/cycle, external=0.004 KB/cycle, rss=200.371 KB/cycle
+    [cycle 00] heapUsed=74840.3KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=184972KB
+    [cycle 01] heapUsed=75834.3KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=195852KB
+    [cycle 02] heapUsed=75625.2KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=198072KB
+    [cycle 03] heapUsed=76399.5KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=199988KB
+    [cycle 04] heapUsed=76498.4KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=200584KB
+    [cycle 05] heapUsed=76225.3KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=201396KB
+    [cycle 06] heapUsed=76812.4KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=202260KB
+    [cycle 07] heapUsed=76720KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=202512KB
+    [cycle 08] heapUsed=76548KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=202692KB
+    [cycle 09] heapUsed=76882.3KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=202272KB
+    [cycle 10] heapUsed=76630.6KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=202544KB
+    [cycle 11] heapUsed=76906.4KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=203360KB
+    [cycle 12] heapUsed=76996.8KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=203580KB
+    [cycle 13] heapUsed=77008.6KB  external=33535.4KB  arrayBuffers=32020.2KB  rss=203528KB
+    [cycle 14] heapUsed=76920KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=204116KB
+    [cycle 15] heapUsed=77117.4KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=204500KB
+    [cycle 16] heapUsed=77418.6KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=203600KB
+    [cycle 17] heapUsed=77425.1KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=204008KB
+    [cycle 18] heapUsed=76942.2KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=204224KB
+    [cycle 19] heapUsed=77349.5KB  external=33534.6KB  arrayBuffers=32019.4KB  rss=203612KB
+
+Summary: Base heapUsed slope = 44.245 KB/cycle | Integrated heapUsed slope = 59.576 KB/cycle | Diff = 15.331 KB/cycle

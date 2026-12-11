@@ -1,0 +1,18 @@
+A1 WARM: mean=79.339ms p50=78.398ms p95=126.945ms p99=142.167ms gc=19(194.10ms) heapDelta=-6088.5KB checksum=0xcd04d4f7
+A1 COLD: mean=207.718ms p50=168.726ms p95=340.521ms p99=473.798ms gc=71(612.40ms) heapDelta=24141.3KB checksum=0x1cabf25f
+B1 WARM: mean=86.331ms p50=79.971ms p95=138.083ms p99=177.306ms gc=18(198.41ms) heapDelta=-4517.5KB checksum=0xcd04d4f7
+B1 COLD: mean=237.252ms p50=175.217ms p95=424.029ms p99=470.015ms gc=71(824.30ms) heapDelta=24720.3KB checksum=0x1cabf25f
+B2 WARM: mean=70.990ms p50=66.980ms p95=111.779ms p99=155.119ms gc=18(170.21ms) heapDelta=-5706.8KB checksum=0xcd04d4f7
+B2 COLD: mean=238.542ms p50=199.012ms p95=438.368ms p99=539.576ms gc=70(710.07ms) heapDelta=24822.3KB checksum=0x1cabf25f
+A2 WARM: mean=75.654ms p50=72.449ms p95=115.034ms p99=142.876ms gc=19(189.99ms) heapDelta=-4535.0KB checksum=0xcd04d4f7
+A2 COLD: mean=205.389ms p50=146.418ms p95=375.701ms p99=505.463ms gc=71(728.70ms) heapDelta=24315.4KB checksum=0x1cabf25f
+
+=== ABBA SUMMARY (many_mobs WARM, checksum 100% identical) ===
+  mean           : A=    77.496  B=    78.661  delta=    +1.164 (+1.50%)
+  p50            : A=    75.424  B=    73.475  delta=    -1.948 (-2.58%)
+  p95            : A=   120.990  B=   124.931  delta=    +3.941 (+3.26%)
+  p99            : A=   142.521  B=   166.212  delta=   +23.691 (+16.62%)
+  gcTotalMs      : A=   192.045  B=   184.309  delta=    -7.736 (-4.03%)
+  gcCount        : A=    19.000  B=    18.000  delta=    -1.000 (-5.26%)
+  heapDeltaKB    : A= -5311.773  B= -5112.109  delta=  +199.664 (-3.76%)
+  lookupsPerTick : A= 14707.450  B= 14666.550  delta=   -40.900 (-0.28%)

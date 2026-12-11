@@ -1,0 +1,15 @@
+=== [High-3] rtree SIMD vs Scalar WASM vs JS Edge-Case Exhaustive Test ===
+PASS High-3 edge cases: 14000 calls (lo>hi, NaN, +/-Inf, +/-0.0 across all 7 dims), 0 mismatches
+=== [High-3] rtree 1,500,000 queries parity + ABBA benchmark ===
+PASS High-3 1,500,000 queries parity: 0 mismatches
+ABBA rtree_search (1.5M x 4 rounds): scalarAvg=9662.53ms [10325.9, 9255.6, 10124.2, 8944.4], simdAvg=2597.56ms [2697.1, 2883.4, 2490.0, 2319.7], delta=-73.12%
+=== [High-1] handItemGeo / handTextures LRU 256 active-pinning test ===
+PASS High-1 LRU active pinning: size=256, offGeo.disposed=false, mainGeo.disposed=false
+=== [High-2] computeAdvancementProgress collision, union, reset & mutation-isolation test ===
+PASS High-2 computeAdvancementProgress: 0 collisions, union exact, reset exact, mutation isolated
+=== [Medium-1] explosionQueue exception safety ===
+PASS Medium-1 explosionQueue cleared on exception
+=== [Low-1] chunkNumKey boundary & 32-bit wrap safety ===
+PASS Low-1 chunkNumKey: 121 boundary+wrap pairs tested, 0 collisions
+=== [Low-2] _trSortArg reference release ===
+PASS Low-2 _trSortArg released to empty buffers in finally

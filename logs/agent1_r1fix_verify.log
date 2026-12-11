@@ -1,0 +1,10 @@
+PASS [High-1] m.grow turtle goal bucket invalidation & consumer check
+PASS [High-2] wolfArmorMaterial LRU 145 colors without dispose() corruption
+PASS [High-3] removeMob & _spSyncAll shulkerCount consistency
+PASS [Medium-1] _ensureOffloadProt same-tick target protection
+PASS [Medium-2] MobManager.setBaby updates goal buckets
+PASS [Low-1] leashRibbonGeo.boundingSphere excludes unused buffer tail
+PASS [Low-2] pushEntities blockEditEpoch undefined guard
+SOAK_BASE: postGcHeapDeltaKBPerCycle=[1455,1360,2115,2198,2492,2536,2550,2313,2344,2376,2708,2684]
+SOAK_CAND: postGcHeapDeltaKBPerCycle=[1602,3758,4792,5007,5149,5080,5154,4755,4825,4810,5197,5292]
+SOAK_SUMMARY: baseSlopeKBPerCycle=27.4, candSlopeKBPerCycle=20.4, diff=-7.0KB/cycle

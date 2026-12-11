@@ -1,0 +1,20 @@
+ src/game/engine.ts               |  48 ++++++++-
+ src/game/world121.ts             |  82 ++++++++++------
+ src/systems/lighting.ts          | 203 +++++++++++++++++++++++++++++++++------
+ src/world/lightField.ts          | 193 +++++++++++++++++++------------------
+ verification/r15-v7/shaders.json |   2 +-
+ 5 files changed, 369 insertions(+), 159 deletions(-)
+BOUNDARY CHECK src/world/mesher.ts: diff_lines=0
+BOUNDARY CHECK src/world/meshPack.ts: diff_lines=0
+BOUNDARY CHECK src/world/chunk.worker.ts: diff_lines=0
+BOUNDARY CHECK src/game/chunk.worker.ts: diff_lines=0
+BOUNDARY CHECK src/world/chunkJob.ts: diff_lines=0
+BOUNDARY CHECK src/render/postfx.ts: diff_lines=0
+BOUNDARY CHECK src/render/waterPass.ts: diff_lines=0
+BOUNDARY CHECK src/game/chunkQueryIndex.ts: diff_lines=0
+@@ -19724,0 +19725,24 @@ const tdef = blockById(t.id);
+@@ -19726 +19750,2 @@ const tdef = blockById(t.id);
+@@ -19728 +19753,2 @@ const tdef = blockById(t.id);
+@@ -19731 +19757 @@ const tdef = blockById(t.id);
+@@ -19735 +19761,10 @@ const tdef = blockById(t.id);
+@@ -19830 +19865,4 @@ const tdef = blockById(t.id);

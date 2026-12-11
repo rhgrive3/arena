@@ -1,0 +1,15 @@
+PASS worker count uses bounded defaults and respects explicit settings
+PASS uploads have a smaller time budget during gameplay
+PASS data-only classification preserves the exact circular render boundary
+PASS 16-bit indices preserve values and halve index memory
+PASS large meshes retain 32-bit indices without primitive-restart collisions
+PASS real meshes use compact buffers without changing face count or normals
+PASS stable 60 FPS remains at native preset resolution
+PASS one long frame and tab-resume spikes do not lower quality
+PASS sustained GPU-like load reduces resolution gradually with an 80% floor
+PASS CPU-bound frames do not waste image quality
+PASS chunk upload bursts do not trigger resolution degradation
+PASS quality recovers after sustained headroom
+PASS continuous movement does not disable adaptation between chunk uploads
+
+13/13 optimization checks passed.

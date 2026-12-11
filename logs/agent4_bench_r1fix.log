@@ -1,0 +1,134 @@
+{
+  "equivalence": {
+    "suite1_lighting_checks": 7836,
+    "suite2_lightField_checks": 12308,
+    "suite3_engine_checks": 201504,
+    "suite4_world121_checks": 201,
+    "total_checks": 221849
+  },
+  "staticMemorySavedBytes": {
+    "lighting_queues": 229376,
+    "lightField_stamp": 65536,
+    "lightField_colStamps": 4096,
+    "lightField_queue": 114688,
+    "lightField_PW_BUCKETS_init": 917504,
+    "engine_dynLightBits_added": -512,
+    "netSavedBytes": 1330688
+  },
+  "abba": [
+    {
+      "name": "systems/lighting: directionalBlockLightAt (chunk-backed)",
+      "pairs": 20,
+      "runsPerSide": 40,
+      "base": {
+        "avg": 22.6491,
+        "p50": 19.4162,
+        "p95": 44.8897,
+        "p99": 50.9401
+      },
+      "cand": {
+        "avg": 10.1663,
+        "p50": 10.3393,
+        "p95": 21.0977,
+        "p99": 31.479
+      },
+      "deltaPct": {
+        "avg": -55.11,
+        "p95": -53,
+        "p99": -38.2
+      }
+    },
+    {
+      "name": "systems/lighting: directionalSkyLightAt (chunk-backed)",
+      "pairs": 20,
+      "runsPerSide": 40,
+      "base": {
+        "avg": 132.1524,
+        "p50": 129.1837,
+        "p95": 189.2471,
+        "p99": 190.0769
+      },
+      "cand": {
+        "avg": 39.9857,
+        "p50": 37.7238,
+        "p95": 61.0869,
+        "p99": 69.9148
+      },
+      "deltaPct": {
+        "avg": -69.74,
+        "p95": -67.72,
+        "p99": -63.22
+      }
+    },
+    {
+      "name": "world/lightField: blockLightAt + skyLightAt (3x3 slice)",
+      "pairs": 20,
+      "runsPerSide": 40,
+      "base": {
+        "avg": 24.8133,
+        "p50": 25.5921,
+        "p95": 34.4931,
+        "p99": 38.1105
+      },
+      "cand": {
+        "avg": 22.106,
+        "p50": 21.9264,
+        "p95": 31.9874,
+        "p99": 33.5237
+      },
+      "deltaPct": {
+        "avg": -10.91,
+        "p95": -7.26,
+        "p99": -12.04
+      }
+    },
+    {
+      "name": "game/engine: blockLightAtUncached (512B bitset + reused closures)",
+      "pairs": 20,
+      "runsPerSide": 40,
+      "base": {
+        "avg": 22.2251,
+        "p50": 19.6695,
+        "p95": 43.2999,
+        "p99": 53.9264
+      },
+      "cand": {
+        "avg": 22.0025,
+        "p50": 21.5414,
+        "p95": 34.68,
+        "p99": 34.9825
+      },
+      "deltaPct": {
+        "avg": -1,
+        "p95": -19.91,
+        "p99": -35.13
+      }
+    },
+    {
+      "name": "game/world121: unloadChunk x500 (O(1) reverse index vs 4-Map scan)",
+      "pairs": 20,
+      "runsPerSide": 40,
+      "base": {
+        "avg": 3.1254,
+        "p50": 2.9021,
+        "p95": 8.1679,
+        "p99": 10.4659
+      },
+      "cand": {
+        "avg": 0.1954,
+        "p50": 0.0083,
+        "p95": 2.4516,
+        "p99": 4.6125
+      },
+      "deltaPct": {
+        "avg": -93.75,
+        "p95": -69.98,
+        "p99": -55.93
+      }
+    }
+  ],
+  "memoryUsageMB": {
+    "rss": 460.02,
+    "heapUsed": 239.89
+  }
+}

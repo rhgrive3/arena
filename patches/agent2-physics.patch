@@ -1,0 +1,1045 @@
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 97cf5e3..782c59c 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -100,6 +100,9 @@ import { collisionBoxes, collisionBoxesAt, intersectsBox, isThinFloorBlock } fro
+ 
+ // O5-P50-1: Lazy full-cube collision LUT (0=unknown, 1=full [0,0,0,1,1,1] for all states, 2=special/partial solid, 3=non-solid non-lily)
+ const FULL_CUBE_COLLISION_LUT = new Uint8Array(4096);
++let fullCubeCollisionLutCount = -1;
++const HONEY_MOB_COLLISION_BOXES = [[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const;
++const MUD_MOB_COLLISION_BOXES = [[0, 0, 0, 1, 0.875, 1]] as const;
+ // [P56-01] Lazy LUT for open-passable blocks (0=unknown, 1=not open-passable, 2=fence_gate or door)
+ const OPEN_PASSABLE_LUT = new Uint8Array(4096);
+ let openPassableLutCount = -1;
+@@ -138,7 +141,14 @@ function classifySkyBlockingId(id: number): number {
+   return v;
+ }
+ const EMPTY_LIMBS: NonNullable<Mob['limbs']> = [];
++function ensureFullCubeCollisionLut(): void {
++  if (fullCubeCollisionLutCount !== BLOCKS.length) {
++    FULL_CUBE_COLLISION_LUT.fill(0);
++    fullCubeCollisionLutCount = BLOCKS.length;
++  }
++}
+ function classifyBlockCollisionLut(id: number): number {
++  if ((id >>> 0) >= 4096) return 3;
+   const def = blockById(id);
+   if (!def) return 3;
+   if (def.name === 'lily_pad' || def.name === 'sea_pickle' || def.name.endsWith('_wall_hanging_sign')) { FULL_CUBE_COLLISION_LUT[id] = 2; return 2; }
+@@ -166,6 +176,12 @@ function classifyBlockCollisionLut(id: number): number {
+   FULL_CUBE_COLLISION_LUT[id] = 1;
+   return 1;
+ }
++function getBlockCollisionLutKind(id: number): number {
++  if ((id >>> 0) >= 4096) return 3;
++  ensureFullCubeCollisionLut();
++  const cached = FULL_CUBE_COLLISION_LUT[id];
++  return cached !== 0 ? cached : classifyBlockCollisionLut(id);
++}
+ function canSpeciesMate(a: Species, b: Species): boolean {
+   return a === b || (a === 'horse' && b === 'donkey') || (a === 'donkey' && b === 'horse') || (a === 'llama' && b === 'trader_llama') || (a === 'trader_llama' && b === 'llama');
+ }
+@@ -5195,10 +5211,10 @@ export class MobManager {
+             if (intersectsBox(bx, by, bz, minX, minY, minZ, maxX, maxY, maxZ, bambooCollisionBoxAt(bx, bz))) return true; // [364-18]
+             continue;
+           }
+-          let cls = FULL_CUBE_COLLISION_LUT[id];
+-          if (cls === 0) cls = classifyBlockCollisionLut(id);
++          const cls = getBlockCollisionLutKind(id);
+           if (cls === 3) continue;
+           if (cls === 1) {
++            if (by === y0) continue;
+             if (maxX > bx && minX < bx + 1 && maxY > by && minY < by + 1 && maxZ > bz && minZ < bz + 1) return true;
+             continue;
+           }
+@@ -5218,8 +5234,8 @@ export class MobManager {
+           if (ignoreGlass && (def.name === 'glass' || def.name.endsWith('_stained_glass') || def.name === 'glass_pane' || def.name.endsWith('_stained_glass_pane'))) continue; // [206-06]
+           const state = (cell >>> 12) & 15;
+           if (!forProjectile && def.shape === 'door' && (state & 8) !== 0) continue; // [470-17] Open doors are passable for mob movement & LOS
+-          const boxes = mobHeadFloorBoxes(def.name) ?? (def.name === 'honey_block' ? ([[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const) : def.name === 'cactus' ? CACTUS_COLLISION_BOXES : def.name === 'chorus_plant' ? chorusPlantCollisionBoxesAt(cellAt, bx, by, bz) : // [323-03][339-05][374-13]
+- (def.name === 'mud' || def.name === 'soul_sand') ? ([[0, 0, 0, 1, 0.875, 1]] as const) : isSnowLayer ? snowLayerCollisionBoxes(state) : def.name === 'turtle_egg' ? turtleEggCollisionBoxes(state) : def.name === 'chain' ? chainBoxes(state) : def.name === 'bell' ? bellCollisionBoxes(state) /* [415-14] */ : def.name === 'pointed_dripstone' ? pointedDripstoneCollisionBoxes(state) : isWallBlock(def) ? (forProjectile ? wallSelectionBoxesAt(cellAt, bx, by, bz) : wallCollisionBoxesAt(cellAt, bx, by, bz)) : isFenceBlock(def) ? (forProjectile ? fenceSelectionBoxesAt(def, cellAt, bx, by, bz) : fenceCollisionBoxesAt(def, cellAt, bx, by, bz)) : isConnectablePane(def) ? paneCollisionBoxesAt(cellAt, bx, by, bz) /* [371-13] */ : collisionBoxesAt(def, state, cellAt, bx, by, bz)); // [117-11][141-7][183-11][248-S2][D290][374-13]
++          const boxes = mobHeadFloorBoxes(def.name) ?? (def.name === 'honey_block' ? HONEY_MOB_COLLISION_BOXES : def.name === 'cactus' ? CACTUS_COLLISION_BOXES : def.name === 'chorus_plant' ? chorusPlantCollisionBoxesAt(cellAt, bx, by, bz) : // [323-03][339-05][374-13]
++ (def.name === 'mud' || def.name === 'soul_sand') ? MUD_MOB_COLLISION_BOXES : isSnowLayer ? snowLayerCollisionBoxes(state) : def.name === 'turtle_egg' ? turtleEggCollisionBoxes(state) : def.name === 'chain' ? chainBoxes(state) : def.name === 'bell' ? bellCollisionBoxes(state) /* [415-14] */ : def.name === 'pointed_dripstone' ? pointedDripstoneCollisionBoxes(state) : isWallBlock(def) ? (forProjectile ? wallSelectionBoxesAt(cellAt, bx, by, bz) : wallCollisionBoxesAt(cellAt, bx, by, bz)) : isFenceBlock(def) ? (forProjectile ? fenceSelectionBoxesAt(def, cellAt, bx, by, bz) : fenceCollisionBoxesAt(def, cellAt, bx, by, bz)) : isConnectablePane(def) ? paneCollisionBoxesAt(cellAt, bx, by, bz) /* [371-13] */ : collisionBoxesAt(def, state, cellAt, bx, by, bz)); // [117-11][141-7][183-11][248-S2][D290][374-13]
+           for (const box of boxes) {
+             if (intersectsBox(bx, by, bz, minX, minY, minZ, maxX, maxY, maxZ, box)) return true;
+           }
+@@ -11020,8 +11036,7 @@ export class MobManager {
+     if (cell < 0) return -2;
+     const id = cell & 4095;
+     if (id <= 0) return -1;
+-    let kind = FULL_CUBE_COLLISION_LUT[id];
+-    if (kind === 0) kind = classifyBlockCollisionLut(id);
++    const kind = getBlockCollisionLutKind(id);
+     if (kind === 1) {
+       const lx = wx - bx, lz = wz - bz;
+       return (lx + footR > 0 && lx - footR < 1 && lz + footR > 0 && lz - footR < 1) ? 1 : -1;
+@@ -11044,9 +11059,9 @@ export class MobManager {
+     if (!def.solid) return -1;
+     const st = (cell >>> 12) & 15;
+     const boxes = def.name === 'honey_block'
+-      ? ([[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const)
++      ? HONEY_MOB_COLLISION_BOXES
+       : (def.name === 'mud' || def.name === 'soul_sand')
+-        ? ([[0, 0, 0, 1, 0.875, 1]] as const)
++        ? MUD_MOB_COLLISION_BOXES
+         : (def.name === 'snow_layer' || def.name === 'snow')
+           ? snowLayerCollisionBoxes(st)
+           : def.name === 'turtle_egg'
+@@ -16567,6 +16582,9 @@ export class MobManager {
+     }
+   }
+ 
++  // Contract: Synchronous read-only scratch options passed to findPath(); findPath() must read all fields synchronously without retaining the reference or re-entering.
++  private _steerPathOpts = { tall: 2, width: 0, maxDrop: 3, openDoors: false, avoidWater: false, waterPenalty: 2.5, preferWater: false, waterBound: false, fireproof: false };
++  private _flyPathOpts = { flying: true, tall: 1, width: 0, fireproof: false };
+   private _getBlockPlain = (x: number, y: number, z: number) => {
+     const cell = this.host.getCell ? this._getCellInt(x, y, z) : this._getBlockInt(x, y, z); // [371-17][P56-01]
+     if (cell < 0) return cell;
+@@ -16619,8 +16637,12 @@ export class MobManager {
+       const blocked = Number.isNaN(gy) || gy - p.y > 1.2 || rayBlocked || Math.abs(goal.y - p.y) > 1.5 || avoidWater || preferWater; // [510-13][470-05]
+       const canOpenDoors = m.species === 'villager' || m.species === 'piglin' || (m.species === 'vindicator' && (m.raid || m.raidMember || (m.raidWave ?? 0) > 0)); // [S122-61][510-12][510-15]
+       const waterBound = preferWater && get(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) === ID.water; // [510-11]
+-      const pathOpts = { tall: steerTall, width: steerW, maxDrop, openDoors: canOpenDoors, avoidWater, waterPenalty: preferWater ? 0 : 2.5, preferWater, waterBound, fireproof }; // [S123-9][510-05][510-07][510-08][510-11][510-13]
+       if (blocked && p.distanceTo(goal) < 40) {
++        const pathOpts = this._steerPathOpts;
++        pathOpts.tall = steerTall; pathOpts.width = steerW; pathOpts.maxDrop = maxDrop;
++        pathOpts.openDoors = canOpenDoors; pathOpts.avoidWater = avoidWater;
++        pathOpts.waterPenalty = preferWater ? 0 : 2.5; pathOpts.preferWater = preferWater;
++        pathOpts.waterBound = waterBound; pathOpts.fireproof = fireproof; // [S123-9][510-05][510-07][510-08][510-11][510-13]
+         const start = this._mobPerf?.spanStart() ?? 0;
+         m.path = findPath(get, p.x, p.y, p.z, goal.x, goal.y, goal.z, 550, pathOpts);
+         if (start) this._mobPerf?.spanEnd('mob-path-search', start);
+@@ -16673,7 +16695,9 @@ export class MobManager {
+         const fTall = Math.max(1, Math.ceil(fh)); // [510-19]
+         const fSpan = Math.min(2, Math.max(1, Math.floor(fw))); // [510-19]
+         const start = this._mobPerf?.spanStart() ?? 0;
+-        m.path = findPath(get, p.x, p.y, p.z, goal.x, goal.y + 0.5, goal.z, 600, { flying: true, tall: fTall, width: fSpan > 1 ? fSpan : 0, fireproof: FIRE_IMMUNE.has(m.species) }); // [510-19]
++        const flyOpts = this._flyPathOpts;
++        flyOpts.tall = fTall; flyOpts.width = fSpan > 1 ? fSpan : 0; flyOpts.fireproof = FIRE_IMMUNE.has(m.species);
++        m.path = findPath(get, p.x, p.y, p.z, goal.x, goal.y + 0.5, goal.z, 600, flyOpts); // [510-19]
+         if (start) this._mobPerf?.spanEnd('mob-path-search', start);
+       } else { // [510-19]
+         m.path = null; // [510-19]
+@@ -17194,7 +17218,7 @@ export class MobManager {
+       const st = this.host.getState ? this.host.getState(nBx, by, nBz) : 0;
+       const bdef = blockById(bid);
+       if (!bdef) continue;
+-      const boxes = mobHeadFloorBoxes(bdef.name) ?? (bdef.name === 'cactus' ? CACTUS_COLLISION_BOXES : bdef.name === 'chorus_plant' ? chorusPlantCollisionBoxesAt(get, nBx, by, nBz) : (bdef.name === 'mud' || bdef.name === 'soul_sand') ? ([[0, 0, 0, 1, 0.875, 1]] as const) : // [323-03][339-05][374-13]
++      const boxes = mobHeadFloorBoxes(bdef.name) ?? (bdef.name === 'cactus' ? CACTUS_COLLISION_BOXES : bdef.name === 'chorus_plant' ? chorusPlantCollisionBoxesAt(get, nBx, by, nBz) : (bdef.name === 'mud' || bdef.name === 'soul_sand') ? MUD_MOB_COLLISION_BOXES : // [323-03][339-05][374-13]
+  (bdef.name === 'snow_layer' || bdef.name === 'snow') ? snowLayerCollisionBoxes(st) : bdef.name === 'turtle_egg' ? turtleEggCollisionBoxes(st) : bdef.name === 'chain' ? chainBoxes(st) : bdef.name === 'bell' ? bellCollisionBoxes(st) /* [415-14] */ : bdef.name === 'pointed_dripstone' ? pointedDripstoneCollisionBoxes(st) : isWallBlock(bdef) ? wallCollisionBoxesAt(get, nBx, by, nBz) : isFenceBlock(bdef) ? fenceCollisionBoxesAt(bdef, get, nBx, by, nBz) : collisionBoxesAt(bdef, st, get, nBx, by, nBz)); // [117-11][141-7][D290][374-13]
+       for (const bxBox of boxes) {
+         const top = by + bxBox[4];
+diff --git a/src/game/blockState.ts b/src/game/blockState.ts
+index cb74a7f..d52421f 100644
+--- a/src/game/blockState.ts
++++ b/src/game/blockState.ts
+@@ -834,35 +834,38 @@ const PANE_COLLISION_BY_MASK: readonly (readonly PaneBox[])[] = (() => {
+     [0, 0, 7 / 16, 9 / 16, 1, 9 / 16],      // west (x-)
+     [7 / 16, 0, 7 / 16, 1, 1, 9 / 16],      // east (x+)
+   ];
++  Object.freeze(post);
++  for (let k = 0; k < arms.length; k++) Object.freeze(arms[k]);
+   const out: (readonly PaneBox[])[] = [];
+   for (let m = 0; m < 16; m++) {
+     const l: PaneBox[] = [post];
+     for (let k = 0; k < 4; k++) if (m & (1 << k)) l.push(arms[k]);
+-    out.push(l);
++    out.push(Object.freeze(l));
+   }
+-  return out;
++  return Object.freeze(out);
+ })();
+ 
+ /** [248-S2] Vanilla JE 1.21.1 IronBarsBlock neighbor-aware collision boxes (center 2px post + 2px arms to panes, walls, glass, sturdy cubes). */
++function paneJoinsCell(c: number): boolean {
++  if (c <= 0) return false;
++  const nb = blockById(c & BLOCK_ID_MASK);
++  if (!nb) return false;
++  if (isConnectablePane(nb) || nb.name.endsWith('_wall')) return true;
++  if (nb.name === 'glass' || nb.name.endsWith('_stained_glass') || nb.name === 'tinted_glass') return true;
++  return isSturdyFullNeighbor(nb, blockState(c)); // [372-05][479-07]
++}
++
+ export function paneCollisionBoxesAt(
+   cellAt: (x: number, y: number, z: number) => number,
+   x: number,
+   y: number,
+   z: number,
+ ): readonly PaneBox[] {
+-  const joins = (c: number): boolean => {
+-    if (c <= 0) return false;
+-    const nb = blockById(c & BLOCK_ID_MASK);
+-    if (!nb) return false;
+-    if (isConnectablePane(nb) || nb.name.endsWith('_wall')) return true;
+-    if (nb.name === 'glass' || nb.name.endsWith('_stained_glass') || nb.name === 'tinted_glass') return true;
+-    return isSturdyFullNeighbor(nb, blockState(c)); // [372-05][479-07]
+-  };
+   const m =
+-    (joins(cellAt(x, y, z - 1)) ? 1 : 0) |
+-    (joins(cellAt(x, y, z + 1)) ? 2 : 0) |
+-    (joins(cellAt(x - 1, y, z)) ? 4 : 0) |
+-    (joins(cellAt(x + 1, y, z)) ? 8 : 0);
++    (paneJoinsCell(cellAt(x, y, z - 1)) ? 1 : 0) |
++    (paneJoinsCell(cellAt(x, y, z + 1)) ? 2 : 0) |
++    (paneJoinsCell(cellAt(x - 1, y, z)) ? 4 : 0) |
++    (paneJoinsCell(cellAt(x + 1, y, z)) ? 8 : 0);
+   return PANE_COLLISION_BY_MASK[m];
+ }
+ 
+@@ -947,7 +950,15 @@ export function fenceConnectionMaskAt(
+   );
+ }
+ 
+-const FENCE_BOXES_BY_MASK_COLLISION: readonly (readonly PaneBox[])[] = (() => {
++function freezeBoxList(list: readonly (readonly PaneBox[])[]): readonly (readonly PaneBox[])[] {
++  for (let i = 0; i < list.length; i++) {
++    const arr = list[i];
++    for (let j = 0; j < arr.length; j++) Object.freeze(arr[j]);
++    Object.freeze(arr);
++  }
++  return Object.freeze(list);
++}
++const FENCE_BOXES_BY_MASK_COLLISION: readonly (readonly PaneBox[])[] = freezeBoxList((() => {
+   const post: PaneBox = [6 / 16, 0, 6 / 16, 10 / 16, 1.5, 10 / 16];
+   const arms: readonly PaneBox[] = [
+     [6 / 16, 0, 0, 10 / 16, 1.5, 10 / 16],      // north (z-)
+@@ -962,9 +973,9 @@ const FENCE_BOXES_BY_MASK_COLLISION: readonly (readonly PaneBox[])[] = (() => {
+     out.push(l);
+   }
+   return out;
+-})();
++})());
+ 
+-const FENCE_BOXES_BY_MASK_SELECTION: readonly (readonly PaneBox[])[] = (() => {
++const FENCE_BOXES_BY_MASK_SELECTION: readonly (readonly PaneBox[])[] = freezeBoxList((() => {
+   const post: PaneBox = [6 / 16, 0, 6 / 16, 10 / 16, 1, 10 / 16];
+   const arms: readonly PaneBox[] = [
+     [6 / 16, 0, 0, 10 / 16, 1, 10 / 16],
+@@ -979,7 +990,7 @@ const FENCE_BOXES_BY_MASK_SELECTION: readonly (readonly PaneBox[])[] = (() => {
+     out.push(l);
+   }
+   return out;
+-})();
++})());
+ 
+ /** [D290-1] Vanilla JE 1.21.1 FenceBlock neighbor-aware collision boxes (24/16 tall). */
+ export function fenceCollisionBoxesAt(
+@@ -1030,14 +1041,14 @@ export function wallConnectionMaskAt(
+ }
+ 
+ /** [D290-2] Vanilla JE 1.21.1 WallBlock.shouldRaisePost: straight 2-way wall drops its center post (up=false) unless the block above requires center-post support. */
+-export function wallHasCenterPostAt(
++function wallHasCenterPostFromMask(
+   cellAt: (x: number, y: number, z: number) => number,
+   x: number,
+   y: number,
+   z: number,
++  m: number,
+   depth = 0,
+ ): boolean {
+-  const m = wallConnectionMaskAt(cellAt, x, y, z);
+   const straightZ = m === 3;  // N + S only
+   const straightX = m === 12; // W + E only
+   if (!straightZ && !straightX) return true;
+@@ -1080,7 +1091,17 @@ export function wallHasCenterPostAt(
+   return aboveDef.solid;
+ }
+ 
+-const WALL_BOXES_WITH_POST_COLLISION: readonly (readonly PaneBox[])[] = (() => {
++export function wallHasCenterPostAt(
++  cellAt: (x: number, y: number, z: number) => number,
++  x: number,
++  y: number,
++  z: number,
++  depth = 0,
++): boolean {
++  return wallHasCenterPostFromMask(cellAt, x, y, z, wallConnectionMaskAt(cellAt, x, y, z), depth);
++}
++
++const WALL_BOXES_WITH_POST_COLLISION: readonly (readonly PaneBox[])[] = freezeBoxList((() => {
+   const post: PaneBox = [4 / 16, 0, 4 / 16, 12 / 16, 1.5, 12 / 16];
+   const arms: readonly PaneBox[] = [
+     [5 / 16, 0, 0, 11 / 16, 1.5, 11 / 16],
+@@ -1095,12 +1116,12 @@ const WALL_BOXES_WITH_POST_COLLISION: readonly (readonly PaneBox[])[] = (() => {
+     out.push(l);
+   }
+   return out;
+-})();
++})());
+ 
+-const WALL_STRAIGHT_Z_COLLISION: readonly PaneBox[] = [[5 / 16, 0, 0, 11 / 16, 1.5, 1]];
+-const WALL_STRAIGHT_X_COLLISION: readonly PaneBox[] = [[0, 0, 5 / 16, 1, 1.5, 11 / 16]];
++const WALL_STRAIGHT_Z_COLLISION: readonly PaneBox[] = Object.freeze([Object.freeze([5 / 16, 0, 0, 11 / 16, 1.5, 1] as const)]);
++const WALL_STRAIGHT_X_COLLISION: readonly PaneBox[] = Object.freeze([Object.freeze([0, 0, 5 / 16, 1, 1.5, 11 / 16] as const)]);
+ 
+-const WALL_BOXES_WITH_POST_SELECTION: readonly (readonly PaneBox[])[] = (() => {
++const WALL_BOXES_WITH_POST_SELECTION: readonly (readonly PaneBox[])[] = freezeBoxList((() => {
+   const post: PaneBox = [4 / 16, 0, 4 / 16, 12 / 16, 1, 12 / 16];
+   const arms: readonly PaneBox[] = [
+     [5 / 16, 0, 0, 11 / 16, 14 / 16, 11 / 16],
+@@ -1115,10 +1136,10 @@ const WALL_BOXES_WITH_POST_SELECTION: readonly (readonly PaneBox[])[] = (() => {
+     out.push(l);
+   }
+   return out;
+-})();
++})());
+ 
+-const WALL_STRAIGHT_Z_SELECTION: readonly PaneBox[] = [[5 / 16, 0, 0, 11 / 16, 14 / 16, 1]];
+-const WALL_STRAIGHT_X_SELECTION: readonly PaneBox[] = [[0, 0, 5 / 16, 1, 14 / 16, 11 / 16]];
++const WALL_STRAIGHT_Z_SELECTION: readonly PaneBox[] = Object.freeze([Object.freeze([5 / 16, 0, 0, 11 / 16, 14 / 16, 1] as const)]);
++const WALL_STRAIGHT_X_SELECTION: readonly PaneBox[] = Object.freeze([Object.freeze([0, 0, 5 / 16, 1, 14 / 16, 11 / 16] as const)]);
+ 
+ /** [D290-2] Vanilla JE 1.21.1 WallBlock neighbor-aware collision boxes (drops 8px center post when straight & up=false). */
+ export function wallCollisionBoxesAt(
+@@ -1128,7 +1149,7 @@ export function wallCollisionBoxesAt(
+   z: number,
+ ): readonly PaneBox[] {
+   const m = wallConnectionMaskAt(cellAt, x, y, z);
+-  const up = wallHasCenterPostAt(cellAt, x, y, z);
++  const up = wallHasCenterPostFromMask(cellAt, x, y, z, m, 0);
+   if (!up) {
+     if (m === 3) return WALL_STRAIGHT_Z_COLLISION;
+     if (m === 12) return WALL_STRAIGHT_X_COLLISION;
+@@ -1139,28 +1160,39 @@ export function wallCollisionBoxesAt(
+ export type WallSideHeight = 'none' | 'low' | 'tall'; // [511-09]
+ 
+ /** [511-09] Vanilla JE 1.21.1 WallBlock side height state ('none'|'low'|'tall') reflecting wall or wide block directly above. */
+-export function wallSideHeightsAt(
++function wallTallMaskAbove(
+   cellAt: (x: number, y: number, z: number) => number,
+   x: number,
+   y: number,
+   z: number,
+-): { north: WallSideHeight; south: WallSideHeight; west: WallSideHeight; east: WallSideHeight; up: boolean } {
+-  const m = wallConnectionMaskAt(cellAt, x, y, z);
+-  const up = wallHasCenterPostAt(cellAt, x, y, z);
++): number {
+   const aboveCell = cellAt(x, y + 1, z);
+   const aboveId = blockId(aboveCell);
+-  const aboveDef = aboveId > 0 ? blockById(aboveId) : undefined;
++  if (aboveId <= 0) return 0;
++  const aboveDef = blockById(aboveId);
++  if (!aboveDef || aboveDef.shape === 'water') return 0;
++  if (isWallBlock(aboveDef)) return wallConnectionMaskAt(cellAt, x, y + 1, z); // [511-09]
+   const aboveSt = blockState(aboveCell);
+-  let tallMask = 0;
+-  if (aboveDef && aboveDef.shape !== 'water') {
+-    if (isWallBlock(aboveDef)) {
+-      tallMask = wallConnectionMaskAt(cellAt, x, y + 1, z); // [511-09]
+-    } else if (isSturdyFullNeighbor(aboveDef, aboveSt) || hasFullBottomFace(aboveDef, aboveSt)) {
+-      tallMask = 15; // [511-09] Full/wide block above raises all connected sides to tall (16/16)
+-    }
+-  }
+-  const side = (bit: number): WallSideHeight => !(m & bit) ? 'none' : (tallMask & bit) ? 'tall' : 'low';
+-  return { north: side(1), south: side(2), west: side(4), east: side(8), up };
++  if (isSturdyFullNeighbor(aboveDef, aboveSt) || hasFullBottomFace(aboveDef, aboveSt)) return 15; // [511-09]
++  return 0;
++}
++
++export function wallSideHeightsAt(
++  cellAt: (x: number, y: number, z: number) => number,
++  x: number,
++  y: number,
++  z: number,
++): { north: WallSideHeight; south: WallSideHeight; west: WallSideHeight; east: WallSideHeight; up: boolean } {
++  const m = wallConnectionMaskAt(cellAt, x, y, z);
++  const up = wallHasCenterPostFromMask(cellAt, x, y, z, m, 0);
++  const tallMask = wallTallMaskAbove(cellAt, x, y, z);
++  return {
++    north: !(m & 1) ? 'none' : (tallMask & 1) ? 'tall' : 'low',
++    south: !(m & 2) ? 'none' : (tallMask & 2) ? 'tall' : 'low',
++    west: !(m & 4) ? 'none' : (tallMask & 4) ? 'tall' : 'low',
++    east: !(m & 8) ? 'none' : (tallMask & 8) ? 'tall' : 'low',
++    up,
++  };
+ }
+ 
+ /** [D290-2][511-09] Vanilla JE 1.21.1 WallBlock neighbor-aware selection boxes (drops center post when straight & up=false; raises covered sides to 16/16 tall). */
+@@ -1171,35 +1203,35 @@ export function wallSelectionBoxesAt(
+   z: number,
+ ): readonly PaneBox[] {
+   const m = wallConnectionMaskAt(cellAt, x, y, z);
+-  const sides = wallSideHeightsAt(cellAt, x, y, z); // [511-09]
+-  const anyTall = sides.north === 'tall' || sides.south === 'tall' || sides.west === 'tall' || sides.east === 'tall'; // [511-09]
+-  if (!anyTall) {
+-    if (!sides.up) {
++  const up = wallHasCenterPostFromMask(cellAt, x, y, z, m, 0);
++  const tallMask = wallTallMaskAbove(cellAt, x, y, z) & m; // [511-09]
++  if (tallMask === 0) {
++    if (!up) {
+       if (m === 3) return WALL_STRAIGHT_Z_SELECTION;
+       if (m === 12) return WALL_STRAIGHT_X_SELECTION;
+     }
+     return WALL_BOXES_WITH_POST_SELECTION[m];
+   }
+-  const hN = sides.north === 'tall' ? 1 : 14 / 16; // [511-09]
+-  const hS = sides.south === 'tall' ? 1 : 14 / 16; // [511-09]
+-  const hW = sides.west === 'tall' ? 1 : 14 / 16; // [511-09]
+-  const hE = sides.east === 'tall' ? 1 : 14 / 16; // [511-09]
+-  if (!sides.up) {
++  const hN = (tallMask & 1) ? 1 : 14 / 16; // [511-09]
++  const hS = (tallMask & 2) ? 1 : 14 / 16; // [511-09]
++  const hW = (tallMask & 4) ? 1 : 14 / 16; // [511-09]
++  const hE = (tallMask & 8) ? 1 : 14 / 16; // [511-09]
++  if (!up) {
+     if (m === 3 && hN === hS) return [[5 / 16, 0, 0, 11 / 16, hN, 1]]; // [511-09]
+     if (m === 12 && hW === hE) return [[0, 0, 5 / 16, 1, hW, 11 / 16]]; // [511-09]
+   }
+   const out: PaneBox[] = [];
+-  if (sides.up) out.push([4 / 16, 0, 4 / 16, 12 / 16, 1, 12 / 16]);
+-  if (sides.north !== 'none') out.push([5 / 16, 0, 0, 11 / 16, hN, 11 / 16]); // [511-09]
+-  if (sides.south !== 'none') out.push([5 / 16, 0, 5 / 16, 11 / 16, hS, 1]); // [511-09]
+-  if (sides.west !== 'none') out.push([0, 0, 5 / 16, 11 / 16, hW, 11 / 16]); // [511-09]
+-  if (sides.east !== 'none') out.push([5 / 16, 0, 5 / 16, 1, hE, 11 / 16]); // [511-09]
++  if (up) out.push([4 / 16, 0, 4 / 16, 12 / 16, 1, 12 / 16]);
++  if (m & 1) out.push([5 / 16, 0, 0, 11 / 16, hN, 11 / 16]); // [511-09]
++  if (m & 2) out.push([5 / 16, 0, 5 / 16, 11 / 16, hS, 1]); // [511-09]
++  if (m & 4) out.push([0, 0, 5 / 16, 11 / 16, hW, 11 / 16]); // [511-09]
++  if (m & 8) out.push([5 / 16, 0, 5 / 16, 1, hE, 11 / 16]); // [511-09]
+   return out.length > 0 ? out : WALL_BOXES_WITH_POST_SELECTION[m];
+ }
+ 
+ /** [364-15][364-18] Vanilla JE 1.21.1 BambooStalkBlock collision box: 3/16 (0.1875, 3x3px) stalk column with Mth.getSeed(x, 0, z) horizontal offset (±0.25). */
+-export const BAMBOO_COLLISION_BOX: PaneBox = [6.5 / 16, 0, 6.5 / 16, 9.5 / 16, 1, 9.5 / 16]; // [364-18]
+-export const BAMBOO_COLLISION_BOXES: readonly PaneBox[] = [BAMBOO_COLLISION_BOX]; // [364-18]
++export const BAMBOO_COLLISION_BOX: PaneBox = Object.freeze([6.5 / 16, 0, 6.5 / 16, 9.5 / 16, 1, 9.5 / 16] as const); // [364-18]
++export const BAMBOO_COLLISION_BOXES: readonly PaneBox[] = Object.freeze([BAMBOO_COLLISION_BOX]); // [364-18]
+ export function bambooOffsetAt(x: number, z: number): readonly [number, number] { // [364-18]
+   const ix = Math.floor(x) | 0; // [364-18]
+   const iz = Math.floor(z) | 0; // [364-18]
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 7990b89..fda683d 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -28,7 +28,7 @@ import { buildFlatLayerColumn, DEFAULT_FLAT_BIOME, DEFAULT_FLAT_LAYERS, flatBloc
+ import { ElytraFlight, ELYTRA_GRAVITY, SLOW_FALLING_GRAVITY, flyIntoWallDamage, rocketLifetime } from '../entities/physics';
+ import { NaturalSpawner, SPAWN_CATEGORIES, mobCap, categoryOf, LLAMA_VARIANTS, HORSE_COATS, HORSE_MARKINGS, RABBIT_VARIANTS, AXOLOTL_VARIANTS, PARROT_VARIANTS, PANDA_VARIANTS, FOX_VARIANTS, isSleepPreventingMonster } from '../entities/spawning'; // [488-12][488-13][488-15][488-16][488-17][488-18][570-09]
+ import { blockId, blockState, canSnowSurviveOn, canSnowSurviveOnCell, doubleChestPartner, isOpaqueFullBlockCell, facingForYaw, hasFullBottomFace, hasFullTopFace, isFaceSturdy, isAttachable, isAxisBlock, isDirectional, isHorizontalFacing, isReplaceableBlock, isConnectablePane, isFenceBlock, isWallBlock, isSlabBlock, paneCollisionBoxesAt, paneSelectionBoxesAt, fenceCollisionBoxesAt, fenceSelectionBoxesAt, wallCollisionBoxesAt, wallSelectionBoxesAt, chainBoxes, pointedDripstoneCollisionBoxes, bambooCollisionBoxAt, seaPickleBoxes, LILY_PAD_COLLISION_BOX, cocoaBoxes, /* [364-18][365-19] */ CACTUS_COLLISION_BOXES, chorusPlantCollisionBoxesAt, wallHangingSignCollisionBox, canWaterlog, isInteractableWaterloggableBlock, isWaterloggedAt, makeCell, setWaterloggedAt, stateForPlacement, makeLeafState, usesStateBit3ForWaterlog, bellAttachment, bellFacing, makeBellState, BELL_ATTACHMENTS, BELL_FACING_OFFSETS, isProperBellHit, bellCollisionBoxes, /* [415-14] */ setOpenablePoweredAt, isOpenablePoweredAt, clearOpenablePoweredAt, clearCrafterStateAt, /* [579-06] */ setFaceAttachedFacingAt, clearFaceAttachedFacingAt, setExactMultifaceMaskAt, clearExactMultifaceMaskAt, transformOrientedBlockState, setVineMaskAt, getVineMaskAt, explicitVineMaskAt, vineRenderMaskAt, vineSelectionBoxes, VINE_SOUTH, VINE_WEST, VINE_NORTH, VINE_EAST, VINE_UP } from './blockState'; // [511-06][201-19][S131-52][S132-63][248-S2][273-2][273-4][D290][364-15][373-11][373-17][415-14][511-11][511-13][511-14][511-15][656-12]
+-import { chestBoxesAt, collisionBoxes, collisionBoxesAt, intersectsBox, selectionBoxes, fireSelectionBoxesAt, stairBoxesAt, isThinFloorBlock, doorEdge } from '../world/shapes'; // [336-02][479-08][511-05]
++import { chestBoxesAt, collisionBoxes, collisionBoxesAt, FULL_BOUNDS, intersectsBox, selectionBoxes, fireSelectionBoxesAt, stairBoxesAt, isThinFloorBlock, doorEdge } from '../world/shapes'; // [336-02][479-08][511-05]
+ import { clickInCell, doorIdForHinge, hingeForPlacement, isFullCollisionBlock, isDoorHingeRight } from './doors';
+ import { SAVE_BLOCKSTATE_VERSION, affectedByV1toV2, migrateEdits, type MigrationStats } from './saveMigrate';
+ import { traceVoxelRay } from '../world/raycast';
+@@ -1944,12 +1944,21 @@ export class Engine {
+   private _chunkJobPoiEditEpochBase = 0;
+   private _chunkJobPoiEditEpochs = new Map<number, number>();
+   private static readonly EMPTY_JOB_POIS = new Int32Array(0);
+-  private static readonly HONEY_COLLISION_BOXES = [[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const;
+-  private static readonly MUD_COLLISION_BOXES = [[0, 0, 0, 1, 0.875, 1]] as const;
+-  private static readonly HONEY_ADJ_OFFSETS: readonly (readonly [number, number])[] = [[-0.31, 0], [0.31, 0], [0, -0.31], [0, 0.31]];
++  private static readonly HONEY_COLLISION_BOXES = Object.freeze([Object.freeze([0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375] as const)]);
++  private static readonly MUD_COLLISION_BOXES = Object.freeze([Object.freeze([0, 0, 0, 1, 0.875, 1] as const)]);
++  private static readonly HONEY_ADJ_OFFSETS: readonly (readonly [number, number])[] = Object.freeze([Object.freeze([-0.31, 0] as const), Object.freeze([0.31, 0] as const), Object.freeze([0, -0.31] as const), Object.freeze([0, 0.31] as const)]);
++  private static readonly DRIPLEAF_TILT2_BOX = Object.freeze([0, 0.6875, 0, 1, 0.8125, 1] as const);
++  private static readonly DRIPLEAF_BOX = Object.freeze([0, 0.6875, 0, 1, 0.9375, 1] as const);
++  private static readonly FULL_BOXES: readonly BreakBounds[] = Object.freeze([FULL_BOUNDS]);
++  private static readonly CONDUIT_BOXES: readonly BreakBounds[] = Object.freeze([Object.freeze([5 / 16, 5 / 16, 5 / 16, 11 / 16, 11 / 16, 11 / 16] as const)]);
++  // 4-state collision class LUT: 1=non-solid fast skip, 2=full [0..1]^3 solid, 3=partial/special <=1.0m, 4=tall(>1.0m) or dynamic special
+   private static _fullCubeSolidLut: Uint8Array | null = null;
+   private static _fullCubeSolidLutLen = 0;
+   private _getCellBound?: (qx: number, qy: number, qz: number) => number;
++  private _getBlockBound?: (qx: number, qy: number, qz: number) => number;
++  private _isWaterloggedBound?: (qx: number, qy: number, qz: number) => boolean;
++  private _frozenDropsScratch?: ParticleSystem['drops'];
++  private _particlesPickupBound?: (n: string, c: number, p: THREE.Vector3, stack?: Stack) => number;
+   private _motionWorld?: PP.MotionWorld;
+   private _hopperCoords?: Map<string, { x: number; y: number; z: number }>;
+   private _hopperSyncActiveRef?: Set<string>;
+@@ -1966,19 +1975,33 @@ export class Engine {
+     const lut = new Uint8Array(Math.max(4096, n + 1));
+     for (let id = 1; id < n; id++) {
+       const def = blockById(id);
+-      if (!def || !def.solid || def.shape !== 'cube') continue;
+-      if (id === ID.scaffolding || id === ID.powder_snow || id === ID.big_dripleaf || id === ID.bamboo || id === ID.lily_pad || id === ID.honey_block || id === ID.mud || id === ID.soul_sand) continue;
+-      if (isThinFloorBlock(def) || def.name === 'snow_layer' || def.name === 'snow' || def.name === 'turtle_egg' || def.name === 'chain' || def.name === 'pointed_dripstone') continue;
+-      if (isWallBlock(def) || isFenceBlock(def) || isConnectablePane(def)) continue;
+-      let full = true;
++      if (!def) { lut[id] = 1; continue; }
++      if (id === ID.moving_piston || id === ID.scaffolding || id === ID.powder_snow) { lut[id] = 4; continue; }
++      const isSpecialNonSolid =
++        id === ID.big_dripleaf || id === ID.bamboo || id === ID.sea_pickle ||
++        id === ID.lily_pad || id === ID.cocoa || def.name.endsWith('_wall_hanging_sign');
++      if (isSpecialNonSolid) { lut[id] = 3; continue; }
++      if (!def.solid) { lut[id] = 1; continue; }
++      if (isWallBlock(def) || isFenceBlock(def) || def.shape === 'fence' || def.name.endsWith('_fence_gate')) {
++        lut[id] = 4;
++        continue;
++      }
++      let tall = false;
++      let full = def.shape === 'cube' &&
++        id !== ID.honey_block && id !== ID.mud && id !== ID.soul_sand && id !== ID.cactus && id !== ID.chorus_plant &&
++        !isThinFloorBlock(def) && def.name !== 'snow_layer' && def.name !== 'snow' &&
++        def.name !== 'turtle_egg' && def.name !== 'chain' && def.name !== 'bell' && def.name !== 'pointed_dripstone' &&
++        !isConnectablePane(def) && !PP.mobHeadFloorBoxes(def.name);
+       for (let s = 0; s < 16; s++) {
+         const b = collisionBoxes(def, s);
+         if (b.length !== 1 || b[0][0] !== 0 || b[0][1] !== 0 || b[0][2] !== 0 || b[0][3] !== 1 || b[0][4] !== 1 || b[0][5] !== 1) {
+           full = false;
+-          break;
++        }
++        for (let bi = 0; bi < b.length; bi++) {
++          if (b[bi][4] > 1) { tall = true; break; }
+         }
+       }
+-      if (full) lut[id] = 1;
++      lut[id] = full ? 2 : (tall ? 4 : 3);
+     }
+     Engine._fullCubeSolidLut = lut;
+     Engine._fullCubeSolidLutLen = n;
+@@ -9308,14 +9331,28 @@ export class Engine {
+           if (cell === 0) continue;
+           let id = blockId(cell);
+           if (id === -1) return true;
+-          if (ID.moving_piston !== undefined && id === ID.moving_piston) { // [183-18] Vanilla PistonMovingBlockEntity.getCollisionShape: collide with underlying moved block
+-            const moved = this.redstone?.movingCellAt(x, y, z) ?? 0;
+-            if (moved > 0) { cell = moved; id = blockId(moved); }
+-          }
+-          if (fullCube[id] === 1) {
++          let cls = fullCube[id];
++          if (cls === 1) continue;
++          if (cls === 2) {
++            if (y === y0) continue;
+             if (minX < x + 1 && maxX > x && minY < y + 1 && maxY > y && minZ < z + 1 && maxZ > z) return true;
+             continue;
+           }
++          if (cls === 3 && y === y0) continue;
++          if (ID.moving_piston !== undefined && id === ID.moving_piston) { // [183-18] Vanilla PistonMovingBlockEntity.getCollisionShape: collide with underlying moved block
++            const moved = this.redstone?.movingCellAt(x, y, z) ?? 0;
++            if (moved > 0) {
++              cell = moved; id = blockId(moved);
++              cls = fullCube[id];
++              if (cls === 1) continue;
++              if (cls === 2) {
++                if (y === y0) continue;
++                if (minX < x + 1 && maxX > x && minY < y + 1 && maxY > y && minZ < z + 1 && maxZ > z) return true;
++                continue;
++              }
++              if (cls === 3 && y === y0) continue;
++            }
++          }
+           const def = blockById(id);
+           if (id === ID.scaffolding || id === ID.powder_snow) {
+             if (this.gameplay.specialCollision(id, blockState(cell), x, y, z, minX, minY, minZ, maxX, maxY, maxZ)) return true;
+@@ -9324,7 +9361,7 @@ export class Engine {
+           if (ID.big_dripleaf !== undefined && id === ID.big_dripleaf) { // [FB-12][155-S4] Big Dripleaf solid until full tilt (3)
+             const tilt = blockState(cell) & 3;
+             if (tilt !== 3) {
+-              const box: readonly [number, number, number, number, number, number] = tilt === 2 ? [0, 0.6875, 0, 1, 0.8125, 1] : [0, 0.6875, 0, 1, 0.9375, 1];
++              const box = tilt === 2 ? Engine.DRIPLEAF_TILT2_BOX : Engine.DRIPLEAF_BOX;
+               if (intersectsBox(x, y, z, minX, minY, minZ, maxX, maxY, maxZ, box)) return true;
+             }
+             continue;
+@@ -9394,13 +9431,9 @@ export class Engine {
+ 
+   doorCollisionBoxes(x: number, y: number, z: number, cellSt: number): readonly (readonly [number, number, number, number, number, number])[] { // [B-7][191-2] Mirror open door collision when doorHinges is 'right'
+     const f = cellSt & 3, open = (cellSt & 8) !== 0;
+-    const hinge = this.doorHinges.get(`${this.dimension}:${x},${y},${z}`);
++    const hinge = (open && this.doorHinges.size > 0) ? this.doorHinges.get(`${this.dimension}:${x},${y},${z}`) : undefined;
+     const e = open ? (hinge === 'right' ? (f + 1) & 3 : (f + 3) & 3) : f;
+-    const t = 0.1875;
+-    if (e === 0) return [[0, 0, 0, 1, 1, t]];
+-    if (e === 1) return [[0, 0, 0, t, 1, 1]];
+-    if (e === 2) return [[0, 0, 1 - t, 1, 1, 1]];
+-    return [[1 - t, 0, 0, 1, 1, 1]];
++    return Engine.DOOR_EDGE_BOXES[e];
+   }
+ 
+   private collidesNew(ox: number, oy: number, oz: number, nx: number, ny: number, nz: number, height: number): boolean {
+@@ -9418,20 +9451,35 @@ export class Engine {
+           if (cell === 0) continue;
+           let id = blockId(cell);
+           if (id === -1) return true;
+-          if (ID.moving_piston !== undefined && id === ID.moving_piston) { // [183-18] Vanilla PistonMovingBlockEntity.getCollisionShape: collide with underlying moved block
+-            const moved = this.redstone?.movingCellAt(x, y, z) ?? 0;
+-            if (moved > 0) { cell = moved; id = blockId(moved); }
+-          }
+-          if (fullCube[id] === 1) {
++          let cls = fullCube[id];
++          if (cls === 1) continue;
++          if (cls === 2) {
++            if (y === y0) continue;
+             if (!(ominX < x + 1 && omaxX > x && ominY < y + 1 && omaxY > y && ominZ < z + 1 && omaxZ > z)
+               && (minX < x + 1 && maxX > x && minY < y + 1 && maxY > y && minZ < z + 1 && maxZ > z)) return true;
+             continue;
+           }
++          if (cls === 3 && y === y0) continue;
++          if (ID.moving_piston !== undefined && id === ID.moving_piston) { // [183-18] Vanilla PistonMovingBlockEntity.getCollisionShape: collide with underlying moved block
++            const moved = this.redstone?.movingCellAt(x, y, z) ?? 0;
++            if (moved > 0) {
++              cell = moved; id = blockId(moved);
++              cls = fullCube[id];
++              if (cls === 1) continue;
++              if (cls === 2) {
++                if (y === y0) continue;
++                if (!(ominX < x + 1 && omaxX > x && ominY < y + 1 && omaxY > y && ominZ < z + 1 && omaxZ > z)
++                  && (minX < x + 1 && maxX > x && minY < y + 1 && maxY > y && minZ < z + 1 && maxZ > z)) return true;
++                continue;
++              }
++              if (cls === 3 && y === y0) continue;
++            }
++          }
+           const def = blockById(id);
+           if (ID.big_dripleaf !== undefined && id === ID.big_dripleaf) { // [FB-12][155-S4]
+             const tilt = blockState(cell) & 3;
+             if (tilt !== 3) {
+-              const box: readonly [number, number, number, number, number, number] = tilt === 2 ? [0, 0.6875, 0, 1, 0.8125, 1] : [0, 0.6875, 0, 1, 0.9375, 1];
++              const box = tilt === 2 ? Engine.DRIPLEAF_TILT2_BOX : Engine.DRIPLEAF_BOX;
+               if (!intersectsBox(x, y, z, ominX, ominY, ominZ, omaxX, omaxY, omaxZ, box) && intersectsBox(x, y, z, minX, minY, minZ, maxX, maxY, maxZ, box)) return true;
+             }
+             continue;
+@@ -10795,6 +10843,8 @@ export class Engine {
+     const cosPitch = Math.cos(this.input.pitch);
+     const reach = this.getBlockReach(); // [302-02][453-06]
+     const holdingLight = this.hotbar[this.selected]?.name === 'light' || this.offhand?.name === 'light'; // [321-12] Vanilla LightBlock.getShape: only targetable while holding light
++    const getCellFn = this._getCellBound ?? (this._getCellBound = (qx: number, qy: number, qz: number) => this.getCell(qx, qy, qz));
++    const isWaterloggedFn = this._isWaterloggedBound ?? (this._isWaterloggedBound = (bx: number, by: number, bz: number) => !!this.gameplay?.isWaterlogged(bx, by, bz));
+     const hit = traceVoxelRay(
+       [origin.x, origin.y, origin.z],
+       [-Math.sin(this.input.yaw) * cosPitch, Math.sin(this.input.pitch), -Math.cos(this.input.yaw) * cosPitch],
+@@ -10809,20 +10859,20 @@ export class Engine {
+         if (!bdef) return undefined;
+         const st = (cell >>> 12) & 15;
+         if (bdef.shape === 'multiface') return multifaceBoxes(this.multifaceFaces(x, y, z, st)); // [511-16] Exact 1px AABB for all multiface states (sculk_vein & glow_lichen)
+-        if (bdef.name === 'fire') return fireSelectionBoxesAt((bx, by, bz) => this.getCell(bx, by, bz), x, y, z, (bx, by, bz) => !!this.gameplay?.isWaterlogged(bx, by, bz));
++        if (bdef.name === 'fire') return fireSelectionBoxesAt(getCellFn, x, y, z, isWaterloggedFn);
+         if (bdef.name === 'vine') return this.vineBoxesAt(x, y, z, st); // [511-06]
+-        if (bdef.shape === 'stairs') return stairBoxesAt((qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z); // [511-05] Corner stair VoxelShape hit detection
++        if (bdef.shape === 'stairs') return stairBoxesAt(getCellFn, x, y, z); // [511-05] Corner stair VoxelShape hit detection
+         if (bdef.shape === 'door') return this.doorBoxesAt(x, y, z, st); // [290-15]
+-        if (bdef.shape === 'chest') return chestBoxesAt((qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z); // [336-02]
+-        if (bdef.name.endsWith('_wall_banner')) return [[0, 0, 0, 1, 1, 1]]; // [126-8]
++        if (bdef.shape === 'chest') return chestBoxesAt(getCellFn, x, y, z); // [336-02]
++        if (bdef.name.endsWith('_wall_banner')) return Engine.FULL_BOXES; // [126-8]
+         if (bdef.name === 'chain') return chainBoxes(st); // [D290-5]
+-        if (isWallBlock(bdef)) return wallSelectionBoxesAt((qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z); // [D290-2]
+-        if (isFenceBlock(bdef)) return fenceSelectionBoxesAt(bdef, (qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z); // [D290-1]
+-        if (isConnectablePane(bdef)) return paneSelectionBoxesAt((qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z); // [290-11]
++        if (isWallBlock(bdef)) return wallSelectionBoxesAt(getCellFn, x, y, z); // [D290-2]
++        if (isFenceBlock(bdef)) return fenceSelectionBoxesAt(bdef, getCellFn, x, y, z); // [D290-1]
++        if (isConnectablePane(bdef)) return paneSelectionBoxesAt(getCellFn, x, y, z); // [290-11]
+         if (bdef.name === 'nether_wart') return PP.netherWartSelectionBoxes(st); // [447-01]
+         if (bdef.name === 'cocoa') return cocoaBoxes(st); // [373-17]
+         if (bdef.name === 'sea_pickle') return seaPickleBoxes(st); // [365-19]
+-        if (bdef.name === 'conduit') return [[5 / 16, 5 / 16, 5 / 16, 11 / 16, 11 / 16, 11 / 16]]; // [569-04]
++        if (bdef.name === 'conduit') return Engine.CONDUIT_BOXES; // [569-04]
+         const mhBoxes = PP.mobHeadFloorBoxes(bdef.name); // [374-13]
+         if (mhBoxes) return mhBoxes; // [374-13]
+         return undefined;
+@@ -10857,6 +10907,7 @@ export class Engine {
+ 
+   /** [511-18] Precise Outline VoxelShape raycast distance for attack/interaction occlusion (slabs, stairs, doors, walls, etc.). */
+   raycastOutlineDistance(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number): number { // [511-18]
++    const getCellFn = this._getCellBound ?? (this._getCellBound = (qx: number, qy: number, qz: number) => this.getCell(qx, qy, qz));
+     const hit = traceVoxelRay(
+       [ox, oy, oz],
+       [dx, dy, dz],
+@@ -10873,18 +10924,18 @@ export class Engine {
+         const st = (cell >>> 12) & 15;
+         if (bdef.shape === 'multiface') return multifaceBoxes(this.multifaceFaces(x, y, z, st));
+         if (bdef.name === 'vine') return this.vineBoxesAt(x, y, z, st); // [511-06]
+-        if (bdef.shape === 'stairs') return stairBoxesAt((qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z);
++        if (bdef.shape === 'stairs') return stairBoxesAt(getCellFn, x, y, z);
+         if (bdef.shape === 'door') return this.doorBoxesAt(x, y, z, st);
+-        if (bdef.shape === 'chest') return chestBoxesAt((qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z); // [336-02]
+-        if (bdef.name.endsWith('_wall_banner')) return [[0, 0, 0, 1, 1, 1]];
++        if (bdef.shape === 'chest') return chestBoxesAt(getCellFn, x, y, z); // [336-02]
++        if (bdef.name.endsWith('_wall_banner')) return Engine.FULL_BOXES;
+         if (bdef.name === 'chain') return chainBoxes(st);
+-        if (isWallBlock(bdef)) return wallSelectionBoxesAt((qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z);
+-        if (isFenceBlock(bdef)) return fenceSelectionBoxesAt(bdef, (qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z);
+-        if (isConnectablePane(bdef)) return paneSelectionBoxesAt((qx, qy, qz) => this.getCell(qx, qy, qz), x, y, z);
++        if (isWallBlock(bdef)) return wallSelectionBoxesAt(getCellFn, x, y, z);
++        if (isFenceBlock(bdef)) return fenceSelectionBoxesAt(bdef, getCellFn, x, y, z);
++        if (isConnectablePane(bdef)) return paneSelectionBoxesAt(getCellFn, x, y, z);
+         if (bdef.name === 'nether_wart') return PP.netherWartSelectionBoxes(st);
+         if (bdef.name === 'cocoa') return cocoaBoxes(st);
+         if (bdef.name === 'sea_pickle') return seaPickleBoxes(st);
+-        if (bdef.name === 'conduit') return [[5 / 16, 5 / 16, 5 / 16, 11 / 16, 11 / 16, 11 / 16]];
++        if (bdef.name === 'conduit') return Engine.CONDUIT_BOXES;
+         const mhBoxes = PP.mobHeadFloorBoxes(bdef.name);
+         if (mhBoxes) return mhBoxes;
+         return undefined;
+@@ -10902,11 +10953,11 @@ export class Engine {
+       [origin.x, origin.y, origin.z],
+       [-Math.sin(this.input.yaw) * cosPitch, Math.sin(this.input.pitch), -Math.cos(this.input.yaw) * cosPitch],
+       reach,
+-      (qx, qy, qz) => this.getCell(qx, qy, qz),
++      this._getCellBound ?? (this._getCellBound = (qx: number, qy: number, qz: number) => this.getCell(qx, qy, qz)),
+       (qx, qy, qz, cell) => { // [628-05]
+         const id = blockId(cell), st = blockState(cell); // [628-05]
+         const isWaterOrLava = id === ID.water || id === ID.lava; // [628-05]
+-        if (isWaterOrLava) return (mode === 'ANY' || st === 0) ? [[0, 0, 0, 1, 1, 1]] : []; // [628-05]
++        if (isWaterOrLava) return (mode === 'ANY' || st === 0) ? Engine.FULL_BOXES : []; // [628-05]
+         if ((ID.bubble_column !== undefined && id === ID.bubble_column) || (ID.powder_snow !== undefined && id === ID.powder_snow)) { // [628-05]
+           return [[0, 0, 0, 1, 1, 1]]; // [628-05]
+         } // [628-05]
+@@ -30109,12 +30160,12 @@ const tdef = blockById(t.id);
+   }
+ 
+   /** [290-15] Unified door AABB matching closed/open x left/right hinge x 4 facings for collision, raycast, and selection outline. */
+-  private static readonly DOOR_EDGE_BOXES: readonly (readonly (readonly [number, number, number, number, number, number])[])[] = [
+-    [[0, 0, 0, 1, 1, 3 / 16]],
+-    [[0, 0, 0, 3 / 16, 1, 1]],
+-    [[0, 0, 13 / 16, 1, 1, 1]],
+-    [[13 / 16, 0, 0, 1, 1, 1]],
+-  ];
++  private static readonly DOOR_EDGE_BOXES: readonly (readonly (readonly [number, number, number, number, number, number])[])[] = Object.freeze([
++    Object.freeze([Object.freeze([0, 0, 0, 1, 1, 3 / 16] as const)]),
++    Object.freeze([Object.freeze([0, 0, 0, 3 / 16, 1, 1] as const)]),
++    Object.freeze([Object.freeze([0, 0, 13 / 16, 1, 1, 1] as const)]),
++    Object.freeze([Object.freeze([13 / 16, 0, 0, 1, 1, 1] as const)]),
++  ]);
+   doorBoxesAt(x: number, y: number, z: number, cellSt: number): readonly (readonly [number, number, number, number, number, number])[] {
+     const edge = doorEdge(cellSt, this.getDoorHinge(x, y, z)); // [479-08]
+     return Engine.DOOR_EDGE_BOXES[edge]; // [479-08]
+@@ -33204,7 +33255,8 @@ const tdef = blockById(t.id);
+ 
+   /** [D811-07] Advance item drops & particles while freezing drops in non-ticking chunks so they never age or despawn. */
+   tickDrops(frameSimDt: number) { // [D811-07]
+-    const frozenDrops: typeof this.particles.drops = []; // [D811-07]
++    const frozenDrops = this._frozenDropsScratch ?? (this._frozenDropsScratch = []); // [D811-07]
++    frozenDrops.length = 0;
+     for (let i = this.particles.drops.length - 1; i >= 0; i--) { // [492-09][D811-07]
+       const d = this.particles.drops[i]; // [D811-07]
+       if (!this.isEntityPosTicking(d.mesh.position.x, d.mesh.position.z)) { // [492-09][D811-07]
+@@ -33213,10 +33265,10 @@ const tdef = blockById(t.id);
+       } // [D811-07]
+     } // [D811-07]
+     const dropVoidY = (this.dimension === 'overworld' ? MIN_Y : 0) - 64; // [178-S9] // [D811-07]
+-    if (frameSimDt > 0) this.particles.update( // [179-7] Freeze item drops & particles while /tick freeze is active // [D811-07]
+-      frameSimDt, // [D811-07]
+-      (x, y, z) => this.getBlock(x, y, z), // [D811-07]
+-      (n, c, p, stack) => { // [D811-07]
++    if (frameSimDt > 0) {
++      const getBlockFn = this._getBlockBound ?? (this._getBlockBound = (x: number, y: number, z: number) => this.getBlock(x, y, z));
++      const getCellFn = this._getCellBound ?? (this._getCellBound = (x: number, y: number, z: number) => this.getCell(x, y, z));
++      const pickupFn = this._particlesPickupBound ?? (this._particlesPickupBound = (n, c, p, stack) => { // [D811-07]
+         // [299-07] Vanilla Player.aiStep(): pickup box is player AABB (0.6x1.8x0.6) inflated by +1.0m horizontal and +0.5m vertical, intersecting item AABB (0.25^3)
+         const playerH = this.input.crouch && !this.flying ? 1.5 : 1.8; // [D811-07]
+         const horizReach = 0.3 + 1.0 + 0.125; // [D811-07]
+@@ -33233,14 +33285,19 @@ const tdef = blockById(t.id);
+           }
+         }
+         return 0; // [D811-07]
+-      }, // [D811-07]
+-      this.meta.mode === 'spectator' ? undefined : this.position, // [643-08]
+-      undefined, // [D811-07]
+-      (x, y, z) => this.getCell(x, y, z), // [D811-07]
+-      undefined, // [D811-07]
+-      dropVoidY, // [178-S9] // [D811-07]
+-      this.meta.mode !== 'spectator', // [643-08]
+-    ); // [D811-07]
++      });
++      this.particles.update( // [179-7] Freeze item drops & particles while /tick freeze is active // [D811-07]
++        frameSimDt, // [D811-07]
++        getBlockFn, // [D811-07]
++        pickupFn, // [D811-07]
++        this.meta.mode === 'spectator' ? undefined : this.position, // [643-08]
++        undefined, // [D811-07]
++        getCellFn, // [D811-07]
++        undefined, // [D811-07]
++        dropVoidY, // [178-S9] // [D811-07]
++        this.meta.mode !== 'spectator', // [643-08]
++      );
++    } // [D811-07]
+     for (let i = this.particles.drops.length - 1; i >= 0; i--) { // [D811-07]
+       const d = this.particles.drops[i]; // [D811-07]
+       if (d.mesh.position.y < dropVoidY) { // [178-S9] Vanilla Entity.onBelowWorld -> discard item/xp drop // [D811-07]
+@@ -33258,17 +33315,20 @@ const tdef = blockById(t.id);
+         const belowY = Math.floor(dy - 0.2);
+         if (belowY !== by) inGameplayLavaCauldron = Boolean(this.gameplay?.isLavaCauldronAt(bx, belowY, bz));
+       }
+-      const fireProof = (d.name.startsWith('netherite_') && d.name !== 'netherite_upgrade_smithing_template') || d.name === 'ancient_debris'; // [D811-07]
+-      if (inGameplayLavaCauldron && !fireProof) { // [D811-07]
+-        d.hp = (d.hp ?? 5) - 4 * Math.max(1, frameSimDt * 20); // [D811-07]
+-        if (d.hp <= 0) { // [D811-07]
+-          this.audio?.play('block.lava.extinguish', d.mesh.position); // [D811-07]
+-          (this.particles as unknown as { releaseDrop?: (drop: typeof d) => void }).releaseDrop?.(d); // [D811-07]
+-          this.particles.drops.splice(i, 1); // [D811-07]
++      if (inGameplayLavaCauldron) { // [D811-07]
++        const fireProof = d.fireProof ?? (d.fireProof = (d.name.startsWith('netherite_') && d.name !== 'netherite_upgrade_smithing_template') || d.name === 'ancient_debris'); // [D811-07]
++        if (!fireProof) {
++          d.hp = (d.hp ?? 5) - 4 * Math.max(1, frameSimDt * 20); // [D811-07]
++          if (d.hp <= 0) { // [D811-07]
++            this.audio?.play('block.lava.extinguish', d.mesh.position); // [D811-07]
++            (this.particles as unknown as { releaseDrop?: (drop: typeof d) => void }).releaseDrop?.(d); // [D811-07]
++            this.particles.drops.splice(i, 1); // [D811-07]
++          }
+         }
+       }
+     }
+     for (let fi = frozenDrops.length - 1; fi >= 0; fi--) this.particles.drops.push(frozenDrops[fi]); // [D811-07] Restore non-ticking drops untouched
++    frozenDrops.length = 0;
+   } // [D811-07]
+ 
+   private effectColorCache = new Map<string, RGB>();
+diff --git a/src/game/playerPhysics.ts b/src/game/playerPhysics.ts
+index 674253a..bc8dee4 100644
+--- a/src/game/playerPhysics.ts
++++ b/src/game/playerPhysics.ts
+@@ -336,27 +336,31 @@ function sweepAxis(w: MotionWorld, h: number, x: number, y: number, z: number, a
+   let moved = 0;
+ 
+   if (!already) {
++    const eps = step * 2.384185791015625e-7;
+     if (axis === 0) {
+       for (let i = 0; i < n; i++) {
+-        if (!w.collides(x + (moved + step * 1), y, z, h)) { moved += step; continue; }
++        if (!w.collides(x + (moved + step), y, z, h)) { moved += step; continue; }
++        if (w.collides(x + (moved + eps), y, z, h)) { _sweepEndClear = true; return moved; }
+         let lo = 0, hi = 1;
+-        for (let k = 0; k < BISECT; k++) { const mid = (lo + hi) / 2; if (w.collides(x + (moved + step * mid), y, z, h)) hi = mid; else lo = mid; }
++        for (let k = 0; k < BISECT; k++) { const mid = (lo + hi) * 0.5; if (w.collides(x + (moved + step * mid), y, z, h)) hi = mid; else lo = mid; }
+         _sweepEndClear = true;
+         return moved + step * lo;
+       }
+     } else if (axis === 1) {
+       for (let i = 0; i < n; i++) {
+-        if (!w.collides(x, y + (moved + step * 1), z, h)) { moved += step; continue; }
++        if (!w.collides(x, y + (moved + step), z, h)) { moved += step; continue; }
++        if (w.collides(x, y + (moved + eps), z, h)) { _sweepEndClear = true; return moved; }
+         let lo = 0, hi = 1;
+-        for (let k = 0; k < BISECT; k++) { const mid = (lo + hi) / 2; if (w.collides(x, y + (moved + step * mid), z, h)) hi = mid; else lo = mid; }
++        for (let k = 0; k < BISECT; k++) { const mid = (lo + hi) * 0.5; if (w.collides(x, y + (moved + step * mid), z, h)) hi = mid; else lo = mid; }
+         _sweepEndClear = true;
+         return moved + step * lo;
+       }
+     } else {
+       for (let i = 0; i < n; i++) {
+-        if (!w.collides(x, y, z + (moved + step * 1), h)) { moved += step; continue; }
++        if (!w.collides(x, y, z + (moved + step), h)) { moved += step; continue; }
++        if (w.collides(x, y, z + (moved + eps), h)) { _sweepEndClear = true; return moved; }
+         let lo = 0, hi = 1;
+-        for (let k = 0; k < BISECT; k++) { const mid = (lo + hi) / 2; if (w.collides(x, y, z + (moved + step * mid), h)) hi = mid; else lo = mid; }
++        for (let k = 0; k < BISECT; k++) { const mid = (lo + hi) * 0.5; if (w.collides(x, y, z + (moved + step * mid), h)) hi = mid; else lo = mid; }
+         _sweepEndClear = true;
+         return moved + step * lo;
+       }
+diff --git a/src/render/particles.ts b/src/render/particles.ts
+index a0c5626..b9ab76a 100644
+--- a/src/render/particles.ts
++++ b/src/render/particles.ts
+@@ -148,6 +148,23 @@ function isLavaCaulCell(getCell: ((x: number, y: number, z: number) => number) |
+   return false;
+ }
+ 
++const OPAQUE_FULL_LUT = new Uint8Array(4096);
++let opaqueFullLutCount = -1;
++function isOpaqueFullBlock(bid: number): boolean {
++  if (bid <= 0 || bid >= 4096) return false;
++  if (opaqueFullLutCount !== BLOCKS.length) {
++    OPAQUE_FULL_LUT.fill(0);
++    opaqueFullLutCount = BLOCKS.length;
++  }
++  let v = OPAQUE_FULL_LUT[bid];
++  if (v === 0) {
++    const bdef = BLOCKS[bid];
++    v = (bdef && bdef.solid && !bdef.transparent && (!bdef.shape || bdef.shape === 'cube')) ? 2 : 1;
++    OPAQUE_FULL_LUT[bid] = v;
++  }
++  return v === 2;
++}
++
+ // =====================================================================================================================
+ // Java Edition billboard particles ("FX layer")
+ // ---------------------------------------------------------------------------------------------------------------------
+@@ -3555,32 +3572,22 @@ export class ParticleSystem {
+ 
+       // [383-05][667-18] Vanilla Entity.moveTowardsClosestSpace: push dropped items & XP orbs out of opaque full blocks toward nearest open horizontal (4-dir) or upward space
+       let pushedOutOfBlock = false; // [383-05]
+-      { // [667-18]
+-        const ix = Math.floor(d.mesh.position.x), iy = Math.floor(d.mesh.position.y), iz = Math.floor(d.mesh.position.z); // [383-05]
+-        const isOpaqueBlock = (bid: number) => { // [383-05]
+-          if (bid <= 0) return false; // [383-05]
+-          const bdef = BLOCKS[bid]; // [383-05]
+-          return Boolean(bdef && bdef.solid && !bdef.transparent && (!bdef.shape || bdef.shape === 'cube')); // [383-05]
+-        }; // [383-05]
+-        if (isOpaqueBlock(floor(ix, iy, iz))) { // [383-05]
+-          const fx = d.mesh.position.x - ix, fy = d.mesh.position.y - iy, fz = d.mesh.position.z - iz; // [383-05]
+-          const dirs: readonly [number, number, number, number][] = d.name === 'xp_orb' // [667-18]
+-            ? [[-1, 0, 0, fx], [1, 0, 0, 1 - fx], [0, 1, 0, 1 - fy], [0, 0, -1, fz], [0, 0, 1, 1 - fz]] // [667-18]
+-            : [[-1, 0, 0, fx], [1, 0, 0, 1 - fx], [0, -1, 0, fy], [0, 1, 0, 1 - fy], [0, 0, -1, fz], [0, 0, 1, 1 - fz]]; // [383-05][446-13]
+-          let bestDir: readonly [number, number, number, number] = [0, 1, 0, 9999]; // [383-05]
+-          let bestDist = 9999; // [383-05]
+-          for (const cand of dirs) { // [383-05]
+-            if (!isOpaqueBlock(floor(ix + cand[0], iy + cand[1], iz + cand[2])) && cand[3] < bestDist) { // [383-05]
+-              bestDist = cand[3]; // [383-05]
+-              bestDir = cand; // [383-05]
+-            } // [383-05]
+-          } // [383-05]
+-          const pushSpd = 2.0; // [383-05] Vanilla 0.1 blocks/tick = 2.0 blocks/sec
+-          d.vx = bestDir[0] !== 0 ? bestDir[0] * pushSpd : 0; // [383-05]
+-          d.vy = bestDir[1] !== 0 ? bestDir[1] * pushSpd : 0; // [383-05]
+-          d.vz = bestDir[2] !== 0 ? bestDir[2] * pushSpd : 0; // [383-05]
+-          pushedOutOfBlock = true; // [383-05]
+-        } // [383-05]
++      const curIx = Math.floor(d.mesh.position.x), curIy = Math.floor(d.mesh.position.y), curIz = Math.floor(d.mesh.position.z);
++      const curCellId = (d.name === 'xp_orb' && hasPlayer && canAttractXp) ? floor(curIx, curIy, curIz) : inFluid;
++      if (isOpaqueFullBlock(curCellId)) { // [383-05]
++        const fx = d.mesh.position.x - curIx, fy = d.mesh.position.y - curIy, fz = d.mesh.position.z - curIz; // [383-05]
++        let bxDir = 0, byDir = 1, bzDir = 0, bestDist = 9999; // [383-05]
++        if (!isOpaqueFullBlock(floor(curIx - 1, curIy, curIz)) && fx < bestDist) { bestDist = fx; bxDir = -1; byDir = 0; bzDir = 0; }
++        if (!isOpaqueFullBlock(floor(curIx + 1, curIy, curIz)) && (1 - fx) < bestDist) { bestDist = 1 - fx; bxDir = 1; byDir = 0; bzDir = 0; }
++        if (d.name !== 'xp_orb' && !isOpaqueFullBlock(floor(curIx, curIy - 1, curIz)) && fy < bestDist) { bestDist = fy; bxDir = 0; byDir = -1; bzDir = 0; }
++        if (!isOpaqueFullBlock(floor(curIx, curIy + 1, curIz)) && (1 - fy) < bestDist) { bestDist = 1 - fy; bxDir = 0; byDir = 1; bzDir = 0; }
++        if (!isOpaqueFullBlock(floor(curIx, curIy, curIz - 1)) && fz < bestDist) { bestDist = fz; bxDir = 0; byDir = 0; bzDir = -1; }
++        if (!isOpaqueFullBlock(floor(curIx, curIy, curIz + 1)) && (1 - fz) < bestDist) { bestDist = 1 - fz; bxDir = 0; byDir = 0; bzDir = 1; }
++        const pushSpd = 2.0; // [383-05] Vanilla 0.1 blocks/tick = 2.0 blocks/sec
++        d.vx = bxDir !== 0 ? bxDir * pushSpd : 0; // [383-05]
++        d.vy = byDir !== 0 ? byDir * pushSpd : 0; // [383-05]
++        d.vz = bzDir !== 0 ? bzDir * pushSpd : 0; // [383-05]
++        pushedOutOfBlock = true; // [383-05]
+       } // [667-18]
+       // [446-16] Vanilla WebBlock.entityInside -> Entity.makeStuckInBlock(0.25, 0.05, 0.25): items fall slowly through cobweb without snapping to top
+       const inCobweb = ID.cobweb !== undefined && inFluid === ID.cobweb;
+@@ -3591,8 +3598,18 @@ export class ParticleSystem {
+       const nx = d.mesh.position.x + d.vx * moveScaleH * dt;
+       const ny = d.mesh.position.y + d.vy * moveScaleV * dt;
+       const nz = d.mesh.position.z + d.vz * moveScaleH * dt;
++      const fnx = Math.floor(nx), fny = Math.floor(ny), fnz = Math.floor(nz), fnyProbe = Math.floor(ny - probe);
+       const below = floor(nx, ny - probe, nz);
+-      const inLavaCaulPre = isLavaCaulCell(getCell, Math.floor(nx), Math.floor(ny), Math.floor(nz)) || isLavaCaulCell(getCell, Math.floor(nx), Math.floor(ny - probe), Math.floor(nz)) || (ID.lava_cauldron !== undefined && (inFluid === ID.lava_cauldron || below === ID.lava_cauldron)); // [575-16]
++      const caulId = ID.cauldron, lavaCaulId = ID.lava_cauldron;
++      const sameCellAtCur = fnx === curIx && fny === curIy && fnz === curIz;
++      const inLavaCaulPre =
++        (lavaCaulId !== undefined && (inFluid === lavaCaulId || below === lavaCaulId)) ||
++        (getCell !== undefined && (
++          (sameCellAtCur
++            ? (curCellId === caulId || (lavaCaulId !== undefined && curCellId === lavaCaulId)) && isLavaCaulCell(getCell, fnx, fny, fnz)
++            : isLavaCaulCell(getCell, fnx, fny, fnz)) ||
++          ((below === caulId || (lavaCaulId !== undefined && below === lavaCaulId)) && isLavaCaulCell(getCell, fnx, fnyProbe, fnz))
++        )); // [575-16]
+       const inAnyFluid = inFluid === ID.water || inFluid === ID.bubble_column || inFluid === ID.lava;
+       let hereBlock: number;
+       let visualOffsetTarget = 0;
+@@ -3610,7 +3627,7 @@ export class ParticleSystem {
+           : Math.pow(0.98 * blockSlip * speedFactor, ticks);
+         d.vx *= groundDrag;
+         d.vz *= groundDrag;
+-        const by = Math.floor(ny - probe);
++        const by = fnyProbe;
+         // Vanilla ItemEntityRenderer: item bottom hovers cleanly above floor (+0.02..+0.18 blocks) for every drop scale
+         d.baseY = by + 1.0 + halfH + 0.10;
+         // Rest at the collision probe, not the floating render height. Every subsequent falling
+@@ -3618,7 +3635,7 @@ export class ParticleSystem {
+         const groundY = by + 1.0 + probe;
+         d.mesh.position.set(nx, groundY, nz);
+         visualOffsetTarget = d.baseY - groundY + Math.sin(d.age * 2.0) * 0.08;
+-        hereBlock = floor(nx, groundY, nz);
++        hereBlock = (fnx === curIx && Math.floor(groundY) === curIy && fnz === curIz) ? curCellId : floor(nx, groundY, nz);
+       } else {
+         d.mesh.position.set(nx, ny, nz);
+         // [446-16] Vanilla Entity.move resets deltaMovement after stuckSpeedMultiplier displacement in cobweb
+diff --git a/src/world/shapes.ts b/src/world/shapes.ts
+index bbfb0b0..a135f28 100644
+--- a/src/world/shapes.ts
++++ b/src/world/shapes.ts
+@@ -1,11 +1,19 @@
+ import { BLOCKS, isFlammable, type BlockDef } from '../game/data';
+-import { doubleChestPartner, isSlabBlock, isFaceSturdyUpCell, isCellWaterlogged, isFenceBlock, isWallBlock, isConnectablePane, fenceCollisionBoxesAt, wallCollisionBoxesAt, paneCollisionBoxesAt } from '../game/blockState'; // [336-02][479-04][479-05][479-07]
++import { makeCell, doubleChestPartner, isSlabBlock, isFaceSturdyUpCell, isCellWaterlogged, isFenceBlock, isWallBlock, isConnectablePane, fenceCollisionBoxesAt, wallCollisionBoxesAt, paneCollisionBoxesAt } from '../game/blockState'; // [336-02][479-04][479-05][479-07]
+ import { isDoorHingeRight } from '../game/doors';
+ import { MF_CODES, multifaceBoxes } from './multiface';
+ 
+ export type Bounds = readonly [number, number, number, number, number, number];
+ export type StairShape = 'straight' | 'inner_left' | 'inner_right' | 'outer_left' | 'outer_right';
+ 
++function freezeBoundsList<T extends readonly Bounds[]>(arr: T): T {
++  for (let i = 0; i < arr.length; i++) Object.freeze(arr[i]);
++  return Object.freeze(arr);
++}
++function freezeBoundsTable<T extends readonly (readonly Bounds[])[]>(tbl: T): T {
++  for (let i = 0; i < tbl.length; i++) freezeBoundsList(tbl[i]);
++  return Object.freeze(tbl);
++}
+ export const CHEST_BOUNDS: Bounds = [1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16];
+ const CHEST: readonly Bounds[] = [CHEST_BOUNDS];
+ const CHEST_NORTH: readonly Bounds[] = [[1 / 16, 0, 0, 15 / 16, 14 / 16, 15 / 16]]; // [336-02]
+@@ -22,8 +30,8 @@ export function chestBoxesAt(cellAt: (x: number, y: number, z: number) => number
+   if (dx > 0) return CHEST_EAST; // [336-02]
+   return CHEST; // [336-02]
+ } // [336-02]
+-const FULL: readonly Bounds[] = [[0, 0, 0, 1, 1, 1]];
+-export const FULL_BOUNDS: Bounds = FULL[0];
++export const FULL_BOUNDS: Bounds = Object.freeze([0, 0, 0, 1, 1, 1] as const);
++const FULL: readonly Bounds[] = Object.freeze([FULL_BOUNDS]);
+ const SLAB: readonly Bounds[] = [[0, 0, 0, 1, .5, 1]];
+ const TOP_SLAB: readonly Bounds[] = [[0, .5, 0, 1, 1, 1]];
+ const STAIRS: readonly (readonly Bounds[])[] = [
+@@ -123,6 +131,18 @@ const COMPOSTER_BOXES_BY_LEVEL: readonly (readonly Bounds[])[] = Array.from({ le
+     [2 / 16, h, 14 / 16, 14 / 16, 1, 1], // [479-15]
+   ]; // [479-15]
+ }); // [479-15]
++
++freezeBoundsList(CHEST); freezeBoundsList(CHEST_NORTH); freezeBoundsList(CHEST_SOUTH); freezeBoundsList(CHEST_WEST); freezeBoundsList(CHEST_EAST);
++freezeBoundsList(SLAB); freezeBoundsList(TOP_SLAB); freezeBoundsTable(STAIRS); freezeBoundsTable(EDGE);
++freezeBoundsList(TRAPDOOR); freezeBoundsList(TRAPDOOR_TOP); freezeBoundsList(PANE); freezeBoundsList(PANE_X);
++freezeBoundsList(PORTAL_X); freezeBoundsList(PORTAL_Z); freezeBoundsList(PANE_POST);
++freezeBoundsList(SOUL_SAND_COLLISION); freezeBoundsList(HONEY_BLOCK_COLLISION);
++freezeBoundsList(CHAIN); freezeBoundsList(CHAIN_X); freezeBoundsList(CHAIN_Z);
++freezeBoundsList(FENCE); freezeBoundsList(WALL); freezeBoundsList(WALL_COLLISION);
++freezeBoundsList(FENCE_GATE_Z); freezeBoundsList(FENCE_GATE_X);
++freezeBoundsList(LANTERN); freezeBoundsList(LANTERN_HANGING); freezeBoundsList(BELL); freezeBoundsList(LECTERN);
++freezeBoundsList(HOPPER_COMMON_BOXES); freezeBoundsList(HOPPER_SPOUT_BY_DIR); freezeBoundsTable(HOPPER_BOXES_BY_DIR);
++freezeBoundsList(CAULDRON_BOXES); freezeBoundsTable(COMPOSTER_BOXES_BY_LEVEL);
+ function composterBoxesForState(state: number): readonly Bounds[] { // [479-15]
+   return COMPOSTER_BOXES_BY_LEVEL[Math.min(8, state & 15)]; // [479-15]
+ } // [479-15]
+@@ -521,6 +541,19 @@ export function fireSelectionBoxes(north: boolean, east: boolean, south: boolean
+ }
+ 
+ /** Vanilla 1.21.1 FireBlock.getShape at world position (x, y, z). */
++function fireCanBurnCell(
++  c: number,
++  bx: number,
++  by: number,
++  bz: number,
++  isWaterlogged?: (x: number, y: number, z: number) => boolean,
++): boolean {
++  if (c <= 0) return false;
++  if (isCellWaterlogged(c) || (isWaterlogged !== undefined && isWaterlogged(bx, by, bz))) return false;
++  const def = BLOCKS[c & 4095];
++  return !!def && isFlammable(def.name);
++}
++
+ export function fireSelectionBoxesAt(
+   getCell: (x: number, y: number, z: number) => number,
+   x: number,
+@@ -528,21 +561,14 @@ export function fireSelectionBoxesAt(
+   z: number,
+   isWaterlogged?: (x: number, y: number, z: number) => boolean,
+ ): readonly Bounds[] {
+-  const canBurn = (bx: number, by: number, bz: number) => {
+-    const c = getCell(bx, by, bz);
+-    if (c <= 0) return false;
+-    if (isCellWaterlogged(c) || isWaterlogged?.(bx, by, bz)) return false;
+-    const def = BLOCKS[c & 4095];
+-    return !!def && isFlammable(def.name);
+-  };
+   const below = getCell(x, y - 1, z);
+-  if (canBurn(x, y - 1, z) || isFaceSturdyUpCell(below)) return FIRE_FLOOR_BOX;
++  if (fireCanBurnCell(below, x, y - 1, z, isWaterlogged) || isFaceSturdyUpCell(below)) return FIRE_FLOOR_BOX;
+   const m =
+-    (canBurn(x, y, z - 1) ? 1 : 0) |
+-    (canBurn(x + 1, y, z) ? 2 : 0) |
+-    (canBurn(x, y, z + 1) ? 4 : 0) |
+-    (canBurn(x - 1, y, z) ? 8 : 0) |
+-    (canBurn(x, y + 1, z) ? 16 : 0);
++    (fireCanBurnCell(getCell(x, y, z - 1), x, y, z - 1, isWaterlogged) ? 1 : 0) |
++    (fireCanBurnCell(getCell(x + 1, y, z), x + 1, y, z, isWaterlogged) ? 2 : 0) |
++    (fireCanBurnCell(getCell(x, y, z + 1), x, y, z + 1, isWaterlogged) ? 4 : 0) |
++    (fireCanBurnCell(getCell(x - 1, y, z), x - 1, y, z, isWaterlogged) ? 8 : 0) |
++    (fireCanBurnCell(getCell(x, y + 1, z), x, y + 1, z, isWaterlogged) ? 16 : 0);
+   return FIRE_SEL_BY_MASK[m];
+ }
+ 
+@@ -668,7 +694,7 @@ const FENCE_POST_COLLISION: readonly Bounds[] = [[6 / 16, 0, 6 / 16, 10 / 16, 1.
+ export function collisionBoxesAt(def: BlockDef, state: number, cellAt: (x: number, y: number, z: number) => number, x: number, y: number, z: number): readonly Bounds[] {
+   if (def.shape === 'stairs' && def.solid) {
+     // Java StairBlock: the collision follows the corner shape (inner / outer), not just the straight stair.
+-    const si = stairShapeIndex(cellAt, x, y, z, cellAt(x, y, z));
++    const si = stairShapeIndex(cellAt, x, y, z, makeCell(def.id, state));
+     return STAIR_SHAPE_CACHE[(si << 3) | (state & 7)];
+   }
+   if (isConnectablePane(def) && def.solid) return paneCollisionBoxesAt(cellAt, x, y, z); // [479-07]

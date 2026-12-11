@@ -1,0 +1,7 @@
+=== TEST 1: DropGridIndex vs Baseline Reverse Loop (5,000 drops, negative coords, 2x2 borders, multi-hopper) ===
+PASS Test 1 (DropGridIndex): hoppers=81, remaining=1031, 0 mismatches
+=== TEST 2: ContainerMetaTable vs V.fullnessSignal parity (single & double chest) ===
+PASS Test 2 (ContainerMetaTable fullnessSignal parity): 400 comparisons, 0 mismatches
+=== TEST 3: PoC Reproduction of ContainerMetaTable & ActiveStationTracker Stale Cache Bugs ===
+POC-1 (Dispenser return/fail without markDirty): staleSig=0 (actual=2), staleNonEmpty=0 (actual=1)
+POC-2 (Stations.tsx:346 furnacePut without wakeStation=true): active.has(key)=false (expected=true)

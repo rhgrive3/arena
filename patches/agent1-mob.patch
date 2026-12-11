@@ -1,0 +1,1323 @@
+diff --git a/src/entities/mobdata.ts b/src/entities/mobdata.ts
+index 585d55a..6868340 100644
+--- a/src/entities/mobdata.ts
++++ b/src/entities/mobdata.ts
+@@ -159,6 +159,17 @@ export const TAME_FOOD: Record<string, { items: string[]; chance: number }> = {
+   parrot: { items: ['wheat_seeds', 'melon_seeds', 'pumpkin_seeds', 'beetroot_seeds', 'torchflower_seeds', 'pitcher_pod'], chance: 1 / 10 },
+ };
+ 
++// [A1-DATA] Prebuilt O(1) Set lookup views preserving exported array definitions
++export const BREED_FOOD_SETS: Record<string, ReadonlySet<string>> = Object.fromEntries(
++  Object.entries(BREED_FOOD).map(([k, v]) => [k, new Set(v)]),
++);
++export const TEMPT_EXTRA_SETS: Record<string, ReadonlySet<string>> = Object.fromEntries(
++  Object.entries(TEMPT_EXTRA).map(([k, v]) => [k, new Set(v)]),
++);
++export const TAME_FOOD_SETS: Record<string, ReadonlySet<string>> = Object.fromEntries(
++  Object.entries(TAME_FOOD).map(([k, v]) => [k, new Set(v.items)]),
++);
++
+ export const RIDE_TAME = new Set(['horse', 'donkey', 'mule', 'llama', 'trader_llama']); // [134-15]
+ export const SADDLEABLE = new Set(['horse', 'donkey', 'mule', 'skeleton_horse', 'zombie_horse', 'pig', 'strider', 'camel']); // [250-14]
+ export const LEASHABLE = new Set([
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 97cf5e3..b7c410d 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -86,7 +86,7 @@ function setRotXYZ(n: THREE.Object3D, x: number, y: number, z: number, order?: T
+ }
+ import type { BossInfo } from '../game/types';
+ import {
+-  NEW_SPECIES, BREED_FOOD, TEMPT_EXTRA, TAME_FOOD, RIDE_TAME, SADDLEABLE, LEASHABLE, RIDE, // [99-4]
++  NEW_SPECIES, BREED_FOOD, TEMPT_EXTRA, TAME_FOOD, BREED_FOOD_SETS, TEMPT_EXTRA_SETS, TAME_FOOD_SETS, RIDE_TAME, SADDLEABLE, LEASHABLE, RIDE, // [99-4]
+   TRADES, TRADER_OFFERS, LEVEL_XP, LEVEL_JA, LEVEL_NAMES, PROFESSION_JA,
+   jobSiteProfession, RAIDERS, VILLAGER_BIOME_OUTFITS, villagerBiomeType, // [213-16]
+   type Profession, type Offer, type VillagerBiomeType,
+@@ -701,6 +701,9 @@ export interface Mob {
+   noAI?: boolean;
+   _nametagObj?: THREE.Object3D | null;
+   _despawnLight?: { mx: number; my: number; mz: number; need: number; epoch: number; bright: boolean };
++  _spKey?: number;
++  _spSlot?: number;
++  _mobIdx?: number;
+   spawnReason?: string; // [A-12][181-1]
+   /** EnderDragon.dragonDeathTime (ticks) and its 20 Hz accumulator while the death sequence runs; done = removed. */
+   dragonDeath?: { ticks: number; acc: number; done?: boolean };
+@@ -4307,6 +4310,7 @@ export class MobManager {
+       info ? info.hp : 10;
+ 
+     const m: Mob = {
++      _spKey: NaN, _spSlot: -1, _mobIdx: -1,
+       id: this.nextId++,
+       species,
+       dimension: this.host.dimension, // [148-11][149-10]
+@@ -4665,9 +4669,12 @@ export class MobManager {
+         this.beh.equip(m, Math.floor(this.rnd() * 3) === 0 ? 'iron_sword' : 'iron_shovel', undefined, true); // [S123-145]
+       }
+     }
++    const newIdx = this.mobs.length;
+     this.mobs.push(m);
++    this._spInsert(m, newIdx);
++    this._goalBucketsDirty = true;
+     this._catCountCache = null;
+-    this._offloadBuckets = null;
++    this._offloadProtTick = -1;
+     if (m.species === 'shulker') this.shulkerCount++;
+     this._shulkerTrackLen = this.mobs.length;
+     return m;
+@@ -4954,7 +4961,7 @@ export class MobManager {
+   /** Java Slime.setSize: health = size², hitbox 0.52 × size (the model is built for size 4), magma cube armor 3 × size. */
+   setSlimeSize(m: Mob, size: number) {
+     const was = m.size ?? (m.baby ? 2 : 4);
+-    m.size = size; m.baby = false; m.grow = 0; m.age = 0;
++    m.size = size; m.baby = false; m.grow = 0; m.age = 0; this._goalBucketsDirty = true;
+     m.hp = m.maxHp = size * size;
+     m.speed = +(0.8 + 0.4 * size).toFixed(3); // [151-10] Vanilla 1.21.1 Slime.setSize: speed = 0.2 + 0.1 * size (4x engine scale -> 1.2 / 1.6 / 2.4)
+     m.group.scale.multiplyScalar(size / was);
+@@ -5049,6 +5056,193 @@ export class MobManager {
+   private _soulRepelIds?: number[];
+   private _goalBucketsMobs: Mob[] | null = null;
+   private _goalBucketsLen = -1;
++  private _goalBucketsDirty = true;
++  // [A1-SPATIAL] Differential 16x16 chunk-aligned spatial index + O(1) id lookup
++  private _spCells = new Map<number, Mob[]>();
++  private _mobById = new Map<number, Mob>();
++  private _spTrackedMobs: Mob[] | null = null;
++  private _spIdxDirty = false;
++  private _spQueryBuf: Mob[] = [];
++  private _spProjBuf: Mob[] = [];
++  private _spOffloadBuf: Mob[] = [];
++  private _offloadProtMobs = new Set<unknown>();
++  private _offloadProtIds = new Set<number>();
++  private _offloadProtTick = -1;
++  private _leashPosBuf = new Float32Array(0);
++  private _leashColBuf = new Float32Array(0);
++  private _leashPosAttr: THREE.BufferAttribute | null = null;
++  private _leashColAttr: THREE.BufferAttribute | null = null;
++
++  private _spInsert(m: Mob, idx: number): void {
++    const p = m.group.position;
++    const key = (Math.floor(p.x / 16) + 65536) * 131072 + (Math.floor(p.z / 16) + 65536);
++    let cell = this._spCells.get(key);
++    if (!cell) { cell = []; this._spCells.set(key, cell); }
++    m._spKey = key;
++    m._spSlot = cell.length;
++    m._mobIdx = idx;
++    cell.push(m);
++    this._mobById.set(m.id, m);
++  }
++
++  private _spRemove(m: Mob): void {
++    const key = m._spKey;
++    if (key !== undefined && key === key) {
++      const cell = this._spCells.get(key);
++      const slot = m._spSlot ?? -1;
++      if (cell && slot >= 0 && slot < cell.length && cell[slot] === m) {
++        const last = cell.pop()!;
++        if (slot < cell.length) {
++          cell[slot] = last;
++          last._spSlot = slot;
++        } else if (cell.length === 0) {
++          this._spCells.delete(key);
++        }
++      }
++    }
++    m._spKey = NaN;
++    m._spSlot = -1;
++    m._mobIdx = -1;
++    if (this._mobById.get(m.id) === m) this._mobById.delete(m.id);
++  }
++
++  private _spSyncMob(m: Mob, idx: number): void {
++    m._mobIdx = idx;
++    const p = m.group.position;
++    const key = (Math.floor(p.x / 16) + 65536) * 131072 + (Math.floor(p.z / 16) + 65536);
++    if (m._spKey === key) return;
++    const oldKey = m._spKey;
++    if (oldKey !== undefined && oldKey === oldKey) {
++      const oldCell = this._spCells.get(oldKey);
++      const slot = m._spSlot ?? -1;
++      if (oldCell && slot >= 0 && slot < oldCell.length && oldCell[slot] === m) {
++        const last = oldCell.pop()!;
++        if (slot < oldCell.length) {
++          oldCell[slot] = last;
++          last._spSlot = slot;
++        } else if (oldCell.length === 0) {
++          this._spCells.delete(oldKey);
++        }
++      }
++    }
++    let cell = this._spCells.get(key);
++    if (!cell) { cell = []; this._spCells.set(key, cell); }
++    m._spKey = key;
++    m._spSlot = cell.length;
++    cell.push(m);
++    this._mobById.set(m.id, m);
++  }
++
++  private _spSyncAll(): void {
++    const mobs = this.mobs;
++    const n = mobs.length;
++    if (this._mobById.size !== n || this._spTrackedMobs !== mobs) {
++      this._spCells.clear();
++      this._mobById.clear();
++      this._spTrackedMobs = mobs;
++      let sc = 0;
++      for (let i = 0; i < n; i++) {
++        const m = mobs[i];
++        if (m.species === 'shulker') sc++;
++        m._spKey = NaN;
++        m._spSlot = -1;
++        this._spInsert(m, i);
++      }
++      this.shulkerCount = sc;
++      this._spIdxDirty = false;
++      this._goalBucketsDirty = true;
++      return;
++    }
++    for (let i = 0; i < n; i++) {
++      const m = mobs[i];
++      m._mobIdx = i;
++      const p = m.group.position;
++      const key = (Math.floor(p.x * 0.0625) + 65536) * 131072 + (Math.floor(p.z * 0.0625) + 65536);
++      if (m._spKey !== key) this._spSyncMob(m, i);
++    }
++    this._spIdxDirty = false;
++  }
++
++  private _spEnsureIdx(): void {
++    if (!this._spIdxDirty) return;
++    const mobs = this.mobs;
++    for (let i = 0, n = mobs.length; i < n; i++) mobs[i]._mobIdx = i;
++    this._spIdxDirty = false;
++  }
++
++  private _spQueryAABB(minX: number, maxX: number, minZ: number, maxZ: number, out: Mob[]): number {
++    const cx0 = Math.floor(minX * 0.0625), cx1 = Math.floor(maxX * 0.0625);
++    const cz0 = Math.floor(minZ / 16), cz1 = Math.floor(maxZ / 16);
++    const cells = this._spCells;
++    let cnt = 0;
++    for (let cx = cx0; cx <= cx1; cx++) {
++      const base = (cx + 65536) * 131072;
++      for (let cz = cz0; cz <= cz1; cz++) {
++        const cell = cells.get(base + (cz + 65536));
++        if (!cell) continue;
++        for (let i = 0, len = cell.length; i < len; i++) {
++          out[cnt++] = cell[i];
++        }
++      }
++    }
++    if (cnt > 1) {
++      if (this._spIdxDirty) this._spEnsureIdx();
++      for (let i = 1; i < cnt; i++) {
++        const key = out[i];
++        const kIdx = key._mobIdx ?? 0;
++        let j = i - 1;
++        while (j >= 0 && (out[j]._mobIdx ?? 0) > kIdx) {
++          out[j + 1] = out[j];
++          j--;
++        }
++        out[j + 1] = key;
++      }
++    }
++    return cnt;
++  }
++
++  private _spQueryRadius(x: number, z: number, r: number, out: Mob[]): number {
++    return this._spQueryAABB(x - r, x + r, z - r, z + r, out);
++  }
++
++  hasMob(m: Mob): boolean {
++    if (this._spTrackedMobs !== this.mobs || this._mobById.size !== this.mobs.length) this._spSyncAll();
++    return this._mobById.get(m.id) === m;
++  }
++
++  getMobById(id: number): Mob | undefined {
++    if (this._spTrackedMobs !== this.mobs || this._mobById.size !== this.mobs.length) this._spSyncAll();
++    return this._mobById.get(id);
++  }
++
++  removeMobAt(idx: number): Mob | null {
++    const mobs = this.mobs;
++    if (idx < 0 || idx >= mobs.length) return null;
++    const m = mobs[idx];
++    mobs.splice(idx, 1);
++    if (idx < mobs.length) this._spIdxDirty = true;
++    this._spRemove(m);
++    this._feetCellById.delete(m.id);
++    if (m.species === 'shulker' && this.shulkerCount > 0) this.shulkerCount--;
++    this._shulkerTrackLen = mobs.length;
++    this._catCountCache = null;
++    this._goalBucketsDirty = true;
++    return m;
++  }
++
++  setBaby(m: Mob, baby: boolean): void {
++    if (m.baby !== baby) {
++      m.baby = baby;
++      this._goalBucketsDirty = true;
++    }
++  }
++  removeMob(m: Mob): boolean {
++    const idx = (m._mobIdx !== undefined && m._mobIdx >= 0 && this.mobs[m._mobIdx] === m)
++      ? m._mobIdx
++      : this.mobs.indexOf(m);
++    if (idx < 0) return false;
++    return this.removeMobAt(idx) !== null;
++  }
+   private _bktCatOcelot: Mob[] = [];
+   private _bktWolf: Mob[] = [];
+   private _bktWolfFox: Mob[] = [];
+@@ -5157,10 +5351,11 @@ export class MobManager {
+     }
+     this._goalBucketsMobs = mobs;
+     this._goalBucketsLen = mobs.length;
++    this._goalBucketsDirty = false;
+   }
+ 
+   private _ensureGoalBuckets(): void {
+-    if (this._goalBucketsMobs !== this.mobs || this._goalBucketsLen !== this.mobs.length) {
++    if (this._goalBucketsDirty || this._goalBucketsMobs !== this.mobs || this._goalBucketsLen !== this.mobs.length) {
+       this._rebuildGoalBuckets();
+     }
+   }
+@@ -5373,12 +5568,35 @@ export class MobManager {
+ 
+   private offloaded = new Map<string, MobSave[]>();
+   offloadedCount(): number { let n = 0; for (const v of this.offloaded.values()) n += v.length; return n; }
++  private _ensureOffloadProt(): void {
++    if (this._offloadProtTick === this._tickSeq) return;
++    this._offloadProtTick = this._tickSeq;
++    const protM = this._offloadProtMobs; protM.clear();
++    const protId = this._offloadProtIds; protId.clear();
++    const mobs = this.mobs;
++    for (let i = 0, len = mobs.length; i < len; i++) {
++      const o = mobs[i];
++      if (o.ridingMob != null) protId.add(o.ridingMob);
++      if (o.leashMob) protM.add(o.leashMob);
++      if (o.passenger2) protM.add(o.passenger2);
++      if (o.lastAttackerMob) protM.add(o.lastAttackerMob);
++      const ox = o as unknown as { revengeTarget?: unknown; target?: unknown; owner?: unknown };
++      if (ox.revengeTarget) protM.add(ox.revengeTarget);
++      if (ox.target) protM.add(ox.target);
++      if (ox.owner) protM.add(ox.owner);
++    }
++  }
+   private canOffload(m: Mob): boolean {
+     if (m === this.riding || m === this.activeVillager || m.hp <= 0 || m.dragonDeath) return false;
+     if (m.species === 'dragon' || m.species === 'ender_dragon' || m.species === 'wither') return false;
+     if (m.leashed || m.leashMob || m.vehicleId != null || m.ridingMob != null || m.passenger2 || m.raid || m.raidMember) return false;
+     if (this.host.canOffloadMob && !this.host.canOffloadMob(m)) return false;
+     const mobs = this.mobs; // [OPT14-ST3]
++    if (mobs.length >= 16) {
++      this._ensureOffloadProt();
++      // Guaranteed-exact O(1) fast path: if no mob referenced m at wave start, none references m now
++      if (!this._offloadProtMobs.has(m) && !this._offloadProtIds.has(m.id)) return true;
++    }
+     for (let i = 0; i < mobs.length; i++) {
+       const o = mobs[i];
+       if (o === m) continue;
+@@ -5394,9 +5612,6 @@ export class MobManager {
+     }
+     return true;
+   }
+-  private _offloadBuckets: Map<number, Mob[]> | null = null;
+-  private _offloadBucketsLen = -1;
+-  private _offloadCallsSinceUpdate = 0;
+   private offloadAt(idx: number): boolean {
+     const m = this.mobs[idx];
+     if (!m || !this.canOffload(m)) return false;
+@@ -5412,57 +5627,41 @@ export class MobManager {
+     delete m.group.userData._mirrorClones;
+     for (const clone of clones ?? []) { MobManager.disposeClonedSkeletons(clone); clone.parent?.remove(clone); }
+     m.group.removeFromParent();
+-    this.mobs.splice(idx, 1);
+-    this._catCountCache = null;
++    this.removeMobAt(idx);
+     return true;
+   }
+   offloadChunk(cx: number, cz: number): number {
++    this._offloadProtTick = -1;
+     const mobs = this.mobs;
+     const len = mobs.length;
+     if (len === 0) return 0;
+-    const x0 = cx * 16, x1 = x0 + 16, z0 = cz * 16, z1 = z0 + 16;
+-    if (++this._offloadCallsSinceUpdate < 3) {
+-      let n = 0;
+-      for (let i = len - 1; i >= 0; i--) {
+-        const p = mobs[i].group.position;
+-        if (p.x >= x0 && p.x < x1 && p.z >= z0 && p.z < z1 && this.offloadAt(i)) n++;
+-      }
+-      return n;
+-    }
+-    let buckets = this._offloadBuckets;
+-    if (!buckets || this._offloadBucketsLen !== len) {
+-      if (!buckets) buckets = new Map<number, Mob[]>();
+-      else buckets.clear();
+-      for (let i = len - 1; i >= 0; i--) {
+-        const m = mobs[i];
+-        const p = m.group.position;
+-        const ck = (Math.floor(p.x / 16) + 65536) * 131072 + (Math.floor(p.z / 16) + 65536);
+-        let b = buckets.get(ck);
+-        if (!b) { b = []; buckets.set(ck, b); }
+-        b.push(m);
++    if (this._mobById.size !== len || this._spTrackedMobs !== mobs) this._spSyncAll();
++    const ck = (cx + 65536) * 131072 + (cz + 65536);
++    const cell = this._spCells.get(ck);
++    if (!cell || cell.length === 0) return 0;
++    const buf = this._spOffloadBuf;
++    const cnt = cell.length;
++    for (let i = 0; i < cnt; i++) buf[i] = cell[i];
++    if (cnt > 1) {
++      if (this._spIdxDirty) this._spEnsureIdx();
++      for (let i = 1; i < cnt; i++) {
++        const km = buf[i];
++        const kIdx = km._mobIdx ?? 0;
++        let j = i - 1;
++        while (j >= 0 && (buf[j]._mobIdx ?? 0) < kIdx) {
++          buf[j + 1] = buf[j];
++          j--;
++        }
++        buf[j + 1] = km;
+       }
+-      this._offloadBuckets = buckets;
+-      this._offloadBucketsLen = len;
+     }
+-    const ck = (cx + 65536) * 131072 + (cz + 65536);
+-    const list = buckets.get(ck);
+-    if (!list || list.length === 0) return 0;
+     let n = 0;
+-    let kept: Mob[] | null = null;
+-    for (let bi = 0; bi < list.length; bi++) {
+-      const m = list[bi];
+-      const p = m.group.position;
+-      if (p.x < x0 || p.x >= x1 || p.z < z0 || p.z >= z1) continue;
+-      const idx = mobs.indexOf(m);
+-      if (idx >= 0 && this.offloadAt(idx)) {
+-        n++;
+-      } else {
+-        if (!kept) kept = [];
+-        kept.push(m);
+-      }
++    for (let i = 0; i < cnt; i++) {
++      const m = buf[i];
++      buf[i] = undefined as unknown as Mob;
++      const idx = (m._mobIdx !== undefined && m._mobIdx >= 0 && mobs[m._mobIdx] === m) ? m._mobIdx : mobs.indexOf(m);
++      if (idx >= 0 && this.offloadAt(idx)) n++;
+     }
+-    if (kept) buckets.set(ck, kept); else buckets.delete(ck);
+-    this._offloadBucketsLen = mobs.length;
+     return n;
+   }
+   restoreChunk(cx: number, cz: number): void {
+@@ -5470,8 +5669,7 @@ export class MobManager {
+     const list = this.offloaded.get(key);
+     if (!list) return;
+     this.offloaded.delete(key);
+-    this._offloadBuckets = null;
+-    this._offloadCallsSinceUpdate = 0;
++    this._offloadProtTick = -1;
+     this._catCountCache = null;
+     this.appendSaves(list);
+   }
+@@ -6475,8 +6673,19 @@ export class MobManager {
+     for (const c of this.crystals) { this.scene.remove(c.group); if (c.beamMesh) { this.disposeCrystalBeam(c.beamMesh); c.beamMesh = null; } } // [435-19]
+     for (const p of this.projectiles) this.scene.remove(p.mesh);
+     this.mobs = [];
++    this._spCells.clear();
++    this._mobById.clear();
++    this._spTrackedMobs = this.mobs;
++    this._spQueryBuf.length = 0;
++    this._spProjBuf.length = 0;
++    this._spOffloadBuf.length = 0;
++    this._offloadProtMobs.clear();
++    this._offloadProtIds.clear();
++    this._offloadProtTick = -1;
++    this._feetCellById.clear();
++    this.biomeCache.clear();
++    this._goalBucketsDirty = true;
+     this._catCountCache = null;
+-    this._offloadBuckets = null;
+     this.shulkerCount = 0;
+     this._shulkerTrackLen = 0;
+     this.crystals = [];
+@@ -7752,7 +7961,7 @@ export class MobManager {
+         ); // [537-11]
+       } // [537-11]
+       m.group.removeFromParent(); // [537-04]
+-      this.mobs = this.mobs.filter(x => x !== m); // [537-04]
++      this.removeMob(m); // [537-04]
+     } else { // [537-04]
+       m.hp = 0; // [537-04]
+       m.dying = true; // [537-04]
+@@ -8115,7 +8324,7 @@ export class MobManager {
+         m.hp = 0;
+         m.group.removeFromParent();
+         const idx = this.mobs.indexOf(m);
+-        if (idx >= 0) this.mobs.splice(idx, 1);
++        if (idx >= 0) this.removeMobAt(idx);
+         return true;
+       }
+     }
+@@ -8286,12 +8495,20 @@ export class MobManager {
+     const pX = this._pushX, pY = this._pushY, pZ = this._pushZ, pBx = this._pushBx, pBz = this._pushBz;
+     let playerPushX = 0, playerPushZ = 0; // [467-04]
+     const pOrder = this._pushOrder, pRank = this._pushRank, pNb = this._pushNb;
++    const fcMap = this._feetCellById;
++    const curTick = this._tickSeq;
++    const curEp = this.host.blockEditEpoch;
+     let cnt = 0;
+     for (let i = 0; i < n; i++) {
+       const m = mobs[i];
+       if (!m || m.hp <= 0 || m.vehicleId != null || m.species === 'dragon' || m.species === 'ender_dragon' || m.species === 'bat') continue; // [152-14][S121-126]
+       const mp = m.group.position;
+-      if (isOnClimbableAt(mp.x, mp.y, mp.z)) { m.cramAcc = 0; continue; } // [467-12]
++      const fx = Math.floor(mp.x), fy = Math.floor(mp.y + 0.1), fz = Math.floor(mp.z);
++      const fc = fcMap.get(m.id);
++      const feetBid = (fc && fc.tick === curTick && typeof curEp === 'number' && fc.ep === curEp && fc.fx === fx && fc.fy === fy && fc.fz === fz && fc.feet >= 0)
++        ? (fc.feet & 4095)
++        : this._getBlockInt(fx, fy, fz);
++      if (isClimbable(feetBid)) { m.cramAcc = 0; continue; } // [467-12][A1-DEDUP]
+       pIdx[cnt] = i;
+       pAlive[cnt] = 1;
+       pShulker[cnt] = m.species === 'shulker' ? 1 : 0;
+@@ -8761,7 +8978,7 @@ export class MobManager {
+         m.maxHp = 20; m.hp = 20;
+         m.profession = keptProf; m.level = keptLevel; m.xp = keptXp;
+         if (keptVillager) m.villager = keptVillager;
+-        m.baby = keptBaby; m.biomeType = keptBiome;
++        m.baby = keptBaby; m.biomeType = keptBiome; this._goalBucketsDirty = true;
+         this.syncVillagerOutfit(m);
+         this.host.sound('entity.zombie.infect', m.group.position);
+         return finalDamage;
+@@ -9395,7 +9612,7 @@ export class MobManager {
+           m.grow = Math.max(0, m.grow - eq.grow);
+           if (m.age !== undefined) m.age = Math.min(0, m.age + eq.grow);
+           if (m.grow <= 0) {
+-            m.baby = false;
++            m.baby = false; this._goalBucketsDirty = true;
+             m.age = 0;
+             m.group.scale.multiplyScalar(2);
+             setVanillaAgeModel(m.group, false);
+@@ -9438,7 +9655,7 @@ export class MobManager {
+         m.grow = Math.max(0, m.grow - growAmt);
+         if (m.age !== undefined) m.age = Math.min(0, m.age + growAmt);
+         if (m.grow <= 0) {
+-          m.baby = false; m.age = 0; m.group.scale.multiplyScalar(2); setVanillaAgeModel(m.group, false);
++          m.baby = false; m.age = 0; this._goalBucketsDirty = true; m.group.scale.multiplyScalar(2); setVanillaAgeModel(m.group, false);
+         }
+         used = true;
+         grewBaby = true;
+@@ -9599,7 +9816,7 @@ export class MobManager {
+         this.host.addItem(bucketName, 1);
+       }
+       m.group.removeFromParent();
+-      const idx = this.mobs.indexOf(m); if (idx >= 0) this.mobs.splice(idx, 1);
++      this.removeMob(m);
+       this.host.sound(sp === 'axolotl' ? 'item.bucket.fill_axolotl' : sp === 'tadpole' ? 'item.bucket.fill_tadpole' : 'item.bucket.fill_fish', pos); // [97-18]
+       if (sp === 'tadpole') this.host.achievement?.('tadpole_in_a_bucket');
+       else if (sp === 'axolotl') this.host.achievement?.('the_cutest_predator');
+@@ -10200,7 +10417,7 @@ export class MobManager {
+       return null;
+     }
+     if (m.species === 'camel' && m.passenger2) {
+-      if (m.passenger2.hp <= 0 || !this.mobs.includes(m.passenger2)) m.passenger2 = null;
++      if (m.passenger2.hp <= 0 || !this.hasMob(m.passenger2)) m.passenger2 = null;
+       else m.passenger2.group.position.set(m.group.position.x + Math.sin(m.dir) * 0.6, m.group.position.y + 1.9, m.group.position.z + Math.cos(m.dir) * 0.6);
+     }
+     if (m.species === 'strider' && holdingCarrot) { // [212-S5] ride_strider awarded on boost, not passive hold
+@@ -10906,7 +11123,7 @@ export class MobManager {
+   private tickMobJockeys() {
+     for (const m of this.mobs) {
+       if (m.ridingMob == null) continue;
+-      const mount = this.mobs.find(q => q.id === m.ridingMob);
++      const mount = m.ridingMob != null ? this.getMobById(m.ridingMob) : undefined;
+       if (!mount || mount.hp <= 0) { m.ridingMob = null; continue; }
+       m.group.position.set(mount.group.position.x, mount.group.position.y + 1.7 * mount.group.scale.y, mount.group.position.z);
+     }
+@@ -12290,7 +12507,6 @@ export class MobManager {
+   update(dt: number, daylight: number, peaceful = false, perf?: { spanStart(): number; spanEnd(name: string, start: number): void }) {
+     this._mobPerf = perf;
+     this.lastDaylight = daylight; // [S123-120]
+-    this._offloadBuckets = null;
+     this._catCountCache = null;
+     this._catCountWindow = false;
+     this._beginTickBlockCache();
+@@ -12331,6 +12547,16 @@ export class MobManager {
+       const m = this.mobs[idx];
+       if (!m) continue;
+       idx = this._updateMobTick(m, idx, dt, daylight, peaceful);
++      if (this._offloadProtTick === this._tickSeq && m.hp > 0) {
++        if (m.ridingMob != null) this._offloadProtIds.add(m.ridingMob);
++        if (m.leashMob) this._offloadProtMobs.add(m.leashMob);
++        if (m.passenger2) this._offloadProtMobs.add(m.passenger2);
++        if (m.lastAttackerMob) this._offloadProtMobs.add(m.lastAttackerMob);
++        const mx = m as unknown as { revengeTarget?: unknown; target?: unknown; owner?: unknown };
++        if (mx.revengeTarget) this._offloadProtMobs.add(mx.revengeTarget);
++        if (mx.target) this._offloadProtMobs.add(mx.target);
++        if (mx.owner) this._offloadProtMobs.add(mx.owner);
++      }
+     }
+     if (aiStart) this._mobPerf?.spanEnd('mob-ai-physics', aiStart);
+     const postStart = this._mobPerf?.spanStart() ?? 0;
+@@ -12690,7 +12916,9 @@ export class MobManager {
+     this._updNoTarget = noTarget;
+     this._updCaravanMap = caravanTargetMap;
+     this._updEntityTicking = entityTicking;
+-    this._rebuildGoalBuckets();
++    this._offloadProtTick = -1;
++    this._spSyncAll();
++    this._ensureGoalBuckets();
+     return now;
+   }
+ 
+@@ -12713,7 +12941,7 @@ export class MobManager {
+         m.group.rotation.y = m.dir;
+         const preCat = categoryOf(m.species);
+         const preFar = DESPAWN_DISTANCE[preCat];
+-        if (dist > preFar && !this.isPersistent(m) && removesWhenFar(preCat, m.species, m.tamed) && m.species !== 'warden') { m.group.removeFromParent(); this.mobs.splice(idx, 1); }
++        if (dist > preFar && !this.isPersistent(m) && removesWhenFar(preCat, m.species, m.tamed) && m.species !== 'warden') { m.group.removeFromParent(); this.removeMobAt(idx); }
+       } else idx = Math.min(idx, this.mobs.length);
+       return idx;
+     }
+@@ -12738,6 +12966,7 @@ export class MobManager {
+     if (pg === -2) return idx;
+     move = pg;
+     this._updateMobBreedAndWalk(m, idx, dt, dist, move);
++    if (this.mobs[idx] === m) { const p = m.group.position; const k = (Math.floor(p.x * 0.0625) + 65536) * 131072 + (Math.floor(p.z * 0.0625) + 65536); if (m._spKey !== k) this._spSyncMob(m, idx); }
+     return idx;
+   }
+ 
+@@ -12768,7 +12997,7 @@ export class MobManager {
+           ); // [537-11]
+         } // [537-11]
+         m.group.removeFromParent(); // [537-04]
+-        this.mobs.splice(idx, 1); // [537-04]
++        this.removeMobAt(idx); // [537-04]
+       } // [537-04]
+       return true; // [537-04]
+     } // [537-04]
+@@ -12778,7 +13007,7 @@ export class MobManager {
+         m.vehicleId = null;
+       }
+       m.group.removeFromParent();
+-      this.mobs.splice(idx, 1);
++      this.removeMobAt(idx);
+       return true;
+     }
+     if (entityTicking && m !== this.riding && m.species !== 'dragon' && m.species !== 'ender_dragon' && m.species !== 'wither'
+@@ -12789,7 +13018,7 @@ export class MobManager {
+       const cat = categoryOf(m.species), far = DESPAWN_DISTANCE[cat];
+       if (m.group.position.distanceToSquared(this.host.position) > far * far && removesWhenFar(cat, m.species, m.tamed) && !this.isPersistent(m)) { // [246-S2] Pass species & tamed for tadpole/stray cat far-despawn
+         m.group.removeFromParent();
+-        this.mobs.splice(idx, 1);
++        this.removeMobAt(idx);
+       } else if (this.host.isEntityLoaded && !this.host.isEntityLoaded(m.group.position.x, m.group.position.z)) {
+         this.offloadAt(idx);
+       }
+@@ -12808,7 +13037,7 @@ export class MobManager {
+         m.leashed = false; m.leashMob = null;
+         for (const o of this.mobs) { if (o.leashMob === m) { o.leashed = false; o.leashMob = null; } }
+         m.group.removeFromParent();
+-        this.mobs.splice(idx, 1);
++        this.removeMobAt(idx);
+         return true;
+       }
+       m.noActionTime = 0; return true;
+@@ -12860,7 +13089,7 @@ export class MobManager {
+         m.age = Math.min(0, m.age + dt);
+         if (m.age >= -1e-6) { // [238-S3] Absorb IEEE-754 dt accumulation drift at exact 24000gt
+           m.age = 0;
+-          m.baby = false;
++          m.baby = false; this._goalBucketsDirty = true;
+           m.grow = 0;
+           if (m.species === 'goat' && (m.horns ?? 0) === 0) m.horns = 2; // [138-4]
+           m.group.scale.setScalar(baseScale);
+@@ -12876,7 +13105,7 @@ export class MobManager {
+         m.group.scale.setScalar(sc * baseScale);
+         if (m.grow <= 1e-6) { // [238-S3] Absorb IEEE-754 dt accumulation drift at exact 24000gt
+           m.grow = 0;
+-          m.baby = false;
++          m.baby = false; this._goalBucketsDirty = true;
+           if (m.species === 'goat' && (m.horns ?? 0) === 0) m.horns = 2;
+           m.group.scale.setScalar(baseScale);
+           setVanillaAgeModel(m.group, false);
+@@ -13123,7 +13352,7 @@ export class MobManager {
+       const noAiDist = m.group.position.distanceTo(this.host.position); // [307-19]
+       if (this.despawnCheck(m, noAiDist, dt)) { // [307-19]
+         m.group.removeFromParent(); // [307-19]
+-        this.mobs.splice(idx, 1); // [307-19]
++        this.removeMobAt(idx); // [307-19]
+         return true; // [307-19]
+       } // [307-19]
+       const noAiBurns = m.species === 'zombie' || m.species === 'skeleton' || NEW_SPECIES[m.species]?.burnsInSun; // [307-19]
+@@ -13740,7 +13969,7 @@ export class MobManager {
+         if (m.skeletonTrapTicks >= 18000) { // [168-18] Vanilla SkeletonHorse.aiStep: despawn trap after 18000gt (900s / 15 min)
+           m.group.removeFromParent();
+           const idx = this.mobs.indexOf(m);
+-          if (idx >= 0) this.mobs.splice(idx, 1);
++          if (idx >= 0) this.removeMobAt(idx);
+           return true;
+         }
+       }
+@@ -15256,7 +15485,7 @@ export class MobManager {
+         if (m.fuse >= 1.5 - 1e-6) {
+           this.behaviors.creeperExplode(m);
+           m.group.removeFromParent();
+-          this.mobs = this.mobs.filter(x => x !== m);
++          this.removeMob(m);
+           this._updLoopIdx = Math.min(this._updLoopIdx, this.mobs.length);
+           return -2;
+         }
+@@ -15294,7 +15523,7 @@ export class MobManager {
+           if (m.fuse >= 1.5 - 1e-6) { // [S123-99] Vanilla Creeper.tick: explode at exactly 30gt (1.5s) maxSwell
+             this.behaviors.creeperExplode(m);
+             m.group.removeFromParent();
+-            this.mobs = this.mobs.filter(x => x !== m);
++            this.removeMob(m);
+             this._updLoopIdx = Math.min(this._updLoopIdx, this.mobs.length);
+             return -2;
+           }
+@@ -15718,12 +15947,12 @@ export class MobManager {
+       }
+     }
+     // Mob.tickLeash: a holder that died or left drops the lead (dropLeash(true, true)).
+-    if (m.leashMob && (m.leashMob.hp <= 0 || !this.mobs.includes(m.leashMob))) {
++    if (m.leashMob && (m.leashMob.hp <= 0 || !this.hasMob(m.leashMob))) {
+       m.leashMob = null; m.leashed = false;
+       this.host.particles.drop(m.group.position.clone(), 'lead', 1, '#a8875a');
+     }
+     // Tamed wolves defend their owner (OwnerHurtByTargetGoal + OwnerHurtTargetGoal)
+-    if (this.lastOwnerAttacker && (this.lastOwnerAttacker.hp <= 0 || !this.mobs.includes(this.lastOwnerAttacker))) this.lastOwnerAttacker = null;
++    if (this.lastOwnerAttacker && (this.lastOwnerAttacker.hp <= 0 || !this.hasMob(this.lastOwnerAttacker))) this.lastOwnerAttacker = null;
+     if (m.species === 'wolf' && m.tamed && !m.sitting) {
+       const foe = this._validWolfFoe(m, this.lastOwnerAttacker) ?? this._validWolfFoe(m, this.lastHit);
+       if (foe) {
+@@ -15922,7 +16151,7 @@ export class MobManager {
+         }
+       }
+       const canTempt = m.species !== 'wolf' && m.species !== 'fox'; // [541-19] Vanilla JE 1.21.1: untamed wolves and foxes do not have TemptGoal
+-      const tempting = canTempt && !m.leashed && dist <= 10 && this.isPlayerHoldingAny(it => !!BREED_FOOD[m.species]?.includes(it) || !!TEMPT_EXTRA[m.species]?.includes(it)); // [99-4][326-19][541-19]
++      const tempting = canTempt && !m.leashed && dist <= 10 && this.isPlayerHoldingAny(it => !!BREED_FOOD_SETS[m.species]?.has(it) || !!TEMPT_EXTRA_SETS[m.species]?.has(it)); // [99-4][326-19][541-19]
+       let parentTarget: Mob | null = null; // [377-19]
+       if (m.baby && !m.sitting && !m.leashed && !tempting && !caravanTarget && !(m.tamed && pet) && (BREED_FOOD[m.species] !== undefined || m.species === 'mule')) { // [377-19]
+         let bestPD = 8; // [377-19]
+@@ -16025,7 +16254,19 @@ export class MobManager {
+     const noTarget = this._updNoTarget; // [D825-05]
+     // Animals in love walk towards a nearby mate and breed when close
+     if (m.love > 0 && !m.baby && m.species !== 'mule') {
+-      const mate = this.mobs.find(x => x !== m && canSpeciesMate(m.species, x.species) && x.love > 0 && !x.baby && x.group.position.distanceTo(m.group.position) < 12);
++      let mate: Mob | undefined;
++      {
++        const qBuf = this._spQueryBuf;
++        const mp = m.group.position;
++        const qCnt = this._spQueryRadius(mp.x, mp.z, 12, qBuf);
++        for (let qi = 0; qi < qCnt; qi++) {
++          const x = qBuf[qi];
++          if (x !== m && canSpeciesMate(m.species, x.species) && x.love > 0 && !x.baby && x.group.position.distanceTo(mp) < 12) {
++            mate = x;
++            break;
++          }
++        }
++      }
+       if (mate) {
+         const md = mate.group.position.distanceTo(m.group.position);
+         if (md < 3 && m.species === 'villager' && !this.beh.hasFreeBed(m.group.position)) { // [185-20]
+@@ -16193,7 +16434,7 @@ export class MobManager {
+     }
+     this.walk(m, walkSpeed, dt, false);
+     if (m.ridingMob != null) {
+-      const mount = this.mobs.find(q => q.id === m.ridingMob);
++      const mount = m.ridingMob != null ? this.getMobById(m.ridingMob) : undefined;
+       if (!mount || mount.hp <= 0) {
+         m.ridingMob = null;
+       } else {
+@@ -16203,7 +16444,7 @@ export class MobManager {
+       }
+     }
+     if (m.species === 'camel' && m.passenger2) {
+-      if (m.passenger2.hp <= 0 || !this.mobs.includes(m.passenger2)) m.passenger2 = null;
++      if (m.passenger2.hp <= 0 || !this.hasMob(m.passenger2)) m.passenger2 = null;
+       else m.passenger2.group.position.set(m.group.position.x + Math.sin(m.dir) * 0.6, m.group.position.y + 1.9, m.group.position.z + Math.cos(m.dir) * 0.6);
+     }
+ 
+@@ -16225,7 +16466,7 @@ export class MobManager {
+       m.leashed = false; m.leashMob = null;
+       for (const o of this.mobs) { if (o.leashMob === m) { o.leashed = false; o.leashMob = null; } } // [S134-8] Unleash self & followers on despawn without dropping leads
+       m.group.removeFromParent();
+-      this.mobs.splice(idx, 1);
++      this.removeMobAt(idx);
+     }
+   }
+ 
+@@ -16438,40 +16679,88 @@ export class MobManager {
+     }
+     if (hasLeashed) {
+       const SEGS = 24;
++      const FLOATS_PER_LEASH = SEGS * 2 * 6 * 3;
+       const halfW = 0.025;
+-      const posArr: number[] = [];
+-      const colArr: number[] = [];
+-      const cA: [number, number, number] = [0.54, 0.42, 0.25];
+-      const cB: [number, number, number] = [0.40, 0.30, 0.17];
+-      for (const m of this.mobs) {
++      let leashedCount = 0;
++      for (let i = 0, len = this.mobs.length; i < len; i++) {
++        if (this.mobs[i].leashed) leashedCount++;
++      }
++      const needFloats = leashedCount * FLOATS_PER_LEASH;
++      if (this._leashPosBuf.length < needFloats) {
++        let cap = Math.max(FLOATS_PER_LEASH * 4, this._leashPosBuf.length || FLOATS_PER_LEASH * 4);
++        while (cap < needFloats) cap <<= 1;
++        this._leashPosBuf = new Float32Array(cap);
++        this._leashColBuf = new Float32Array(cap);
++        this._leashPosAttr = new THREE.BufferAttribute(this._leashPosBuf, 3);
++        this._leashColAttr = new THREE.BufferAttribute(this._leashColBuf, 3);
++        this.leashRibbonGeo.setAttribute('position', this._leashPosAttr);
++        this.leashRibbonGeo.setAttribute('color', this._leashColAttr);
++      }
++      const posBuf = this._leashPosBuf;
++      const colBuf = this._leashColBuf;
++      let o = 0;
++      let bMinX = Infinity, bMinY = Infinity, bMinZ = Infinity;
++      let bMaxX = -Infinity, bMaxY = -Infinity, bMaxZ = -Infinity;
++      const camPos = this.host.camera.position;
++      for (let i = 0, len = this.mobs.length; i < len; i++) {
++        const m = this.mobs[i];
+         if (!m.leashed) continue;
+-        const start = m.leashPos
+-          ? new THREE.Vector3(m.leashPos[0] + 0.5, m.leashPos[1] + 0.575, m.leashPos[2] + 0.5)
+-          : (m.leashMob && m.leashMob.hp > 0)
+-            ? new THREE.Vector3(m.leashMob.group.position.x, m.leashMob.group.position.y + 0.7 * m.leashMob.group.scale.y, m.leashMob.group.position.z)
+-            : new THREE.Vector3(this.host.camera.position.x, this.host.camera.position.y - 0.4, this.host.camera.position.z);
+-        const end = new THREE.Vector3(m.group.position.x, m.group.position.y + 0.8 * m.group.scale.y, m.group.position.z);
+-        const dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
++        let sx: number, sy: number, sz: number;
++        if (m.leashPos) {
++          sx = m.leashPos[0] + 0.5; sy = m.leashPos[1] + 0.575; sz = m.leashPos[2] + 0.5;
++        } else if (m.leashMob && m.leashMob.hp > 0) {
++          sx = m.leashMob.group.position.x; sy = m.leashMob.group.position.y + 0.7 * m.leashMob.group.scale.y; sz = m.leashMob.group.position.z;
++        } else {
++          sx = camPos.x; sy = camPos.y - 0.4; sz = camPos.z;
++        }
++        const ex = m.group.position.x, ey = m.group.position.y + 0.8 * m.group.scale.y, ez = m.group.position.z;
++        const dx = ex - sx, dy = ey - sy, dz = ez - sz;
+         const hLen = Math.hypot(dx, dz) || 1;
+         const px = (-dz / hLen) * halfW, pz = (dx / hLen) * halfW;
+         const sag = Math.min(0.6, Math.hypot(dx, dy, dz) * 0.08);
+-        for (let s = 0; s < SEGS; s++) {
+-          const t0 = s / SEGS, t1 = (s + 1) / SEGS;
++        const padXZ = Math.max(Math.abs(px), Math.abs(pz), halfW);
++        const loX = (sx < ex ? sx : ex) - padXZ, hiX = (sx > ex ? sx : ex) + padXZ;
++        const loY = (sy < ey ? sy : ey) - sag - halfW, hiY = (sy > ey ? sy : ey) + halfW;
++        const loZ = (sz < ez ? sz : ez) - padXZ, hiZ = (sz > ez ? sz : ez) + padXZ;
++        if (loX < bMinX) bMinX = loX; if (hiX > bMaxX) bMaxX = hiX;
++        if (loY < bMinY) bMinY = loY; if (hiY > bMaxY) bMaxY = hiY;
++        if (loZ < bMinZ) bMinZ = loZ; if (hiZ > bMaxZ) bMaxZ = hiZ;
++        for (let seg = 0; seg < SEGS; seg++) {
++          const t0 = seg / SEGS, t1 = (seg + 1) / SEGS;
+           const sag0 = 4 * sag * t0 * (1 - t0), sag1 = 4 * sag * t1 * (1 - t1);
+-          const x0 = start.x + dx * t0, y0 = start.y + dy * t0 - sag0, z0 = start.z + dz * t0;
+-          const x1 = start.x + dx * t1, y1 = start.y + dy * t1 - sag1, z1 = start.z + dz * t1;
+-          const col = (s & 1) === 0 ? cA : cB;
+-          const pushQuad = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number, ddx: number, ddy: number, ddz: number) => {
+-            posArr.push(ax, ay, az, bx, by, bz, cx, cy, cz, ax, ay, az, cx, cy, cz, ddx, ddy, ddz);
+-            for (let k = 0; k < 6; k++) colArr.push(col[0], col[1], col[2]);
+-          };
+-          pushQuad(x0 - px, y0, z0 - pz, x0 + px, y0, z0 + pz, x1 + px, y1, z1 + pz, x1 - px, y1, z1 - pz);
+-          pushQuad(x0, y0 - halfW, z0, x0, y0 + halfW, z0, x1, y1 + halfW, z1, x1, y1 - halfW, z1);
+-        }
++          const x0 = sx + dx * t0, y0 = sy + dy * t0 - sag0, z0 = sz + dz * t0;
++          const x1 = sx + dx * t1, y1 = sy + dy * t1 - sag1, z1 = sz + dz * t1;
++          const cr = (seg & 1) === 0 ? 0.54 : 0.40;
++          const cg = (seg & 1) === 0 ? 0.42 : 0.30;
++          const cb = (seg & 1) === 0 ? 0.25 : 0.17;
++          posBuf[o] = x0 - px; posBuf[o+1] = y0; posBuf[o+2] = z0 - pz;
++          posBuf[o+3] = x0 + px; posBuf[o+4] = y0; posBuf[o+5] = z0 + pz;
++          posBuf[o+6] = x1 + px; posBuf[o+7] = y1; posBuf[o+8] = z1 + pz;
++          posBuf[o+9] = x0 - px; posBuf[o+10] = y0; posBuf[o+11] = z0 - pz;
++          posBuf[o+12] = x1 + px; posBuf[o+13] = y1; posBuf[o+14] = z1 + pz;
++          posBuf[o+15] = x1 - px; posBuf[o+16] = y1; posBuf[o+17] = z1 - pz;
++          posBuf[o+18] = x0; posBuf[o+19] = y0 - halfW; posBuf[o+20] = z0;
++          posBuf[o+21] = x0; posBuf[o+22] = y0 + halfW; posBuf[o+23] = z0;
++          posBuf[o+24] = x1; posBuf[o+25] = y1 + halfW; posBuf[o+26] = z1;
++          posBuf[o+27] = x0; posBuf[o+28] = y0 - halfW; posBuf[o+29] = z0;
++          posBuf[o+30] = x1; posBuf[o+31] = y1 + halfW; posBuf[o+32] = z1;
++          posBuf[o+33] = x1; posBuf[o+34] = y1 - halfW; posBuf[o+35] = z1;
++          for (let k = 0; k < 36; k += 3) {
++            colBuf[o + k] = cr; colBuf[o + k + 1] = cg; colBuf[o + k + 2] = cb;
++          }
++          o += 36;
++        }
++      }
++      this._leashPosAttr!.needsUpdate = true;
++      this._leashColAttr!.needsUpdate = true;
++      this.leashRibbonGeo.setDrawRange(0, o / 3);
++      const bs = this.leashRibbonGeo.boundingSphere ?? (this.leashRibbonGeo.boundingSphere = new THREE.Sphere());
++      if (o > 0 && Number.isFinite(bMinX)) {
++        bs.center.set((bMinX + bMaxX) * 0.5, (bMinY + bMaxY) * 0.5, (bMinZ + bMaxZ) * 0.5);
++        bs.radius = Math.hypot(bMaxX - bMinX, bMaxY - bMinY, bMaxZ - bMinZ) * 0.5;
++      } else {
++        bs.center.set(0, 0, 0); bs.radius = 0;
+       }
+-      this.leashRibbonGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+-      this.leashRibbonGeo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
+-      this.leashRibbonGeo.computeBoundingSphere();
+       if (!this.leashRibbon) {
+         this.leashRibbon = new THREE.Mesh(this.leashRibbonGeo, this.leashRibbonMat);
+         this.leashRibbon.name = 'leash_ribbon';
+@@ -17848,7 +18137,7 @@ export class MobManager {
+     // [S123-69] Vanilla HurtByTargetGoal: basic hostile mobs retaliate against another mob attacker
+     if (m.lastAttackerMob && HOSTILE_RETALIATE_SPECIES.has(sp) && !(sp === 'witch' && ((m.drinkTimer ?? 0) > 0 || m.hp < m.maxHp || (m.fireT ?? 0) > 0))) {
+       const atk = m.lastAttackerMob;
+-      const atkAlive = atk !== m && atk.hp > 0 && this.mobs.includes(atk);
++      const atkAlive = atk !== m && atk.hp > 0 && this.hasMob(atk);
+       const sameIllager = (ILLAGERS.has(sp) && ILLAGERS.has(atk.species) && !(sp === 'vindicator' && m.customName === 'Johnny')) || (sp === 'witch' && isVanillaRaider(atk.species)); // [S122-148] Vanilla Witch HurtByTargetGoal(this, Raider.class) excludes raiders
+       const dAtk = atkAlive ? p.distanceTo(atk.group.position) : Infinity;
+       const unarmedPillager = sp === 'pillager' && ((m as MobX).gear?.weapon !== 'crossbow' || (m.crossbowDurability ?? 0) <= 0); // [S122-109] Vanilla Pillager: unarmed pillager cannot retaliate or attack
+@@ -18010,7 +18299,7 @@ export class MobManager {
+             if (m.fuse === 0) host.sound('entity.creeper.primed', p);
+             m.fuse += dt;
+             this.syncCreeperVisual(m);
+-            if (m.fuse >= 1.5 - 1e-6) { this.behaviors.creeperExplode(m); m.group.removeFromParent(); this.mobs = this.mobs.filter(x => x !== m); return 0; }
++            if (m.fuse >= 1.5 - 1e-6) { this.behaviors.creeperExplode(m); m.group.removeFromParent(); this.removeMob(m); return 0; }
+             return 0;
+           }
+           m.fuse = Math.max(0, m.fuse - dt);
+@@ -18089,7 +18378,7 @@ export class MobManager {
+         for (let pi = 0, pn = pb.length; pi < pn; pi++) {
+           const x = pb[pi];
+           if (x.hp <= 0 || x.group.position.distanceToSquared(p) >= 256) continue;
+-          if (x.species === 'turtle' && host.getBlock(Math.floor(x.group.position.x), Math.floor(x.group.position.y), Math.floor(x.group.position.z)) === ID.water) continue;
++          if (x.species === 'turtle' && (!x.baby || host.getBlock(Math.floor(x.group.position.x), Math.floor(x.group.position.y), Math.floor(x.group.position.z)) === ID.water)) continue;
+           prey = x;
+           break;
+         }
+@@ -18114,6 +18403,7 @@ export class MobManager {
+           const x = sb[si];
+           if (x.hp <= 0) continue;
+           const isIronGolem = x.species === 'iron_golem';
++          if (!isIronGolem && !x.baby) continue;
+           const isBabyTurtle = !isIronGolem;
+           const d2 = x.group.position.distanceToSquared(p);
+           if (d2 >= bestD2) continue;
+@@ -18352,7 +18642,7 @@ export class MobManager {
+         }
+         let babyTurtle: Mob | undefined;
+         const btb = this._bktBabyTurtle;
+-        for (let bi = 0, bn = btb.length; bi < bn; bi++) { const x = btb[bi]; if (x.hp > 0 && x.group.position.distanceToSquared(p) < 256 && host.getBlock(Math.floor(x.group.position.x), Math.floor(x.group.position.y), Math.floor(x.group.position.z)) !== ID.water) { babyTurtle = x; break; } } // [141-12] Vanilla Zombie-family targets baby turtles on land
++        for (let bi = 0, bn = btb.length; bi < bn; bi++) { const x = btb[bi]; if (x.baby && x.hp > 0 && x.group.position.distanceToSquared(p) < 256 && host.getBlock(Math.floor(x.group.position.x), Math.floor(x.group.position.y), Math.floor(x.group.position.z)) !== ID.water) { babyTurtle = x; break; } } // [141-12] Vanilla Zombie-family targets baby turtles on land
+         if (babyTurtle) return this._chaseMob(m, babyTurtle, 1.6, 3, 1.6); // [141-12]
+       }
+     } else if (sp === 'wandering_trader') { // [134-16] Flee from zombies, illagers, and vexes within 8m
+@@ -18424,7 +18714,7 @@ export class MobManager {
+       }
+       if (m.tamed && this.lastOwnerAttacker) { // [658-20] Vanilla JE 1.21.1 Fox.DefendTrustedTargetGoal
+         const foe = this.lastOwnerAttacker; // [658-20]
+-        if (foe !== m && foe.hp > 0 && this.mobs.includes(foe) && !foe.tamed && foe.group.position.distanceToSquared(p) <= 1024) { // [658-20]
++        if (foe !== m && foe.hp > 0 && this.hasMob(foe) && !foe.tamed && foe.group.position.distanceToSquared(p) <= 1024) { // [658-20]
+           fx.sleeping = false; // [658-20]
+           const foxWeaponBonus = m.heldItem ? (weaponInfo(m.heldItem)?.bonus ?? 0) : 0; // [658-20]
+           return this._chaseMob(m, foe, 2.3, 2 + foxWeaponBonus); // [658-20]
+@@ -18454,7 +18744,7 @@ export class MobManager {
+       }
+       let prey: Mob | undefined;
+       const fpb = this._bktFoxPrey;
+-      for (let fi = 0, fn = fpb.length; fi < fn; fi++) { const x = fpb[fi]; if (x.hp > 0 && x.group.position.distanceToSquared(p) < 144 && (x.species !== 'turtle' || host.getBlock(Math.floor(x.group.position.x), Math.floor(x.group.position.y), Math.floor(x.group.position.z)) !== ID.water)) { prey = x; break; } } // [141-12]
++      for (let fi = 0, fn = fpb.length; fi < fn; fi++) { const x = fpb[fi]; if (x.hp > 0 && x.group.position.distanceToSquared(p) < 144 && (x.species !== 'turtle' || (x.baby && host.getBlock(Math.floor(x.group.position.x), Math.floor(x.group.position.y), Math.floor(x.group.position.z)) !== ID.water))) { prey = x; break; } } // [141-12]
+       if (prey) {
+         fx.sleeping = false;
+         const pd = p.distanceTo(prey.group.position);
+@@ -18507,14 +18797,14 @@ export class MobManager {
+       fx.sleeping = false;
+     // [148-17][148-18] Duplicate wild-wolf branch consolidated into the unified wolf handler above
+     } else if (sp === 'cat' || sp === 'ocelot') {
+-      const holdingTemptFish = this.isPlayerHoldingAny(it => Boolean(BREED_FOOD[sp]?.includes(it) || TAME_FOOD[sp]?.items.includes(it))); // [149-17][326-19]
++      const holdingTemptFish = this.isPlayerHoldingAny(it => Boolean(BREED_FOOD_SETS[sp]?.has(it) || TAME_FOOD_SETS[sp]?.has(it))); // [149-17][326-19]
+       const fastApproach = this.playerSpeed > 4.5 || (host.sprinting?.() ?? false); // [149-17]
+       if (!m.tamed && !noTarget && dist < 16 && !(host.sneaking?.() ?? false) && (!holdingTemptFish || fastApproach)) return this._fleeFrom(m, host.position.x, host.position.z, 2.0); // [149-17] Vanilla CatAvoidEntityGoal/OcelotAvoidEntityGoal 16.0F
+       if (sp === 'cat' && !m.tamed) { // [149-18] Stray cats hunt rabbits and land baby turtles within 15m
+         this._ensureGoalBuckets();
+         let catPrey: Mob | undefined;
+         const cpb = this._bktCatPrey;
+-        for (let ci = 0, cn = cpb.length; ci < cn; ci++) { const x = cpb[ci]; if (x.hp > 0 && x.group.position.distanceToSquared(p) <= 225 && (x.species !== 'turtle' || host.getBlock(Math.floor(x.group.position.x), Math.floor(x.group.position.y), Math.floor(x.group.position.z)) !== ID.water)) { catPrey = x; break; } }
++        for (let ci = 0, cn = cpb.length; ci < cn; ci++) { const x = cpb[ci]; if (x.hp > 0 && x.group.position.distanceToSquared(p) <= 225 && (x.species !== 'turtle' || (x.baby && host.getBlock(Math.floor(x.group.position.x), Math.floor(x.group.position.y), Math.floor(x.group.position.z)) !== ID.water))) { catPrey = x; break; } }
+         if (catPrey) return this._chaseMob(m, catPrey, 2.0, 3);
+       }
+       if (sp === 'cat' && m.tamed && !m.sitting) {
+@@ -18757,7 +19047,7 @@ export class MobManager {
+           // [63-5] Vanilla Frog.tryEat: 1.75m tongue reach, discard eaten small slime/magma_cube without normal death loot, drop 1 slime_ball or froglight.
+           prey.hp = 0;
+           prey.group.removeFromParent();
+-          this.mobs = this.mobs.filter(x => x !== prey);
++          this.removeMob(prey);
+           const froglight = m.variant === 'cold' ? 'verdant_froglight' : m.variant === 'warm' ? 'pearlescent_froglight' : 'ochre_froglight';
+           host.particles.drop(p.clone(), prey.species === 'magma_cube' ? froglight : 'slime_ball', 1, '#88d870');
+           host.sound('entity.frog.tongue', p); // [118-S6]
+@@ -18894,7 +19184,7 @@ export class MobManager {
+       }
+       if (m.lastAttackerMob) { // [S122-152] Vanilla Illusioner HurtByTargetGoal(this, Raider.class): retaliate against non-raider mob attackers
+         const atk = m.lastAttackerMob;
+-        const atkValid = atk !== m && atk.hp > 0 && this.mobs.includes(atk) && !ILLAGERS.has(atk.species) && !isVanillaRaider(atk.species) && !this.isFriendlyFireBlocked?.(m, atk);
++        const atkValid = atk !== m && atk.hp > 0 && this.hasMob(atk) && !ILLAGERS.has(atk.species) && !isVanillaRaider(atk.species) && !this.isFriendlyFireBlocked?.(m, atk);
+         const atkDist = atkValid ? atk.group.position.distanceTo(p) : Infinity;
+         if (!atkValid || atkDist > 18) { // [S122-164] Vanilla Illusioner.createAttributes: Attributes.FOLLOW_RANGE = 18.0
+           m.lastAttackerMob = undefined;
+@@ -19066,7 +19356,7 @@ export class MobManager {
+         return this._specialMelee(m, sp, tx, tz, noTarget, dist, vis, mobEye, playerEye, m.captain ? Math.max(44, m.attrFollowRange ?? mobFollowRange('drowned')) : (m.attrFollowRange ?? mobFollowRange('drowned')), 3, (this.isWaterBlockAt(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) ? 2.4 : 1.65) * (m.baby ? 1.5 : 1), 1.1, (res) => this.tryZombieBurnIgnite(m, res)); // [S123-48][S123-80][S123-112][503-18] Vanilla Drowned isInWater swim speed
+       }
+       case 'wither_skeleton': {
+-        if (this.mobs.some(x => x.species === 'wolf' && x.hp > 0 && x.group.position.distanceToSquared(p) < 36)) return null; // [S123-79] Vanilla AbstractSkeleton AvoidEntityGoal(Wolf) priority 3
++        if (this._bktWolf.some(x => x.hp > 0 && x.group.position.distanceToSquared(p) < 36)) return null; // [S123-79] Vanilla AbstractSkeleton AvoidEntityGoal(Wolf) priority 3
+         // [84-8] Vanilla Wither Skeleton equipped with a bow shoots flaming arrows
+         const hasBow = (m as MobX).gear?.weapon === 'bow' || m.heldItem === 'bow';
+         const wsRange = m.attrFollowRange ?? mobFollowRange('wither_skeleton'); // [503-18]
+@@ -19181,7 +19471,7 @@ export class MobManager {
+           }
+           // Vanilla 1.21.1 PiglinAi: baby piglins ride nearby baby hoglins (stacking up to 3 baby piglins high)
+           if (m.ridingMob != null) {
+-            const curMount = this.mobs.find(q => q.id === m.ridingMob);
++            const curMount = m.ridingMob != null ? this.getMobById(m.ridingMob) : undefined;
+             if (!curMount || curMount.hp <= 0 || (curMount.species === 'hoglin' && !curMount.baby)) {
+               m.ridingMob = null;
+             } else {
+@@ -19513,7 +19803,7 @@ export class MobManager {
+         return this._specialMelee(m, sp, tx, tz, noTarget, dist, vis, mobEye, playerEye, 16, 2, 2.0, 0.8); // [S121-65] Vanilla Java 1.21.1 Endermite Attributes.FOLLOW_RANGE = 16
+       }
+       case 'cave_spider': {
+-        const arm = this.mobs.find(x => x.species === 'armadillo' && x.hp > 0 && !(x.rolledUp && x.rolledUp > 0) && x.group.position.distanceToSquared(p) <= 36);
++        const arm = this._bktArmadillo.find(x => x.hp > 0 && !(x.rolledUp && x.rolledUp > 0) && x.group.position.distanceToSquared(p) <= 36);
+         if (arm) { m.state = 'flee'; m.dir = Math.atan2(-(p.x - arm.group.position.x), -(p.z - arm.group.position.z)); return 2.6; }
+         // [123-12] Vanilla 1.21.1 CaveSpider extends Spider: neutral in bright light (>= 12) unless provoked (anger > 0)
+         let csBright = daylight >= 0.5;
+@@ -19926,7 +20216,7 @@ export class MobManager {
+           }
+         }
+         if (!m.baby && m.attack <= 0) { // [S134-27]
+-          const wildWolf = this.mobs.find(x => x.species === 'wolf' && !x.tamed && x.hp > 0 && x.group.position.distanceToSquared(p) <= 256);
++          const wildWolf = this._bktWolf.find(x => !x.tamed && x.hp > 0 && x.group.position.distanceToSquared(p) <= 256);
+           if (wildWolf) {
+             const wp = wildWolf.group.position;
+             m.dir = Math.atan2(-(wp.x - p.x), -(wp.z - p.z));
+@@ -19946,7 +20236,7 @@ export class MobManager {
+         return null;
+       }
+       case 'stray': case 'bogged': { // [S123-4][S123-18] Vanilla AbstractSkeleton: RangedBowAttackGoal strafing + Stray/Bogged shot intervals
+-        if (this.mobs.some(x => x.species === 'wolf' && x.hp > 0 && x.group.position.distanceToSquared(p) < 36)) return null; // [S123-79] Vanilla AbstractSkeleton AvoidEntityGoal(Wolf) priority 3 preempts RangedBowAttackGoal
++        if (this._bktWolf.some(x => x.hp > 0 && x.group.position.distanceToSquared(p) < 36)) return null; // [S123-79] Vanilla AbstractSkeleton AvoidEntityGoal(Wolf) priority 3 preempts RangedBowAttackGoal
+         const hasBow = (m as MobX).gear?.weapon === 'bow' || m.heldItem === 'bow'; // [S123-56] Vanilla AbstractSkeleton.reassessWeaponGoal: melee fallback when not holding a bow
+         if (!hasBow) return this._specialMelee(m, sp, tx, tz, noTarget, dist, vis, mobEye, playerEye, 16, 2, 1.65, 1.0); // [S123-56]
+         if (noTarget || this.isFriendlyFireBlocked?.(m, 'player') || dist > 16 * vis) { // [S123-146]
+@@ -20204,7 +20494,7 @@ export class MobManager {
+         }
+         if (m.lastAttackerMob) { // [S122-151] Vanilla Evoker HurtByTargetGoal(this, Raider.class): retaliate against non-raider mob attackers
+           const atk = m.lastAttackerMob;
+-          const atkValid = atk !== m && atk.hp > 0 && this.mobs.includes(atk) && !ILLAGERS.has(atk.species) && !isVanillaRaider(atk.species) && !this.isFriendlyFireBlocked?.(m, atk);
++          const atkValid = atk !== m && atk.hp > 0 && this.hasMob(atk) && !ILLAGERS.has(atk.species) && !isVanillaRaider(atk.species) && !this.isFriendlyFireBlocked?.(m, atk);
+           const atkDist = atkValid ? atk.group.position.distanceTo(p) : Infinity;
+           if (!atkValid || atkDist > 12) { // [S122-166] Vanilla Evoker.createAttributes: Attributes.FOLLOW_RANGE = 12.0
+             m.lastAttackerMob = undefined;
+@@ -20345,7 +20635,7 @@ export class MobManager {
+         }
+         // [88-16] When idle / no player target, orbit owner evoker or boundOrigin within 15m
+         setCharging(false);
+-        const owner = m.ownerId !== undefined ? this.mobs.find(o => o.id === m.ownerId && o.hp > 0) : null;
++        const owner = (() => { const o = m.ownerId !== undefined ? this.getMobById(m.ownerId) : undefined; return o && o.hp > 0 ? o : null; })();
+         const ax = owner ? owner.group.position.x : m.boundOrigin?.[0];
+         const ay = owner ? owner.group.position.y : m.boundOrigin?.[1];
+         const az = owner ? owner.group.position.z : m.boundOrigin?.[2];
+@@ -20369,7 +20659,7 @@ export class MobManager {
+         const cosY = Math.cos(m.dir), sinY = Math.sin(m.dir); // [142-20]
+         host.particles.fx?.spawn('mycelium', p.x + cosY * wingSpan, p.y + 0.1, p.z - sinY * wingSpan); // [142-20]
+         host.particles.fx?.spawn('mycelium', p.x - cosY * wingSpan, p.y + 0.1, p.z + sinY * wingSpan); // [142-20]
+-        const nearCat = this.mobs.find(o => o.species === 'cat' && o.hp > 0 && o.group.position.distanceToSquared(p) <= 256); // [142-12]
++        const nearCat = this._bktCatOcelot.find(o => o.species === 'cat' && o.hp > 0 && o.group.position.distanceToSquared(p) <= 256); // [142-12]
+         if (nearCat) {
+           const catMeta = nearCat as unknown as { _lastHissAt?: number }; // [142-12]
+           if (m.state !== 'flee' || catMeta._lastHissAt === undefined || this.timeline - catMeta._lastHissAt >= 2.0) { // [142-12]
+@@ -20556,7 +20846,7 @@ export class MobManager {
+           if (m.digTicks <= 0) {
+             host.particles.burst(p.clone(), '#0f4a58', 30, 3);
+             m.group.removeFromParent();
+-            this.mobs.splice(this.mobs.indexOf(m), 1);
++            this.removeMob(m);
+           }
+           return 0;
+         }
+@@ -20776,7 +21066,7 @@ export class MobManager {
+           return 0;
+         }
+         if (m.anger > 0) {
+-          if (bm.angerTarget && bm.angerTarget.hp > 0 && this.mobs.includes(bm.angerTarget)) {
++          if (bm.angerTarget && bm.angerTarget.hp > 0 && this.hasMob(bm.angerTarget)) {
+             const tp = bm.angerTarget.group.position, mp = m.group.position;
+             const ddx = tp.x - mp.x, ddy = tp.y + 0.5 - mp.y, ddz = tp.z - mp.z;
+             const dd = Math.hypot(ddx, ddy, ddz);
+@@ -23915,7 +24205,11 @@ export class MobManager {
+             }
+           }
+         }
+-        if (!done) for (const m of this.mobs) {
++        if (!done) {
++          const pBuf = this._spProjBuf;
++          const pCnt = this._spQueryRadius(p.mesh.position.x, p.mesh.position.z, 2.5, pBuf);
++          for (let pi = 0; pi < pCnt; pi++) {
++            const m = pBuf[pi];
+           const allowSelfShulker = p.kind === 'shulker_bullet' && m.species === 'shulker' && !m.shulkerClosed && p.leftOwner !== false; // [EX-10]
+           if ((m === p.shooterMob && !allowSelfShulker) || p.hit?.has(m) || (p.kind !== 'mob_arrow' && p.kind !== 'trident' && p.kind !== 'snowball' && p.kind !== 'egg' && p.kind !== 'wind_charge' && p.kind !== 'breeze_wind_charge' && p.kind !== 'wither_skull' && p.kind !== 'blaze_fireball' && p.kind !== 'ghast_fireball' && p.kind !== 'shulker_bullet' && p.kind !== 'dragon_fireball' && !(p.kind === 'llama_spit' && m.species === 'wolf') && passive.has(m.species))) continue; // [S122-39][S123-65][S121-123] Mob arrows & drowned tridents hit passive mobs (e.g. villagers/traders) like vanilla
+           const cyOff = m.species === 'ghast' || m.species === 'dragon' || m.species === 'ender_dragon' ? 1.5 : 0.9; // [S121-172] Vanilla EntityType.ENDER_DRAGON alias projectile hitbox
+@@ -24113,6 +24407,7 @@ export class MobManager {
+           }
+           if (p.kind === 'mob_arrow' && (p.pierce ?? 0) > 0) { (p.hit ??= new Set()).add(m); const piercedCount = p.hit.size + ((p as unknown as { _hitPlayer?: boolean })._hitPlayer ? 1 : 0); if (piercedCount <= (p.pierce ?? 0)) continue; } // [S122-39] Piercing mob arrow penetrates pierce + 1 entities
+           done = true; break;
++          }
+         }
+       } else if (p.kind === 'snowball' || p.kind === 'egg' || p.kind === 'firework_rocket' || p.kind === 'ender_pearl' || p.kind === 'player_arrow' || p.kind === 'trident' || p.kind === 'potion') {
+         if (!done && p.kind === 'potion' && p.shooterMob && hitPlayer && !this.isFriendlyFireBlocked?.(p.shooterMob, 'player')) { // [W-240]
+@@ -24310,8 +24605,8 @@ export class MobManager {
+                 this.addMobEffect(m, ef[0], ef[1], ef[2] ?? 0, 1);
+               }
+             }
+-            if (arrowHitLit && this.mobs.includes(m)) this.ignite(m, 5, 'player'); // [393-18]
+-            if (p.punch && this.mobs.includes(m)) { // [186-13] Vanilla AbstractArrow.doKnockback: add +0.6*k*(1-kbRes) b/t horiz without halving & +0.1 b/t vert
++            if (arrowHitLit && this.hasMob(m)) this.ignite(m, 5, 'player'); // [393-18]
++            if (p.punch && this.hasMob(m)) { // [186-13] Vanilla AbstractArrow.doKnockback: add +0.6*k*(1-kbRes) b/t horiz without halving & +0.1 b/t vert
+               const kbScale = Math.max(0, 1 - Math.min(1, Math.max(0, m.attrKnockbackResistance ?? m.attributes?.['generic.knockback_resistance'] ?? (KNOCKBACK_RESISTANCE[m.species] ?? 0)))); // [504-16]
+               const hl = Math.hypot(p.v.x, p.v.z);
+               if (kbScale > 0 && hl > 1e-7) {
+@@ -25227,6 +25522,11 @@ export class MobManager {
+     this.rigGlowMat.dispose();
+     this.leashRibbonGeo.dispose(); // [P55-11]
+     this.leashRibbonMat.dispose(); // [P55-11]
++    if (this.leashKnotMat) { (this.leashKnotMat as THREE.MeshLambertMaterial).map?.dispose(); this.leashKnotMat.dispose(); this.leashKnotMat = null; } // [A1-MEM]
++    this._leashPosAttr = null;
++    this._leashColAttr = null;
++    this._leashPosBuf = new Float32Array(0);
++    this._leashColBuf = new Float32Array(0);
+     this.chargedAuraMat.dispose(); // [P55-11]
+     this.arrowMats.forEach(mat => { mat.map?.dispose(); mat.dispose(); }); // [P55-11]
+     this.arrowMats.clear(); // [P55-11]
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 7990b89..6542fbc 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -3294,7 +3294,7 @@ export class Engine {
+     };
+     const origMobsUpdate = this.mobs.update.bind(this.mobs);
+     this.mobs.update = (dt: number, daylight: number, peaceful: boolean) => {
+-      for (const proj of this.mobs.projectiles) {
++      if (this.mobs.shulkerCount > 0 && this.mobs.projectiles.length > 0) for (const proj of this.mobs.projectiles) {
+         if (proj.kind !== 'trident') continue; // [S121-166] Vanilla Shulker.hurt: do not deflect non-AbstractArrow projectiles (snowball/egg/wind_charge)
+         for (const m of this.mobs.mobs) {
+           if (m.species !== 'shulker' || !(m as { shulkerClosed?: boolean }).shulkerClosed || proj.hit?.has(m)) continue;
+@@ -7050,7 +7050,7 @@ export class Engine {
+     const idx = this.mobs.mobs.indexOf(m as never);
+     if (idx >= 0) {
+       m.group.removeFromParent();
+-      this.mobs.mobs.splice(idx, 1);
++      this.mobs.removeMobAt(idx);
+     }
+   }
+ 
+@@ -7335,7 +7335,7 @@ export class Engine {
+         const midx = this.mobs.mobs.indexOf(pm);
+         if (midx >= 0) {
+           pm.group.removeFromParent();
+-          this.mobs.mobs.splice(midx, 1);
++          this.mobs.removeMobAt(midx);
+         }
+       }
+     }
+@@ -7350,7 +7350,7 @@ export class Engine {
+         }
+         pm.vehicleId = null;
+         pm.group.removeFromParent();
+-        this.mobs.mobs.splice(i, 1);
++        this.mobs.removeMobAt(i);
+       }
+     }
+     v.passengers = [];
+@@ -9255,6 +9255,7 @@ export class Engine {
+           mob._chunkHidden = true;
+           mob.group.visible = false;
+         }
++        mob.group.matrixWorldAutoUpdate = mob.group.visible || mob.species === 'dragon' || mob.species === 'ender_dragon';
+ 
+       }
+     }
+@@ -11565,7 +11566,7 @@ export class Engine {
+           if (hasSilkTouch) {
+             if (storedBees.length < 3) storedBees.push({ EntityData: { id: 'minecraft:bee', UUID: nextBeeUuid(mob.id) }, TicksInHive: 0, MinOccupationTicks: 600 }); // [70-09]
+             if (mob.group) mob.group.removeFromParent();
+-            this.mobs.mobs.splice(mi, 1);
++            this.mobs.removeMobAt(mi);
+           } else {
+             mob.inHive = 0;
+             mob.honeyReady = false;
+@@ -12287,7 +12288,7 @@ export class Engine {
+       const idx = this.mobs.mobs.indexOf(ridingMob);
+       if (idx >= 0) {
+         ridingMob.group.removeFromParent();
+-        this.mobs.mobs.splice(idx, 1);
++        this.mobs.removeMobAt(idx);
+       }
+       this.mobs.riding = null;
+     }
+@@ -12313,7 +12314,7 @@ export class Engine {
+           const midx = this.mobs.mobs.indexOf(pm);
+           if (midx >= 0) {
+             pm.group.removeFromParent();
+-            this.mobs.mobs.splice(midx, 1);
++            this.mobs.removeMobAt(midx);
+           }
+         }
+       }
+@@ -21867,7 +21868,7 @@ const tdef = blockById(t.id);
+         if (!m) return 'Cannot spawn here';
+         const applySummonMobNbt = (targetMob: CmdMob, sp: Species, nbt: Record<string, unknown>) => { // [455-06]
+           const nbtBool = (v: unknown): boolean => v === 1 || v === true || v === '1b' || (typeof v === 'number' && v !== 0); // [455-04][455-05]
+-          if (nbt.IsBaby === 1 || nbt.IsBaby === true || nbt.IsBaby === '1b' || (typeof nbt.Age === 'number' && nbt.Age < 0)) targetMob.baby = true; // [455-06]
++          if (nbt.IsBaby === 1 || nbt.IsBaby === true || nbt.IsBaby === '1b' || (typeof nbt.Age === 'number' && nbt.Age < 0)) this.mobs.setBaby(targetMob as Mob, true); // [455-06]
+           if (nbt.Silent !== undefined) targetMob.silent = nbtBool(nbt.Silent); // [455-04]
+           if (nbt.Glowing !== undefined) targetMob.glowing = nbtBool(nbt.Glowing); // [455-04]
+           if (nbt.powered !== undefined) { // [455-05]
+@@ -21992,14 +21993,14 @@ const tdef = blockById(t.id);
+             const pReqVar = pIsKiller ? 'evil' : resolveSummonVariantFromNbt(pSp, pNbt); // [455-06][488-12][488-13][488-15][488-16][488-17][488-18][488-20]
+             const pMob = this.mobs?.spawn(pSp, mountMob.group.position.x, mountMob.group.position.z, pBaby, mountMob.group.position.y, pReqVar) as CmdMob | null | undefined; // [455-06]
+             if (!pMob) continue; // [455-06]
+-            if (pBaby) pMob.baby = true; // [455-06]
++            if (pBaby) this.mobs.setBaby(pMob as Mob, true); // [455-06]
+             applySummonMobNbt(pMob, pSp, pNbt); // [455-06]
+             (pMob as Mob).ridingMob = mountMob.id; // [455-06]
+             pMob.group.position.copy(mountMob.group.position); // [455-06]
+             if (Array.isArray(pNbt.Passengers)) spawnPassengersRecursive(pMob, pNbt.Passengers, depth + 1); // [455-06]
+           } // [455-06]
+         }; // [455-06]
+-        if (isBaby) m.baby = true;
++        if (isBaby) this.mobs.setBaby(m as Mob, true);
+         if (parsedNbt) {
+           applySummonMobNbt(m, summonSpecies, parsedNbt); // [455-06]
+           if (Array.isArray(parsedNbt.Passengers)) spawnPassengersRecursive(m, parsedNbt.Passengers, 0); // [455-06]
+@@ -22153,7 +22154,7 @@ const tdef = blockById(t.id);
+               const isHostile = categoryOf(m.species) === 'monster';
+               if (isHostile && m.species !== 'ender_dragon' && m.species !== 'dragon' && m.species !== 'shulker' && m.species !== 'piglin' && m.species !== 'hoglin') { // [354-19]
+                 this.scene?.remove?.(m.group);
+-                this.mobs.mobs.splice(i, 1);
++                this.mobs.removeMobAt(i);
+               }
+             }
+           }
+@@ -23662,7 +23663,7 @@ const tdef = blockById(t.id);
+           const cm = ent as CmdMob;
+           if (typeof store.Health === 'number') ent.hp = store.Health;
+           if (store.NoAI !== undefined) cm.noAI = store.NoAI === 1 || store.NoAI === true;
+-          if (store.IsBaby !== undefined) ent.baby = store.IsBaby === 1 || store.IsBaby === true;
++          if (store.IsBaby !== undefined) this.mobs.setBaby(ent, store.IsBaby === 1 || store.IsBaby === true);
+           if (store.CustomName !== undefined) ent.customName = unwrapCustomName(store.CustomName);
+           if (store.CustomNameVisible !== undefined) {
+             const vis = store.CustomNameVisible === 1 || store.CustomNameVisible === true || store.CustomNameVisible === '1b';
+@@ -30282,7 +30283,7 @@ const tdef = blockById(t.id);
+         if (ps) {
+           carryShoulder.push(structuredClone(ps));
+           m.group.removeFromParent();
+-          this.mobs.mobs.splice(i, 1);
++          this.mobs.removeMobAt(i);
+         }
+       }
+     }
+@@ -30300,7 +30301,7 @@ const tdef = blockById(t.id);
+           if (wasLeashed) carryPetLeashed.add(carryPets.length);
+           carryPets.push(ps);
+           m.group.removeFromParent();
+-          this.mobs.mobs.splice(i, 1);
++          this.mobs.removeMobAt(i);
+         }
+       }
+     }
+diff --git a/src/game/survival.ts b/src/game/survival.ts
+index f57b1cf..08cb978 100644
+--- a/src/game/survival.ts
++++ b/src/game/survival.ts
+@@ -3470,8 +3470,9 @@ export function netherTravel(e: Engine) {
+       carriedMobSave.leashPos = null;
+     }
+     e.mobs.riding = null;
+-    const midx = e.mobs.mobs.indexOf(rm);
+-    if (midx >= 0) { e.scene.remove(rm.group); e.mobs.mobs.splice(midx, 1); }
++    e.scene.remove(rm.group);
++    if (typeof e.mobs.removeMob === 'function') e.mobs.removeMob(rm);
++    else { const midx = e.mobs.mobs.indexOf(rm); if (midx >= 0) e.mobs.mobs.splice(midx, 1); }
+   }
+   // [PROG-T4-4] Preserve co-riding mob passengers on a player-ridden vehicle across Nether portals.
+   let carriedVeh: { kind: string; yaw: number; items?: (Stack | null)[]; slots?: (Stack | null)[]; fuel?: number; cmd?: string; command?: string; hp?: number; fuse?: number; enabled?: boolean; pushX?: number; pushZ?: number; lastOutput?: string; passengers?: any[] } | null = null;
+@@ -3493,8 +3494,9 @@ export function netherTravel(e: Engine) {
+         const ps = (e.mobs as any).saveOne?.(pm);
+         if (ps) { ps.leashed = false; ps.leashPos = null; coPassengers.push(ps); }
+         pm.vehicleId = null;
+-        const midx = e.mobs.mobs.indexOf(pm);
+-        if (midx >= 0) { e.scene.remove(pm.group); e.mobs.mobs.splice(midx, 1); }
++        e.scene.remove(pm.group);
++        if (typeof e.mobs.removeMob === 'function') e.mobs.removeMob(pm);
++        else { const midx = e.mobs.mobs.indexOf(pm); if (midx >= 0) e.mobs.mobs.splice(midx, 1); }
+       }
+     }
+     rv.passengers = [];
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index 1280201..d85277a 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -308,7 +308,8 @@ export class World121 {
+         if (!m) return;
+         e.particles.burst(m.group.position.clone().add(new THREE.Vector3(0, 0.8, 0)), '#9aa7b8', 10, 2);
+         e.mobs.scene.remove(m.group);
+-        e.mobs.mobs = e.mobs.mobs.filter(x => x !== m);
++        if (typeof e.mobs.removeMob === 'function') e.mobs.removeMob(m);
++        else e.mobs.mobs = e.mobs.mobs.filter(x => x !== m);
+       },
+       eject: (x, y, z, reward, from) => {
+         const at = new THREE.Vector3(x + 0.5, y + 1.25, z + 0.5), color = resolve(reward.item)?.color ?? '#d8c27a';
+diff --git a/src/render/vanillaMobBuilder.ts b/src/render/vanillaMobBuilder.ts
+index 132b71f..df5b8ad 100644
+--- a/src/render/vanillaMobBuilder.ts
++++ b/src/render/vanillaMobBuilder.ts
+@@ -442,11 +442,19 @@ export function wolfCollarMaterial(color: number): THREE.MeshLambertMaterial {
+ 
+ const catCollarMats = new Map<number, THREE.MeshLambertMaterial>();
+ export const DEFAULT_WOLF_ARMOR_COLOR = 0xd49b72; // [488-10] Vanilla armadillo scute wolf armor base tint
++const MAX_WOLF_ARMOR_MATS = 128; // [A1-MEM] Bound arbitrary 24-bit dye cache with LRU eviction
++let wolfArmorBaseTex: THREE.CanvasTexture | null = null; // [A1-MEM] Shared scute plate ribbing texture
+ const wolfArmorMats = new Map<number, THREE.MeshLambertMaterial>(); // [488-10]
+ export function wolfArmorMaterial(color?: number): THREE.MeshLambertMaterial { // [488-10]
+   const hex = typeof color === 'number' && Number.isFinite(color) ? (color & 0xffffff) : DEFAULT_WOLF_ARMOR_COLOR; // [488-10]
+   let m = wolfArmorMats.get(hex); // [488-10]
+-  if (!m) { // [488-10]
++  if (m) {
++    // Refresh LRU order on hit
++    wolfArmorMats.delete(hex);
++    wolfArmorMats.set(hex, m);
++    return m;
++  }
++  if (!wolfArmorBaseTex) { // [488-10]
+     const cv = makeAtlasCanvas(64, 32) as unknown as HTMLCanvasElement; // [488-10]
+     const ctx = cv.getContext('2d'); // [488-10]
+     if (ctx) { // [488-10]
+@@ -460,10 +468,15 @@ export function wolfArmorMaterial(color?: number): THREE.MeshLambertMaterial { /
+     tex.magFilter = THREE.NearestFilter; // [488-10]
+     tex.minFilter = THREE.NearestFilter; // [488-10]
+     tex.colorSpace = THREE.SRGBColorSpace; // [488-10]
+-    m = new THREE.MeshLambertMaterial({ map: tex, color: hex }); // [488-10]
+-    m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; // [488-10]
+-    wolfArmorMats.set(hex, m); // [488-10]
+-  } // [488-10]
++    wolfArmorBaseTex = tex;
++  }
++  if (wolfArmorMats.size >= MAX_WOLF_ARMOR_MATS) {
++    const oldestKey = wolfArmorMats.keys().next().value;
++    if (oldestKey !== undefined) wolfArmorMats.delete(oldestKey);
++  }
++  m = new THREE.MeshLambertMaterial({ map: wolfArmorBaseTex, color: hex }); // [488-10]
++  m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; // [488-10]
++  wolfArmorMats.set(hex, m); // [488-10]
+   return m; // [488-10]
+ } // [488-10]
+ 

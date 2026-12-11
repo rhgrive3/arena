@@ -1,0 +1,1430 @@
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 7990b89..82768a8 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -19722,17 +19722,53 @@ const tdef = blockById(t.id);
+     }
+   }
+ 
++  // Compact 512-byte bitset (4096 bits, 1 bit per block id) for isDynamicId; strictly avoids the rejected 68 KiB emission LUT.
++  private _dynLightBits?: Uint8Array;
++  private _dynLightAllLen = -1;
++  private _dynLightRawLen = -1;
++  private _dynEmitFn?: (px: number, py: number, pz: number, cell: number) => number;
++  private _isDynLightIdFn?: (bid: number) => boolean;
++  private ensureDynLightBits(): Uint8Array {
++    const all = ALL_BLOCKS.length, raw = BLOCKS.length;
++    let bits = this._dynLightBits;
++    if (bits && this._dynLightAllLen === all && this._dynLightRawLen === raw) return bits;
++    bits = bits ? (bits.fill(0), bits) : (this._dynLightBits = new Uint8Array(512));
++    this._dynLightAllLen = all;
++    this._dynLightRawLen = raw;
++    const lim = Math.min(4096, Math.max(all, raw));
++    for (let bid = 1; bid < lim; bid++) {
++      let dyn = bid === ID.light || bid === ID.sea_pickle || bid === ID.respawn_anchor || bid === ID.cave_vines || bid === ID.cave_vines_plant || bid === ID.cauldron || bid === ID.trial_spawner || bid === ID.vault || bid === ID.ominous_vault; // [137-9]
++      if (!dyn) {
++        const nm = blockById(bid)?.name;
++        if (nm) dyn = nm === 'candle' || nm.endsWith('_candle') || nm === 'candle_cake' || nm.endsWith('_candle_cake') || nm === 'copper_bulb' || nm.endsWith('_copper_bulb'); // [483-15]
++      }
++      if (dyn) bits[bid >> 3] |= 1 << (bid & 7);
++    }
++    return bits;
++  }
+   private blockLightAtUncached(bx: number, by: number, bz: number, need = 0): number {
+-    const isDynamicId = (bid: number): boolean => {
++    this.ensureDynLightBits();
++    const isDynamicId = this._isDynLightIdFn ??= (bid: number): boolean => {
+       if (bid <= 0) return false;
+-      if (bid === ID.light || bid === ID.sea_pickle || bid === ID.respawn_anchor || bid === ID.cave_vines || bid === ID.cave_vines_plant || bid === ID.cauldron || bid === ID.trial_spawner || bid === ID.vault || bid === ID.ominous_vault) return true; // [137-9]
++      const bits = this._dynLightBits!;
++      if (bid < 4096) return (bits[bid >> 3] & (1 << (bid & 7))) !== 0;
++      if (bid === ID.light || bid === ID.sea_pickle || bid === ID.respawn_anchor || bid === ID.cave_vines || bid === ID.cave_vines_plant || bid === ID.cauldron || bid === ID.trial_spawner || bid === ID.vault || bid === ID.ominous_vault) return true;
+       const nm = blockById(bid)?.name;
+       if (!nm) return false;
+-      return nm === 'candle' || nm.endsWith('_candle') || nm === 'candle_cake' || nm.endsWith('_candle_cake') || nm === 'copper_bulb' || nm.endsWith('_copper_bulb'); // [483-15]
++      return nm === 'candle' || nm.endsWith('_candle') || nm === 'candle_cake' || nm.endsWith('_candle_cake') || nm === 'copper_bulb' || nm.endsWith('_copper_bulb');
+     };
+     const perf = this.perfDebug;
+     const start = perf?.enabled ? perf.spanStart() : 0;
+-    const v = directionalBlockLightAt((qx, qy, qz) => this.getCell(qx, qy, qz), (px, py, pz, cell) => this.dynamicEmission(px, py, pz, cell), isDynamicId, bx, by, bz, need);
++    const sliceFn = (typeof this.getLightChunkSlice === 'function' && this.getCell === Engine.prototype.getCell)
++      ? (this._getLightSliceFn ??= (cx: number, cz: number) => this.getLightChunkSlice(cx, cz))
++      : undefined;
++    const v = directionalBlockLightAt(
++      this._getCellFn ??= (qx, qy, qz) => this.getCell(qx, qy, qz),
++      this._dynEmitFn ??= (px, py, pz, cell) => this.dynamicEmission(px, py, pz, cell),
++      isDynamicId,
++      bx, by, bz, need,
++      sliceFn,
++    );
+     if (start) perf?.spanEnd('block-light-search', start);
+     return v;
+   }
+@@ -19827,7 +19863,10 @@ const tdef = blockById(t.id);
+   private computeSkyLight(bx: number, by: number, bz: number, need: number): number {
+     const perf = this.perfDebug;
+     const start = perf?.enabled ? perf.spanStart() : 0;
+-    const v = directionalSkyLightAt(this._getCellFn ??= (qx, qy, qz) => this.getCell(qx, qy, qz), bx, by, bz, MIN_Y + HEIGHT - 1, this._skyColTopFn ??= (qx, qz) => this.skyColumnTop(qx, qz), need);
++    const sliceFn = (typeof this.getLightChunkSlice === 'function' && this.getCell === Engine.prototype.getCell)
++      ? (this._getLightSliceFn ??= (cx: number, cz: number) => this.getLightChunkSlice(cx, cz))
++      : undefined;
++    const v = directionalSkyLightAt(this._getCellFn ??= (qx, qy, qz) => this.getCell(qx, qy, qz), bx, by, bz, MIN_Y + HEIGHT - 1, this._skyColTopFn ??= (qx, qz) => this.skyColumnTop(qx, qz), need, sliceFn);
+     if (start) perf?.spanEnd('sky-light-search', start);
+     return v;
+   }
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index 1280201..9f492b5 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -105,6 +105,28 @@ export class World121 {
+   private watch = new Uint8Array(4096);
+   private hives = new Map<string, { x: number; y: number; z: number; bees: number; timer: number }>();
+   private monsterSpawners = new Map<string, { x: number; y: number; z: number; delay: number }>();
++  private readonly chunkTracked = new Map<number, Set<string>>();
++  private chunkTrackKey(cx: number, cz: number): number {
++    if (cx >= -16384 && cx <= 16383 && cz >= -16384 && cz <= 16383) return ((cx + 16384) << 15) | (cz + 16384);
++    return 1073741824 + (cx + 2097152) * 4194304 + (cz + 2097152);
++  }
++  private trackChunkEntry(x: number, z: number, key: string): void {
++    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
++    const ck = this.chunkTrackKey(Math.floor(x / 16), Math.floor(z / 16));
++    let set = this.chunkTracked.get(ck);
++    if (!set) { set = new Set(); this.chunkTracked.set(ck, set); }
++    set.add(key);
++  }
++  private untrackChunkEntry(x: number, z: number, key: string): void {
++    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
++    if (this.monsterSpawners.has(key) || this.hives.has(key) || this.eggs.has(key) || this.snifferEggs.has(key)) return;
++    const ck = this.chunkTrackKey(Math.floor(x / 16), Math.floor(z / 16));
++    const set = this.chunkTracked.get(ck);
++    if (set) {
++      set.delete(key);
++      if (set.size === 0) this.chunkTracked.delete(ck);
++    }
++  }
+   private eggs = new Map<string, [number, number, number]>();
+   snifferEggs = new Map<string, { x: number; y: number; z: number; elapsed: number }>();
+   private released = new Set<string>();
+@@ -749,7 +771,7 @@ export class World121 {
+       const k = `${wx},${wy},${wz}`;
+       this.netherRigs?.set(k, wx, wy, wz, rk, this.rigOptions(rk, wx, wy, wz));
+       if (rk === 'spawner' && !this.monsterSpawners.has(k)) {
+-        this.monsterSpawners.set(k, { x: wx, y: wy, z: wz, delay: 2 + ((wx * 13 + wz * 7) & 3) });
++        this.monsterSpawners.set(k, { x: wx, y: wy, z: wz, delay: 2 + ((wx * 13 + wz * 7) & 3) }); this.trackChunkEntry(wx, wz, k);
+       }
+     }
+     if (ber) this.syncBerBlock(ber, wx, wy, wz, bid, (cell >>> 12) & 15, data, cx, cz);
+@@ -815,18 +837,26 @@ export class World121 {
+         if (was === W.conduit && prevC && prevC.active) this.e.audio?.play('block.conduit.deactivate', { x, y, z });
+         this.beacons.remove(x, y, z);
+       }
+-      else if (was === W.egg) this.eggs.delete(key);
+-      else if (was === W.snifferEgg) this.snifferEggs.delete(key);
+-      else this.hives.delete(key);
++      else if (was === W.egg) { this.eggs.delete(key); this.untrackChunkEntry(x, z, key); }
++      else if (was === W.snifferEgg) { this.snifferEggs.delete(key); this.untrackChunkEntry(x, z, key); }
++      else { this.hives.delete(key); this.untrackChunkEntry(x, z, key); }
+     }
+     if (now) this.register(now, x, y, z, true);
+     const rkNow = this.rigKinds.get(id);
+     if (rkNow) {
+-      this.netherRigs?.set(`${x},${y},${z}`, x, y, z, rkNow, this.rigOptions(rkNow, x, y, z));
+-      if (rkNow === 'spawner' && !this.monsterSpawners.has(`${x},${y},${z}`)) this.monsterSpawners.set(`${x},${y},${z}`, { x, y, z, delay: 2 });
++      const sk = `${x},${y},${z}`;
++      this.netherRigs?.set(sk, x, y, z, rkNow, this.rigOptions(rkNow, x, y, z));
++      if (rkNow === 'spawner') {
++        if (!this.monsterSpawners.has(sk)) { this.monsterSpawners.set(sk, { x, y, z, delay: 2 }); this.trackChunkEntry(x, z, sk); }
++      } else if (this.rigKinds.get(previousId) === 'spawner') {
++        this.monsterSpawners.delete(sk);
++        this.untrackChunkEntry(x, z, sk);
++      }
+     } else if (this.rigKinds.has(previousId)) {
+-      this.netherRigs?.remove(`${x},${y},${z}`);
+-      this.monsterSpawners.delete(`${x},${y},${z}`);
++      const sk = `${x},${y},${z}`;
++      this.netherRigs?.remove(sk);
++      this.monsterSpawners.delete(sk);
++      this.untrackChunkEntry(x, z, sk);
+     }
+     const bkNow = this.berKindArr[id]; // [493-03][493-05]
+     if (bkNow && bkNow !== 'lectern_book') { // [493-03][493-05]
+@@ -871,8 +901,8 @@ export class World121 {
+       case W.vault: case W.ominousVault: this.trials.registerVault(x, y, z, kind === W.ominousVault); return;
+       case W.beacon: this.beacons.addBeacon(x, y, z); return;
+       case W.conduit: this.beacons.addConduit(x, y, z); return;
+-      case W.egg: this.eggs.set(key, [x, y, z]); return;
+-      case W.snifferEgg: if (!this.snifferEggs.has(key)) this.snifferEggs.set(key, { x, y, z, elapsed: 0 }); return;
++      case W.egg: this.eggs.set(key, [x, y, z]); this.trackChunkEntry(x, z, key); return;
++      case W.snifferEgg: if (!this.snifferEggs.has(key)) { this.snifferEggs.set(key, { x, y, z, elapsed: 0 }); this.trackChunkEntry(x, z, key); } return;
+       default:
+         // Natural nests start with 2–3 bees inside; they fly out once (remembered in `released`) when the chunk is first visited.
+         if (!this.hives.has(key)) {
+@@ -880,7 +910,7 @@ export class World121 {
+           const initialBees = be && Array.isArray(be.Bees)
+             ? Math.min(3, be.Bees.length)
+             : (kind === W.nest && !placed && !this.released.has(key) ? 2 + ((x * 31 + z * 17) & 1) : 0);
+-          this.hives.set(key, { x, y, z, bees: initialBees, timer: 3 });
++          this.hives.set(key, { x, y, z, bees: initialBees, timer: 3 }); this.trackChunkEntry(x, z, key);
+         }
+     }
+   }
+@@ -1052,12 +1082,19 @@ export class World121 {
+   clearRigs() { this.netherRigs?.clear(); }
+   unloadChunk(cx: number, cz: number) {
+     this.netherRigs?.unloadChunk(cx, cz);
+-    // Monster spawners are re-registered by scanChunk when the chunk is loaded again (their delay is not saved either);
+-    // without this every spawner ever seen stayed in the map and was walked each tick.
+-    if (this.monsterSpawners.size) for (const [key, ms] of this.monsterSpawners) if (Math.floor(ms.x / 16) === cx && Math.floor(ms.z / 16) === cz) this.monsterSpawners.delete(key);
+-    if (this.hives.size) for (const [key, hv] of this.hives) if (Math.floor(hv.x / 16) === cx && Math.floor(hv.z / 16) === cz) this.hives.delete(key);
+-    if (this.eggs.size) for (const [key, eg] of this.eggs) if (Math.floor(eg[0] / 16) === cx && Math.floor(eg[2] / 16) === cz) this.eggs.delete(key);
+-    if (this.snifferEggs.size) for (const [key, se] of this.snifferEggs) if (Math.floor(se.x / 16) === cx && Math.floor(se.z / 16) === cz) this.snifferEggs.delete(key);
++    // O(1) chunk reverse-index eviction for monsterSpawners, hives, eggs, and snifferEggs.
++    if (!Number.isFinite(cx) || !Number.isFinite(cz)) return;
++    const ck = this.chunkTrackKey(cx, cz);
++    const keys = this.chunkTracked.get(ck);
++    if (keys !== undefined) {
++      for (const key of keys) {
++        this.monsterSpawners.delete(key);
++        this.hives.delete(key);
++        this.eggs.delete(key);
++        this.snifferEggs.delete(key);
++      }
++      this.chunkTracked.delete(ck);
++    }
+   }
+ 
+   /** Tramples one egg from a turtle_egg cluster at (x, y, z); turtles and bats never trample eggs. */
+@@ -1071,7 +1108,7 @@ export class World121 {
+     const st = blockState(cell), eggs = (st & 3) + 1;
+     if (eggs <= 1) {
+       e.setBlock(x, y, z, 0);
+-      this.eggs.delete(`${x},${y},${z}`);
++      const ek = `${x},${y},${z}`; this.eggs.delete(ek); this.untrackChunkEntry(x, z, ek);
+     } else {
+       e.setBlock(x, y, z, id, (st & ~3) | (eggs - 2));
+     }
+@@ -1182,7 +1219,7 @@ export class World121 {
+     }
+     if (e.meta.difficulty !== 'peaceful' && e.mobs.mobs.length < 56) {
+       for (const [key, ms] of this.monsterSpawners) {
+-        if (e.getBlock(ms.x, ms.y, ms.z) !== B.spawner) { if (this.loaded(ms.x, ms.z)) this.monsterSpawners.delete(key); continue; }
++        if (e.getBlock(ms.x, ms.y, ms.z) !== B.spawner) { if (this.loaded(ms.x, ms.z)) { this.monsterSpawners.delete(key); this.untrackChunkEntry(ms.x, ms.z, key); } continue; }
+         if ((e.meta.mode as string) === 'spectator') continue;
+         const dist = Math.hypot(ms.x + 0.5 - e.position.x, ms.y + 0.5 - e.position.y, ms.z + 0.5 - e.position.z);
+         if (e.meta.mode === 'spectator' || dist > 16) continue; // [D114-1]
+@@ -1213,7 +1250,7 @@ export class World121 {
+     }
+     for (const [key, h] of this.hives) {                                 // bees leave a natural nest one by one on a fine day
+       const id = e.getBlock(h.x, h.y, h.z);
+-      if (id !== B.bee_nest && id !== B.beehive) { if (this.loaded(h.x, h.z)) this.hives.delete(key); continue; }
++      if (id !== B.bee_nest && id !== B.beehive) { if (this.loaded(h.x, h.z)) { this.hives.delete(key); this.untrackChunkEntry(h.x, h.z, key); } continue; }
+       // [158-20] Full beehive/bee_nest (honey_level >= 5) drips honey particles & block.beehive.drip sound when air is below
+       if (Math.abs(h.x - e.position.x) <= 24 && Math.abs(h.z - e.position.z) <= 24 && e.getHiveHoneyLevel(h.x, h.y, h.z) >= 5 && e.getBlock(h.x, h.y - 1, h.z) === 0) {
+         if (Math.random() < 0.35) {
+@@ -1247,7 +1284,7 @@ export class World121 {
+     const eggRandTickProb = eggRts > 0 ? 1 - Math.pow(1 - Math.min(1, eggRts / 4096), stepSec * 20) : 0; // [609-16]
+     for (const [key, [x, y, z]] of this.eggs) {                           // turtle eggs crack on sand (fastest at 21600..22550) and hatch
+       const cell = e.getCell(x, y, z), id = cell & 0x0fff;
+-      if (id !== B.turtle_egg) { if (this.loaded(x, z)) this.eggs.delete(key); continue; }
++      if (id !== B.turtle_egg) { if (this.loaded(x, z)) { this.eggs.delete(key); this.untrackChunkEntry(x, z, key); } continue; }
+       const below = e.getBlock(x, y - 1, z);
+       if (below !== B.sand && below !== B.red_sand && below !== B.suspicious_sand) continue; // [141-8] #minecraft:sand tag
+       if (Math.random() >= eggRandTickProb) continue; // [609-16]
+@@ -1272,14 +1309,14 @@ export class World121 {
+     for (const [key, egg] of this.snifferEggs) {
+       const { x, y, z } = egg;
+       const cell = e.getCell(x, y, z), id = cell & 0x0fff;
+-      if (id !== B.sniffer_egg) { if (this.loaded(x, z)) this.snifferEggs.delete(key); continue; }
++      if (id !== B.sniffer_egg) { if (this.loaded(x, z)) { this.snifferEggs.delete(key); this.untrackChunkEntry(x, z, key); } continue; }
+       const onMoss = e.getBlock(x, y - 1, z) === B.moss_block;
+       const totalSec = onMoss ? 600 : 1200;
+       egg.elapsed += stepSec;
+       const stage = Math.min(3, Math.floor((egg.elapsed / totalSec) * 3));
+       if (stage >= 3) {
+         e.setBlock(x, y, z, 0);
+-        this.snifferEggs.delete(key);
++        this.snifferEggs.delete(key); this.untrackChunkEntry(x, z, key);
+         e.mobs.spawn('sniffer', x + 0.5, z + 0.5, true, y);
+         e.audio?.play('block.sniffer_egg.hatch', { x, y, z });
+       } else if (stage !== blockState(cell)) {
+@@ -1561,10 +1598,10 @@ export class World121 {
+     const k = `${x},${y},${z}`;
+     if (bees > 0) {
+       this.released.delete(k);
+-      this.hives.set(k, { x, y, z, bees: Math.min(3, bees), timer: 1 });
++      this.hives.set(k, { x, y, z, bees: Math.min(3, bees), timer: 1 }); this.trackChunkEntry(x, z, k);
+     } else {
+       this.released.add(k);
+-      this.hives.set(k, { x, y, z, bees: 0, timer: 1 });
++      this.hives.set(k, { x, y, z, bees: 0, timer: 1 }); this.trackChunkEntry(x, z, k);
+     }
+   }
+ 
+@@ -1660,14 +1697,15 @@ export class World121 {
+     this.beacons.load(s?.beacons);
+     this.released = new Set(s?.released ?? []);
+     const sExt = s as (DimStore & { hives?: [string, { x: number; y: number; z: number; bees: number; timer: number }][]; eggs?: [string, [number, number, number]][]; snifferEggs?: [string, { x: number; y: number; z: number; elapsed: number }][]; monsterSpawners?: [string, { x: number; y: number; z: number; delay: number }][]; brushKey?: string; brushBlocks?: [string, { dim: string; x: number; y: number; z: number; id: number; strokes: number; nextDecayAt: number }][] }) | undefined; // [118-19]
++    this.chunkTracked.clear();
+     this.hives.clear();
+-    for (const [k, v] of sExt?.hives ?? []) this.hives.set(k, structuredClone(v));
++    for (const [k, v] of sExt?.hives ?? []) { this.hives.set(k, structuredClone(v)); this.trackChunkEntry(v.x, v.z, k); }
+     this.eggs.clear();
+-    for (const [k, v] of sExt?.eggs ?? []) this.eggs.set(k, structuredClone(v));
++    for (const [k, v] of sExt?.eggs ?? []) { this.eggs.set(k, structuredClone(v)); this.trackChunkEntry(v[0], v[2], k); }
+     this.snifferEggs.clear(); // [118-19]
+-    for (const [k, v] of sExt?.snifferEggs ?? []) this.snifferEggs.set(k, structuredClone(v)); // [118-19]
++    for (const [k, v] of sExt?.snifferEggs ?? []) { this.snifferEggs.set(k, structuredClone(v)); this.trackChunkEntry(v.x, v.z, k); } // [118-19]
+     this.monsterSpawners.clear();
+-    for (const [k, v] of sExt?.monsterSpawners ?? []) this.monsterSpawners.set(k, structuredClone(v));
++    for (const [k, v] of sExt?.monsterSpawners ?? []) { this.monsterSpawners.set(k, structuredClone(v)); this.trackChunkEntry(v.x, v.z, k); }
+     this.brushKey = typeof sExt?.brushKey === 'string' ? sExt.brushKey : '';
+     this.brushNextStrokeAt = -Infinity;
+     this.brushBlocks.clear();
+diff --git a/src/systems/lighting.ts b/src/systems/lighting.ts
+index 21d00a5..5f316fa 100644
+--- a/src/systems/lighting.ts
++++ b/src/systems/lighting.ts
+@@ -20,6 +20,12 @@ export type DynamicLightLookup = (x: number, y: number, z: number, cell: number)
+  * an id-0 cell, without side effects. Lets the sky-light column scans start there instead of at maxY.
+  */
+ export type ColumnTop = (x: number, z: number) => number;
++export interface LightingChunkSlice {
++  readonly data: Uint16Array;
++  readonly minY: number;
++  readonly height: number;
++}
++export type LightingChunkSliceLookup = (cx: number, cz: number) => LightingChunkSlice | null | undefined;
+ 
+ export const FACE_PX = 1;  // +X (east)
+ export const FACE_NX = 2;  // -X (west)
+@@ -179,10 +185,54 @@ const STRIDE_Y = 1024; // 32 * 32
+ const VOL = 32768; // 32 * 32 * 32
+ const DIR_DI = new Int32Array([1, -1, STRIDE_Y, -STRIDE_Y, STRIDE_Z, -STRIDE_Z]);
+ 
++// 3D BFS over Manhattan radius R=15 with deduplication visits <= 4089 cells at r<=14;
++// max simultaneous frontier occupancy is <= 1464 < 4096, so a 4096-entry ring queue never overflows.
++const QUEUE_CAP = 4096;
++const QUEUE_MASK = QUEUE_CAP - 1;
+ const blockPacked = new Uint16Array(VOL); // [OPT14-LT1] (gen << 6) | mask (gen in 1..1022, 64 KB)
+-const blockQueue = new Int32Array(VOL);
++const blockQueue = new Int32Array(QUEUE_CAP);
+ let blockGen = 1000; // [OPT15-LT1] warm .fill(0) IC at 23rd call
+ 
++// Pre-fetched 3x3 chunk slice cache for directional BFS (radius R=15 spans at most 3x3 chunks).
++const s3Data: (Uint16Array | null)[] = new Array(9).fill(null);
++const s3MinY = new Int32Array(9);
++const s3MaxY = new Int32Array(9);
++
++function isValidLightingSlice(sl: LightingChunkSlice | null | undefined): sl is LightingChunkSlice {
++  return sl != null && sl.height > 0 && sl.data.length >= (sl.height << 8);
++}
++
++/** @internal Verification helper: true iff any cached chunk slice reference is still retained in module state. */
++export function _hasRetainedLightingSlices(): boolean {
++  for (let i = 0; i < 9; i++) if (s3Data[i] !== null) return true;
++  return false;
++}
++
++function prefetchLightingSlices3x3(
++  getChunkSlice: LightingChunkSliceLookup,
++  cx0: number,
++  cx1: number,
++  cz0: number,
++  cz1: number,
++): void {
++  for (let cz = cz0; cz <= cz1; cz++) {
++    const row = (cz - cz0) * 3;
++    for (let cx = cx0; cx <= cx1; cx++) {
++      const slot = row + (cx - cx0);
++      const sl = getChunkSlice(cx, cz);
++      if (isValidLightingSlice(sl)) {
++        s3Data[slot] = sl.data;
++        s3MinY[slot] = sl.minY;
++        s3MaxY[slot] = sl.minY + sl.height;
++      } else {
++        s3Data[slot] = null;
++        s3MinY[slot] = 0;
++        s3MaxY[slot] = 0;
++      }
++    }
++  }
++}
++
+ /**
+  * Computes block light (0..15) at `(x, y, z)` using 3D BFS with per-face directional occlusion.
+  */
+@@ -199,12 +249,26 @@ export function directionalBlockLightAt(
+    * same, so the answer to the comparison is the same; the returned number is exact only when it is below `need`.
+    */
+   need = 0,
++  getChunkSlice?: LightingChunkSliceLookup,
+ ): number {
+   const bx = Math.floor(x);
+   const by = Math.floor(y);
+   const bz = Math.floor(z);
+ 
+-  const selfCell = getCell(bx, by, bz);
++  const hasSlices = getChunkSlice !== undefined;
++  let cx0 = 0;
++  let cz0 = 0;
++  let selfCell: number;
++  if (hasSlices) {
++    const scx = bx >> 4;
++    const scz = bz >> 4;
++    const sl = getChunkSlice(scx, scz);
++    selfCell = isValidLightingSlice(sl)
++      ? (by >= sl.minY && by < sl.minY + sl.height ? sl.data[((by - sl.minY) << 8) | ((bz & 15) << 4) | (bx & 15)] : 0)
++      : getCell(bx, by, bz);
++  } else {
++    selfCell = getCell(bx, by, bz);
++  }
+   let selfMask = 0;
+   if (selfCell > 0) {
+     const bid = selfCell & 0x0fff;
+@@ -225,14 +289,21 @@ export function directionalBlockLightAt(
+   }
+   const genBase = blockGen << 6;
+ 
++  if (hasSlices) {
++    cx0 = (bx - R) >> 4;
++    cz0 = (bz - R) >> 4;
++    prefetchLightingSlices3x3(getChunkSlice, cx0, (bx + R) >> 4, cz0, (bz + R) >> 4);
++  }
++
++  try {
+   let head = 0;
+   let tail = 0;
+   const startIdx = (R << 10) | (R << 5) | R;
+   blockPacked[startIdx] = genBase | selfMask;
+-  blockQueue[tail++] = startIdx; // lower 15 bits = idx (< 32768), upper bits = dist (0..14)
++  blockQueue[tail++ & QUEUE_MASK] = startIdx; // lower 15 bits = idx (< 32768), upper bits = dist (0..14)
+ 
+   while (head < tail) {
+-    const entry = blockQueue[head++];
++    const entry = blockQueue[head++ & QUEUE_MASK];
+     const idx = entry & 0x7fff;
+     const dist = entry >>> 15;
+     const nd = dist + 1;
+@@ -268,10 +339,22 @@ export function directionalBlockLightAt(
+       const nwx = wx + ddx;
+       const nwy = wy + ddy;
+       const nwz = wz + ddz;
+-      const nCell = getCell(nwx, nwy, nwz);
++      let nCell: number;
++      if (hasSlices) {
++        const slot = ((nwz >> 4) - cz0) * 3 + ((nwx >> 4) - cx0);
++        const sData = s3Data[slot];
++        if (sData !== null) {
++          const minY = s3MinY[slot];
++          nCell = (nwy >= minY && nwy < s3MaxY[slot]) ? sData[((nwy - minY) << 8) | ((nwz & 15) << 4) | (nwx & 15)] : 0;
++        } else {
++          nCell = getCell(nwx, nwy, nwz);
++        }
++      } else {
++        nCell = getCell(nwx, nwy, nwz);
++      }
+       if (nCell === 0) {
+         blockPacked[nIdx] = genBase;
+-        if (canPush) blockQueue[tail++] = ndShift | nIdx;
++        if (canPush) blockQueue[tail++ & QUEUE_MASK] = ndShift | nIdx;
+         continue;
+       }
+ 
+@@ -319,16 +402,19 @@ export function directionalBlockLightAt(
+       }
+ 
+       if (canPush) {
+-        blockQueue[tail++] = ndShift | nIdx;
++        blockQueue[tail++ & QUEUE_MASK] = ndShift | nIdx;
+       }
+     }
+   }
+ 
+   return best;
++  } finally {
++    if (hasSlices) s3Data.fill(null);
++  }
+ }
+ 
+ const skyPacked = new Uint16Array(VOL); // [OPT14-LT1] (gen << 6) | mask (gen in 1..1022, 64 KB)
+-const skyQueue = new Int32Array(VOL);
++const skyQueue = new Int32Array(QUEUE_CAP);
+ const skyColStamp = new Uint16Array(STRIDE_Y); // [OPT14-LT1] 2 KB
+ const skyColOpqY = new Int16Array(STRIDE_Y); // [OPT14-LT1] 2 KB
+ const skyColMinFltY = new Int16Array(STRIDE_Y); // [OPT14-LT1] 2 KB
+@@ -352,9 +438,14 @@ function directSkyLightAt(
+   colSlot: number,
+   gen: number,
+   colTop?: ColumnTop,
++  sData: Uint16Array | null = null,
++  sMinY = 0,
++  sMaxY = 0,
+ ): number {
+   if ((selfMask & FACE_PY) !== 0) return 0;
+ 
++  const colOff = ((wz & 15) << 4) | (wx & 15);
++
+   // [OPT10-LT1] Check skyColStamp before calling colTop(); 1-pass scan records opqY + filter bounds & totalFlt using OCC_FILTER
+   if (skyColStamp[colSlot] !== gen) {
+     let top = maxY;
+@@ -367,21 +458,43 @@ function directSkyLightAt(
+     let totalFlt = 0;
+     let minFltY = 32767;
+     let maxFltY = -32768;
+-    for (let yy = top; yy >= minScanY; yy--) {
+-      const c = getCell(wx, yy, wz);
+-      if (c <= 0) continue;
+-      const bid = c & 0x0fff;
+-      if (bid === 0) continue;
+-      if (occInit[bid] === 0 && !initBlockLut(bid)) continue;
+-      const m = occLut[(bid << 4) | ((c >>> 12) & 15)];
+-      if ((m & (FACE_PY | FACE_NY | OCC_STAIRS)) !== 0) {
+-        opqY = yy;
+-        break;
++    if (sData !== null) {
++      const scanTop = top < sMaxY ? top : sMaxY - 1;
++      const scanBot = minScanY > sMinY ? minScanY : sMinY;
++      for (let yy = scanTop; yy >= scanBot; yy--) {
++        const c = sData[((yy - sMinY) << 8) | colOff];
++        if (c === 0) continue;
++        const bid = c & 0x0fff;
++        if (bid === 0) continue;
++        if (occInit[bid] === 0 && !initBlockLut(bid)) continue;
++        const m = occLut[(bid << 4) | ((c >>> 12) & 15)];
++        if ((m & (FACE_PY | FACE_NY | OCC_STAIRS)) !== 0) {
++          opqY = yy;
++          break;
++        }
++        if ((m & OCC_FILTER) !== 0) {
++          totalFlt += skyFilterLut[bid];
++          if (yy < minFltY) minFltY = yy;
++          if (yy > maxFltY) maxFltY = yy;
++        }
+       }
+-      if ((m & OCC_FILTER) !== 0) {
+-        totalFlt += skyFilterLut[bid];
+-        if (yy < minFltY) minFltY = yy;
+-        if (yy > maxFltY) maxFltY = yy;
++    } else {
++      for (let yy = top; yy >= minScanY; yy--) {
++        const c = getCell(wx, yy, wz);
++        if (c <= 0) continue;
++        const bid = c & 0x0fff;
++        if (bid === 0) continue;
++        if (occInit[bid] === 0 && !initBlockLut(bid)) continue;
++        const m = occLut[(bid << 4) | ((c >>> 12) & 15)];
++        if ((m & (FACE_PY | FACE_NY | OCC_STAIRS)) !== 0) {
++          opqY = yy;
++          break;
++        }
++        if ((m & OCC_FILTER) !== 0) {
++          totalFlt += skyFilterLut[bid];
++          if (yy < minFltY) minFltY = yy;
++          if (yy > maxFltY) maxFltY = yy;
++        }
+       }
+     }
+     skyColOpqY[colSlot] = opqY;
+@@ -410,7 +523,11 @@ function directSkyLightAt(
+   // [360-09] Vanilla JE 1.21.1 SkyLightEngine: only skylight 15 passes downward through air without attenuation;
+   // once attenuated below 15, every block downward (including air) reduces skylight by max(1, lightFilter) until 0.
+   for (let yy = skyColMaxFltY[colSlot]; yy >= wy; yy--) {
+-    const c = yy === wy ? cell : getCell(wx, yy, wz);
++    const c = yy === wy
++      ? cell
++      : (sData !== null
++        ? (yy >= sMinY && yy < sMaxY ? sData[((yy - sMinY) << 8) | colOff] : 0)
++        : getCell(wx, yy, wz));
+     let flt = 0;
+     if (c > 0) {
+       const bid = c & 0x0fff;
+@@ -443,12 +560,26 @@ export function directionalSkyLightAt(
+   colTop?: ColumnTop,
+   /** Positive: only the comparison >= need is guaranteed; never memoize a partial result as exact. */
+   need = 0,
++  getChunkSlice?: LightingChunkSliceLookup,
+ ): number {
+   const bx = Math.floor(x);
+   const by = Math.floor(y);
+   const bz = Math.floor(z);
+ 
+-  const selfCell = getCell(bx, by, bz);
++  const hasSlices = getChunkSlice !== undefined;
++  let cx0 = 0;
++  let cz0 = 0;
++  let selfSlice: LightingChunkSlice | null | undefined;
++  let selfCell: number;
++  if (hasSlices) {
++    const rawSelfSlice = getChunkSlice(bx >> 4, bz >> 4);
++    selfSlice = isValidLightingSlice(rawSelfSlice) ? rawSelfSlice : null;
++    selfCell = selfSlice
++      ? (by >= selfSlice.minY && by < selfSlice.minY + selfSlice.height ? selfSlice.data[((by - selfSlice.minY) << 8) | ((bz & 15) << 4) | (bx & 15)] : 0)
++      : getCell(bx, by, bz);
++  } else {
++    selfCell = getCell(bx, by, bz);
++  }
+   let selfMask = 0;
+   if (selfCell > 0) {
+     const bid = selfCell & 0x0fff;
+@@ -470,18 +601,30 @@ export function directionalSkyLightAt(
+ 
+   const centerCol = (R << 5) | R;
+   const minScanY = by - R;
+-  let best = directSkyLightAt(getCell, bx, by, bz, selfCell, selfMask, maxY, minScanY, centerCol, gen, colTop);
++  let best = directSkyLightAt(
++    getCell, bx, by, bz, selfCell, selfMask, maxY, minScanY, centerCol, gen, colTop,
++    selfSlice ? selfSlice.data : null,
++    selfSlice ? selfSlice.minY : 0,
++    selfSlice ? selfSlice.minY + selfSlice.height : 0,
++  );
+   if (best >= MAX_LIGHT) return MAX_LIGHT;
+   if (need > 0 && best >= need) return best;
+ 
++  if (hasSlices) {
++    cx0 = (bx - R) >> 4;
++    cz0 = (bz - R) >> 4;
++    prefetchLightingSlices3x3(getChunkSlice, cx0, (bx + R) >> 4, cz0, (bz + R) >> 4);
++  }
++
++  try {
+   let head = 0;
+   let tail = 0;
+   const startIdx = (R << 10) | (R << 5) | R;
+   skyPacked[startIdx] = genBase | selfMask;
+-  skyQueue[tail++] = startIdx;
++  skyQueue[tail++ & QUEUE_MASK] = startIdx;
+ 
+   while (head < tail) {
+-    const entry = skyQueue[head++];
++    const entry = skyQueue[head++ & QUEUE_MASK];
+     const idx = entry & 0x7fff;
+     const dist = entry >>> 15;
+     const nd = dist + 1;
+@@ -515,7 +658,23 @@ export function directionalSkyLightAt(
+       const nwx = wx + ddx;
+       const nwy = wy + ddy;
+       const nwz = wz + ddz;
+-      const nCell = getCell(nwx, nwy, nwz);
++      let nData: Uint16Array | null = null;
++      let nMinY = 0;
++      let nMaxY = 0;
++      let nCell: number;
++      if (hasSlices) {
++        const slot = ((nwz >> 4) - cz0) * 3 + ((nwx >> 4) - cx0);
++        nData = s3Data[slot];
++        if (nData !== null) {
++          nMinY = s3MinY[slot];
++          nMaxY = s3MaxY[slot];
++          nCell = (nwy >= nMinY && nwy < nMaxY) ? nData[((nwy - nMinY) << 8) | ((nwz & 15) << 4) | (nwx & 15)] : 0;
++        } else {
++          nCell = getCell(nwx, nwy, nwz);
++        }
++      } else {
++        nCell = getCell(nwx, nwy, nwz);
++      }
+       let nMask = 0;
+       if (nCell > 0) {
+         const bid = nCell & 0x0fff;
+@@ -535,7 +694,7 @@ export function directionalSkyLightAt(
+ 
+       skyPacked[nIdx] = genBase | nMask;
+       const colSlot = ((ndz + R) << 5) | (ndx + R);
+-      const ds = directSkyLightAt(getCell, nwx, nwy, nwz, nCell, nMask, maxY, minScanY, colSlot, gen, colTop);
++      const ds = directSkyLightAt(getCell, nwx, nwy, nwz, nCell, nMask, maxY, minScanY, colSlot, gen, colTop, nData, nMinY, nMaxY);
+       if (ds - nd > best) {
+         best = ds - nd;
+         if (best >= MAX_LIGHT - nd || (need > 0 && best >= need)) return best;
+@@ -543,10 +702,13 @@ export function directionalSkyLightAt(
+       }
+ 
+       if (canPush) {
+-        skyQueue[tail++] = ndShift | nIdx;
++        skyQueue[tail++ & QUEUE_MASK] = ndShift | nIdx;
+       }
+     }
+   }
+ 
+   return best;
++  } finally {
++    if (hasSlices) s3Data.fill(null);
++  }
+ }
+diff --git a/src/world/lightField.ts b/src/world/lightField.ts
+index b07ef7b..a24904e 100644
+--- a/src/world/lightField.ts
++++ b/src/world/lightField.ts
+@@ -114,7 +114,7 @@ function applyLuts(luts: LightFieldLuts): void {
+   } // [804-09]
+   blockPropLut = luts.blockProp;
+   skyPropLut = luts.skyProp;
+-  maxEmit = luts.maxEmit;
++  maxEmit = luts.maxEmit > 15 ? 15 : (luts.maxEmit < 0 ? 0 : luts.maxEmit);
+   rebuildCellEmitLut();
+ }
+ function ensure(customLuts?: LightFieldLuts): void {
+@@ -167,15 +167,18 @@ function ensure(customLuts?: LightFieldLuts): void {
+ // Column cache uses power-of-two stride 32 (COL_AREA = 1024) so colBase = i & 0x3ff with zero multiply.
+ const R = 15, STRIDE_Z = 32, STRIDE_Y = 1024, VOL = 32 * 32 * 32;
+ const COL_AREA = 32 * 32;
+-const stamp = new Uint32Array(VOL), queue = new Int32Array(VOL);
++// 3D BFS over radius <= 14 with per-cell stamping has max simultaneous frontier <= 1464 < 4096.
++const QUEUE_CAP = 4096;
++const QUEUE_MASK = QUEUE_CAP - 1;
++const stamp = new Uint16Array(VOL), queue = new Int32Array(QUEUE_CAP);
+ const colRangeLo = new Int32Array(COL_AREA);
+ const colRangeHi = new Int32Array(COL_AREA);
+ const colRangeFlt = new Uint8Array(COL_AREA);
+ const colRangeMinFlt = new Int32Array(COL_AREA);
+ const colRangeMaxFlt = new Int32Array(COL_AREA);
+-const colRangeStamp = new Uint32Array(COL_AREA);
++const colRangeStamp = new Uint16Array(COL_AREA);
+ const colOpqY = new Int32Array(COL_AREA);
+-const colOpqStamp = new Uint32Array(COL_AREA);
++const colOpqStamp = new Uint16Array(COL_AREA);
+ let gen = 0;
+ let lastDirectOpaqueY = 0;
+ let hasDirectOpaque = false;
+@@ -258,14 +261,14 @@ function blockLightAtNonOpaque(
+   if (mEmit <= 0 || own >= mEmit - 1) return own;
+   let best = own > minBest ? own : minBest;
+   if (best >= mEmit - 1 || best >= maxPossible) return best;
+-  if (++gen === 0xffffffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
++  if (++gen === 0xffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
+   let head = 0, tail = 0;
+   const i0 = (R << 10) | (R << 5) | R;
+-  stamp[i0] = gen; queue[tail++] = i0;
++  stamp[i0] = gen; queue[tail++ & QUEUE_MASK] = i0;
+   const g = gen; // [531-07]
+   const ox = x - R, oy = y - R, oz = z - R;
+   while (head < tail) {
+-    const entry = queue[head++];
++    const entry = queue[head++ & QUEUE_MASK];
+     const i = entry & 0x7fff;
+     const nd = (entry >>> 15) + 1;
+     const lim = mEmit - nd;
+@@ -283,7 +286,7 @@ function blockLightAtNonOpaque(
+         stamp[ni] = g;
+         const bp = cellBlockProp(getBlock(wx + 1, wy, wz)); // [531-07]
+         if (bp === 0) {
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else {
+           const em = bp & 15;
+           if (em > minEmitNeeded) {
+@@ -292,7 +295,7 @@ function blockLightAtNonOpaque(
+             minEmitNeeded = best + nd;
+             canPush = pushLim > best;
+           }
+-          if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++          if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -302,7 +305,7 @@ function blockLightAtNonOpaque(
+         stamp[ni] = g;
+         const bp = cellBlockProp(getBlock(wx - 1, wy, wz)); // [531-07]
+         if (bp === 0) {
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else {
+           const em = bp & 15;
+           if (em > minEmitNeeded) {
+@@ -311,7 +314,7 @@ function blockLightAtNonOpaque(
+             minEmitNeeded = best + nd;
+             canPush = pushLim > best;
+           }
+-          if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++          if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -321,7 +324,7 @@ function blockLightAtNonOpaque(
+         stamp[ni] = g;
+         const bp = cellBlockProp(getBlock(wx, wy + 1, wz)); // [531-07]
+         if (bp === 0) {
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else {
+           const em = bp & 15;
+           if (em > minEmitNeeded) {
+@@ -330,7 +333,7 @@ function blockLightAtNonOpaque(
+             minEmitNeeded = best + nd;
+             canPush = pushLim > best;
+           }
+-          if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++          if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -340,7 +343,7 @@ function blockLightAtNonOpaque(
+         stamp[ni] = g;
+         const bp = cellBlockProp(getBlock(wx, wy - 1, wz)); // [531-07]
+         if (bp === 0) {
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else {
+           const em = bp & 15;
+           if (em > minEmitNeeded) {
+@@ -349,7 +352,7 @@ function blockLightAtNonOpaque(
+             minEmitNeeded = best + nd;
+             canPush = pushLim > best;
+           }
+-          if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++          if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -359,7 +362,7 @@ function blockLightAtNonOpaque(
+         stamp[ni] = g;
+         const bp = cellBlockProp(getBlock(wx, wy, wz + 1)); // [531-07]
+         if (bp === 0) {
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else {
+           const em = bp & 15;
+           if (em > minEmitNeeded) {
+@@ -368,7 +371,7 @@ function blockLightAtNonOpaque(
+             minEmitNeeded = best + nd;
+             canPush = pushLim > best;
+           }
+-          if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++          if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -378,7 +381,7 @@ function blockLightAtNonOpaque(
+         stamp[ni] = g;
+         const bp = cellBlockProp(getBlock(wx, wy, wz - 1)); // [531-07]
+         if (bp === 0) {
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else {
+           const em = bp & 15;
+           if (em > minEmitNeeded) {
+@@ -387,7 +390,7 @@ function blockLightAtNonOpaque(
+             minEmitNeeded = best + nd;
+             canPush = pushLim > best;
+           }
+-          if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++          if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -643,7 +646,7 @@ const PW_STRIDE_Z = 4096; // [OPT14-LF1] 64 * 64 (shift 12)
+ const PW_VOL = PW_DIM * PW_STRIDE_Z; // 44 * 4096 = 180224
+ const PW_PACKED = new Uint32Array(PW_VOL); // [OPT13-LF1] (gen << 4) | light (gen in 1..0x07fffffe, always positive 31-bit)
+ let pwGen = 0;
+-const PW_BUCKETS: Int32Array[] = Array.from({ length: 16 }, () => new Int32Array(16384));
++const PW_BUCKETS: Int32Array[] = Array.from({ length: 16 }, () => new Int32Array(2048));
+ const PW_BUCKET_LEN = new Int32Array(16);
+ const PW_SL_DATA: (Uint16Array | null)[] = new Array(9).fill(null);
+ const PW_SL_MINY = new Int32Array(9);
+@@ -1264,10 +1267,10 @@ function blockLightAtNonOpaqueFast(
+     }
+   }
+ 
+-  if (++gen === 0xffffffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
++  if (++gen === 0xffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
+   let head = 0, tail = 0;
+   const i0 = (R << 10) | (R << 5) | R;
+-  stamp[i0] = gen; queue[tail++] = i0;
++  stamp[i0] = gen; queue[tail++ & QUEUE_MASK] = i0;
+   const g = gen; // [531-07]
+   const ox = x - R, oy = y - R, oz = z - R;
+   const cx0 = (x - maxR) >> 4, cx1 = (x + maxR) >> 4;
+@@ -1280,7 +1283,7 @@ function blockLightAtNonOpaqueFast(
+       const data = sl.data;
+       const minY = sl.minY;
+       while (head < tail) {
+-        const entry = queue[head++];
++        const entry = queue[head++ & QUEUE_MASK];
+         const i = entry & 0x7fff;
+         const nd = (entry >>> 15) + 1;
+         const lim = mEmit - nd;
+@@ -1297,15 +1300,15 @@ function blockLightAtNonOpaqueFast(
+           if (stamp[ni] !== g) {
+             stamp[ni] = g;
+             const cellN = data[cBase + 1]; // [531-07]
+-            if ((cellN & 0xfff) === 0) { queue[tail++] = ni | ndShift; }
++            if ((cellN & 0xfff) === 0) { queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+             else if (partialFaceLut[cellN & 0xfff] !== 0) return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+             else {
+               const bp = cellBlockProp(cellN); // [531-07]
+-              if (bp === 0) { queue[tail++] = ni | ndShift; }
++              if (bp === 0) { queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+               else {
+                 const em = bp & 15;
+                 if (em > minEmitNeeded) { best = em - nd; if (best >= lim || best >= maxPossible) return best; minEmitNeeded = best + nd; canPush = pushLim > best; }
+-                if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++                if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -1313,15 +1316,15 @@ function blockLightAtNonOpaqueFast(
+           if (stamp[ni] !== g) {
+             stamp[ni] = g;
+             const cellN = data[cBase - 1]; // [531-07]
+-            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+             else if (partialFaceLut[cellN & 0xfff] !== 0) return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+             else {
+               const bp = cellBlockProp(cellN); // [531-07]
+-              if (bp === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++              if (bp === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+               else {
+                 const em = bp & 15;
+                 if (em > minEmitNeeded) { best = em - nd; if (best >= lim || best >= maxPossible) return best; minEmitNeeded = best + nd; canPush = pushLim > best; }
+-                if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++                if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -1329,15 +1332,15 @@ function blockLightAtNonOpaqueFast(
+           if (stamp[ni] !== g) {
+             stamp[ni] = g;
+             const cellN = data[cBase + 256]; // [531-07]
+-            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+             else if (partialFaceLut[cellN & 0xfff] !== 0) return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+             else {
+               const bp = cellBlockProp(cellN); // [531-07]
+-              if (bp === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++              if (bp === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+               else {
+                 const em = bp & 15;
+                 if (em > minEmitNeeded) { best = em - nd; if (best >= lim || best >= maxPossible) return best; minEmitNeeded = best + nd; canPush = pushLim > best; }
+-                if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++                if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -1345,15 +1348,15 @@ function blockLightAtNonOpaqueFast(
+           if (stamp[ni] !== g) {
+             stamp[ni] = g;
+             const cellN = data[cBase - 256]; // [531-07]
+-            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+             else if (partialFaceLut[cellN & 0xfff] !== 0) return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+             else {
+               const bp = cellBlockProp(cellN); // [531-07]
+-              if (bp === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++              if (bp === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+               else {
+                 const em = bp & 15;
+                 if (em > minEmitNeeded) { best = em - nd; if (best >= lim || best >= maxPossible) return best; minEmitNeeded = best + nd; canPush = pushLim > best; }
+-                if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++                if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -1361,15 +1364,15 @@ function blockLightAtNonOpaqueFast(
+           if (stamp[ni] !== g) {
+             stamp[ni] = g;
+             const cellN = data[cBase + 16]; // [531-07]
+-            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+             else if (partialFaceLut[cellN & 0xfff] !== 0) return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+             else {
+               const bp = cellBlockProp(cellN); // [531-07]
+-              if (bp === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++              if (bp === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+               else {
+                 const em = bp & 15;
+                 if (em > minEmitNeeded) { best = em - nd; if (best >= lim || best >= maxPossible) return best; minEmitNeeded = best + nd; canPush = pushLim > best; }
+-                if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++                if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -1377,15 +1380,15 @@ function blockLightAtNonOpaqueFast(
+           if (stamp[ni] !== g) {
+             stamp[ni] = g;
+             const cellN = data[cBase - 16]; // [531-07]
+-            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++            if ((cellN & 0xfff) === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+             else if (partialFaceLut[cellN & 0xfff] !== 0) return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+             else {
+               const bp = cellBlockProp(cellN); // [531-07]
+-              if (bp === 0) { if (canPush) queue[tail++] = ni | ndShift; }
++              if (bp === 0) { if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift; }
+               else {
+                 const em = bp & 15;
+                 if (em > minEmitNeeded) { best = em - nd; if (best >= lim || best >= maxPossible) return best; minEmitNeeded = best + nd; canPush = pushLim > best; }
+-                if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++                if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -1413,7 +1416,7 @@ function blockLightAtNonOpaqueFast(
+   prefetchSlices3x3(getChunkSlice, cx0, cx1, cz0, cz1);
+ 
+   while (head < tail) {
+-    const entry = queue[head++];
++    const entry = queue[head++ & QUEUE_MASK];
+     const i = entry & 0x7fff;
+     const nd = (entry >>> 15) + 1;
+     const lim = mEmit - nd;
+@@ -1445,13 +1448,13 @@ function blockLightAtNonOpaqueFast(
+             : (unloadedIsEmpty ? 0 : getBlock(wx + 1, wy, wz)); // [531-07]
+         }
+         if ((id & 0xfff) === 0) { // [531-07]
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else if (partialFaceLut[id & 0xfff] !== 0) { // [D834-13]
+           return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+         } else {
+           const bp = cellBlockProp(id); // [531-07]
+           if (bp === 0) {
+-            if (canPush) queue[tail++] = ni | ndShift;
++            if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           } else {
+             const em = bp & 15;
+             if (em > minEmitNeeded) {
+@@ -1460,7 +1463,7 @@ function blockLightAtNonOpaqueFast(
+               minEmitNeeded = best + nd;
+               canPush = pushLim > best;
+             }
+-            if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++            if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           }
+         }
+       }
+@@ -1480,13 +1483,13 @@ function blockLightAtNonOpaqueFast(
+             : (unloadedIsEmpty ? 0 : getBlock(wx - 1, wy, wz)); // [531-07]
+         }
+         if ((id & 0xfff) === 0) { // [531-07]
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else if (partialFaceLut[id & 0xfff] !== 0) { // [D834-13]
+           return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+         } else {
+           const bp = cellBlockProp(id); // [531-07]
+           if (bp === 0) {
+-            if (canPush) queue[tail++] = ni | ndShift;
++            if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           } else {
+             const em = bp & 15;
+             if (em > minEmitNeeded) {
+@@ -1495,7 +1498,7 @@ function blockLightAtNonOpaqueFast(
+               minEmitNeeded = best + nd;
+               canPush = pushLim > best;
+             }
+-            if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++            if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           }
+         }
+       }
+@@ -1509,11 +1512,11 @@ function blockLightAtNonOpaqueFast(
+           ? curD[((nwy - curMinY) << 8) | (lz << 4) | lx] // [531-07]
+           : (unloadedIsEmpty ? 0 : getBlock(wx, nwy, wz)); // [531-07]
+         if ((id & 0xfff) === 0) { // [531-07]
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else {
+           const bp = cellBlockProp(id); // [531-07]
+           if (bp === 0) {
+-            if (canPush) queue[tail++] = ni | ndShift;
++            if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           } else {
+             const em = bp & 15;
+             if (em > minEmitNeeded) {
+@@ -1522,7 +1525,7 @@ function blockLightAtNonOpaqueFast(
+               minEmitNeeded = best + nd;
+               canPush = pushLim > best;
+             }
+-            if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++            if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           }
+         }
+       }
+@@ -1536,11 +1539,11 @@ function blockLightAtNonOpaqueFast(
+           ? curD[((nwy - curMinY) << 8) | (lz << 4) | lx] // [531-07]
+           : (unloadedIsEmpty ? 0 : getBlock(wx, nwy, wz)); // [531-07]
+         if ((id & 0xfff) === 0) { // [531-07]
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else {
+           const bp = cellBlockProp(id); // [531-07]
+           if (bp === 0) {
+-            if (canPush) queue[tail++] = ni | ndShift;
++            if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           } else {
+             const em = bp & 15;
+             if (em > minEmitNeeded) {
+@@ -1549,7 +1552,7 @@ function blockLightAtNonOpaqueFast(
+               minEmitNeeded = best + nd;
+               canPush = pushLim > best;
+             }
+-            if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++            if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           }
+         }
+       }
+@@ -1569,13 +1572,13 @@ function blockLightAtNonOpaqueFast(
+             : (unloadedIsEmpty ? 0 : getBlock(wx, wy, wz + 1)); // [531-07]
+         }
+         if ((id & 0xfff) === 0) { // [531-07]
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else if (partialFaceLut[id & 0xfff] !== 0) { // [D834-13]
+           return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+         } else {
+           const bp = cellBlockProp(id); // [531-07]
+           if (bp === 0) {
+-            if (canPush) queue[tail++] = ni | ndShift;
++            if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           } else {
+             const em = bp & 15;
+             if (em > minEmitNeeded) {
+@@ -1584,7 +1587,7 @@ function blockLightAtNonOpaqueFast(
+               minEmitNeeded = best + nd;
+               canPush = pushLim > best;
+             }
+-            if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++            if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           }
+         }
+       }
+@@ -1604,13 +1607,13 @@ function blockLightAtNonOpaqueFast(
+             : (unloadedIsEmpty ? 0 : getBlock(wx, wy, wz - 1)); // [531-07]
+         }
+         if ((id & 0xfff) === 0) { // [531-07]
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         } else if (partialFaceLut[id & 0xfff] !== 0) { // [D834-13]
+           return blockLightAtNonOpaque(getBlock, x, y, z, self, minBest, maxPossible); // [D834-13]
+         } else {
+           const bp = cellBlockProp(id); // [531-07]
+           if (bp === 0) {
+-            if (canPush) queue[tail++] = ni | ndShift;
++            if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           } else {
+             const em = bp & 15;
+             if (em > minEmitNeeded) {
+@@ -1619,7 +1622,7 @@ function blockLightAtNonOpaqueFast(
+               minEmitNeeded = best + nd;
+               canPush = pushLim > best;
+             }
+-            if (canPush && (bp & 16) === 0) queue[tail++] = ni | ndShift;
++            if (canPush && (bp & 16) === 0) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+           }
+         }
+       }
+@@ -2153,7 +2156,7 @@ function skyLightAtNonOpaque(
+   let best = direct > minBest ? direct : minBest;
+   if (best >= maxPossible) return best;
+ 
+-  if (++gen === 0xffffffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
++  if (++gen === 0xffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
+   const g = gen;
+   const centerCol = (R << 5) | R;
+   if (hasDirectOpaque) {
+@@ -2170,12 +2173,12 @@ function skyLightAtNonOpaque(
+ 
+   let head = 0, tail = 0;
+   const i0 = (R << 10) | (R << 5) | R;
+-  stamp[i0] = g; queue[tail++] = i0;
++  stamp[i0] = g; queue[tail++ & QUEUE_MASK] = i0;
+   const opq = opaqueLut;
+   const ox = x - R, oy = y - R, oz = z - R;
+ 
+   while (head < tail) {
+-    const entry = queue[head++];
++    const entry = queue[head++ & QUEUE_MASK];
+     const i = entry & 0x7fff;
+     const nd = (entry >>> 15) + 1;
+     const maxContrib = 15 - nd;
+@@ -2206,7 +2209,7 @@ function skyLightAtNonOpaque(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2226,7 +2229,7 @@ function skyLightAtNonOpaque(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2245,7 +2248,7 @@ function skyLightAtNonOpaque(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2264,7 +2267,7 @@ function skyLightAtNonOpaque(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2284,7 +2287,7 @@ function skyLightAtNonOpaque(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2304,7 +2307,7 @@ function skyLightAtNonOpaque(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2334,7 +2337,7 @@ function skyLightAtNonOpaqueFast(
+   let best = direct > minBest ? direct : minBest;
+   if (best >= maxPossible) return best;
+ 
+-  if (++gen === 0xffffffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
++  if (++gen === 0xffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
+   const g = gen;
+   const centerCol = (R << 5) | R;
+   if (hasDirectOpaque) {
+@@ -2351,7 +2354,7 @@ function skyLightAtNonOpaqueFast(
+ 
+   let head = 0, tail = 0;
+   const i0 = (R << 10) | (R << 5) | R;
+-  stamp[i0] = g; queue[tail++] = i0;
++  stamp[i0] = g; queue[tail++ & QUEUE_MASK] = i0;
+   const opq = opaqueLut;
+   const ox = x - R, oy = y - R, oz = z - R;
+ 
+@@ -2427,7 +2430,7 @@ function skyLightAtNonOpaqueFast(
+       if (sc1Fast) {
+         const sc1nn = sc1!;
+         while (head < tail) {
+-          const entry = queue[head++];
++          const entry = queue[head++ & QUEUE_MASK];
+           const i = entry & 0x7fff;
+           const nd = (entry >>> 15) + 1;
+           const maxContrib = 15 - nd;
+@@ -2453,7 +2456,7 @@ function skyLightAtNonOpaqueFast(
+                   minNeeded = best + nd + 1;
+                   canPush = pushLim > best;
+                 }
+-                if (canPush) queue[tail++] = ni | ndShift;
++                if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -2470,7 +2473,7 @@ function skyLightAtNonOpaqueFast(
+                   minNeeded = best + nd + 1;
+                   canPush = pushLim > best;
+                 }
+-                if (canPush) queue[tail++] = ni | ndShift;
++                if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -2487,7 +2490,7 @@ function skyLightAtNonOpaqueFast(
+                   minNeeded = best + nd + 1;
+                   canPush = pushLim > best;
+                 }
+-                if (canPush) queue[tail++] = ni | ndShift;
++                if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -2504,7 +2507,7 @@ function skyLightAtNonOpaqueFast(
+                   minNeeded = best + nd + 1;
+                   canPush = pushLim > best;
+                 }
+-                if (canPush) queue[tail++] = ni | ndShift;
++                if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -2521,7 +2524,7 @@ function skyLightAtNonOpaqueFast(
+                   minNeeded = best + nd + 1;
+                   canPush = pushLim > best;
+                 }
+-                if (canPush) queue[tail++] = ni | ndShift;
++                if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -2538,7 +2541,7 @@ function skyLightAtNonOpaqueFast(
+                   minNeeded = best + nd + 1;
+                   canPush = pushLim > best;
+                 }
+-                if (canPush) queue[tail++] = ni | ndShift;
++                if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+               }
+             }
+           }
+@@ -2546,7 +2549,7 @@ function skyLightAtNonOpaqueFast(
+         return best;
+       }
+       while (head < tail) {
+-        const entry = queue[head++];
++        const entry = queue[head++ & QUEUE_MASK];
+         const i = entry & 0x7fff;
+         const nd = (entry >>> 15) + 1;
+         const maxContrib = 15 - nd;
+@@ -2577,7 +2580,7 @@ function skyLightAtNonOpaqueFast(
+                   canPush = pushLim > best;
+                 }
+               }
+-              if (canPush) queue[tail++] = ni | ndShift;
++              if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+             }
+           }
+         }
+@@ -2597,7 +2600,7 @@ function skyLightAtNonOpaqueFast(
+                   canPush = pushLim > best;
+                 }
+               }
+-              if (canPush) queue[tail++] = ni | ndShift;
++              if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+             }
+           }
+         }
+@@ -2617,7 +2620,7 @@ function skyLightAtNonOpaqueFast(
+                   canPush = pushLim > best;
+                 }
+               }
+-              if (canPush) queue[tail++] = ni | ndShift;
++              if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+             }
+           }
+         }
+@@ -2637,7 +2640,7 @@ function skyLightAtNonOpaqueFast(
+                   canPush = pushLim > best;
+                 }
+               }
+-              if (canPush) queue[tail++] = ni | ndShift;
++              if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+             }
+           }
+         }
+@@ -2657,7 +2660,7 @@ function skyLightAtNonOpaqueFast(
+                   canPush = pushLim > best;
+                 }
+               }
+-              if (canPush) queue[tail++] = ni | ndShift;
++              if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+             }
+           }
+         }
+@@ -2677,7 +2680,7 @@ function skyLightAtNonOpaqueFast(
+                   canPush = pushLim > best;
+                 }
+               }
+-              if (canPush) queue[tail++] = ni | ndShift;
++              if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+             }
+           }
+         }
+@@ -2701,7 +2704,7 @@ function skyLightAtNonOpaqueFast(
+   }
+ 
+   while (head < tail) {
+-    const entry = queue[head++];
++    const entry = queue[head++ & QUEUE_MASK];
+     const i = entry & 0x7fff;
+     const nd = (entry >>> 15) + 1;
+     const maxContrib = 15 - nd;
+@@ -2749,7 +2752,7 @@ function skyLightAtNonOpaqueFast(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2780,7 +2783,7 @@ function skyLightAtNonOpaqueFast(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2802,7 +2805,7 @@ function skyLightAtNonOpaqueFast(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2824,7 +2827,7 @@ function skyLightAtNonOpaqueFast(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2855,7 +2858,7 @@ function skyLightAtNonOpaqueFast(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -2886,7 +2889,7 @@ function skyLightAtNonOpaqueFast(
+               canPush = pushLim > best;
+             }
+           }
+-          if (canPush) queue[tail++] = ni | ndShift;
++          if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+         }
+       }
+     }
+@@ -3334,12 +3337,12 @@ export class LightFieldCache {
+       }
+     }
+ 
+-    if (++gen === 0xffffffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
++    if (++gen === 0xffff) { stamp.fill(0); colRangeStamp.fill(0); colOpqStamp.fill(0); gen = 1; }
+     const g = gen;
+     let head = 0, tail = 0;
+     const i0 = (R << 10) | (R << 5) | R;
+     stamp[i0] = g;
+-    queue[tail++] = i0;
++    queue[tail++ & QUEUE_MASK] = i0;
+ 
+     const ox = x - R, oy = y - R, oz = z - R;
+     const cs = this.getChunkSlice;
+@@ -3351,7 +3354,7 @@ export class LightFieldCache {
+     }
+ 
+     while (head < tail) {
+-      const entry = queue[head++];
++      const entry = queue[head++ & QUEUE_MASK];
+       const i = entry & 0x7fff;
+       const nd = (entry >>> 15) + 1;
+       const light = nEm - nd;
+@@ -3387,7 +3390,7 @@ export class LightFieldCache {
+             sub.block[li] = light;
+           }
+         }
+-        if (canPush) queue[tail++] = ni | ndShift;
++        if (canPush) queue[tail++ & QUEUE_MASK] = ni | ndShift;
+       }
+     }
+ 

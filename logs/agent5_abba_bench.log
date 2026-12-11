@@ -1,0 +1,91 @@
+{
+  "equivalence": {
+    "chunkNumKeyBoundaryUnique": 169,
+    "hudCoreEqualityVerified": true,
+    "boundedCacheBitExact": true
+  },
+  "abba_chunkNumKey_2M_lookups": {
+    "base": {
+      "avg": 145.876,
+      "p95": 224.443,
+      "p99": 224.443,
+      "min": 97.06,
+      "max": 224.443,
+      "gcCount": 0,
+      "gcMs": 0,
+      "avgHeapDeltaMB": 0.747
+    },
+    "cand": {
+      "avg": 48.658,
+      "p95": 65.266,
+      "p99": 65.266,
+      "min": 35.524,
+      "max": 65.266,
+      "gcCount": 0,
+      "gcMs": 0,
+      "avgHeapDeltaMB": 0.001
+    },
+    "speedup": 2.998,
+    "deltaPct": -66.64
+  },
+  "abba_hud_1000_ticks": {
+    "base": {
+      "avg": 83.928,
+      "p95": 108.822,
+      "p99": 108.822,
+      "min": 48.138,
+      "max": 108.822,
+      "gcCount": 0,
+      "gcMs": 0,
+      "avgHeapDeltaMB": 1.333
+    },
+    "cand": {
+      "avg": 53.95,
+      "p95": 77.29,
+      "p99": 77.29,
+      "min": 30.697,
+      "max": 77.29,
+      "gcCount": 0,
+      "gcMs": 0,
+      "avgHeapDeltaMB": 2.419
+    },
+    "speedup": 1.556,
+    "deltaPct": -35.72,
+    "baseEmits": 1000,
+    "candEmits": 221,
+    "emitReductionPct": 77.9
+  },
+  "abba_weightedLru_50k_evictions": {
+    "base": {
+      "avg": 29.482,
+      "p95": 59.762,
+      "p99": 59.762,
+      "min": 20.954,
+      "max": 59.762,
+      "gcCount": 0,
+      "gcMs": 0,
+      "avgHeapDeltaMB": 0
+    },
+    "cand": {
+      "avg": 29.284,
+      "p95": 45.634,
+      "p99": 45.634,
+      "min": 17.174,
+      "max": 45.634,
+      "gcCount": 0,
+      "gcMs": 0,
+      "avgHeapDeltaMB": 3.71
+    },
+    "speedup": 1.007,
+    "deltaPct": -0.67
+  },
+  "soak_50k_cycles": {
+    "handCacheFinalSize": 256,
+    "handCacheDisposed": 49744,
+    "epochMapFinalSize": 848,
+    "heapBeforeMB": 13.73,
+    "heapAfterMB": 15.27,
+    "heapDeltaMB": 1.54
+  },
+  "realDeviceStatus": "UNVERIFIED_ON_REAL_IPAD_ANDROID_PC"
+}

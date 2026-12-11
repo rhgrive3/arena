@@ -1,0 +1,9 @@
+Loaded catalog: ALL_BLOCKS=1098, glowstone=96 (light=15), stone=3, water=8
+=== TEST 1: lighting.ts 3D BFS worst-case open-air & dense cluster parity ===
+Test 1 mismatches: 0 (nonZeroBlk=2/13, nonZeroSky=11/13, darkBlk=0, darkSky=0)
+=== TEST 2: lightField.ts Uint16Array gen wraparound (66,000 calls) ===
+Test 2 (66,000 calls): expectedBlk=12, expectedSky=13, wrapErrors=0, darkExpected=0, darkGot=0
+=== TEST 3: PW_BUCKETS growth > 2048 & LightFieldCache parity ===
+Test 3 (emitters=3375, PW_BUCKETS growth > 2048): cacheMismatches=0 / 4096 (nonZero=4096)
+=== TEST 4: _dynLightBits parity against baseline isDynamicId ===
+Test 4 (_dynLightBits parity, maxId=1097, ALL_BLOCKS=1098, dynTrue=61): dynMismatches=0

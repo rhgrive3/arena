@@ -1,0 +1,52 @@
+
+=== SCENARIO: S1_hopper_drop_storm (ABBA independent --expose-gc processes) ===
+  [base] cpuAvg=0.5775ms wallAvg=2.5838ms p95=10.8781ms p99=14.1076ms alloc/tick=32851.7B retained=7288B checksum=574742
+  [cand] cpuAvg=0.336ms wallAvg=1.1644ms p95=5.7637ms p99=10.4551ms alloc/tick=21751B retained=12352B checksum=574742
+  [cand] cpuAvg=0.3364ms wallAvg=1.2173ms p95=6.4451ms p99=8.5184ms alloc/tick=21936.8B retained=48B checksum=574742
+  [base] cpuAvg=0.66ms wallAvg=2.6062ms p95=9.5743ms p99=12.7257ms alloc/tick=33625.7B retained=9712B checksum=574742
+  SUMMARY S1_hopper_drop_storm:
+    cpu:   base=0.6188ms -> cand=0.3362ms (-45.7%, 1.84x)
+    wall:  base=2.5950ms -> cand=1.1909ms (-54.1%, 2.18x)
+    p95:   base=10.2262ms -> cand=6.1044ms (-40.3%)
+    p99:   base=13.4167ms -> cand=9.4868ms (-29.3%)
+    alloc: base=33238.7B/t -> cand=21843.9B/t
+    checksum: MATCH (574742)
+
+=== SCENARIO: S2_furnace_array_mixed (ABBA independent --expose-gc processes) ===
+  [base] cpuAvg=0.1567ms wallAvg=0.4112ms p95=2.1606ms p99=7.2767ms alloc/tick=13454B retained=27272B checksum=551566720
+  [cand] cpuAvg=0.0293ms wallAvg=0.0406ms p95=0.0075ms p99=0.0293ms alloc/tick=4455.7B retained=-1472B checksum=551566720
+  [cand] cpuAvg=0.0168ms wallAvg=0.0346ms p95=0.0057ms p99=0.0227ms alloc/tick=4455.7B retained=-3808B checksum=551566720
+  [base] cpuAvg=0.1747ms wallAvg=0.609ms p95=6.1765ms p99=9.2675ms alloc/tick=12364.4B retained=27608B checksum=551566720
+  SUMMARY S2_furnace_array_mixed:
+    cpu:   base=0.1657ms -> cand=0.0231ms (-86.1%, 7.19x)
+    wall:  base=0.5101ms -> cand=0.0376ms (-92.6%, 13.57x)
+    p95:   base=4.1685ms -> cand=0.0066ms (-99.8%)
+    p99:   base=8.2721ms -> cand=0.0260ms (-99.7%)
+    alloc: base=12909.2B/t -> cand=4455.7B/t
+    checksum: MATCH (551566720)
+
+=== SCENARIO: S3_comparator_storage_wall (ABBA independent --expose-gc processes) ===
+  [base] cpuAvg=1.5041ms wallAvg=6.0693ms p95=11.3703ms p99=13.8313ms alloc/tick=33313.6B retained=92200B checksum=746240
+  [cand] cpuAvg=0.3118ms wallAvg=0.8622ms p95=5.4083ms p99=8.444ms alloc/tick=32960.8B retained=126200B checksum=746240
+  [cand] cpuAvg=0.3531ms wallAvg=1.2881ms p95=8.412ms p99=13.3379ms alloc/tick=32634.8B retained=128000B checksum=746240
+  [base] cpuAvg=1.4946ms wallAvg=9.2513ms p95=17.3506ms p99=25.3373ms alloc/tick=3961.4B retained=122904B checksum=746240
+  SUMMARY S3_comparator_storage_wall:
+    cpu:   base=1.4993ms -> cand=0.3325ms (-77.8%, 4.51x)
+    wall:  base=7.6603ms -> cand=1.0752ms (-86.0%, 7.12x)
+    p95:   base=14.3605ms -> cand=6.9101ms (-51.9%)
+    p99:   base=19.5843ms -> cand=10.8910ms (-44.4%)
+    alloc: base=18637.5B/t -> cand=32797.8B/t
+    checksum: MATCH (746240)
+
+=== SCENARIO: S4_redstone_active_grid (ABBA independent --expose-gc processes) ===
+  [base] cpuAvg=0.9668ms wallAvg=4.0476ms p95=14.4879ms p99=19.1382ms alloc/tick=26485B retained=361984B checksum=-1577420996
+  [cand] cpuAvg=0.9486ms wallAvg=4.0811ms p95=15.5819ms p99=19.117ms alloc/tick=13825.5B retained=377368B checksum=-1577420996
+  [cand] cpuAvg=0.9235ms wallAvg=3.5504ms p95=12.9336ms p99=20.4667ms alloc/tick=13773.5B retained=373712B checksum=-1577420996
+  [base] cpuAvg=0.9998ms wallAvg=3.7179ms p95=13.0073ms p99=17.2599ms alloc/tick=26774.8B retained=365920B checksum=-1577420996
+  SUMMARY S4_redstone_active_grid:
+    cpu:   base=0.9833ms -> cand=0.9361ms (-4.8%, 1.05x)
+    wall:  base=3.8828ms -> cand=3.8157ms (-1.7%, 1.02x)
+    p95:   base=13.7476ms -> cand=14.2577ms (3.7%)
+    p99:   base=18.1990ms -> cand=19.7919ms (8.8%)
+    alloc: base=26629.9B/t -> cand=13799.5B/t
+    checksum: MATCH (-1577420996)

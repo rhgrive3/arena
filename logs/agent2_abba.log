@@ -1,0 +1,21 @@
+ABBA Benchmark (pairs=4, order=A-B-B-A per pair, isolated Node processes with --expose-gc)
+
+=== SUITE: shapes (n=320 samples each) ===
+  Base: avg=10.549ms  p50=9.189ms  p95=20.613ms  p99=26.692ms  heapDelta=14.0KB
+  Cand: avg=5.751ms  p50=4.980ms  p95=14.476ms  p99=22.685ms  heapDelta=2084.8KB
+  Diff: avg=-45.48%  p50=-45.80%  p95=-29.77%  p99=-15.01%  heapDelta=2070.8KB
+
+=== SUITE: physics (n=320 samples each) ===
+  Base: avg=5.851ms  p50=5.375ms  p95=14.246ms  p99=26.423ms  heapDelta=4756.1KB
+  Cand: avg=4.658ms  p50=3.138ms  p95=13.152ms  p99=20.687ms  heapDelta=5037.4KB
+  Diff: avg=-20.39%  p50=-41.62%  p95=-7.68%  p99=-21.71%  heapDelta=281.3KB
+
+=== SUITE: pathfinding (n=280 samples each) ===
+  Base: avg=10.343ms  p50=9.044ms  p95=18.727ms  p99=26.860ms  heapDelta=-1092.0KB
+  Cand: avg=10.973ms  p50=10.116ms  p95=20.698ms  p99=40.467ms  heapDelta=347.4KB
+  Diff: avg=6.10%  p50=11.86%  p95=10.52%  p99=50.66%  heapDelta=1439.3KB
+
+=== SUITE: drops (n=320 samples each) ===
+  Base: avg=16.618ms  p50=15.852ms  p95=28.779ms  p99=33.065ms  heapDelta=2099.6KB
+  Cand: avg=7.283ms  p50=7.410ms  p95=15.625ms  p99=19.259ms  heapDelta=3362.6KB
+  Diff: avg=-56.18%  p50=-53.25%  p95=-45.71%  p99=-41.75%  heapDelta=1263.0KB

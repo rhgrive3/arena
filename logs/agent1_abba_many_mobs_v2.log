@@ -1,0 +1,14 @@
+A1 WARM: cpuUser=4196.0ms mean=104.370ms p50=99.493ms p95=160.731ms p99=174.564ms gc=19(241.84ms) lookups=14707.5 checksum=0xcd04d4f7
+B1 WARM: cpuUser=4372.9ms mean=95.650ms p50=92.907ms p95=145.274ms p99=166.601ms gc=18(222.19ms) lookups=14666.5 checksum=0xcd04d4f7
+B2 WARM: cpuUser=4381.3ms mean=94.958ms p50=90.603ms p95=140.914ms p99=154.575ms gc=18(190.42ms) lookups=14666.5 checksum=0xcd04d4f7
+A2 WARM: cpuUser=4426.2ms mean=105.843ms p50=103.447ms p95=171.476ms p99=210.898ms gc=19(226.75ms) lookups=14707.5 checksum=0xcd04d4f7
+
+=== ABBA SUMMARY v2 (many_mobs WARM, checksum 100% identical) ===
+  cpuUserMs      : A=  4311.123  B=  4377.128  delta=   +66.006 (+1.53%)
+  mean           : A=   105.107  B=    95.304  delta=    -9.803 (-9.33%)
+  p50            : A=   101.470  B=    91.755  delta=    -9.715 (-9.57%)
+  p95            : A=   166.103  B=   143.094  delta=   -23.009 (-13.85%)
+  p99            : A=   192.731  B=   160.588  delta=   -32.143 (-16.68%)
+  gcTotalMs      : A=   234.296  B=   206.305  delta=   -27.991 (-11.95%)
+  gcCount        : A=    19.000  B=    18.000  delta=    -1.000 (-5.26%)
+  lookupsPerTick : A= 14707.450  B= 14666.550  delta=   -40.900 (-0.28%)

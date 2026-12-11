@@ -1,0 +1,42 @@
+{
+ "cases": {
+  "overworld": {
+   "queries": 200000,
+   "ties": 4950,
+   "mismatches": 0,
+   "keysShareThing": true
+  },
+  "nether": {
+   "queries": 200000,
+   "ties": 24,
+   "mismatches": 0,
+   "keysShareThing": true
+  },
+  "random-few-keys": {
+   "queries": 200000,
+   "ties": 23183,
+   "mismatches": 0,
+   "keysShareThing": true
+  },
+  "random-many-keys": {
+   "queries": 200000,
+   "ties": 31240,
+   "mismatches": 0,
+   "keysShareThing": true
+  },
+  "random-grid-ties": {
+   "queries": 200000,
+   "ties": 24590,
+   "mismatches": 0,
+   "keysShareThing": true
+  }
+ },
+ "totalMismatches": 0,
+ "fallbackVerified": true,
+ "microbench_overworld": {
+  "queries": 400000,
+  "referenceMs": 10021.1,
+  "tsFindUniqueMs": 6728.4,
+  "wasmFindUniqueMs": 4222
+ }
+}

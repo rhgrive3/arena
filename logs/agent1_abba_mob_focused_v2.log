@@ -1,0 +1,28 @@
+A1 [mob_tick_180_proj_leash]: cpu=10301.5ms mean=216.674ms p95=314.988ms p99=328.134ms gc=0(0.00ms) heapDelta=37045.7KB postGcLeak=-2917.4KB chk=0xb66653f7
+A1 [chunk_offload_restore_200]: cpu=1624.9ms mean=214.154ms p95=477.787ms p99=477.787ms gc=0(0.00ms) heapDelta=126727.2KB postGcLeak=-17500.1KB chk=0xfd442d23
+B1 [mob_tick_180_proj_leash]: cpu=10398.5ms mean=278.050ms p95=390.663ms p99=530.693ms gc=0(0.00ms) heapDelta=30553.7KB postGcLeak=-3235.4KB chk=0xb66653f7
+B1 [chunk_offload_restore_200]: cpu=1664.4ms mean=171.719ms p95=432.263ms p99=432.263ms gc=0(0.00ms) heapDelta=129352.3KB postGcLeak=-15799.3KB chk=0xfd442d23
+B2 [mob_tick_180_proj_leash]: cpu=10284.4ms mean=226.370ms p95=313.481ms p99=345.848ms gc=0(0.00ms) heapDelta=26577.6KB postGcLeak=-2034.4KB chk=0xb66653f7
+B2 [chunk_offload_restore_200]: cpu=1846.8ms mean=246.559ms p95=513.600ms p99=513.600ms gc=0(0.00ms) heapDelta=128867.6KB postGcLeak=-16520.5KB chk=0xfd442d23
+A2 [mob_tick_180_proj_leash]: cpu=10714.6ms mean=331.492ms p95=496.156ms p99=686.938ms gc=0(0.00ms) heapDelta=37050.4KB postGcLeak=-608.6KB chk=0xb66653f7
+A2 [chunk_offload_restore_200]: cpu=1795.4ms mean=380.573ms p95=776.115ms p99=776.115ms gc=0(0.00ms) heapDelta=128063.7KB postGcLeak=-12747.8KB chk=0xfd442d23
+
+=== ABBA SUMMARY [mob_tick_180_proj_leash] (checksum identical: 0xb66653f7) ===
+  cpuMs        : A= 10508.091  B= 10341.447  delta=  -166.644 (-1.59%)
+  meanMs       : A=   274.083  B=   252.210  delta=   -21.873 (-7.98%)
+  p95Ms        : A=   405.572  B=   352.072  delta=   -53.500 (-13.19%)
+  p99Ms        : A=   507.536  B=   438.270  delta=   -69.265 (-13.65%)
+  gcMs         : A=     0.000  B=     0.000  delta=    +0.000 (+0.00%)
+  gcCount      : A=     0.000  B=     0.000  delta=    +0.000 (+0.00%)
+  heapDeltaKB  : A= 37048.055  B= 28565.637  delta= -8482.418 (-22.90%)
+  postGcLeakKB : A= -1763.016  B= -2634.898  delta=  -871.883 (-49.45%)
+
+=== ABBA SUMMARY [chunk_offload_restore_200] (checksum identical: 0xfd442d23) ===
+  cpuMs        : A=  1710.167  B=  1755.636  delta=   +45.469 (+2.66%)
+  meanMs       : A=   297.364  B=   209.139  delta=   -88.225 (-29.67%)
+  p95Ms        : A=   626.951  B=   472.931  delta=  -154.020 (-24.57%)
+  p99Ms        : A=   626.951  B=   472.931  delta=  -154.020 (-24.57%)
+  gcMs         : A=     0.000  B=     0.000  delta=    +0.000 (+0.00%)
+  gcCount      : A=     0.000  B=     0.000  delta=    +0.000 (+0.00%)
+  heapDeltaKB  : A=127395.477  B=129109.930  delta= +1714.453 (+1.35%)
+  postGcLeakKB : A=-15123.965  B=-16159.887  delta= -1035.922 (-6.85%)

@@ -1,0 +1,2040 @@
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 7990b89..2c0fce2 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -43,6 +43,7 @@ import { InputController } from '../input/controller';
+ import { Environment } from '../render/environment';
+ import { precipitationAt, netherFogColorOf, endSkyColorOf, endFogColorOf } from '../render/visuals';
+ import { waterColorOf, waterFogColorOf } from '../world/waterColor'; // [489-15]
++import { ContainerMetaTable, DropGridIndex, ActiveStationTracker } from '../systems/deviceOptimizations';
+ import {
+   DEFAULT_GAMERULES, DEFAULT_KEYBINDS, DEFAULT_SETTINGS, clampBiomeBlend, clampFov, clampFovEffects, clampDarknessEffectScale, clampRenderDistance, clampSimulationDistance, /* [553-15] */ // [178-16][292-11][211-19][484-13][507-16][507-17]
+   type Gamerules, type Settings, type WorldMeta, type WorldSave, type GameSnapshot, type Stack, type Dimension, type Screen,
+@@ -1951,14 +1952,46 @@ export class Engine {
+   private static _fullCubeSolidLutLen = 0;
+   private _getCellBound?: (qx: number, qy: number, qz: number) => number;
+   private _motionWorld?: PP.MotionWorld;
+-  private _hopperCoords?: Map<string, { x: number; y: number; z: number }>;
+-  private _hopperSyncActiveRef?: Set<string>;
+-  private _hopperSyncSize = -1;
+-  private _hopperSyncEditEpoch = -1;
+-  private _stationEntries?: { key: string; x: number; y: number; z: number; finite: boolean; lastBrewMask: number }[];
+   private _stationFurnacesRef?: Record<string, unknown>;
+-  private _stationEditEpoch = -1;
+   private _stationDirty = true;
++  private _containerMeta = new ContainerMetaTable();
++  private _dropGrid = new DropGridIndex();
++  private _activeStations = new ActiveStationTracker();
++
++  markContainerDirty(key: string, wakeStation = false): void {
++    if (!key) return;
++    this._containerMeta.markDirty(key);
++    if (wakeStation && this.furnaces?.[key]) {
++      this._activeStations.wake(key);
++    }
++  }
++
++  wakeStation(key: string): void {
++    if (key && this.furnaces?.[key]) this._activeStations.wake(key);
++  }
++
++  deleteContainerMeta(key: string): void {
++    if (key) this._containerMeta.delete(key);
++  }
++
++  syncStationActive(key: string, active: boolean): void {
++    if (!key) return;
++    if (active && this.furnaces?.[key]) this._activeStations.wake(key);
++    else this._activeStations.remove(key);
++  }
++
++  getContainerAnalogSignal(key: string, slots: readonly (Stack | null)[]): number {
++    return this._containerMeta.getSummary(key, slots).singleSignal;
++  }
++
++  getDoubleChestAnalogSignal(
++    kLeft: string,
++    left: readonly (Stack | null)[],
++    kRight: string,
++    right: readonly (Stack | null)[],
++  ): number {
++    return this._containerMeta.getDoubleChestSignal(kLeft, left, kRight, right);
++  }
+ 
+   private static ensureFullCubeSolidLut(): Uint8Array {
+     const n = BLOCKS.length;
+@@ -4539,6 +4572,9 @@ export class Engine {
+     this.edits = store.edits;
+     this.containers = store.containers;
+     this.furnaces = store.furnaces;
++    this._containerMeta.clear();
++    this._activeStations.clear();
++    this._stationDirty = true;
+     this.rebuildEditBuckets();
+   }
+ 
+@@ -4828,6 +4864,9 @@ export class Engine {
+     this._chunkEditEpochs?.clear();
+     this.mobs?.invalidateBlockCache(); // [P55-01b]
+     this.redstone?.reset();
++    this._containerMeta.clear();
++    this._activeStations.clear();
++    this._stationDirty = true;
+     this.chunks.clear();
+     this._chunkByNum.clear();
+     this._slChunkCache?.clear();
+@@ -6050,7 +6089,9 @@ export class Engine {
+         if (whole > 0) this.particles.drop(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), 'xp_orb', whole, '#b8f25a');
+       }
+       delete this.containers[key];
+-      delete this.furnaces[key]; this._stationDirty = true;
++      this._containerMeta.delete(key);
++      delete this.furnaces[key];
++      this._activeStations.remove(key);
+       delete this.crafterDisabled[this.dimension + ':' + key];
+       delete this.lecternPages[`${this.dimension}:${key}`];
+       delete this.lecternPages[key];
+@@ -12646,7 +12687,8 @@ export class Engine {
+       if ([ID.furnace, ID.lit_furnace, ID.blast_furnace, ID.lit_blast_furnace, ID.smoker, ID.lit_smoker].includes(stTarget.id)) {
+         this.stationKey = `${stTarget.x},${stTarget.y},${stTarget.z}`;
+         this.containers[this.stationKey] ??= [null, null, null];
+-        this.furnaces[this.stationKey] ??= { burn: 0, progress: 0 };
++        if (!this.furnaces[this.stationKey]) this.furnaces[this.stationKey] = { burn: 0, progress: 0 };
++        this._activeStations.wake(this.stationKey);
+         this.pause(true);
+         this.onScreen('furnace');
+         return true;
+@@ -12668,7 +12710,8 @@ export class Engine {
+       if (stTarget.id === ID.brewing_stand) {
+         this.stationKey = `${stTarget.x},${stTarget.y},${stTarget.z}`;
+         this.containers[this.stationKey] ??= [null, null, null, null, null];
+-        this.furnaces[this.stationKey] ??= { burn: 0, progress: 0 };
++        if (!this.furnaces[this.stationKey]) this.furnaces[this.stationKey] = { burn: 0, progress: 0 };
++        this._activeStations.wake(this.stationKey);
+         this.pause(true);
+         this.onScreen('brewing');
+         return true;
+@@ -12764,6 +12807,7 @@ export class Engine {
+       const slots = (this.containers[key] ??= [null]);
+       if (!slots[0]) {
+         slots[0] = { ...held, count: 1 };
++        this.markContainerDirty(key);
+         this.lecternPages[`${this.dimension}:${key}`] = 0;
+         const curSt = blockState(this.getCell(lt.x, lt.y, lt.z));
+         this.setBlock(lt.x, lt.y, lt.z, ID.lectern, curSt | 4);
+@@ -13367,7 +13411,8 @@ export class Engine {
+       if ([ID.furnace, ID.lit_furnace, ID.blast_furnace, ID.lit_blast_furnace, ID.smoker, ID.lit_smoker].includes(t.id)) {
+         if (this.isContainerLocked(t.x, t.y, t.z, BLOCKS[t.id]?.name ?? 'furnace', held)) return true; // [648-20]
+         this.containers[this.stationKey] ??= [null, null, null];
+-        this.furnaces[this.stationKey] ??= { burn: 0, progress: 0 }; this._stationDirty = true;
++        if (!this.furnaces[this.stationKey]) this.furnaces[this.stationKey] = { burn: 0, progress: 0 };
++        this._activeStations.wake(this.stationKey);
+         const furnaceStat = (t.id === ID.blast_furnace || t.id === ID.lit_blast_furnace) // [254-18]
+           ? 'interact_with_blast_furnace'
+           : (t.id === ID.smoker || t.id === ID.lit_smoker)
+@@ -15270,12 +15315,18 @@ const tdef = blockById(t.id);
+     if (id === ID.decorated_pot) { this.seedNatural(x, y, z); return this.containers[key] ??= [null]; } // [198-7]
+     if (id === ID.jukebox) return this.containers[key] ??= [null];
+     if (isFurnaceId) {
+-      this.furnaces[key] ??= { burn: 0, progress: 0 }; this._stationDirty = true;
++      if (!this.furnaces[key]) {
++        this.furnaces[key] = { burn: 0, progress: 0 };
++        this._activeStations.wake(key);
++      }
+       return this.containers[key] ??= [null, null, null];
+     }
+     if (id === ID.brewing_stand) {
+       this.seedNatural(x, y, z); // [165-10]
+-      this.furnaces[key] ??= { burn: 0, progress: 0 }; this._stationDirty = true;
++      if (!this.furnaces[key]) {
++        this.furnaces[key] = { burn: 0, progress: 0 };
++        this._activeStations.wake(key);
++      }
+       if (!this.containers[key]) this.seedNatural(x, y, z); // [293-15] seed igloo/end_ship brewing stand before defaulting empty
+       return this.containers[key] ??= [null, null, null, null, null];
+     }
+@@ -15324,6 +15375,7 @@ const tdef = blockById(t.id);
+         }
+       }
+     }
++    this.markContainerDirty(key);
+     const f = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -1, 0]][dir] ?? [1, 0, 0];
+     const tx = x + f[0], ty = y + f[1], tz = z + f[2], dest = this.containerAt(tx, ty, tz);
+     const targetId = this.getBlock(tx, ty, tz); // [674-18]
+@@ -15383,6 +15435,7 @@ const tdef = blockById(t.id);
+             this.audio?.play('block.decorated_pot.insert', { x: tx, y: ty, z: tz }); // [674-18]
+           } // [674-18]
+         } // [579-07]
++        if (anyInserted) this.markContainerDirty(`${tx},${ty},${tz}`, true);
+         if (anyInserted && destWasEmptyHopper) this.redstone?.setHopperCooldown?.(tx, ty, tz, 8); // [674-18]
+       } // [674-18]
+       if (rem && rem.count > 0) { // [674-18]
+@@ -16501,6 +16554,7 @@ const tdef = blockById(t.id);
+         }
+       }
+       delete this.containers[cKey];
++      this._containerMeta.delete(cKey);
+       this.blockEntityData?.delete(cKey); // [D831-09]
+       this.blockEntityData?.delete(`${this.dimension}:${cKey}`); // [D831-09]
+     }
+@@ -16575,6 +16629,7 @@ const tdef = blockById(t.id);
+     const s = slots[idx]!;
+     s.count--;
+     if (s.count <= 0) slots[idx] = null;
++    this.markContainerDirty(key);
+     return { ...s, count: 1 };
+   }
+ 
+@@ -16582,6 +16637,12 @@ const tdef = blockById(t.id);
+   private ejectFrom(x: number, y: number, z: number, dir: number, kind: 'dispenser' | 'dropper'): boolean | 'launch' | 'entity.blaze.shoot' { // [174-S4][358-07]
+     const stack = this.stackFrom(x, y, z);
+     if (!stack) return false;
++    const ownKey = `${x},${y},${z}`;
++    const returnToDispenser = (s: Stack): boolean => {
++      const ok = insertStack(this.containers[ownKey], s);
++      if (ok) this.markContainerDirty(ownKey);
++      return ok;
++    };
+     const f = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -1, 0]][dir] ?? [1, 0, 0];
+     const tx = x + f[0], ty = y + f[1], tz = z + f[2];
+     if (kind === 'dropper') {
+@@ -16592,7 +16653,7 @@ const tdef = blockById(t.id);
+           this.redstone?.blockChanged?.(tx, ty, tz);
+           return true;
+         }
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         return false;
+       }
+       // [674-20] Vanilla DropperBlock -> ComposterBlock top face (dir=5) inserts compostable items; side/bottom rejected without ejecting
+@@ -16608,7 +16669,7 @@ const tdef = blockById(t.id);
+             } // [674-20]
+           } // [674-20]
+         } // [674-20]
+-        insertStack(this.containers[`${x},${y},${z}`], stack); // [674-20]
++        returnToDispenser(stack); // [674-20]
+         return false; // [674-20]
+       } // [674-20]
+       const slots = this.containerAt(tx, ty, tz);
+@@ -16653,16 +16714,17 @@ const tdef = blockById(t.id);
+           } // [271-S3]
+         }
+         if (inserted) { // [674-20]
++          this.markContainerDirty(`${tx},${ty},${tz}`, true);
+           if (destWasEmptyHopper) this.redstone?.setHopperCooldown?.(tx, ty, tz, 8); // [674-20]
+           return true; // [674-20]
+         } // [674-20]
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         return false;
+       }
+       const cart = this.vehicles?.vehicles.find(v => (v.kind === 'chest_minecart' || v.kind === 'hopper_minecart') && v.items && Math.floor(v.pos.x) === tx && Math.floor(v.pos.z) === tz && Math.abs(v.pos.y - ty) < 1.25);
+       if (cart?.items) {
+         if (insertStack(cart.items, stack, 0)) return true;
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         return false;
+       }
+     }
+@@ -16670,7 +16732,7 @@ const tdef = blockById(t.id);
+       const targetId = this.getBlock(tx, ty, tz), targetCell = this.getCell(tx, ty, tz), targetSt = blockState(targetCell);
+       if (stack.name === 'bone_meal') {
+         if (this.farming.bonemeal(tx, ty, tz)) { this.audio?.play('item.bone_meal.use', { x: tx, y: ty, z: tz }); return true; } // [144-S9]
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         return false;
+       }
+       if (stack.name === 'brush') { // [246-16] Vanilla JE 1.21.1 DispenseItemBehavior for brush on armadillo
+@@ -16684,10 +16746,10 @@ const tdef = blockById(t.id);
+           this.w121?.events.emit('armadillo_scute', { x: ap.x, y: ap.y, z: ap.z, mobId: arm.id, brushed: true });
+           const maxD = resolve('brush')?.durability ?? 64;
+           const nextD = (stack.durability ?? maxD) - 16;
+-          if (nextD > 0) insertStack(this.containers[`${x},${y},${z}`], { ...stack, durability: nextD });
++          if (nextD > 0) returnToDispenser({ ...stack, durability: nextD });
+           return true;
+         }
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         this.audio?.play('block.dispenser.fail', { x, y, z });
+         return false;
+       }
+@@ -16699,7 +16761,7 @@ const tdef = blockById(t.id);
+           const unb = stack.ench?.unbreaking ?? 0; // [630-18]
+           const consumeDur = unb > 0 ? Math.random() < 1 / (unb + 1) : true; // [630-18]
+           const nextD = (stack.durability ?? maxD) - (consumeDur ? 1 : 0); // [630-18]
+-          if (nextD > 0) insertStack(this.containers[`${x},${y},${z}`], { ...stack, durability: nextD }); // [630-18]
++          if (nextD > 0) returnToDispenser({ ...stack, durability: nextD }); // [630-18]
+         };
+         const sheep = this.mobs.mobs.find(m => m.species === 'sheep' && m.wool && !m.baby && inFront(m));
+         if (sheep) {
+@@ -16747,20 +16809,20 @@ const tdef = blockById(t.id);
+           wearShears(); // [630-18]
+           return true;
+         }
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         return false;
+       }
+       if (stack.name === 'glass_bottle') {
+         if (targetId === ID.water || (ID.bubble_column !== undefined && targetId === ID.bubble_column)) { // [411-18][573-16]
+           const out: Stack = { name: 'water_bottle', count: 1 };
+-          if (!insertStack(this.containers[`${x},${y},${z}`], out)) this.particles.drop(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), out.name, 1, '#4f7ad8');
++          if (!returnToDispenser(out)) this.particles.drop(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), out.name, 1, '#4f7ad8');
+           return true;
+         }
+         if ((targetId === ID.bee_nest || targetId === ID.beehive) && this.getHiveHoneyLevel(tx, ty, tz) >= 5) {
+           this.setHiveHoneyLevel(tx, ty, tz, 0);
+           this.audio?.play('item.bottle.fill', { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+           const out: Stack = { name: 'honey_bottle', count: 1 };
+-          if (!insertStack(this.containers[`${x},${y},${z}`], out)) this.particles.drop(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), out.name, 1, '#e8a832');
++          if (!returnToDispenser(out)) this.particles.drop(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), out.name, 1, '#e8a832');
+           return true;
+         }
+       }
+@@ -16771,9 +16833,11 @@ const tdef = blockById(t.id);
+         this.audio?.play('item.bottle.empty', { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+         this.particles.burst(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), '#385dc6', 8, 2);
+         const out: Stack = { name: 'glass_bottle', count: 1 };
+-        const dispSlots = this.containerAt(x, y, z) ?? this.containers[`${x},${y},${z}`];
++        const dispSlots = this.containerAt(x, y, z) ?? this.containers[ownKey];
+         if (!dispSlots || !insertStack(dispSlots, out)) {
+           this.particles.drop(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), out.name, 1, '#a9d4e8');
++        } else {
++          this.markContainerDirty(ownKey);
+         }
+         return true;
+       }
+@@ -16784,7 +16848,7 @@ const tdef = blockById(t.id);
+           this.audio?.play('item.honeycomb.wax_on', { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+           return true;
+         }
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         this.audio?.play('block.dispenser.fail', { x, y, z });
+         return false;
+       }
+@@ -16796,14 +16860,14 @@ const tdef = blockById(t.id);
+           return true;
+         }
+         // [S130-154]
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         this.audio?.play('block.dispenser.fail', { x, y, z });
+         return false;
+       }
+       if (stack.name === 'flint_and_steel') {
+         const keepTool = () => {
+           const maxD = resolve('flint_and_steel')?.durability ?? 64, nextD = (stack.durability ?? maxD) - 1;
+-          if (nextD > 0) insertStack(this.containers[`${x},${y},${z}`], { ...stack, durability: nextD });
++          if (nextD > 0) returnToDispenser({ ...stack, durability: nextD });
+         };
+         const tName = blockById(targetId)?.name ?? '';
+         if (targetId === ID.tnt) { this.simulation.enqueue(tx, ty, tz, ID.tnt); keepTool(); return true; }
+@@ -16844,7 +16908,7 @@ const tdef = blockById(t.id);
+           }
+         }
+         // [DM-18] Stay inside dispenser on fail.
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         this.audio?.play('block.dispenser.fail', { x, y, z });
+         return false;
+       }
+@@ -16873,10 +16937,10 @@ const tdef = blockById(t.id);
+           (this.mobs as unknown as { releaseBucketMob?: (s: Stack, x: number, y: number, z: number) => unknown }).releaseBucketMob?.(stack, tx + 0.5, ty, tz + 0.5);
+           this.gameplay?.vibrate?.('fluid_place', tx + 0.5, ty + 0.5, tz + 0.5);
+           this.audio?.play(stack.name === 'axolotl_bucket' ? 'item.bucket.empty_axolotl' : stack.name === 'tadpole_bucket' ? 'item.bucket.empty_tadpole' : 'item.bucket.empty_fish', { x: tx, y: ty, z: tz });
+-          insertStack(this.containers[`${x},${y},${z}`], { name: 'bucket', count: 1 });
++          returnToDispenser({ name: 'bucket', count: 1 });
+           return true;
+         }
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         this.audio?.play('block.dispenser.fail', { x, y, z });
+         return false;
+       }
+@@ -16885,7 +16949,7 @@ const tdef = blockById(t.id);
+           for (let k = 0; k < 8; k++) this.particles.fx?.spawn('large_smoke', tx + Math.random(), ty + Math.random(), tz + Math.random(), 0, 0.04, 0);
+           this.particles.burst(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), '#cccccc', 12, 1.5);
+           this.audio?.play('block.fire.extinguish', { x: tx, y: ty, z: tz });
+-          insertStack(this.containers[`${x},${y},${z}`], { name: 'bucket', count: 1 });
++          returnToDispenser({ name: 'bucket', count: 1 });
+           return true;
+         }
+         const blockIdToPlace = stack.name === 'water_bucket' ? ID.water : stack.name === 'lava_bucket' ? ID.lava : ID.powder_snow;
+@@ -16898,13 +16962,13 @@ const tdef = blockById(t.id);
+             this.simulation?.fluids.onBlockChanged(tx, ty, tz);
+             this.gameplay?.vibrate?.('fluid_place', tx + 0.5, ty + 0.5, tz + 0.5); // [S132-105] Vanilla DispenseItemBehavior (BucketItem): waterlogging emits FLUID_PLACE vibration (freq 13)
+             this.audio?.play('item.bucket.empty', { x: tx, y: ty, z: tz }); // [S132-145] Vanilla DispenseItemBehavior (BucketItem): waterlogging plays item.bucket.empty
+-            insertStack(this.containers[`${x},${y},${z}`], { name: 'bucket', count: 1 });
++            returnToDispenser({ name: 'bucket', count: 1 });
+             return true;
+           }
+           if (tDef && !tDef.solid && blockIdToPlace !== undefined) {
+             this.setBlock(tx, ty, tz, blockIdToPlace, 0);
+             this.audio?.play('item.bucket.empty', { x: tx, y: ty, z: tz }); // [A-15][195-20]
+-            insertStack(this.containers[`${x},${y},${z}`], { name: 'bucket', count: 1 });
++            returnToDispenser({ name: 'bucket', count: 1 });
+             return true;
+           }
+         }
+@@ -16913,7 +16977,7 @@ const tdef = blockById(t.id);
+           if (tDef && !tDef.solid) { // [573-16]
+             this.setBlock(tx, ty, tz, blockIdToPlace, 0); // [573-16]
+             this.audio?.play('item.bucket.empty_lava', { x: tx, y: ty, z: tz }); // [573-16]
+-            insertStack(this.containers[`${x},${y},${z}`], { name: 'bucket', count: 1 }); // [573-16]
++            returnToDispenser({ name: 'bucket', count: 1 }); // [573-16]
+             return true; // [573-16]
+           } // [573-16]
+         } // [573-16]
+@@ -16930,7 +16994,7 @@ const tdef = blockById(t.id);
+             this.setBlock(tx, ty, tz, blockIdToPlace, 0);
+             this.gameplay?.vibrate?.('block_place', tx + 0.5, ty + 0.5, tz + 0.5); // [S131-100] Vanilla SolidBucketItem dispense emits BLOCK_PLACE vibration (freq 13)
+             this.audio?.play('item.bucket.empty_powder_snow', { x: tx, y: ty, z: tz }); // [S131-141] Vanilla SolidBucketItem.place plays item.bucket.empty_powder_snow
+-            insertStack(this.containers[`${x},${y},${z}`], { name: 'bucket', count: 1 });
++            returnToDispenser({ name: 'bucket', count: 1 });
+             return true;
+           }
+         }
+@@ -16939,7 +17003,7 @@ const tdef = blockById(t.id);
+           this.gameplay?.vibrate?.(stack.name === 'powder_snow_bucket' ? 'block_place' : 'fluid_place', tx + 0.5, ty + 0.5, tz + 0.5); // [S131-100]
+           const emptySnd = stack.name === 'powder_snow_bucket' ? 'item.bucket.empty_powder_snow' : stack.name === 'lava_bucket' ? 'item.bucket.empty_lava' : 'item.bucket.empty'; // [131-20][S131-141][B-19][195-20]
+           this.audio?.play(emptySnd, { x: tx, y: ty, z: tz });
+-          insertStack(this.containers[`${x},${y},${z}`], { name: 'bucket', count: 1 });
++          returnToDispenser({ name: 'bucket', count: 1 });
+           return true;
+         }
+       }
+@@ -16951,7 +17015,7 @@ const tdef = blockById(t.id);
+           const fillSnd = targetId === ID.powder_snow ? 'item.bucket.fill_powder_snow' : targetId === ID.lava ? 'item.bucket.fill_lava' : 'item.bucket.fill'; // [131-20][S131-141][B-19][195-20]
+           this.audio?.play(fillSnd, { x: tx, y: ty, z: tz });
+           const filled = (targetId === ID.water || isBubbleColumn) ? 'water_bucket' : targetId === ID.lava ? 'lava_bucket' : 'powder_snow_bucket';
+-          if (!insertStack(this.containers[`${x},${y},${z}`], { name: filled, count: 1 })) { // [S131-86] Vanilla DispenseItemBehavior (BucketItem): drop filled bucket in front if dispenser inventory is full
++          if (!returnToDispenser({ name: filled, count: 1 })) { // [S131-86] Vanilla DispenseItemBehavior (BucketItem): drop filled bucket in front if dispenser inventory is full
+             this.particles.drop(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), filled, 1, resolve(filled)?.color ?? '#aab6b6');
+           }
+           return true;
+@@ -16963,7 +17027,7 @@ const tdef = blockById(t.id);
+           this.gameplay?.vibrate?.('fluid_pickup', tx + 0.5, ty + 0.5, tz + 0.5); // [S131-100]
+           this.audio?.play('item.bucket.fill', { x: tx, y: ty, z: tz }); // [S132-145] Vanilla DispenseItemBehavior (BucketItem): unwaterlogging plays item.bucket.fill
+           const filled: Stack = { name: 'water_bucket', count: 1 };
+-          if (!insertStack(this.containers[`${x},${y},${z}`], filled)) {
++          if (!returnToDispenser(filled)) {
+             this.particles.drop(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), filled.name, 1, resolve(filled.name)?.color ?? '#4f7ad8');
+           }
+           return true;
+@@ -16977,7 +17041,7 @@ const tdef = blockById(t.id);
+           this.audio?.play('entity.armor_stand.place', { x: tx + 0.5, y: ty, z: tz + 0.5 });
+           return true;
+         }
+-        insertStack(this.containers[`${x},${y},${z}`], stack);
++        returnToDispenser(stack);
+         this.audio?.play('block.dispenser.fail', { x, y, z });
+         return false;
+       }
+@@ -17243,7 +17307,7 @@ const tdef = blockById(t.id);
+             }
+           }
+           // [187-16] Non-wither mob heads never place into air; wither_skeleton_skull / carved_pumpkin fail & retain when summon fails.
+-          insertStack(this.containers[`${x},${y},${z}`], stack);
++          returnToDispenser(stack);
+           return false;
+         }
+       }
+@@ -17289,13 +17353,14 @@ const tdef = blockById(t.id);
+           const slots = Array.from({ length: 27 }, () => null) as (Stack | null)[];
+           if (src) for (let i = 0; i < Math.min(27, src.length); i++) slots[i] = src[i] ? { ...src[i]! } : null;
+           this.containers[`${tx},${ty},${tz}`] = slots;
++          this.markContainerDirty(`${tx},${ty},${tz}`);
+           if (stack.label) {
+             const beKey = `${this.dimension}:${tx},${ty},${tz}`;
+             this.blockEntityData.set(beKey, { ...(this.blockEntityData.get(beKey) ?? {}), customName: stack.label });
+           }
+           return true;
+         }
+-        insertStack(this.containers[`${x},${y},${z}`], stack); // [103-20] fail sound emitted by redstone emitter
++        returnToDispenser(stack); // [103-20] fail sound emitted by redstone emitter
+         return false;
+       }
+     }
+@@ -17568,12 +17633,13 @@ const tdef = blockById(t.id);
+   private hopperTransfer(x: number, y: number, z: number, dir: number): boolean {
+     const own = this.containerAt(x, y, z);
+     if (!own) return false;
++    const ownKey = `${x},${y},${z}`;
+     const f = [[0, -1, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, -1, 0], [1, 0, 0]][dir] ?? [0, -1, 0];
+     const tx = x + f[0], ty = y + f[1], tz = z + f[2];
+     const targetBlock = this.getBlock(tx, ty, tz);
+     const aboveBlock = this.getBlock(x, y + 1, z);
+-    const cartDest = this.vehicles?.vehicles.find(v => v.items && Math.floor(v.pos.x) === tx && Math.floor(v.pos.z) === tz && Math.abs(v.pos.y - ty) < 1.2)?.items ?? null;
+-    const cartSource = this.vehicles?.vehicles.find(v => v.items && Math.floor(v.pos.x) === x && Math.floor(v.pos.z) === z && Math.abs(v.pos.y - (y + 1)) < 1.2)?.items ?? null;
++    const vehs = this.vehicles?.vehicles;
++    const hasVehs = Boolean(vehs && vehs.length > 0);
+     const isChestBlocked = (bx: number, by: number, bz: number, bid: number): boolean => { // [674-17]
+       if (bid !== ID.chest && bid !== ID.trapped_chest) return false; // [674-17]
+       if (isOpaqueFullBlockCell(this.getCell(bx, by + 1, bz)) || this.isChestBlockedByCat(bx, by, bz)) return true; // [674-17]
+@@ -17581,150 +17647,173 @@ const tdef = blockById(t.id);
+       if (partner && (isOpaqueFullBlockCell(this.getCell(partner[0], partner[1] + 1, partner[2])) || this.isChestBlockedByCat(partner[0], partner[1], partner[2]))) return true; // [674-17]
+       return false; // [674-17]
+     }; // [674-17]
+-    const destination = (isChestBlocked(tx, ty, tz, targetBlock) ? null : this.containerAt(tx, ty, tz)) ?? cartDest; // [674-17]
+-    const source = (isChestBlocked(x, y + 1, z, aboveBlock) ? null : this.containerAt(x, y + 1, z)) ?? cartSource; // [674-17]
+-    const crafter = targetBlock === ID.crafter;
+-    const forbidShulker = isShulkerBoxName(blockById(targetBlock)?.name ?? '');
+-    const fromSide = f[1] === 0; // [562-15][563-16]
+-    const fromTop = f[1] < 0; // [562-15][563-16]
+-    const isFurnaceTarget = targetBlock === ID.furnace || targetBlock === ID.blast_furnace || targetBlock === ID.smoker || (ID.lit_furnace !== undefined && targetBlock === ID.lit_furnace) || (ID.lit_blast_furnace !== undefined && targetBlock === ID.lit_blast_furnace) || (ID.lit_smoker !== undefined && targetBlock === ID.lit_smoker);
+-    const destWasEmptyHopper = targetBlock === ID.hopper && destination !== null && destination.every(s => !s || s.count <= 0);
++    let ownSummary = this._containerMeta.getSummary(ownKey, own);
+     let pushed = false;
+-    if (destination && targetBlock === ID.brewing_stand) {
+-      if (fromTop) pushed = transferToBrewingStand(own, destination, 'top'); // [562-15][563-16]
+-      else if (fromSide) pushed = transferToBrewingStand(own, destination, 'side'); // [562-15][563-16]
+-      if (pushed) this.syncBrewingStandState(tx, ty, tz); // [188-19]
+-    } else if (destination && targetBlock === ID.jukebox) { // [222-5]
+-      const jState = blockState(this.getCell(tx, ty, tz)) & 15;
+-      if ((fromTop || fromSide) && !destination[0] && jState === 0) { // [562-15][563-16]
+-        const idx = own.findIndex(s => s && s.count > 0 && s.name.startsWith('music_disc_'));
+-        if (idx >= 0) {
+-          const disc = own[idx]!;
+-          destination[0] = { ...disc, count: 1 };
+-          disc.count--; if (disc.count <= 0) own[idx] = null;
+-          const jk = `${tx},${ty},${tz}`;
+-          this.setBlock(tx, ty, tz, ID.jukebox, V.DISC_SIGNAL[disc.name] ?? 1);
+-          this.audio?.play('jukebox_insert', { x: tx, y: ty, z: tz });
+-          this.audio?.playDisc?.(jk, disc.name, { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+-          this.jukeboxTicks[`${this.dimension}:${jk}`] = 0;
+-          this.gameplay?.vibrate('jukebox_play', tx + 0.5, ty + 0.5, tz + 0.5); // [111-19]
+-          for (const m of this.mobs?.mobs ?? []) {
+-            if (m.species === 'allay' && m.group.position.distanceTo(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5)) <= 10) { // [139-14]
+-              (m as unknown as { dancing?: boolean }).dancing = true;
++    if (ownSummary.nonEmptySlots > 0) {
++      const cartDest = hasVehs ? (vehs!.find(v => v.items && Math.floor(v.pos.x) === tx && Math.floor(v.pos.z) === tz && Math.abs(v.pos.y - ty) < 1.2)?.items ?? null) : null;
++      const destKey = `${tx},${ty},${tz}`;
++      const destination = (isChestBlocked(tx, ty, tz, targetBlock) ? null : this.containerAt(tx, ty, tz)) ?? cartDest; // [674-17]
++      const crafter = targetBlock === ID.crafter;
++      const forbidShulker = isShulkerBoxName(blockById(targetBlock)?.name ?? '');
++      const fromSide = f[1] === 0; // [562-15][563-16]
++      const fromTop = f[1] < 0; // [562-15][563-16]
++      const isFurnaceTarget = targetBlock === ID.furnace || targetBlock === ID.blast_furnace || targetBlock === ID.smoker || (ID.lit_furnace !== undefined && targetBlock === ID.lit_furnace) || (ID.lit_blast_furnace !== undefined && targetBlock === ID.lit_blast_furnace) || (ID.lit_smoker !== undefined && targetBlock === ID.lit_smoker);
++      const destIsSingleRaw = destination !== null && destination === this.containers[destKey];
++      const destSummary = destIsSingleRaw ? this._containerMeta.getSummary(destKey, destination!) : null;
++      const destWasEmptyHopper = targetBlock === ID.hopper && destination !== null && (destSummary ? destSummary.nonEmptySlots === 0 : destination.every(s => !s || s.count <= 0));
++      if (destination && targetBlock === ID.brewing_stand) {
++        if (fromTop) pushed = transferToBrewingStand(own, destination, 'top'); // [562-15][563-16]
++        else if (fromSide) pushed = transferToBrewingStand(own, destination, 'side'); // [562-15][563-16]
++        if (pushed) this.syncBrewingStandState(tx, ty, tz); // [188-19]
++      } else if (destination && targetBlock === ID.jukebox) { // [222-5]
++        const jState = blockState(this.getCell(tx, ty, tz)) & 15;
++        if ((fromTop || fromSide) && !destination[0] && jState === 0) { // [562-15][563-16]
++          const idx = own.findIndex(s => s && s.count > 0 && s.name.startsWith('music_disc_'));
++          if (idx >= 0) {
++            const disc = own[idx]!;
++            destination[0] = { ...disc, count: 1 };
++            disc.count--; if (disc.count <= 0) own[idx] = null;
++            this.setBlock(tx, ty, tz, ID.jukebox, V.DISC_SIGNAL[disc.name] ?? 1);
++            this.audio?.play('jukebox_insert', { x: tx, y: ty, z: tz });
++            this.audio?.playDisc?.(destKey, disc.name, { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
++            this.jukeboxTicks[`${this.dimension}:${destKey}`] = 0;
++            this.gameplay?.vibrate('jukebox_play', tx + 0.5, ty + 0.5, tz + 0.5); // [111-19]
++            for (const m of this.mobs?.mobs ?? []) {
++              if (m.species === 'allay' && m.group.position.distanceTo(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5)) <= 10) { // [139-14]
++                (m as unknown as { dancing?: boolean }).dancing = true;
++              }
+             }
++            this.redstone.emit(tx, ty, tz, 15, 2);
++            pushed = true;
++          }
++        }
++      } else if (destination && !(isFurnaceTarget && f[1] > 0)) {
++        const destFullSkip = destSummary !== null && destSummary.emptySlots === 0 && !destSummary.hasPartialStack;
++        if (!destFullSkip) {
++          pushed = transferOne(own, destination, crafter ? this.crafterMask(destKey) : 0, crafter, fromSide, undefined, forbidShulker, isFurnaceTarget ? 'furnace' : undefined); // [562-15][563-16]
++          if (pushed && targetBlock === ID.decorated_pot) this.redstone?.blockChanged(tx, ty, tz); // [271-S3] Notify comparator when hopper pushes into decorated_pot
++          if (pushed && destWasEmptyHopper) this.redstone.notifyHopper(tx, ty, tz); // [266-S5] Vanilla JE 1.21.1: pushing into an empty hopper starts its 8gt cooldown
++        }
++      }
++      // [ET-13] Hopper inserts books into chiseled_bookshelf
++      if (!pushed && ID.chiseled_bookshelf !== undefined && targetBlock === ID.chiseled_bookshelf) {
++        for (let i = 0; i < own.length; i++) {
++          const s = own[i];
++          if (!s || s.count <= 0) continue;
++          if (this.gameplay?.insertBookshelfBook(tx, ty, tz, s)) {
++            s.count--;
++            if (s.count <= 0) own[i] = null;
++            this.redstone?.blockChanged?.(tx, ty, tz);
++            pushed = true;
++            break;
+           }
+-          this.redstone.emit(tx, ty, tz, 15, 2);
+-          pushed = true;
+         }
+       }
+-    } else {
+-      pushed = destination && !(isFurnaceTarget && f[1] > 0) ? transferOne(own, destination, crafter ? this.crafterMask(`${tx},${ty},${tz}`) : 0, crafter, fromSide, undefined, forbidShulker, isFurnaceTarget ? 'furnace' : undefined) : false; // [562-15][563-16]
+-      if (pushed && targetBlock === ID.decorated_pot) this.redstone?.blockChanged(tx, ty, tz); // [271-S3] Notify comparator when hopper pushes into decorated_pot
+-      if (pushed && destWasEmptyHopper) this.redstone.notifyHopper(tx, ty, tz); // [266-S5] Vanilla JE 1.21.1: pushing into an empty hopper starts its 8gt cooldown
+-    }
+-    // [ET-13] Hopper inserts books into chiseled_bookshelf
+-    if (!pushed && ID.chiseled_bookshelf !== undefined && targetBlock === ID.chiseled_bookshelf) {
+-      for (let i = 0; i < own.length; i++) {
+-        const s = own[i];
+-        if (!s || s.count <= 0) continue;
+-        if (this.gameplay?.insertBookshelfBook(tx, ty, tz, s)) {
+-          s.count--;
+-          if (s.count <= 0) own[i] = null;
+-          this.redstone?.blockChanged?.(tx, ty, tz);
+-          pushed = true;
+-          break;
++      if (!pushed && targetBlock === ID.composter && f[1] === -1) {
++        const cst = blockState(this.getCell(tx, ty, tz)) & 15;
++        if (cst < 7) {
++          let compRes: 'added' | 'missed' | 'full' | 'collected' | null = null;
++          const idx = own.findIndex(s => {
++            if (!s || s.count <= 0) return false;
++            compRes = this.farming.compost(tx, ty, tz, s.name);
++            return compRes !== null;
++          });
++          if (idx >= 0) {
++            own[idx]!.count--;
++            if (own[idx]!.count <= 0) own[idx] = null;
++            this.audio?.play(compRes === 'missed' ? 'block.composter.fill' : 'block.composter.fill_success', { x: tx, y: ty, z: tz }); // [144-20]
++            pushed = true;
++          }
+         }
+       }
+-    }
+-    if (!pushed && targetBlock === ID.composter && f[1] === -1) {
+-      const cst = blockState(this.getCell(tx, ty, tz)) & 15;
+-      if (cst < 7) {
+-        let compRes: 'added' | 'missed' | 'full' | 'collected' | null = null;
+-        const idx = own.findIndex(s => {
+-          if (!s || s.count <= 0) return false;
+-          compRes = this.farming.compost(tx, ty, tz, s.name);
+-          return compRes !== null;
+-        });
+-        if (idx >= 0) {
+-          own[idx]!.count--;
+-          if (own[idx]!.count <= 0) own[idx] = null;
+-          this.audio?.play(compRes === 'missed' ? 'block.composter.fill' : 'block.composter.fill_success', { x: tx, y: ty, z: tz }); // [144-20]
+-          pushed = true;
+-        }
++      if (pushed) {
++        this.markContainerDirty(ownKey);
++        if (destination && destination !== cartDest) this.markContainerDirty(destKey, true);
++        ownSummary = this._containerMeta.getSummary(ownKey, own);
+       }
+     }
+     let pulled = false;
+-    if (source && aboveBlock === ID.brewing_stand) {
+-      // [188-17] Bottom hopper extracts from bottle slots [0..2], plus empty glass_bottle remainder in ingredient slot [3] (after dragon_breath).
+-      for (let b = 0; b < 3; b++) {
+-        const s = source[b];
+-        if (!s || s.count <= 0) continue;
+-        if (insertStack(own, { ...s, count: 1 })) {
+-          s.count--; if (s.count <= 0) source[b] = null;
+-          SV.syncBrewingStandState(this, `${x},${y + 1},${z}`, source);
+-          pulled = true; break;
+-        }
+-      }
+-      if (!pulled && source[3]?.name === 'glass_bottle' && source[3].count > 0) { // [188-17]
+-        if (insertStack(own, { ...source[3], count: 1 })) {
+-          source[3].count--; if (source[3].count <= 0) source[3] = null;
++    if (ownSummary.emptySlots > 0 || ownSummary.hasPartialStack) {
++      const cartSource = hasVehs ? (vehs!.find(v => v.items && Math.floor(v.pos.x) === x && Math.floor(v.pos.z) === z && Math.abs(v.pos.y - (y + 1)) < 1.2)?.items ?? null) : null;
++      const aboveKey = `${x},${y + 1},${z}`;
++      const source = (isChestBlocked(x, y + 1, z, aboveBlock) ? null : this.containerAt(x, y + 1, z)) ?? cartSource; // [674-17]
++      if (source && aboveBlock === ID.brewing_stand) {
++        // [188-17] Bottom hopper extracts from bottle slots [0..2], plus empty glass_bottle remainder in ingredient slot [3] (after dragon_breath).
++        for (let b = 0; b < 3; b++) {
++          const s = source[b];
++          if (!s || s.count <= 0) continue;
++          if (insertStack(own, { ...s, count: 1 })) {
++            s.count--; if (s.count <= 0) source[b] = null;
++            SV.syncBrewingStandState(this, aboveKey, source);
++            pulled = true; break;
++          }
++        }
++        if (!pulled && source[3]?.name === 'glass_bottle' && source[3].count > 0) { // [188-17]
++          if (insertStack(own, { ...source[3], count: 1 })) {
++            source[3].count--; if (source[3].count <= 0) source[3] = null;
++            pulled = true;
++          }
++        }
++        if (pulled) this.syncBrewingStandState(x, y + 1, z); // [188-19]
++      } else if (source && aboveBlock === ID.jukebox) {
++        const dimJk = `${this.dimension}:${aboveKey}`;
++        const isPlaying = (dimJk in this.jukeboxTicks) || (this.dimension === 'overworld' && (aboveKey in this.jukeboxTicks));
++        if (!isPlaying && source[0] && insertStack(own, structuredClone({ ...source[0], count: 1 }))) {
++          source[0] = null;
++          this.setBlock(x, y + 1, z, ID.jukebox, 0);
++          this.redstone.emit(x, y + 1, z, 0, 0);
+           pulled = true;
+         }
++      } else if (source) {
++        const srcIsSingleRaw = source === this.containers[aboveKey];
++        const srcEmptySkip = srcIsSingleRaw && this._containerMeta.getSummary(aboveKey, source).nonEmptySlots === 0;
++        if (!srcEmptySkip) {
++          const isFurnaceAbove = aboveBlock === ID.furnace || aboveBlock === ID.blast_furnace || aboveBlock === ID.smoker || (ID.lit_furnace !== undefined && aboveBlock === ID.lit_furnace) || (ID.lit_blast_furnace !== undefined && aboveBlock === ID.lit_blast_furnace) || (ID.lit_smoker !== undefined && aboveBlock === ID.lit_smoker);
++          if (isFurnaceAbove) this._hopperExtracting = true;
++          try {
++            pulled = transferOne(source, own, 0, false, false);
++            if (pulled && aboveBlock === ID.decorated_pot) this.redstone?.blockChanged(x, y + 1, z); // [271-S3] Notify comparator when hopper pulls from decorated_pot
++            if (pulled && isFurnaceAbove) {
++              if (this.furnaces[aboveKey]) this.furnaces[aboveKey].lastOutCount = source[2]?.count ?? 0;
++            }
++          } finally {
++            if (isFurnaceAbove) this._hopperExtracting = false;
++          }
++        }
+       }
+-      if (pulled) this.syncBrewingStandState(x, y + 1, z); // [188-19]
+-    } else if (source && aboveBlock === ID.jukebox) {
+-      const jk = `${x},${y + 1},${z}`;
+-      const dimJk = `${this.dimension}:${jk}`;
+-      const isPlaying = (dimJk in this.jukeboxTicks) || (this.dimension === 'overworld' && (jk in this.jukeboxTicks));
+-      if (!isPlaying && source[0] && insertStack(own, structuredClone({ ...source[0], count: 1 }))) {
+-        source[0] = null;
+-        this.setBlock(x, y + 1, z, ID.jukebox, 0);
+-        this.redstone.emit(x, y + 1, z, 0, 0);
+-        pulled = true;
+-      }
+-    } else {
+-      const isFurnaceAbove = aboveBlock === ID.furnace || aboveBlock === ID.blast_furnace || aboveBlock === ID.smoker || (ID.lit_furnace !== undefined && aboveBlock === ID.lit_furnace) || (ID.lit_blast_furnace !== undefined && aboveBlock === ID.lit_blast_furnace) || (ID.lit_smoker !== undefined && aboveBlock === ID.lit_smoker);
+-      if (isFurnaceAbove) this._hopperExtracting = true;
+-      try {
+-        pulled = source ? transferOne(source, own, 0, false, false) : false;
+-        if (pulled && aboveBlock === ID.decorated_pot) this.redstone?.blockChanged(x, y + 1, z); // [271-S3] Notify comparator when hopper pulls from decorated_pot
+-        if (pulled && isFurnaceAbove && source) {
+-          const fk = `${x},${y + 1},${z}`;
+-          if (this.furnaces[fk]) this.furnaces[fk].lastOutCount = source[2]?.count ?? 0;
++      if (!pulled && aboveBlock === ID.jukebox) {
++        const dimJKey = `${this.dimension}:${aboveKey}`;
++        const isPlaying = (dimJKey in this.jukeboxTicks) || (this.dimension === 'overworld' && (aboveKey in this.jukeboxTicks));
++        const disc = this.containers[aboveKey]?.[0];
++        if (disc && !isPlaying && insertStack(own, structuredClone({ ...disc, count: 1 }))) {
++          this.containers[aboveKey][0] = null;
++          this.setBlock(x, y + 1, z, ID.jukebox, 0);
++          this.redstone.emit(x, y + 1, z, 0, 0);
++          pulled = true;
+         }
+-      } finally {
+-        if (isFurnaceAbove) this._hopperExtracting = false;
+-      }
+-    }
+-    if (!pulled && aboveBlock === ID.jukebox) {
+-      const jKey = `${x},${y + 1},${z}`;
+-      const dimJKey = `${this.dimension}:${jKey}`;
+-      const isPlaying = (dimJKey in this.jukeboxTicks) || (this.dimension === 'overworld' && (jKey in this.jukeboxTicks));
+-      const disc = this.containers[jKey]?.[0];
+-      if (disc && !isPlaying && insertStack(own, structuredClone({ ...disc, count: 1 }))) {
+-        this.containers[jKey][0] = null;
+-        this.setBlock(x, y + 1, z, ID.jukebox, 0);
+-        this.redstone.emit(x, y + 1, z, 0, 0);
+-        pulled = true;
+-      }
+-    }
+-    // [ET-13][579-17] Hopper extracts books from chiseled_bookshelf above only when hopper can accept
+-    if (!pulled && ID.chiseled_bookshelf !== undefined && aboveBlock === ID.chiseled_bookshelf) { // [579-17]
+-      const peekBook = this.gameplay?.peekBookshelfBook(x, y + 1, z); // [579-17]
+-      if (peekBook && canInsertStack(own, peekBook)) { // [579-17]
+-        const book = this.gameplay?.extractBookshelfBook(x, y + 1, z); // [579-17]
+-        if (book && insertStack(own, book)) { // [579-17]
+-          this.redstone?.blockChanged?.(x, y + 1, z); // [579-17]
+-          pulled = true; // [579-17]
++      }
++      // [ET-13][579-17] Hopper extracts books from chiseled_bookshelf above only when hopper can accept
++      if (!pulled && ID.chiseled_bookshelf !== undefined && aboveBlock === ID.chiseled_bookshelf) { // [579-17]
++        const peekBook = this.gameplay?.peekBookshelfBook(x, y + 1, z); // [579-17]
++        if (peekBook && canInsertStack(own, peekBook)) { // [579-17]
++          const book = this.gameplay?.extractBookshelfBook(x, y + 1, z); // [579-17]
++          if (book && insertStack(own, book)) { // [579-17]
++            this.redstone?.blockChanged?.(x, y + 1, z); // [579-17]
++            pulled = true; // [579-17]
++          } // [579-17]
+         } // [579-17]
+       } // [579-17]
+-    } // [579-17]
+-    if (!pulled && aboveBlock === ID.composter) {
+-      const cst = blockState(this.getCell(x, y + 1, z)) & 15;
+-      if (cst >= 8 && insertStack(own, { name: 'bone_meal', count: 1 })) {
+-        this.setBlock(x, y + 1, z, ID.composter, 0);
+-        this.audio?.play('block.composter.empty', { x, y: y + 1, z }); // [144-20]
+-        pulled = true;
++      if (!pulled && aboveBlock === ID.composter) {
++        const cst = blockState(this.getCell(x, y + 1, z)) & 15;
++        if (cst >= 8 && insertStack(own, { name: 'bone_meal', count: 1 })) {
++          this.setBlock(x, y + 1, z, ID.composter, 0);
++          this.audio?.play('block.composter.empty', { x, y: y + 1, z }); // [144-20]
++          pulled = true;
++        }
++      }
++      if (pulled) {
++        this.markContainerDirty(ownKey);
++        if (source && source !== cartSource) this.markContainerDirty(aboveKey, true);
+       }
+     }
+     return pushed || pulled; // [606-20] Item entity pickup is handled every 1gt via suckDrops without consuming 8gt transfer cooldown
+@@ -17741,19 +17830,23 @@ const tdef = blockById(t.id);
+     return true;
+   }
+ 
+-  private suckHopperDrops(x: number, y: number, z: number, own = this.containerAt(x, y, z)): boolean {
++  private suckHopperDrops(x: number, y: number, z: number, own = this.containerAt(x, y, z), deferSplice = false): boolean {
+     if (!own) return false;
++    const ownKey = `${x},${y},${z}`;
++    const ownSummary = this._containerMeta.getSummary(ownKey, own);
++    if (ownSummary.emptySlots === 0 && !ownSummary.hasPartialStack) return false;
+     if (this.containerAt(x, y + 1, z)) return false; // [606-20] Container directly above suppresses loose item entity pickup
+     const aboveBlock = this.getBlock(x, y + 1, z);
+     if (this.isOpaqueFullBlockForHopper(aboveBlock)) return false;
+     const dropsList = (this.particles as any).drops as { mesh: THREE.Mesh; name: string; count: number; stack?: Stack }[] | undefined;
+-    if (!dropsList) return false;
++    if (!dropsList || dropsList.length === 0) return false;
+     let pulled = false;
+-    for (let i = dropsList.length - 1; i >= 0; i--) {
+-      const drop = dropsList[i];
+-      if (drop.name === 'xp_orb') continue; // [659-20] Vanilla HopperBlockEntity.getItemsAtAndAbove only picks up ItemEntity, never ExperienceOrb
+-      if (Math.abs(drop.mesh.position.x - x - 0.5) < 0.625 && Math.abs(drop.mesh.position.z - z - 0.5) < 0.625 && drop.mesh.position.y >= y + 0.625 && drop.mesh.position.y <= y + 2.0) { // [194-S3][659-20][310-09] Vanilla Hopper.SUCK_AABB minY=10/16 (0.625), maxY=2.0
+-        // [DM-14] Preserve drop.stack NBT when hopper picks up item entities.
++    if (deferSplice) {
++      const n = this._dropGrid.queryHopper(x, y, z, dropsList);
++      const buf = this._dropGrid.candBuf;
++      for (let ci = 0; ci < n; ci++) {
++        const drop = dropsList[buf[ci]];
++        if (!drop || drop.count <= 0) continue;
+         while (drop.count > 0) {
+           const one: Stack = drop.stack ? { ...drop.stack, count: 1 } : { name: drop.name, count: 1 };
+           if (!insertStack(own, one)) break;
+@@ -17761,10 +17854,31 @@ const tdef = blockById(t.id);
+           if (drop.stack) drop.stack.count = drop.count;
+           pulled = true;
+         }
+-        if (drop.count <= 0) { this.scene.remove(drop.mesh); dropsList.splice(i, 1); }
++        if (drop.count <= 0) {
++          this.scene.remove(drop.mesh);
++        }
++      }
++    } else {
++      for (let i = dropsList.length - 1; i >= 0; i--) {
++        const drop = dropsList[i];
++        if (drop.name === 'xp_orb') continue; // [659-20] Vanilla HopperBlockEntity.getItemsAtAndAbove only picks up ItemEntity, never ExperienceOrb
++        if (Math.abs(drop.mesh.position.x - x - 0.5) < 0.625 && Math.abs(drop.mesh.position.z - z - 0.5) < 0.625 && drop.mesh.position.y >= y + 0.625 && drop.mesh.position.y <= y + 2.0) { // [194-S3][659-20][310-09] Vanilla Hopper.SUCK_AABB minY=10/16 (0.625), maxY=2.0
++          // [DM-14] Preserve drop.stack NBT when hopper picks up item entities.
++          while (drop.count > 0) {
++            const one: Stack = drop.stack ? { ...drop.stack, count: 1 } : { name: drop.name, count: 1 };
++            if (!insertStack(own, one)) break;
++            drop.count--;
++            if (drop.stack) drop.stack.count = drop.count;
++            pulled = true;
++          }
++          if (drop.count <= 0) { this.scene.remove(drop.mesh); dropsList.splice(i, 1); }
++        }
+       }
+     }
+-    if (pulled) this._hopperSuckCd.set(`${x},${y},${z}`, 8);
++    if (pulled) {
++      this._hopperSuckCd.set(ownKey, 8);
++      this.markContainerDirty(ownKey);
++    }
+     return pulled;
+   }
+ 
+@@ -17777,36 +17891,38 @@ const tdef = blockById(t.id);
+     }
+     const dropsList = (this.particles as any).drops as { mesh: THREE.Mesh; name: string; count: number; stack?: Stack }[] | undefined;
+     if (!dropsList?.length) return;
+-    const active = this.redstone.active;
+-    const editEp = this._blockEditEpoch ?? 0;
+-    let hMap = this._hopperCoords;
+-    if (!hMap || this._hopperSyncActiveRef !== active || this._hopperSyncSize !== active.size || this._hopperSyncEditEpoch !== editEp) {
+-      if (!hMap) { hMap = new Map(); this._hopperCoords = hMap; }
+-      else hMap.clear();
+-      for (const k of active) {
+-        const c1 = k.indexOf(',');
+-        const c2 = k.indexOf(',', c1 + 1);
+-        const x = Number(k.slice(0, c1));
+-        const y = Number(k.slice(c1 + 1, c2));
+-        const z = Number(k.slice(c2 + 1));
+-        if (this.getBlock(x, y, z) === ID.hopper) {
+-          hMap.set(k, { x, y, z });
+-        }
+-      }
+-      this._hopperSyncActiveRef = active;
+-      this._hopperSyncSize = active.size;
+-      this._hopperSyncEditEpoch = editEp;
+-    }
+-    if (hMap.size === 0) return;
+-    for (const [k, pos] of hMap) {
+-      const x = pos.x, y = pos.y, z = pos.z;
+-      if (!this.isEntityTickingAt(x, z)) continue; // [179-5]
++    const hoppers = this.redstone.hoppers;
++    if (!hoppers || hoppers.size === 0) return;
++    let gridBuilt = false;
++    let anyPulled = false;
++    hoppers.forEachCoord((x, y, z) => {
++      if (!this.isEntityTickingAt(x, z)) return; // [179-5]
++      const k = `${x},${y},${z}`;
+       // [DM-11] Respect 8gt cooldown between hopper suctions.
+-      if ((this._hopperSuckCd.get(k) ?? 0) > 0) continue;
++      if ((this._hopperSuckCd.get(k) ?? 0) > 0) return;
++      if (this.getBlock(x, y, z) !== ID.hopper) return;
+       // [DM-13][194-S1] Hoppers have no quasi-connectivity; check direct 6-neighbor redstone power (matching Redstone.tick).
+-      if (this.redstone.isHopperLocked(x, y, z)) continue;
+-      if (this.containerAt(x, y + 1, z)) continue;
+-      this.suckHopperDrops(x, y, z);
++      if (this.redstone.isHopperLocked(x, y, z)) return;
++      if (this.containerAt(x, y + 1, z)) return;
++      if (!gridBuilt) {
++        gridBuilt = true;
++        if (this._dropGrid.build(dropsList) === 0) return;
++      }
++      if (this.suckHopperDrops(x, y, z, undefined, true)) {
++        anyPulled = true;
++      }
++    });
++    if (anyPulled) {
++      // Compact depleted drops in-place preserving exact array order.
++      let w = 0;
++      for (let i = 0; i < dropsList.length; i++) {
++        const d = dropsList[i];
++        if (d.count > 0) {
++          if (w !== i) dropsList[w] = d;
++          w++;
++        }
++      }
++      if (w !== dropsList.length) dropsList.length = w;
+     }
+   }
+ 
+@@ -18809,7 +18925,10 @@ const tdef = blockById(t.id);
+     const before = JSON.stringify([b.tag ?? null, slots[i]]);
+     slots[i] = bundleClickSlot(b, slots[i]);
+     const changed = JSON.stringify([b.tag ?? null, slots[i]]) !== before;
+-    if (changed) this.recordUsedStat('bundle', 1); // [366-17]
++    if (changed) {
++      this.recordUsedStat('bundle', 1); // [366-17]
++      if (this.stationKey) this.markContainerDirty(this.stationKey, true);
++    }
+     return changed;
+   }
+ 
+@@ -20794,8 +20913,8 @@ const tdef = blockById(t.id);
+       if (savedBe) { // [501-16]
+         const tcKey = `${tx},${ty},${tz}`; // [501-16]
+         const tdKey = `${this.dimension}:${tcKey}`; // [501-16]
+-        if (savedBe.container) { this.containers ??= {}; this.containers[tcKey] = structuredClone(savedBe.container); } // [501-16]
+-        if (savedBe.furnace) { this.furnaces ??= {}; this.furnaces[tcKey] = structuredClone(savedBe.furnace); } // [501-16]
++        if (savedBe.container) { this.containers ??= {}; this.containers[tcKey] = structuredClone(savedBe.container); this.markContainerDirty(tcKey, true); } // [501-16]
++        if (savedBe.furnace) { this.furnaces ??= {}; this.furnaces[tcKey] = structuredClone(savedBe.furnace); this._activeStations.wake(tcKey); } // [501-16]
+         if (savedBe.sign) { this.signs ??= new Map(); this.signs.set(tdKey, structuredClone(savedBe.sign)); } // [501-16]
+         if (savedBe.banner) { // [501-16]
+           this.banners ??= new Map(); // [501-16]
+@@ -21670,7 +21789,9 @@ const tdef = blockById(t.id);
+             const it = parsedNbt.Item as { id?: string; Count?: number; count?: number };
+             const itemName = typeof it.id === 'string' ? it.id.replace(/^minecraft:/, '') : '';
+             if (itemName && resolve(itemName)) {
+-              this.containers[`${bx},${by},${bz}`] = [{ name: itemName, count: Math.max(1, Number(it.Count ?? it.count ?? 1)) }];
++              const ifKey = `${bx},${by},${bz}`;
++              this.containers[ifKey] = [{ name: itemName, count: Math.max(1, Number(it.Count ?? it.count ?? 1)) }];
++              this.markContainerDirty(ifKey);
+             }
+           }
+           this.syncItemFrame(bx, by, bz);
+@@ -23706,9 +23827,11 @@ const tdef = blockById(t.id);
+               slots[slotIdx] = { name: rawId, count: Math.floor(rawCnt), ...(comp ? { tag: comp } : {}) }; // [461-05]
+             } // [461-05]
+             this.containers[bk] = slots; // [461-05]
++            this.markContainerDirty(bk, true);
+           } // [76-11]
+           if (blkName === 'brewing_stand' && (typeof nbt.BrewTime === 'number' || typeof nbt.Fuel === 'number')) { // [76-11]
+             const fState = (this.furnaces[bk] ??= { burn: 0, progress: 0 }) as { burn: number; progress: number; _ticks?: number; _tickRem?: number; _brewing?: boolean }; // [76-11]
++            this._activeStations.wake(bk);
+             if (typeof nbt.BrewTime === 'number' && Number.isFinite(nbt.BrewTime)) { // [76-11]
+               const rem = Math.max(0, Math.min(400, Math.round(nbt.BrewTime))); // [76-11]
+               if (rem > 0) { // [76-11]
+@@ -24042,7 +24165,7 @@ const tdef = blockById(t.id);
+             const nb = cloneNbtValue(rawBdata); // [461-10]
+             if (!removeNbtPath(nb, args[5])) return `Nothing changed; found no elements matching ${args[5]}`; // [461-10][461-12]
+             this.blockEntityData.set(bk, nb); // [461-12]
+-            if (args[5] === 'Items') delete this.containers[bk]; // [461-05]
++            if (args[5] === 'Items') { delete this.containers[bk]; this._containerMeta.delete(bk); this.wakeStation(bk); } // [461-05]
+             return `Removed block data ${args[5]} at ${bk}`;
+           }
+           if (op === 'merge' || op === 'set') {
+@@ -26322,7 +26445,7 @@ const tdef = blockById(t.id);
+             this.containers ??= {};
+             this.containers[pos.key] ??= Array(27).fill(null); // [454-12]
+             const idx = slotStr.startsWith('container.') ? Number(slotStr.slice(10)) : -1;
+-            if (idx >= 0 && idx < this.containers[pos.key].length) { this.containers[pos.key][idx] = st ? structuredClone(st) : null; return true; } // [454-11][454-12]
++            if (idx >= 0 && idx < this.containers[pos.key].length) { this.containers[pos.key][idx] = st ? structuredClone(st) : null; this.markContainerDirty(pos.key, true); return true; } // [454-11][454-12]
+           }
+           return false;
+         };
+@@ -26607,7 +26730,7 @@ const tdef = blockById(t.id);
+           let placed = 0; // [454-15][476-20]
+           for (const st of rolled) { // [454-15][476-20]
+             const empty = this.containers[bk].findIndex(x => !x); // [454-15][476-20]
+-            if (empty >= 0) { this.containers[bk][empty] = structuredClone(st); placed++; } // [454-15][476-20]
++            if (empty >= 0) { this.containers[bk][empty] = structuredClone(st); this.markContainerDirty(bk, true); placed++; } // [454-15][476-20]
+           } // [454-15][476-20]
+           this.lastCommandSuccess = placed > 0; // [454-15][476-20]
+           this.lastCommandResult = placed; // [454-15][476-20]
+@@ -26644,7 +26767,7 @@ const tdef = blockById(t.id);
+               this.containers[bk] ??= Array(27).fill(null); // [454-15][476-20]
+               const base = slotStr.startsWith('container.') ? Number(slotStr.slice(10)) : -1; // [454-15][476-20]
+               const idx = base + offset; // [454-15][476-20]
+-              if (base >= 0 && idx >= 0 && idx < this.containers[bk].length) { this.containers[bk][idx] = st; return true; } // [454-15][476-20]
++              if (base >= 0 && idx >= 0 && idx < this.containers[bk].length) { this.containers[bk][idx] = st; this.markContainerDirty(bk, true); return true; } // [454-15][476-20]
+             } // [454-15][476-20]
+             return false; // [454-15][476-20]
+           }; // [454-15][476-20]
+@@ -27394,6 +27517,7 @@ const tdef = blockById(t.id);
+     if (!s || s.count <= 0) return false; // [355-11]
+     containerSlots[containerSlotIdx] = this.dropStackFromCursor(s, all); // [355-11]
+     SV.onFurnaceResultTaken(this, containerSlots, containerSlotIdx, s);
++    if (this.stationKey) this.markContainerDirty(this.stationKey, true);
+     return true; // [355-11]
+   } // [355-11]
+ 
+@@ -27812,49 +27936,41 @@ const tdef = blockById(t.id);
+   updateStations(dt: number) {
+     if (this.stationKey) this.checkOpenStationValidity(); // [507-10][507-11]
+     const furn = this.furnaces;
+-    const editEp = this._blockEditEpoch ?? 0;
+-    let entries = this._stationEntries;
+-    let needRebuild = this._stationDirty || !entries || this._stationFurnacesRef !== furn || this._stationEditEpoch !== editEp;
+-    if (!needRebuild && entries) {
+-      let fc = 0;
+-      for (const _ in furn) fc++;
+-      if (fc !== entries.length) needRebuild = true;
+-    }
+-    if (needRebuild) {
+-      const next: { key: string; x: number; y: number; z: number; finite: boolean; lastBrewMask: number }[] = [];
+-      for (const key in furn) {
+-        const c1 = key.indexOf(',');
+-        const c2 = c1 >= 0 ? key.indexOf(',', c1 + 1) : -1;
+-        const fx = c1 >= 0 && c2 >= 0 ? Number(key.slice(0, c1)) : NaN;
+-        const fy = c1 >= 0 && c2 >= 0 ? Number(key.slice(c1 + 1, c2)) : NaN;
+-        const fz = c1 >= 0 && c2 >= 0 ? Number(key.slice(c2 + 1)) : NaN;
+-        next.push({ key, x: fx, y: fy, z: fz, finite: Number.isFinite(fx) && Number.isFinite(fy) && Number.isFinite(fz), lastBrewMask: -1 });
+-      }
+-      entries = next;
+-      this._stationEntries = entries;
++    if (this._stationDirty || this._stationFurnacesRef !== furn) {
++      this._activeStations.syncIfNeeded(furn, true);
+       this._stationFurnacesRef = furn;
+-      this._stationEditEpoch = editEp;
+       this._stationDirty = false;
+     }
+-    const total = entries!.length;
+-    if (!total) return; // [562-20]
++    const active = this._activeStations.active;
++    if (active.size === 0) return; // [562-20]
+     const elapsed = dt; // [562-20]
+-    for (let i = 0; i < total; i++) { // [562-20]
+-      const entry = entries![i]; // [562-20]
+-      const key = entry.key;
++    for (const [key, entry] of active) { // [562-20]
+       const state = furn[key], slots = this.containers[key];
+-      if (state && slots?.length === 5) {
++      if (!state) {
++        this._activeStations.remove(key);
++        continue;
++      }
++      if (slots?.length === 5) {
+         SV.brewTick(this, state, slots, elapsed, key);
+         const wantMask = ((slots[0] && slots[0].count > 0) ? 1 : 0) | ((slots[1] && slots[1].count > 0) ? 2 : 0) | ((slots[2] && slots[2].count > 0) ? 4 : 0);
+         if (entry.lastBrewMask !== wantMask) {
+           if (entry.finite) this.syncBrewingStandState(entry.x, entry.y, entry.z);
+           entry.lastBrewMask = wantMask;
+         }
++        const stAny = state as { _brewing?: boolean; burn?: number; progress?: number };
++        const canRefuel = Boolean(slots[4] && slots[4].name === 'blaze_powder' && (stAny.burn ?? 0) <= 0);
++        const canStartBrew = Boolean(slots[3] && (stAny.burn ?? 0) > 0 && (slots[0] || slots[1] || slots[2]));
++        if (!stAny._brewing && (stAny.progress ?? 0) <= 0 && !canRefuel && !canStartBrew) {
++          active.delete(key);
++        }
+         continue;
+       } // [188-19]
+-      if (!state || !slots || slots.length !== 3) continue;
++      if (!slots || slots.length !== 3) {
++        active.delete(key);
++        continue;
++      }
+       const fx = entry.x, fy = entry.y, fz = entry.z;
+-      if (entry.finite && !this.isEntityTickingAt(fx, fz)) continue; // [179-5]
++      if (entry.finite && !this.isEntityTickingAt(fx, fz)) continue; // [179-5] Keep active while unloaded so it resumes on chunk reload
+       const bid = entry.finite ? this.getBlock(fx, fy, fz) : ID.furnace;
+       const stationKind = (bid === ID.blast_furnace || (ID.lit_blast_furnace !== undefined && bid === ID.lit_blast_furnace)) ? 'blast_furnace'
+         : (bid === ID.smoker || (ID.lit_smoker !== undefined && bid === ID.lit_smoker)) ? 'smoker' : 'furnace';
+@@ -27866,11 +27982,13 @@ const tdef = blockById(t.id);
+       }
+       const recipe = input && canSmeltInStation(input.name, stationKind) ? SMELTING[input.name] : undefined;
+       const nextBurn = state.burn - elapsed * rate; state.burn = nextBurn <= 1e-6 ? 0 : nextBurn; // [D-2][W-587]
++      let slotsMutated = false;
+       if (recipe && (!output || (output.name === recipe.result && output.count < 64))) {
+         if (state.burn <= 0 && fuel && FUEL[fuel.name]) {
+           state.burn = FUEL[fuel.name];
+           fuel.count--;
+           if (fuel.count <= 0) slots[1] = fuel.name === 'lava_bucket' ? { name: 'bucket', count: 1 } : null;
++          slotsMutated = true;
+         }
+         if (state.burn > 0) {
+           state.progress += (elapsed * rate) / recipe.time;
+@@ -27889,6 +28007,7 @@ const tdef = blockById(t.id);
+             state.storedXp = (state.storedXp ?? 0) + xp;
+             const hasMore = slots[0] !== null && (!slots[2] || (slots[2].name === recipe.result && slots[2].count < 64));
+             state.progress = (hasMore && leftover > 1e-9 && state.burn > elapsed * rate + 1e-9) ? leftover : 0; // [196-S2]
++            slotsMutated = true;
+             // [196-20] Vanilla smelting completion does not play a stone sound
+           }
+         } else if (state.progress > 0) {
+@@ -27897,15 +28016,24 @@ const tdef = blockById(t.id);
+       } else {
+         state.progress = 0;
+       }
++      if (slotsMutated) this.markContainerDirty(key);
++      let blockLitSynced = true;
+       if (Number.isFinite(fx)) {
+         const unlitId = stationKind === 'blast_furnace' ? ID.blast_furnace : stationKind === 'smoker' ? ID.smoker : ID.furnace;
+         const litId = stationKind === 'blast_furnace' ? ID.lit_blast_furnace : stationKind === 'smoker' ? ID.lit_smoker : ID.lit_furnace;
+         const wantId = state.burn > 0 && litId !== undefined ? litId : unlitId;
+         if (bid === unlitId || bid === litId) {
+           if (bid !== wantId) this.setBlock(fx, fy, fz, wantId, blockState(this.getCell(fx, fy, fz)));
++          blockLitSynced = wantId === unlitId;
+         }
+       }
+       state.lastOutCount = slots[2]?.count ?? 0;
++      if (state.burn <= 0 && state.progress <= 0 && blockLitSynced) {
++        const curIn = slots[0], curFuel = slots[1], curOut = slots[2];
++        const curRec = curIn && canSmeltInStation(curIn.name, stationKind) ? SMELTING[curIn.name] : undefined;
++        const canIgnite = Boolean(curRec && (!curOut || (curOut.name === curRec.result && curOut.count < 64)) && curFuel && FUEL[curFuel.name]);
++        if (!canIgnite) active.delete(key);
++      }
+     }
+     this.stationCursor = 0; // [562-20]
+   }
+@@ -27930,6 +28058,7 @@ const tdef = blockById(t.id);
+     if (!slots || !slots[2]) return null;
+     const taken = slots[2];
+     slots[2] = null;
++    this.markContainerDirty(key, true);
+     const state = this.furnaces?.[key];
+     if (state) state.lastOutCount = 0;
+     this.addItem(taken.name, taken.count);
+@@ -28237,6 +28366,7 @@ const tdef = blockById(t.id);
+     if (!this.canPlaceInContainerSlot(containerSlotIdx, oItem, containerSlots)) return false; // [564-12][568-15]
+     containerSlots[containerSlotIdx] = oItem; // [355-10]
+     this.offhand = cItem; // [355-10]
++    if (this.stationKey) this.markContainerDirty(this.stationKey, true);
+     if (cItem && cItem.count > 0) SV.onFurnaceResultTaken(this, containerSlots, containerSlotIdx, cItem);
+     return true; // [355-10]
+   } // [355-10]
+@@ -28254,6 +28384,7 @@ const tdef = blockById(t.id);
+     const prevMain = affectsMain && hItem ? { ...hItem } : null; // [507-05]
+     containerSlots[containerSlotIdx] = hItem; // [507-05]
+     this.hotbar[hotbarIdx] = cItem; // [507-05]
++    if (this.stationKey) this.markContainerDirty(this.stationKey, true);
+     if (cItem && cItem.count > 0) SV.onFurnaceResultTaken(this, containerSlots, containerSlotIdx, cItem);
+     if (affectsMain && this.mainHandChanged(prevMain, this.hotbar[this.selected])) { // [507-05]
+       this.attackAt = this.elapsed; // [507-05]
+@@ -28341,6 +28472,7 @@ const tdef = blockById(t.id);
+             if (move > 0) { // [355-07]
+               if (dst) dst.count += move; // [355-07]
+               else fSlots[dest] = { ...item, count: move }; // [355-07]
++              this.markContainerDirty(this.stationKey, true);
+               item.count -= move; // [355-07]
+               if (item.count <= 0) { if (idx < 9) this.hotbar[idx] = null; else this.inventory[idx - 9] = null; } // [355-07]
+               return true; // [355-07]
+@@ -28647,6 +28779,7 @@ const tdef = blockById(t.id);
+       slots[slotIdx] = st;
+     }
+     this.containers[bk] = slots;
++    this.markContainerDirty(bk, true);
+   }
+   applyBlockSnbt(x: number, y: number, z: number, blockName: string, snbt: string): void { // [B-14][B-34][192-17]
+     try {
+@@ -32823,8 +32956,11 @@ const tdef = blockById(t.id);
+     if (this.containers[oldCoord]) {
+       this.containers[baseCoord] = this.containers[oldCoord];
+       delete this.containers[oldCoord];
++      this._containerMeta.delete(oldCoord);
++      this.markContainerDirty(baseCoord);
+     } else {
+       delete this.containers[baseCoord];
++      this._containerMeta.delete(baseCoord);
+     }
+     if (this.ifm) {
+       const rot = this.ifm.rotations.get(oldFk);
+@@ -32955,6 +33091,7 @@ const tdef = blockById(t.id);
+             }
+           }
+           delete this.containers[faceCKey];
++          this._containerMeta.delete(faceCKey);
+           extras.delete(expectedDir);
+           if (extras.size === 0) this.extraItemFrames.delete(baseFk);
+           if (this.ifm) {
+diff --git a/src/game/survival.ts b/src/game/survival.ts
+index f57b1cf..db637a5 100644
+--- a/src/game/survival.ts
++++ b/src/game/survival.ts
+@@ -4004,6 +4004,7 @@ export function brewTick(e: Engine, state: { burn: number; progress: number; _ti
+   if (state.burn <= 0 && slots[4]?.name === 'blaze_powder' && slots[4].count > 0) {
+     if (--slots[4].count <= 0) slots[4] = null;
+     state.burn = 20;
++    if (key) any(e).markContainerDirty?.(key);
+   }
+   const ing = slots[3];
+   if (!ing || ![0, 1, 2].some(i => slots[i] && brewResult(slots[i]!.name, ing.name))) {
+@@ -4050,6 +4051,7 @@ export function brewTick(e: Engine, state: { burn: number; progress: number; _ti
+   } else {
+     ing.count--; if (ing.count <= 0) slots[3] = null;
+   }
++  if (key) any(e).markContainerDirty?.(key);
+   e.audio?.play('block.brewing_stand.brew', brewPos);
+   e.achievement?.('brew');
+ }
+@@ -4063,9 +4065,10 @@ export function brewPut(e: Engine, i: number): boolean {
+     if (n <= 0) return false;
+     if (slots[dest]) slots[dest]!.count += n; else slots[dest] = { ...structuredClone(s), count: n }; // [651-09]
+     takeFrom(e, i, n);
++    if (e.stationKey) any(e).markContainerDirty?.(e.stationKey, true);
+     return true;
+   };
+-  if (isBottle(s.name)) { const dest = [0, 1, 2].find(k => !slots[k]); if (dest === undefined) return false; slots[dest] = { ...structuredClone(s), count: 1 }; takeFrom(e, i, 1); e.syncBrewingStandStateByKey?.(e.stationKey); syncBrewingStandState(e, e.stationKey, slots); return true; } // [188-19][651-09]
++  if (isBottle(s.name)) { const dest = [0, 1, 2].find(k => !slots[k]); if (dest === undefined) return false; slots[dest] = { ...structuredClone(s), count: 1 }; takeFrom(e, i, 1); if (e.stationKey) any(e).markContainerDirty?.(e.stationKey, true); e.syncBrewingStandStateByKey?.(e.stationKey); syncBrewingStandState(e, e.stationKey, slots); return true; } // [188-19][651-09]
+   if (s.name === 'blaze_powder' && (!slots[4] || (slots[3] && slots[3].name !== 'blaze_powder'))) {
+     const ok = stackInto(4);
+     const st = (e.furnaces[e.stationKey] ??= { burn: 0, progress: 0 });
+@@ -4106,14 +4109,16 @@ export function getContainerSlots(e: Engine, key = e.stationKey): (Stack | null)
+   const firstFirst = x < px || (x === px && z < pz);
+   const left = firstFirst ? c1 : c2;
+   const right = firstFirst ? c2 : c1;
++  const kLeft = firstFirst ? k1 : k2;
++  const kRight = firstFirst ? k2 : k1;
+   const combined: (Stack | null)[] = [...left.slice(0, 27), ...right.slice(0, 27)];
+   const proxy = new Proxy(combined, {
+     set(target, prop, value, receiver) {
+       const ok = Reflect.set(target, prop, value, receiver);
+       if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+         const idx = Number(prop);
+-        if (idx >= 0 && idx < 27) left[idx] = value ?? null;
+-        else if (idx >= 27 && idx < 54) right[idx - 27] = value ?? null;
++        if (idx >= 0 && idx < 27) { left[idx] = value ?? null; any(e).markContainerDirty?.(kLeft); }
++        else if (idx >= 27 && idx < 54) { right[idx - 27] = value ?? null; any(e).markContainerDirty?.(kRight); }
+       }
+       return ok;
+     },
+@@ -4175,6 +4180,7 @@ export function containerTake(e: Engine, slots: (Stack | null)[], i: number): bo
+   if (remaining <= 0) slots[i] = null;
+   else slots[i] = { ...s, count: remaining };
+   syncDoubleChestView(slots);
++  if (e.stationKey) any(e).markContainerDirty?.(e.stationKey, true);
+   if (s.name === 'elytra') e.achievement?.('elytra');
+   else if (s.name === 'sniffer_egg') e.achievement?.('obtain_sniffer_egg');
+   onFurnaceResultTaken(e, slots, i, s); // [254-18]
+@@ -4214,6 +4220,7 @@ export function containerPut(e: Engine, i: number, slots: (Stack | null)[]): boo
+   if (remaining <= 0) setSlot(e, i, null);
+   else setSlot(e, i, { ...s, count: remaining });
+   syncDoubleChestView(slots);
++  if (e.stationKey) any(e).markContainerDirty?.(e.stationKey, true);
+   return true;
+ }
+ /** Pure output used by the loom's result slot and by the take transaction. */
+@@ -4881,6 +4888,7 @@ export function seedNatural(e: Engine, x: number, y: number, z: number) {
+     const slots: (Stack | null)[] = Array(fixed.size).fill(null);
+     for (const [i, name, count] of fixed.slots) if (resolve(name)) slots[i] = { name, count };
+     e.containers[key] = slots;
++    any(e).markContainerDirty?.(key);
+     if (e.getBlock?.(x, y, z) === ID.brewing_stand) { (e as any).syncBrewingStandState?.(x, y, z); syncBrewingStandState(e, key, slots); } // [293-15]
+     return;
+   }
+@@ -4891,11 +4899,12 @@ export function seedNatural(e: Engine, x: number, y: number, z: number) {
+     const filled = fillVanillaLootContainer(vTable, be.lootSeed, size);
+     if (filled) {
+       e.containers[key] = filled.map(vs => (vs ? vanillaStackToEngine(e, vs, x, z) : null));
++      any(e).markContainerDirty?.(key);
+       return;
+     }
+   }
+-  if (table === 'jungle_temple_dispenser' || (table?.startsWith('dispensers/') && ROOM_LOOT[table])) e.containers[key] = rollRoom(e, table, x, y, z, 9, amp(e, 'luck') - amp(e, 'unluck')); // [476-19]
+-  else if (table && table in DECORATED_POT_LOOT_TABLES) e.containers[key] = rollRoom(e, table, x, y, z, 1, amp(e, 'luck') - amp(e, 'unluck')); // [198-7][476-19]
++  if (table === 'jungle_temple_dispenser' || (table?.startsWith('dispensers/') && ROOM_LOOT[table])) { e.containers[key] = rollRoom(e, table, x, y, z, 9, amp(e, 'luck') - amp(e, 'unluck')); any(e).markContainerDirty?.(key); } // [476-19]
++  else if (table && table in DECORATED_POT_LOOT_TABLES) { e.containers[key] = rollRoom(e, table, x, y, z, 1, amp(e, 'luck') - amp(e, 'unluck')); any(e).markContainerDirty?.(key); } // [198-7][476-19]
+ }
+ /** Item frame: right-click rotates the displayed item (even while sneaking; left-click/attack removes it), or hangs the held one in an empty frame. */
+ export function useItemFrame(e: Engine, x: number, y: number, z: number, faceDir?: number): boolean { // [181-12][181-13]
+@@ -6218,8 +6227,8 @@ export function command(e: Engine, cmd: string, args: string[]): string {
+     if (cloneMode === 'move') { // [452-17] Detach source container/BE before clearing block to prevent dropping moved contents
+       for (const b of buf) { // [452-17]
+         const sk = `${Math.floor(b.sx)},${Math.floor(b.sy)},${Math.floor(b.sz)}`; // [452-14][452-17]
+-        if (e.containers && sk in e.containers) delete e.containers[sk]; // [452-17]
+-        if (e.furnaces && sk in e.furnaces) delete e.furnaces[sk]; // [452-19]
++        if (e.containers && sk in e.containers) { delete e.containers[sk]; any(e).deleteContainerMeta?.(sk); } // [452-17]
++        if (e.furnaces && sk in e.furnaces) { delete e.furnaces[sk]; any(e).syncStationActive?.(sk, false); } // [452-19]
+         e.blockEntityData?.delete(sk); // [452-17]
+         e.setBlock(b.sx, b.sy, b.sz, 0, 0); // [452-17]
+       } // [452-17]
+@@ -6231,14 +6240,18 @@ export function command(e: Engine, cmd: string, args: string[]): string {
+       if (b.container) {
+         e.containers ??= {};
+         e.containers[dk] = b.container;
++        any(e).markContainerDirty?.(dk, true);
+       } else if (e.containers && dk in e.containers) {
+         delete e.containers[dk];
++        any(e).deleteContainerMeta?.(dk);
+       }
+       if (b.furnace) { // [452-19]
+         e.furnaces ??= {}; // [452-19]
+         e.furnaces[dk] = { ...b.furnace }; // [452-19]
++        any(e).syncStationActive?.(dk, true);
+       } else if (e.furnaces && dk in e.furnaces) { // [452-19]
+         delete e.furnaces[dk]; // [452-19]
++        any(e).syncStationActive?.(dk, false);
+       } // [452-19]
+       if (b.beData) {
+         e.blockEntityData ??= new Map();
+@@ -6721,15 +6734,35 @@ export function analogSignal(e: Engine, x: number, y: number, z: number, expecte
+     return sig;
+   }
+   if (!ANALOG_CONTAINERS.has(name) && !/shulker_box$/.test(name)) return null;
++  let chestPartner: [number, number, number] | null = null;
+   if (name === 'chest' || name === 'trapped_chest') { // [194-S5] Blocked chest/trapped_chest outputs comparator signal 0 in JE 1.21.1
+     const isOpaqueAbove = (bx: number, by: number, bz: number) => isOpaqueFullBlockCell(e.getCell(bx, by + 1, bz)); // [231-03]
+     const catBlocked = (bx: number, by: number, bz: number) => Boolean(any(e).isChestBlockedByCat?.(bx, by, bz));
+     if (isOpaqueAbove(x, y, z) || catBlocked(x, y, z)) return 0;
+-    const partner = doubleChestPartner((bx, by, bz) => e.getCell(bx, by, bz), x, y, z);
+-    if (partner && (isOpaqueAbove(partner[0], partner[1], partner[2]) || catBlocked(partner[0], partner[1], partner[2]))) return 0;
+-  }
+-  const slots = (name === 'chest' || name === 'trapped_chest') ? getContainerSlots(e, key) : e.containers[key];
++    chestPartner = doubleChestPartner((bx, by, bz) => e.getCell(bx, by, bz), x, y, z);
++    if (chestPartner && (isOpaqueAbove(chestPartner[0], chestPartner[1], chestPartner[2]) || catBlocked(chestPartner[0], chestPartner[1], chestPartner[2]))) return 0;
++    if (chestPartner && typeof any(e).getDoubleChestAnalogSignal === 'function') {
++      const [px, py, pz] = chestPartner;
++      const k2 = `${px},${py},${pz}`;
++      const c1 = e.containers[key];
++      const c2 = e.containers[k2];
++      if (!c1 && !c2) return 0;
++      const firstFirst = x < px || (x === px && z < pz);
++      return any(e).getDoubleChestAnalogSignal(
++        firstFirst ? key : k2,
++        firstFirst ? (c1 ?? (e.containers[key] = new Array(27).fill(null))) : (c2 ?? (e.containers[k2] = new Array(27).fill(null))),
++        firstFirst ? k2 : key,
++        firstFirst ? (c2 ?? (e.containers[k2] = new Array(27).fill(null))) : (c1 ?? (e.containers[key] = new Array(27).fill(null))),
++      );
++    }
++  }
++  const slots = (name === 'chest' || name === 'trapped_chest')
++    ? (chestPartner ? getContainerSlots(e, key) : e.containers[key])
++    : e.containers[key];
+   if (!slots || !slots.length) return 0;
++  if (typeof any(e).getContainerAnalogSignal === 'function') {
++    return any(e).getContainerAnalogSignal(key, slots);
++  }
+   return V.fullnessSignal(slots.map(s => (s ? { count: s.count, max: resolve(s.name)?.stack ?? 64 } : null)));
+ }
+ 
+diff --git a/src/systems/deviceOptimizations.ts b/src/systems/deviceOptimizations.ts
+new file mode 100644
+index 0000000..82f099f
+--- /dev/null
++++ b/src/systems/deviceOptimizations.ts
+@@ -0,0 +1,428 @@
++import { resolve } from '../game/data';
++import type { Stack } from '../game/types';
++
++export interface ContainerSummary {
++  gen: number;
++  summaryGen: number;
++  nonEmptySlots: number;
++  emptySlots: number;
++  hasPartialStack: boolean;
++  fullnessSum: number;
++  fullnessSlotCount: number;
++  singleSignal: number;
++}
++
++interface DoubleSignalEntry {
++  genLeft: number;
++  genRight: number;
++  signal: number;
++}
++
++const MAX_STACK_CACHE_CAP = 4096;
++const maxStackCache: Record<string, number> = Object.create(null);
++let maxStackCacheCount = 0;
++
++export function cachedMaxStack(name: string): number {
++  let m = maxStackCache[name];
++  if (m === undefined) {
++    m = resolve(name)?.stack ?? 64;
++    if (maxStackCacheCount < MAX_STACK_CACHE_CAP) {
++      maxStackCache[name] = m;
++      maxStackCacheCount++;
++    }
++  }
++  return m;
++}
++
++function recomputeSummary(slots: readonly (Stack | null)[], out: ContainerSummary): void {
++  const len = slots.length;
++  let nonEmpty = 0;
++  let empty = 0;
++  let hasPartial = false;
++  let sum = 0;
++  for (let i = 0; i < len; i++) {
++    const s = slots[i];
++    if (!s || s.count <= 0) {
++      empty++;
++      continue;
++    }
++    nonEmpty++;
++    const max = cachedMaxStack(s.name);
++    if (s.count < max) hasPartial = true;
++    sum += s.count / (max > 1 ? max : 1);
++  }
++  out.nonEmptySlots = nonEmpty;
++  out.emptySlots = empty;
++  out.hasPartialStack = hasPartial;
++  out.fullnessSum = sum;
++  out.fullnessSlotCount = len;
++  out.singleSignal = nonEmpty === 0 || len === 0 ? 0 : Math.min(15, Math.floor(1 + (sum / len) * 14));
++  out.summaryGen = out.gen;
++}
++
++/**
++ * Runtime-only container generation and fullness/empty/full summary cache.
++ * Non-persistent: cleared on save load / dimension switch / reset.
++ */
++export class ContainerMetaTable {
++  private metas = new Map<string, ContainerSummary>();
++  private doubleSignals = new Map<string, DoubleSignalEntry>();
++  /** Global monotonic edit counter for container contents. */
++  globalGen = 0;
++
++  markDirty(key: string): void {
++    this.globalGen++;
++    const m = this.metas.get(key);
++    if (m !== undefined) {
++      m.gen++;
++    }
++  }
++
++  delete(key: string): void {
++    this.globalGen++;
++    this.metas.delete(key);
++    if (this.doubleSignals.size > 0) this.doubleSignals.clear();
++  }
++
++  clear(): void {
++    this.globalGen++;
++    this.metas.clear();
++    this.doubleSignals.clear();
++  }
++
++  getSummary(key: string, slots: readonly (Stack | null)[], bypassCache = false): ContainerSummary {
++    let m = this.metas.get(key);
++    if (m === undefined) {
++      m = {
++        gen: 1,
++        summaryGen: 0,
++        nonEmptySlots: 0,
++        emptySlots: 0,
++        hasPartialStack: false,
++        fullnessSum: 0,
++        fullnessSlotCount: 0,
++        singleSignal: 0,
++      };
++      this.metas.set(key, m);
++    }
++    if (bypassCache || m.summaryGen !== m.gen || m.fullnessSlotCount !== slots.length) {
++      recomputeSummary(slots, m);
++    }
++    return m;
++  }
++
++  /**
++   * Exact IEEE-754 equivalent of V.fullnessSignal([...left.slice(0,27), ...right.slice(0,27)])
++   * without allocating slice arrays, combined arrays, or Proxy wrappers.
++   */
++  getDoubleChestSignal(
++    kLeft: string,
++    left: readonly (Stack | null)[],
++    kRight: string,
++    right: readonly (Stack | null)[],
++    bypassCache = false,
++  ): number {
++    const ml = this.getSummary(kLeft, left, bypassCache);
++    const mr = this.getSummary(kRight, right, bypassCache);
++    if (ml.nonEmptySlots === 0 && mr.nonEmptySlots === 0) return 0;
++    const pairKey = kLeft + '|' + kRight;
++    if (!bypassCache) {
++      const cached = this.doubleSignals.get(pairKey);
++      if (cached !== undefined && cached.genLeft === ml.gen && cached.genRight === mr.gen) {
++        return cached.signal;
++      }
++    }
++    const leftLen = left.length < 27 ? left.length : 27;
++    const rightLen = right.length < 27 ? right.length : 27;
++    const totalSlots = leftLen + rightLen;
++    if (totalSlots === 0) return 0;
++    let sum = 0;
++    let any = false;
++    for (let i = 0; i < leftLen; i++) {
++      const s = left[i];
++      if (s && s.count > 0) {
++        const max = cachedMaxStack(s.name);
++        sum += s.count / (max > 1 ? max : 1);
++        any = true;
++      }
++    }
++    for (let i = 0; i < rightLen; i++) {
++      const s = right[i];
++      if (s && s.count > 0) {
++        const max = cachedMaxStack(s.name);
++        sum += s.count / (max > 1 ? max : 1);
++        any = true;
++      }
++    }
++    const sig = !any ? 0 : Math.min(15, Math.floor(1 + (sum / totalSlots) * 14));
++    let entry = this.doubleSignals.get(pairKey);
++    if (entry === undefined) {
++      if (this.doubleSignals.size >= 1024) this.doubleSignals.clear();
++      this.doubleSignals.set(pairKey, { genLeft: ml.gen, genRight: mr.gen, signal: sig });
++    } else {
++      entry.genLeft = ml.gen;
++      entry.genRight = mr.gen;
++      entry.signal = sig;
++    }
++    return sig;
++  }
++}
++
++export interface DropLike {
++  mesh: { position: { x: number; y: number; z: number } };
++  name: string;
++  count: number;
++}
++
++/**
++ * Reusable zero-allocation per-tick 2x2 horizontal cell spatial hash for hopper drop suction.
++ * Drops are inserted in ascending dropsList index order via head-insertion, so bucket chains
++ * are naturally ordered in descending dropsList index order (matching vanilla/baseline reverse loop).
++ */
++export class DropGridIndex {
++  private cap = 1024;
++  private mask = 1023;
++  private stamp = new Int32Array(1024);
++  private keyX = new Int32Array(1024);
++  private keyZ = new Int32Array(1024);
++  private head = new Int32Array(1024);
++  private gen = 0;
++
++  private nodeCap = 256;
++  private dropIdx = new Int32Array(256);
++  private next = new Int32Array(256);
++  private used = 0;
++
++  candBuf = new Int32Array(64);
++  candLen = 0;
++
++  private growTable(): void {
++    const oldCap = this.cap;
++    const newCap = oldCap << 1;
++    const newMask = newCap - 1;
++    const oldStamp = this.stamp, oldKx = this.keyX, oldKz = this.keyZ, oldHead = this.head;
++    const nStamp = new Int32Array(newCap);
++    const nKx = new Int32Array(newCap);
++    const nKz = new Int32Array(newCap);
++    const nHead = new Int32Array(newCap);
++    const g = this.gen;
++    for (let i = 0; i < oldCap; i++) {
++      if (oldStamp[i] !== g) continue;
++      const gx = oldKx[i], gz = oldKz[i];
++      let slot = ((Math.imul(gx, 73856093) ^ Math.imul(gz, 19349663)) >>> 0) & newMask;
++      while (nStamp[slot] === g) slot = (slot + 1) & newMask;
++      nStamp[slot] = g;
++      nKx[slot] = gx;
++      nKz[slot] = gz;
++      nHead[slot] = oldHead[i];
++    }
++    this.cap = newCap;
++    this.mask = newMask;
++    this.stamp = nStamp;
++    this.keyX = nKx;
++    this.keyZ = nKz;
++    this.head = nHead;
++  }
++
++  private ensureNodes(needed: number): void {
++    if (needed <= this.nodeCap) return;
++    let cap = this.nodeCap;
++    while (cap < needed) cap <<= 1;
++    const nIdx = new Int32Array(cap);
++    const nNext = new Int32Array(cap);
++    nIdx.set(this.dropIdx);
++    nNext.set(this.next);
++    this.dropIdx = nIdx;
++    this.next = nNext;
++    this.nodeCap = cap;
++  }
++
++  build(drops: readonly DropLike[]): number {
++    const len = drops.length;
++    let g = (this.gen + 1) | 0;
++    if (g <= 0) {
++      this.stamp.fill(0);
++      g = 1;
++    }
++    this.gen = g;
++    this.used = 0;
++    if (len === 0) return 0;
++    this.ensureNodes(len);
++    let bucketCount = 0;
++    for (let i = 0; i < len; i++) {
++      const d = drops[i];
++      if (d.count <= 0 || d.name === 'xp_orb') continue;
++      const pos = d.mesh.position;
++      const gx = Math.floor(pos.x) >> 1;
++      const gz = Math.floor(pos.z) >> 1;
++      if ((bucketCount + 1) * 2 >= this.cap) this.growTable();
++      const mask = this.mask;
++      const stamp = this.stamp, kx = this.keyX, kz = this.keyZ, head = this.head;
++      let slot = ((Math.imul(gx, 73856093) ^ Math.imul(gz, 19349663)) >>> 0) & mask;
++      while (true) {
++        if (stamp[slot] !== g) {
++          stamp[slot] = g;
++          kx[slot] = gx;
++          kz[slot] = gz;
++          const nid = this.used++;
++          this.dropIdx[nid] = i;
++          this.next[nid] = -1;
++          head[slot] = nid;
++          bucketCount++;
++          break;
++        }
++        if (kx[slot] === gx && kz[slot] === gz) {
++          const nid = this.used++;
++          this.dropIdx[nid] = i;
++          this.next[nid] = head[slot];
++          head[slot] = nid;
++          break;
++        }
++        slot = (slot + 1) & mask;
++      }
++    }
++    return this.used;
++  }
++
++  /**
++   * Populates candBuf[0..candLen-1] with dropsList indices inside hopper (x, y, z)'s SUCK_AABB,
++   * strictly sorted in descending dropsList index order.
++   */
++  queryHopper(x: number, y: number, z: number, drops: readonly DropLike[]): number {
++    this.candLen = 0;
++    if (this.used === 0) return 0;
++    const minGx = Math.floor(x - 0.125) >> 1;
++    const maxGx = Math.floor(x + 1.125) >> 1;
++    const minGz = Math.floor(z - 0.125) >> 1;
++    const maxGz = Math.floor(z + 1.125) >> 1;
++    const g = this.gen;
++    const mask = this.mask;
++    const stamp = this.stamp, kx = this.keyX, kz = this.keyZ, head = this.head;
++    const dropIdx = this.dropIdx, next = this.next;
++    const cx = x + 0.5, cz = z + 0.5, minY = y + 0.625, maxY = y + 2.0;
++    let bucketsHit = 0;
++    for (let gz = minGz; gz <= maxGz; gz++) {
++      for (let gx = minGx; gx <= maxGx; gx++) {
++        let slot = ((Math.imul(gx, 73856093) ^ Math.imul(gz, 19349663)) >>> 0) & mask;
++        let headNode = -1;
++        while (stamp[slot] === g) {
++          if (kx[slot] === gx && kz[slot] === gz) {
++            headNode = head[slot];
++            break;
++          }
++          slot = (slot + 1) & mask;
++        }
++        if (headNode < 0) continue;
++        let hitInThisBucket = false;
++        for (let nid = headNode; nid !== -1; nid = next[nid]) {
++          const idx = dropIdx[nid];
++          const d = drops[idx];
++          if (d.count <= 0) continue;
++          const pos = d.mesh.position;
++          if (
++            Math.abs(pos.x - cx) < 0.625 &&
++            Math.abs(pos.z - cz) < 0.625 &&
++            pos.y >= minY &&
++            pos.y <= maxY
++          ) {
++            if (this.candLen >= this.candBuf.length) {
++              const nb = new Int32Array(this.candBuf.length << 1);
++              nb.set(this.candBuf);
++              this.candBuf = nb;
++            }
++            this.candBuf[this.candLen++] = idx;
++            hitInThisBucket = true;
++          }
++        }
++        if (hitInThisBucket) bucketsHit++;
++      }
++    }
++    const n = this.candLen;
++    if (bucketsHit > 1 && n > 1) {
++      // Descending insertion sort to strictly preserve dropsList.length - 1 -> 0 pickup order.
++      const buf = this.candBuf;
++      for (let i = 1; i < n; i++) {
++        const v = buf[i];
++        let j = i - 1;
++        while (j >= 0 && buf[j] < v) {
++          buf[j + 1] = buf[j];
++          j--;
++        }
++        buf[j + 1] = v;
++      }
++    }
++    return n;
++  }
++}
++
++export interface ActiveStationEntry {
++  key: string;
++  x: number;
++  y: number;
++  z: number;
++  finite: boolean;
++  lastBrewMask: number;
++}
++
++/**
++ * Runtime-only active station (furnace / blast_furnace / smoker / brewing_stand) tracker.
++ * Eliminates per-tick full scans over dormant furnaces while preserving exact lifecycle semantics.
++ */
++export class ActiveStationTracker {
++  readonly active = new Map<string, ActiveStationEntry>();
++  private knownKeys = new Set<string>();
++  private furnacesRef: Record<string, unknown> | null = null;
++
++  private makeEntry(key: string): ActiveStationEntry {
++    const c1 = key.indexOf(',');
++    const c2 = c1 >= 0 ? key.indexOf(',', c1 + 1) : -1;
++    const fx = c1 >= 0 && c2 >= 0 ? Number(key.slice(0, c1)) : NaN;
++    const fy = c1 >= 0 && c2 >= 0 ? Number(key.slice(c1 + 1, c2)) : NaN;
++    const fz = c1 >= 0 && c2 >= 0 ? Number(key.slice(c2 + 1)) : NaN;
++    return {
++      key,
++      x: fx,
++      y: fy,
++      z: fz,
++      finite: Number.isFinite(fx) && Number.isFinite(fy) && Number.isFinite(fz),
++      lastBrewMask: -1,
++    };
++  }
++
++  wake(key: string): void {
++    this.knownKeys.add(key);
++    if (!this.active.has(key)) {
++      this.active.set(key, this.makeEntry(key));
++    }
++  }
++
++  remove(key: string): void {
++    this.active.delete(key);
++    this.knownKeys.delete(key);
++  }
++
++  clear(): void {
++    this.active.clear();
++    this.knownKeys.clear();
++    this.furnacesRef = null;
++  }
++
++  syncIfNeeded(furn: Record<string, unknown>, forceRebuild: boolean): void {
++    if (forceRebuild || this.furnacesRef !== furn) {
++      this.active.clear();
++      this.knownKeys.clear();
++      for (const key in furn) {
++        this.knownKeys.add(key);
++        this.active.set(key, this.makeEntry(key));
++      }
++      this.furnacesRef = furn;
++    }
++  }
++
++  /** Detect externally injected keys (e.g. tests or commands mutating engine.furnaces directly) without full rebuild. */
++  ensureKnownKey(key: string): void {
++    if (!this.knownKeys.has(key)) {
++      this.wake(key);
++    }
++  }
++}
+diff --git a/src/systems/redstone.ts b/src/systems/redstone.ts
+index 1315b17..218b9ba 100644
+--- a/src/systems/redstone.ts
++++ b/src/systems/redstone.ts
+@@ -2445,6 +2445,14 @@ export function countPlateEntities(plateId: number, entities: Iterable<PlateEnti
+ 
+ export class Redstone {
+   active = new ChunkKeySet();
++  hoppers = new ChunkKeySet();
++  private _dueRepX = new Int32Array(16);
++  private _dueRepY = new Int32Array(16);
++  private _dueRepZ = new Int32Array(16);
++  private _dueRepSt = new Int32Array(16);
++  private _dueRepTgt = new Int32Array(16);
++  private _dueRepLocked = new Uint8Array(16);
++  private _hopperOrder: number[] = [];
+   private _actVer = -1;
+   private _ucOutX: number[] = [];
+   private _ucOutY: number[] = [];
+@@ -2832,6 +2840,8 @@ export class Redstone {
+       }
+       if (isComparator(id) || id === ID_HOPPER || isDaylight(id) || id === ID_REPEATING_COMMAND_BLOCK) this.pollers.add(x, y, z);
+       else this.pollers.delete(x, y, z);
++      if (id === ID_HOPPER) this.hoppers.addCoord(x, y, z);
++      else if (this.hoppers.size > 0) this.hoppers.deleteCoord(x, y, z);
+       if (id === ID_OBSERVER) { // [S130-95] Vanilla ObserverBlock: register new observer or re-bind watched block when facing changes at same coords
+         if ((state & 8) !== 0) this.poweredObservers.set(x, y, z, 1);
+         const face = state & 7;
+@@ -2851,6 +2861,7 @@ export class Redstone {
+         this._solverDirty = true;
+         this._actDirty = true;
+         this.pollers.delete(x, y, z);
++        if (this.hoppers.size > 0) this.hoppers.deleteCoord(x, y, z);
+         this.lit.delete(x, y, z);
+         this.repOutNum.delete(x, y, z); if (this._repOut !== null) this._repOut.delete(k ?? `${x},${y},${z}`);
+         this.repTimers.delete(x, y, z);
+@@ -2860,7 +2871,6 @@ export class Redstone {
+         const oid = this.observers.find(x, y, z);
+         if (oid >= 0) { this.removeObserverWatch(x, y, z, this.observers.face[oid]); this.observers.delete(x, y, z); }
+         this.pulses.delete(x, y, z);
+-      this.poweredObservers.delete(x, y, z);
+         this.poweredObservers.delete(x, y, z);
+         this.observerDelays.delete(x, y, z);
+         this.torchTimers.delete(x, y, z);
+@@ -2875,9 +2885,6 @@ export class Redstone {
+         this.sensorTimers.delete(x, y, z);
+         this.emitterTimers.delete(x, y, z);
+         this.crafterTimers.delete(x, y, z);
+-      this.crafterCraftingTimers.delete(x, y, z); // [579-06]
+-      this.crafterTriggered.delete(x, y, z); // [579-06]
+-      clearCrafterStateAt(x, y, z, this.host.dimension?.() ?? 'overworld'); // [579-06]
+         this.crafterCraftingTimers.delete(x, y, z); // [579-06]
+         this.crafterTriggered.delete(x, y, z); // [579-06]
+         clearCrafterStateAt(x, y, z, this.host.dimension?.() ?? 'overworld'); // [579-06]
+@@ -2921,6 +2928,8 @@ export class Redstone {
+     for (let i = 0; i < n; i++) {
+       const x = ox[i], y = oy[i], z = oz[i];
+       const ks = ok[i];
++      this.pollers.delete(x, y, z);
++      this.hoppers.deleteCoord(x, y, z);
+       this.lit.delete(x, y, z);
+       this.repOutNum.delete(x, y, z); if (this._repOut !== null) this._repOut.delete(ks ?? `${x},${y},${z}`);
+       this.repTimers.delete(x, y, z);
+@@ -2960,6 +2969,7 @@ export class Redstone {
+     this._solverDirty = true;
+     this._hasTrappedChest = false;
+     this.active.clear();
++    this.hoppers.clear();
+     this._actVer = this.active.version;
+     this._actDirty = true;
+     this._actLen = 0;
+@@ -4491,10 +4501,11 @@ export class Redstone {
+     }
+     this.lastSuppressed = false;
+     // [R64-M7] Vanilla RedstoneTorchBlock.tick: wake solver on the exact 160gt scheduled burnout expiry tick (level.scheduleTick(pos, this, 160))
++    let burnoutWake = false;
+     if (this.burnoutUntil.size > 0) {
+       const bu = this.burnoutUntil;
+       for (let bid = bu.head; bid !== -1; bid = bu.next[bid]) {
+-        if (this.ticks === bu.val[bid]) { this.dirty = true; break; }
++        if (this.ticks === bu.val[bid]) { burnoutWake = true; this.dirty = true; break; }
+       }
+     }
+     if (
+@@ -4615,12 +4626,7 @@ export class Redstone {
+       }
+     }
+     // [R64-M7] Vanilla RedstoneTorchBlock.tick: wake solver on the 160gt scheduled burnout expiry tick
+-    if (this.burnoutUntil.size > 0) {
+-      const bu = this.burnoutUntil;
+-      for (let bid = bu.head; bid !== -1; bid = bu.next[bid]) {
+-        if (this.ticks === bu.val[bid]) { this.dirty = true; break; }
+-      }
+-    }
++    if (burnoutWake) this.dirty = true;
+     // [BT-8] Flush redstone torch 2gt inversion delays due on this tick before solver().
+     if (this.torchTimers.size > 0) {
+       const tt = this.torchTimers;
+@@ -4647,7 +4653,8 @@ export class Redstone {
+     // Java RepeaterBlock.tick: check isLocked before changing state; flush side-locking repeaters before repeaters they lock.
+     if (this.repTimers.size > 0) {
+       const rt = this.repTimers;
+-      const dueReps: { x: number; y: number; z: number; state: number; target: number }[] = [];
++      let dueLen = 0;
++      let drX = this._dueRepX, drY = this._dueRepY, drZ = this._dueRepZ, drSt = this._dueRepSt, drTgt = this._dueRepTgt, drLck = this._dueRepLocked;
+       for (let rid = rt.head; rid !== -1; ) {
+         const nextId = rt.next[rid];
+         const timer = rt.val[rid];
+@@ -4663,39 +4670,58 @@ export class Redstone {
+               rt.delete(x, y, z);
+               this.repTarget.delete(x, y, z);
+             } else {
+-              dueReps.push({ x, y, z, state, target });
++              if (dueLen >= drX.length) {
++                const cap = drX.length << 1;
++                const nx = new Int32Array(cap); nx.set(drX); drX = this._dueRepX = nx;
++                const ny = new Int32Array(cap); ny.set(drY); drY = this._dueRepY = ny;
++                const nz = new Int32Array(cap); nz.set(drZ); drZ = this._dueRepZ = nz;
++                const ns = new Int32Array(cap); ns.set(drSt); drSt = this._dueRepSt = ns;
++                const nt = new Int32Array(cap); nt.set(drTgt); drTgt = this._dueRepTgt = nt;
++                const nl = new Uint8Array(cap); nl.set(drLck); drLck = this._dueRepLocked = nl;
++              }
++              drX[dueLen] = x; drY[dueLen] = y; drZ[dueLen] = z; drSt[dueLen] = state; drTgt[dueLen] = target; drLck[dueLen] = 0;
++              dueLen++;
+             }
+           }
+         }
+         rid = nextId;
+       }
+-      if (dueReps.length > 0) {
+-        if (dueReps.length > 1) {
+-          const hasSideDueLocker = (r: { x: number; y: number; z: number; state: number }) => {
+-            const fl = FACE[(r.state + 3) & 3], fr = FACE[(r.state + 1) & 3];
+-            const lx = r.x + fl[0], ly = r.y + fl[1], lz = r.z + fl[2];
+-            const rx = r.x + fr[0], ry = r.y + fr[1], rz = r.z + fr[2];
+-            for (let i = 0; i < dueReps.length; i++) {
+-              const d = dueReps[i];
+-              if ((d.x === lx && d.y === ly && d.z === lz) || (d.x === rx && d.y === ry && d.z === rz)) return true;
++      if (dueLen > 0) {
++        let hasAnySideLocker = false;
++        if (dueLen > 1) {
++          for (let i = 0; i < dueLen; i++) {
++            const rx0 = drX[i], ry0 = drY[i], rz0 = drZ[i], rst = drSt[i];
++            const fl = FACE[(rst + 3) & 3], fr = FACE[(rst + 1) & 3];
++            const lx = rx0 + fl[0], ly = ry0 + fl[1], lz = rz0 + fl[2];
++            const rxx = rx0 + fr[0], ryy = ry0 + fr[1], rzz = rz0 + fr[2];
++            for (let j = 0; j < dueLen; j++) {
++              const dx = drX[j], dy = drY[j], dz = drZ[j];
++              if ((dx === lx && dy === ly && dz === lz) || (dx === rxx && dy === ryy && dz === rzz)) {
++                drLck[i] = 1;
++                hasAnySideLocker = true;
++                break;
++              }
+             }
+-            return false;
+-          };
+-          dueReps.sort((a, b) => (hasSideDueLocker(a) ? 1 : 0) - (hasSideDueLocker(b) ? 1 : 0));
++          }
+         }
+-        for (const r of dueReps) {
+-          rt.delete(r.x, r.y, r.z);
+-          this.repTarget.delete(r.x, r.y, r.z);
+-          const fl = FACE[(r.state + 3) & 3], fr = FACE[(r.state + 1) & 3];
+-          const locked =
+-            this.pointingInXYZ(r.x + fl[0], r.y + fl[1], r.z + fl[2], r.x, r.y, r.z) ||
+-            this.pointingInXYZ(r.x + fr[0], r.y + fr[1], r.z + fr[2], r.x, r.y, r.z);
+-          if (locked) continue;
+-          const delay = 2 + ((r.state >> 2) & 3) * 2;
+-          this.repOutNum.set(r.x, r.y, r.z, r.target); if (this._repOut !== null) this._repOut.set(this.keyFromCoords(r.x, r.y, r.z), r.target); this.dirty = true;
+-          if (r.target === 15) this.repMinUntil.set(r.x, r.y, r.z, this.ticks + delay);
+-          this.changes++;
+-          // [S130-133] Vanilla DiodeBlock.tick: repeater ON/OFF state changes are silent
++        const passLimit = hasAnySideLocker ? 2 : 1;
++        for (let pass = 0; pass < passLimit; pass++) {
++          for (let i = 0; i < dueLen; i++) {
++            if (drLck[i] !== pass) continue;
++            const rx0 = drX[i], ry0 = drY[i], rz0 = drZ[i], rst = drSt[i], rTgt = drTgt[i];
++            rt.delete(rx0, ry0, rz0);
++            this.repTarget.delete(rx0, ry0, rz0);
++            const fl = FACE[(rst + 3) & 3], fr = FACE[(rst + 1) & 3];
++            const locked =
++              this.pointingInXYZ(rx0 + fl[0], ry0 + fl[1], rz0 + fl[2], rx0, ry0, rz0) ||
++              this.pointingInXYZ(rx0 + fr[0], ry0 + fr[1], rz0 + fr[2], rx0, ry0, rz0);
++            if (locked) continue;
++            const delay = 2 + ((rst >> 2) & 3) * 2;
++            this.repOutNum.set(rx0, ry0, rz0, rTgt); if (this._repOut !== null) this._repOut.set(this.keyFromCoords(rx0, ry0, rz0), rTgt); this.dirty = true;
++            if (rTgt === 15) this.repMinUntil.set(rx0, ry0, rz0, this.ticks + delay);
++            this.changes++;
++            // [S130-133] Vanilla DiodeBlock.tick: repeater ON/OFF state changes are silent
++          }
+         }
+       }
+     }
+@@ -5218,9 +5244,26 @@ export class Redstone {
+           this.setHopperCooldown(hx, hy, hz, 8);
+         }
+       } else {
+-        const order = new Array<number>(hCount);
++        const order = this._hopperOrder;
++        order.length = hCount;
+         for (let hi = 0; hi < hCount; hi++) order[hi] = hi;
+-        order.sort((a, b) => hopperWork[(a << 2) + 1] - hopperWork[(b << 2) + 1] || a - b);
++        if (hCount <= 16) {
++          for (let i = 1; i < hCount; i++) {
++            const cur = order[i];
++            const curY = hopperWork[(cur << 2) + 1];
++            let j = i - 1;
++            while (j >= 0) {
++              const prev = order[j];
++              const prevY = hopperWork[(prev << 2) + 1];
++              if (prevY < curY || (prevY === curY && prev < cur)) break;
++              order[j + 1] = prev;
++              j--;
++            }
++            order[j + 1] = cur;
++          }
++        } else {
++          order.sort((a, b) => hopperWork[(a << 2) + 1] - hopperWork[(b << 2) + 1] || a - b);
++        }
+         for (let oi = 0; oi < hCount; oi++) {
+           const base = order[oi] << 2;
+           const hx = hopperWork[base], hy = hopperWork[base + 1], hz = hopperWork[base + 2], hst = hopperWork[base + 3];
+@@ -5252,7 +5295,11 @@ export class Redstone {
+       this.movedObserverInTick = false;
+       this.solver();
+       const postWire = this.lastWire, postBlock = this.lastBlockPower;
+-      this.active.forEachCoord((x, y, z) => {
++      const an = this.active;
++      const kx = an.kx, ky = an.ky, kz = an.kz, next = an.next;
++      for (let id0 = an.head; id0 !== -1; ) {
++        const nextId = next[id0];
++        const x = kx[id0], y = ky[id0], z = kz[id0];
+         const cell = this.host.getCell(x, y, z), id = idOf(cell), state = stOf(cell);
+         if (isWire(id)) {
+           const lv = postWire.get(x, y, z);
+@@ -5261,7 +5308,8 @@ export class Redstone {
+           this.lampOffTimers.delete(x, y, z);
+           this.set(x, y, z, ID_LAMP, state);
+         }
+-      });
++        id0 = nextId;
++      }
+     }
+ 
+     if (this.observers.size > 0) {
+diff --git a/src/ui/Stations.tsx b/src/ui/Stations.tsx
+index ce60e9d..9f19fa0 100644
+--- a/src/ui/Stations.tsx
++++ b/src/ui/Stations.tsx
+@@ -343,6 +343,7 @@ function OtherStations({engine,snapshot,kind,onClose,inputMode='desktop'}:Statio
+     const n = Math.min(maxStack - (slots[dest]?.count ?? 0), s.count, limit);
+     if (n <= 0) return false;
+     if (slots[dest]) slots[dest]!.count += n; else slots[dest] = { ...s, count: n };
++    engine.markContainerDirty?.(engine.stationKey, true);
+     SV.takeFrom(engine, i, n);
+     if (dest === 0) setFurnaceGhost(null);
+     return true;
+diff --git a/src/ui/inventoryChest.tsx b/src/ui/inventoryChest.tsx
+index e077bf9..b9a6870 100644
+--- a/src/ui/inventoryChest.tsx
++++ b/src/ui/inventoryChest.tsx
+@@ -55,7 +55,7 @@ export function InventoryChest({engine,ja,touch,title,customTitle,cooldowns,onCl
+   // replace a stack after React renders; acquire one current view per action.
+   const refreshSlots=()=>{slots=getContainerSlots(engine,stationKey);};
+   const read=(i:number):Stack|null=>i<9?engine.hotbar[i]:i<36?engine.inventory[i-9]:slots[i-36]??null;
+-  const write=(i:number,s:Stack|null)=>{if(i<9)engine.hotbar[i]=s;else if(i<36)engine.inventory[i-9]=s;else slots[i-36]=s;};
++  const write=(i:number,s:Stack|null)=>{if(i<9)engine.hotbar[i]=s;else if(i<36)engine.inventory[i-9]=s;else {slots[i-36]=s;engine.markContainerDirty?.(stationKey,true);}};
+   const mutable=engine.meta.mode!=='spectator';
+   const layout=storageLayout(blockName,slots.length===54,title,slots.length);
+   const panelTitle=customTitle||t(layout.ja,layout.en);

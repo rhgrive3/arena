@@ -1,0 +1,28 @@
+  RS-1 measured: 8_copper_bulbs=ok, light_plate(5)=5, heavy_plate(25)=3
+PASS: RS-1 Redstone Component Coverage & All 8 Copper Bulbs + Weighted Plates
+  RS-2 measured: wire(15->1->0), repeater_4rt=8gt
+PASS: RS-2 Signal Attenuation (15->0), Transparent Up-Only Diode & Repeater Delay/Lock
+  RS-3 measured: repeating_cmd=5/5t, torch_burnout=160gt
+PASS: RS-3 Torch Burnout (160gt) & Repeating Command Block Every-Tick Execution
+  RS-4 measured: qc=true, limit=12/13, decorated_pot=destroy(PISTON_BREAKS), fence_gate=ok
+PASS: RS-4 Quasi-Connectivity, 12-Block Limit, Immovable Blocks & Live Engine Fence Gate
+RS_PASS=4/4
+PASS  62 crafter fires once per pulse
+
+62/62 redstone device checks passed
+ok    86 detector rail powers its neighbours while a cart is on it 
+
+31/31 redstone (record 014) checks passed
+PASS [100] (TNT & Contraptions) 100 Calibrated Sculk Sensor + Lectern Frequency-Filtered Wireless Trapdoor Receiver
+
+======================================================================
+100/100 Minecraft Java Edition Wiki Redstone contraptions passed
+======================================================================
+mesh equality + bounds 328
+index cases 126
+PASS targeted assertions 719
+PASS Equiv-1: Hopper drop spatial index (multi-cell boundary, reverse pickup order, NBT, xp_orb, 8gt CD, lock, occlusion) — 20/20 ticks exact
+PASS Equiv-2: Hopper chain + double chest + comparator signals (1/16/64 stack) — 80/80 ticks exact
+PASS Equiv-3: Active furnace list (50 dormant + active + unload/reload + hopper re-ignite + XP + break; final active=1) — 100/100 ticks exact
+PASS Equiv-4: Redstone repeater delay/lock + dropper + comparator — 100/100 ticks exact
+ALL EQUIVALENCE TESTS PASSED (300/300 ticks bit-exact)
