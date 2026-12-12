@@ -1,0 +1,67 @@
+# 独立敵対的レビュー 第1周（R4 差分 `14babdf..4b030cd` 全行精査）
+- レビュアー: 担当⑤（独立レビュアー、`14babdf..4b030cd` 実装非関与）
+- 対象リポジトリ: `/tmp/mc-r15-v7/wt-integrated`
+- 対象差分: `14babdf..4b030cd`（2 コミット: `d85ef06`, `4b030cd` / 10 ファイル `+409 / -307`）
+- 境界検証:
+  - `src/game/playerPhysics.ts` vs `c9463f4`: **0 行差分（完全一致）**
+  - GPU 専管 7 ファイル vs `c9463f4`: **0 行差分（完全一致）**
+
+## 総合判定
+- **Critical**: 0 件
+- **High**: 0 件
+- **Medium**: 0 件
+- **Low**: 2 件（いずれも現行コードで不具合を起こさない防御的・保守性メモ）
+- **Pass**: 10/10 観点すべて合格（マージ／次フェーズ進行を阻害する欠陥なし）
+
+---
+
+## 観点別 精査結果
+
+### 1. `src/entities/mobs.ts` / `src/entities/mobdata.ts`
+- **[PASS] 遅延初期化フィールドの null 安全性**:
+  - 対象 10 フィールド（`_spCells`, `_spUsedKeys`, `_spIdxBuf`, `_spOffloadIdxBuf`, `_spQueryBuf`, `_spProjBuf`, `_offloadProtMobs`, `_offloadProtIds`, `_leashPosBuf`, `_leashColBuf`）の全参照箇所を `grep` で全件突合。
+  - `_spCells!`（L5143, L5613）は直前に `_spEnsureCells()`（L5113 で `this._spCells !== null` を高速パス条件に含め、L5114 で `??= new Map()` を保証）が必ず実行される。
+  - `_offloadProtMobs!` / `_offloadProtIds!`（L5572）は直前に `_ensureOffloadProt()` が必ず実行され、`_offloadProtTick` は初期値 `-1`・`clear()` 時 `-1` であり `_ensureOffloadProt()` 以外で更新されないため、`null` のまま通過する経路は存在しない。
+  - `_leashPosBuf!` / `_leashColBuf!`（L16651–16652）は `if (hasLeashed)`（L16631）の内側にあり `leashedCount >= 1` → `needFloats >= FLOATS_PER_LEASH > 0` が保証されるため、`null`（`curLeashLen = 0`）時は必ず直前の `if (curLeashLen < needFloats)` で確保される。
+  - `clear()`（L6637–6649）および `dispose()`（L25499–25500）も全件 null ガード済。
+- **[PASS] `updateProjectiles` 閾値ゲート（`mobs.length >= 64 && projectiles.length >= 6`）と大型 Mob 当たり判定**:
+  - L24183 の実当たり判定半径は `const hitR = m.species === 'ghast' || m.species === 'dragon' || m.species === 'ender_dragon' ? 2.2 : 1.1;` であり、`ravager` / `iron_golem` / `slime` を含む全種で最大 `hitR = 2.2 < 2.5`。
+  - したがって `!useSp` 時の粗判定 `Math.abs(ppx - mp.x) > 2.5 || Math.abs(ppz - mp.z) > 2.5`（L24179）が有効な弾ヒットを誤スキップする反例は存在しない。
+  - 走査順序も `_spQueryAABB`（L5157–5167）で元インデックス昇順に挿入ソートしているため、`this.mobs` 直接走査と完全一致する。
+  - `this.mobs.splice` は `mobs.ts` 内に 0 件であり、貫通矢（L24377）によるループ継続中に `this.mobs` が縮小して `pBuf[pi]` が `undefined` になるリスクもない（`spawn` は末尾追加のため初期 `pCnt` 範囲に影響しない）。
+- **[PASS] `qBuf.length = 0` / `pBuf.length = 0` の再入安全性**:
+  - L16209–16219（繁殖相手探索）の `qBuf` は副作用のない純粋探索ループ直後に `qBuf.length = 0` しており再入不能。
+  - L24172–24380（`updateProjectiles`）の `pBuf` は `useSp === true` 時のみ `pBuf.length = 0`（`!useSp` で `this.mobs` を破壊しない）。
+- **[LOW-1] `src/entities/mobs.ts` L24174, L24179**: 粗判定半径 `2.5` がマジックナンバーとして `_spQueryRadius` と直接ループの 2 箇所に重複している。将来 `hitR > 2.5` の大型 Mob を追加する際に片側のみ更新ミスする余地があるため、定数化（例: `PROJ_COARSE_R = 2.5`）が望ましい（現行バグなし）。
+- **[LOW-2] `src/entities/mobs.ts` L24380**: `useSp === true` のループ内で例外が発生した場合、`pBuf.length = 0` が未実行となり次回 `useSp` 呼び出しまたは `clear()` まで `_spProjBuf` に一時参照が残る（実害は極めて軽微）。
+
+### 2. `src/game/engine.ts` / `survival.ts` / `blockState.ts` / `deviceOptimizations.ts` / `redstone.ts`
+- **[PASS] `Engine.containerAt`（`src/game/engine.ts` L15398–15435）**:
+  - 元の 11 要素配列（`chest, trapped_chest, barrel, shulker_box, hopper, dropper, dispenser, crafter, brewing_stand, decorated_pot, jukebox`）および 3 要素配列（`crafter, dispenser, dropper` → 9 スロット）と 1 ID の漏れもなく完全一致。`id <= 0`（air）の早期 return も等価。
+- **[PASS] `Engine.suckAllHoppers`（`src/game/engine.ts` L18008–18044）**:
+  - `suckHopperDrops` 内で `this.redstone.hoppers` を変更する経路（`setBlock` 等）は一切呼ばれないため、`hoppers.head` / `next[id]` および `extraKeys` のインライン走査中にリスト破壊・配列再確保は起きない。
+  - 直前で `this.getBlock(x, y, z) !== ID.hopper` および `this.containerAt(x, y + 1, z)` を検証済のため、`own = this.containers[k] ?? this.containerAt(x, y, z, k)` および `knownKey = k` / `skipAboveContainerCheck = true` の引き渡しは完全に正当。
+  - `hasSuckCd` のループ外ホイストも `ChunkKeySet` の座標一意性により同一ホッパーが 2 回処理されないため安全。
+- **[PASS] `doubleChestPartnerInto` & `_analogPartnerOut` / `_chestPartnerOut` 再入安全性**:
+  - `survival.ts` L6756–6758 で `doubleChestPartnerInto(..., _analogPartnerOut)` の直後にローカル変数 `px, py, pz` へ即コピーしており、以降の `isChestBlockedAt` / `getDoubleChestAnalogSignal` で再入しても破壊されない。
+  - `engine.ts` L17739–17740 の `Engine._chestPartnerOut` も後続呼び出し（`getCell` / `isChestBlockedByCat`）が `isChestBlockedForHopper` を再入しないため安全。
+- **[PASS] `ContainerMetaTable` ダブルチェストキャッシュ（`src/systems/deviceOptimizations.ts` L65–162）**:
+  - `markDirty(key)`・`delete(key)`・`clear()`・新規エントリ生成のすべてで単調増加する `this.globalGen` を割り当てる設計のため、片側破壊→再設置（`delete(kRight)` 後に新 `mr.gen > ml.doubleGenPartner`）、別向き再設置によるパートナー変更（`ml.doublePartnerKey !== kRight2`）、`clear()` の全ケースでキャッシュ汚染は起きない。
+- **[PASS] `Redstone._hopperOrder` ボトムアップ安定マージソート（`src/systems/redstone.ts` L5252–5297）**:
+  - `hCount <= 1` は前段分岐、`2..16` は挿入ソート、`>= 17` はボトムアップマージソート。
+  - 容量拡張時に `_hopperOrder` と `_hopperOrderTmp` を同一 `cap` に同時再確保。
+  - `width = 1, 2, 4, ...` で偶数/奇数長（17, 31, 32, 33 等）とも `mid`/`right` が `hCount` にクランプされ、奇数パス終了時は `if (src !== order)` で `order` へ正確に書き戻される。比較条件 `ya < yb || (ya === yb && a < b)` は元の `(yA - yB || a - b)` と厳密一致。
+
+### 3. `src/world/lightField.ts`
+- **[PASS] `QUEUE_CAP = 8192` 線形キューの上界証明**:
+  - 全 86 箇所の `queue[` 参照（`blockLightAtNonOpaque`, `blockLightAtNonOpaqueFast` 単一/3x3, `skyLightAtNonOpaque`, `skyLightAtNonOpaqueFast` 単一sc1Fast/単一通常/3x3, `LightFieldCache.tryForwardPropagate`）を全件監査。
+  - 全 BFS が単一シード `i0` 開始、`stamp[ni] = g` による 1 セル最大 1 回エンキュー、かつ `mEmit <= 15` / `nEm <= 15` / スカイライト上限 `15` により `canPush` は `nd <= 13` で停止。
+  - 3D L1 球の最大格子点数は `d <= 13` で 3,303 セル（`d <= 14` でも 4,089 セル）であり、`tail < 8192` が数学的に保証される（オーバーフロー不可能）。
+
+### 4. `src/systems/fluids.ts` / `src/game/playerPhysics.ts`
+- **[PASS] `Fluids.update()` 外側 `try/finally` とチャンク参照解放**:
+  - `private spreadSides` の呼び出し元は `private tick`（L1080, L1099）のみ、`private tick` の呼び出し元は `update()`（L693）のみ。
+  - `spreadSides` 正常終了時（L1214–1220）に加え `update()` 外側の `finally`（L703–709）で `slopeSingleChunk` と `slopeChunkData[0..3]` を確実に `undefined` 化するため、予算超過 return・`maxCells` return・例外発生時のいずれでもチャンク参照リークは発生しない。
+  - `updateBubbleColumn` の `isCol` 復元（`4b030cd`）により `+3.64%` alloc 退行要因を撤回済。
+- **[PASS] `src/game/playerPhysics.ts`**:
+  - `git diff c9463f4..4b030cd -- src/game/playerPhysics.ts` は **0 行差分**（基準と完全一致）。

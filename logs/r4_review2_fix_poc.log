@@ -1,0 +1,9 @@
+=== PoC 1: High-1a Double Chest in-place .count++ via hopperTransfer ===
+PASS [High-1a] sig: 14->15, right.hasPartialStack: true->false
+=== PoC 2: High-1b Double Chest uncached containerPut in-place .count+=add ===
+PASS [High-1b] uncached right.hasPartialStack: true->false, sig=15
+=== PoC 3: High-1c Bidirectional markDirty(kRight) invalidates double signal ===
+PASS [High-1c] markDirty(kRight) invalidated both sides: 14->15
+=== PoC 4: Medium-1 active.extraKeys evaluated after movedObserverInTick ===
+PASS [Medium-1] active.extraKeys ('010,10,0') lamp lit: id 1060->318
+ALL 4 PoC CHECKS PASSED

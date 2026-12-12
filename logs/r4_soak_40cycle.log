@@ -1,0 +1,234 @@
+=== R4 EXTENDED 40-CYCLE SOAK MEMORY LEAK & REPRODUCIBILITY VERIFICATION ===
+Base: /tmp/mc-r15-v7/work/source (c9463f4)
+Cand: /tmp/mc-r15-v7/wt-integrated (4b030cd)
+Config: cycles=40, runs=2 (ABAB interleaved), only=all
+Protocol: independent --expose-gc --trace-gc Node process per run (2x global.gc() per cycle)
+          Warmup = cycles 0..7; Steady = cycles 8..39 (Early 8..23 vs Late 24..39 plateau check)
+          Fresh Redstone per cycle; startup-built Climate.Parameters (256 queries/cycle);
+          LightFieldCache + directional lighting; 24 mobs (lazy Smi _spCells) + clear assertions;
+          150 fx + 60 drops + bounded water/lava fluids.
+
+--- Base_c9463f4_run1 (rtreeWasmLoaded=true, traceGcLines=123) ---
+  Steady [8..39] postGcHeapUsed: 85072.3KB -> 86337.8KB (net 1265.5KB)
+  Slopes (KB/cycle): postGcHeap=71.748 (early[8..23]=117.478, late[24..39]=31.085)
+                     preGcHeap=45.795, peakHeap=45.795, external=0.04, arrayBuffers=0.04, rss=83.07
+  Steady means:      alloc=225.23 KB/tick, gcCount=0/cycle, gcMs=0ms/cycle, peakHeap=96341.4KB
+  Final (cycle 39): postGcHeap=86337.8KB, preGcHeap=97266.3KB, peakHeap=97266.3KB, external=29193.7KB, arrayBuffers=24448.8KB, rss=250548KB
+  Checksums: combined=3fb8087b | light=005b7ec5 rs=06784d25 mobs=5142f5f0 fxDrops=a87813c5 fluids=21352345 rtree=76a2fe67
+    [c00] preGc=83507.8KB peak=93399KB postGc=81650KB alloc=184.49KB/t gc=0(0ms) ext=29381.5KB ab=24636.5KB rss=234184KB
+    [c01] preGc=97748.8KB peak=97748.8KB postGc=81743.9KB alloc=335.39KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=237640KB
+    [c02] preGc=96210.6KB peak=96210.6KB postGc=83221.5KB alloc=301.39KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=249288KB
+    [c03] preGc=97054.5KB peak=97054.5KB postGc=83002.5KB alloc=288.19KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=245204KB
+    [c04] preGc=96279.7KB peak=96279.7KB postGc=83363.9KB alloc=276.61KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=247636KB
+    [c05] preGc=95643.9KB peak=95643.9KB postGc=83588.1KB alloc=255.83KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=247892KB
+    [c06] preGc=95374.3KB peak=95374.3KB postGc=83746.8KB alloc=245.55KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=239368KB
+    [c07] preGc=95574.3KB peak=95574.3KB postGc=84643.5KB alloc=246.41KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=249480KB
+    [c08] preGc=96023.6KB peak=96023.6KB postGc=85072.3KB alloc=237.08KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=249736KB
+    [c09] preGc=95827.8KB peak=95827.8KB postGc=84591.7KB alloc=224.07KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=253576KB
+    [c10] preGc=95776.7KB peak=95776.7KB postGc=84189.4KB alloc=233.02KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=246324KB
+    [c11] preGc=95948.3KB peak=95948.3KB postGc=84331.4KB alloc=244.98KB/t gc=0(0ms) ext=29191.1KB ab=24446.1KB rss=249848KB
+    [c12] preGc=95716.5KB peak=95716.5KB postGc=84238.5KB alloc=237.19KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=249352KB
+    [c13] preGc=95735.7KB peak=95735.7KB postGc=84322.6KB alloc=239.52KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=253192KB
+    [c14] preGc=96114.9KB peak=96114.9KB postGc=84614.9KB alloc=245.67KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=253312KB
+    [c15] preGc=95072.8KB peak=95072.8KB postGc=84438.3KB alloc=217.87KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=253440KB
+    [c16] preGc=95860.8KB peak=95860.8KB postGc=84860.3KB alloc=237.97KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=259200KB
+    [c17] preGc=96416.7KB peak=96416.7KB postGc=84836.1KB alloc=240.76KB/t gc=0(0ms) ext=29194.8KB ab=24449.9KB rss=251176KB
+    [c18] preGc=95919.1KB peak=95919.1KB postGc=85368.6KB alloc=230.9KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=255400KB
+    [c19] preGc=96539.9KB peak=96539.9KB postGc=85829.3KB alloc=232.74KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=259624KB
+    [c20] preGc=95353.7KB peak=95353.7KB postGc=85824.8KB alloc=198.42KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=259624KB
+    [c21] preGc=96343.2KB peak=96343.2KB postGc=85838.4KB alloc=219.13KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=259752KB
+    [c22] preGc=96373.4KB peak=96373.4KB postGc=85952KB alloc=219.48KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=259752KB
+    [c23] preGc=96710KB peak=96710KB postGc=85950.3KB alloc=224.13KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=251052KB
+    [c24] preGc=96444.9KB peak=96444.9KB postGc=85707.3KB alloc=218.64KB/t gc=0(0ms) ext=29192.9KB ab=24448KB rss=255276KB
+    [c25] preGc=96459.7KB peak=96459.7KB postGc=85714.2KB alloc=224.01KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=255276KB
+    [c26] preGc=96459.9KB peak=96459.9KB postGc=85766.4KB alloc=223.87KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=255276KB
+    [c27] preGc=96667.3KB peak=96667.3KB postGc=85972.3KB alloc=227.1KB/t gc=0(0ms) ext=29190.3KB ab=24445.4KB rss=255532KB
+    [c28] preGc=96610.4KB peak=96610.4KB postGc=86144.1KB alloc=221.63KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=255532KB
+    [c29] preGc=95769.1KB peak=95769.1KB postGc=86226.5KB alloc=200.52KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=255532KB
+    [c30] preGc=97015.4KB peak=97015.4KB postGc=86191.3KB alloc=224.77KB/t gc=0(0ms) ext=29203.4KB ab=24458.4KB rss=255532KB
+    [c31] preGc=96977.2KB peak=96977.2KB postGc=86402KB alloc=224.71KB/t gc=0(0ms) ext=29194.8KB ab=24449.9KB rss=255532KB
+    [c32] preGc=95685.2KB peak=95685.2KB postGc=86208.1KB alloc=193.4KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=255660KB
+    [c33] preGc=96745.8KB peak=96745.8KB postGc=86586.8KB alloc=219.54KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=255788KB
+    [c34] preGc=95988.6KB peak=95988.6KB postGc=86960.1KB alloc=195.87KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=257324KB
+    [c35] preGc=97412.8KB peak=97412.8KB postGc=86663.9KB alloc=217.77KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=257452KB
+    [c36] preGc=97503.9KB peak=97503.9KB postGc=85231.5KB alloc=225.83KB/t gc=0(0ms) ext=29193.8KB ab=24448.8KB rss=256404KB
+    [c37] preGc=96957.5KB peak=96957.5KB postGc=86059.9KB alloc=244.29KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=251512KB
+    [c38] preGc=97226.2KB peak=97226.2KB postGc=86238.8KB alloc=232.63KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=248756KB
+    [c39] preGc=97266.3KB peak=97266.3KB postGc=86337.8KB alloc=229.74KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=250548KB
+
+--- Cand_4b030cd_run1 (rtreeWasmLoaded=true, traceGcLines=120) ---
+  Steady [8..39] postGcHeapUsed: 84592.7KB -> 86360.8KB (net 1768.1KB)
+  Slopes (KB/cycle): postGcHeap=63.725 (early[8..23]=133.71, late[24..39]=11.953)
+                     preGcHeap=47.042, peakHeap=47.042, external=0.039, arrayBuffers=0.04, rss=200.214
+  Steady means:      alloc=202.64 KB/tick, gcCount=0/cycle, gcMs=0ms/cycle, peakHeap=95497.9KB
+  Final (cycle 39): postGcHeap=86360.8KB, preGcHeap=96233.7KB, peakHeap=96233.7KB, external=27916.3KB, arrayBuffers=23171.4KB, rss=251684KB
+  Checksums: combined=3fb8087b | light=005b7ec5 rs=06784d25 mobs=5142f5f0 fxDrops=a87813c5 fluids=21352345 rtree=76a2fe67
+    [c00] preGc=97272.9KB peak=97272.9KB postGc=81749.3KB alloc=466.76KB/t gc=0(0ms) ext=28104.1KB ab=23359.2KB rss=233980KB
+    [c01] preGc=96942.1KB peak=96942.1KB postGc=81312.2KB alloc=316.52KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=235644KB
+    [c02] preGc=95796KB peak=95796KB postGc=83451KB alloc=301.75KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=249340KB
+    [c03] preGc=96568.5KB peak=96568.5KB postGc=83050.5KB alloc=273.28KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=247612KB
+    [c04] preGc=95180.3KB peak=95180.3KB postGc=83977.8KB alloc=252.7KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=244124KB
+    [c05] preGc=95073.2KB peak=95073.2KB postGc=83930.4KB alloc=231.15KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=245400KB
+    [c06] preGc=94499KB peak=94499KB postGc=84264.2KB alloc=220.18KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=245400KB
+    [c07] preGc=94321.3KB peak=94321.3KB postGc=84834.1KB alloc=209.52KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=243312KB
+    [c08] preGc=95124.7KB peak=95124.7KB postGc=84592.7KB alloc=214.39KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=244396KB
+    [c09] preGc=94962.4KB peak=94962.4KB postGc=84456.6KB alloc=216.04KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=252332KB
+    [c10] preGc=94664KB peak=94664KB postGc=85025.5KB alloc=212.65KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=244672KB
+    [c11] preGc=95553.7KB peak=95553.7KB postGc=84985.4KB alloc=219.34KB/t gc=0(0ms) ext=27913.7KB ab=23168.8KB rss=240348KB
+    [c12] preGc=95193.8KB peak=95193.8KB postGc=84788.3KB alloc=212.68KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=240988KB
+    [c13] preGc=93901.1KB peak=93901.1KB postGc=84980.8KB alloc=189.85KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=241884KB
+    [c14] preGc=95551.9KB peak=95551.9KB postGc=84669.9KB alloc=220.23KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=246820KB
+    [c15] preGc=94889.3KB peak=94889.3KB postGc=84789.1KB alloc=212.9KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=249328KB
+    [c16] preGc=94959.9KB peak=94959.9KB postGc=84753.4KB alloc=211.89KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=245712KB
+    [c17] preGc=95863.4KB peak=95863.4KB postGc=85356.3KB alloc=231.46KB/t gc=0(0ms) ext=27917.5KB ab=23172.5KB rss=241388KB
+    [c18] preGc=95210.1KB peak=95210.1KB postGc=85577.9KB alloc=205.29KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=248812KB
+    [c19] preGc=94488.1KB peak=94488.1KB postGc=85994.3KB alloc=185.63KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=253932KB
+    [c20] preGc=95504.2KB peak=95504.2KB postGc=86468.8KB alloc=198.12KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=254060KB
+    [c21] preGc=94667.9KB peak=94667.9KB postGc=86074.5KB alloc=170.82KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=254188KB
+    [c22] preGc=95769.8KB peak=95769.8KB postGc=86427.9KB alloc=201.99KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=254316KB
+    [c23] preGc=95807.9KB peak=95807.9KB postGc=86389.7KB alloc=195.41KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=254444KB
+    [c24] preGc=94706.6KB peak=94706.6KB postGc=85987.9KB alloc=173.27KB/t gc=0(0ms) ext=27915.6KB ab=23170.7KB rss=253696KB
+    [c25] preGc=95708.3KB peak=95708.3KB postGc=85991.8KB alloc=202.51KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=245076KB
+    [c26] preGc=95896.3KB peak=95896.3KB postGc=85981.6KB alloc=206.34KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=245332KB
+    [c27] preGc=95515.1KB peak=95515.1KB postGc=86357KB alloc=198.61KB/t gc=0(0ms) ext=27913KB ab=23168KB rss=245588KB
+    [c28] preGc=94938.5KB peak=94938.5KB postGc=86253.5KB alloc=178.78KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=248148KB
+    [c29] preGc=95963.4KB peak=95963.4KB postGc=86449.7KB alloc=202.29KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=250068KB
+    [c30] preGc=96188KB peak=96188KB postGc=86417.6KB alloc=202.88KB/t gc=0(0ms) ext=27926KB ab=23181.1KB rss=250196KB
+    [c31] preGc=96174.7KB peak=96174.7KB postGc=86520.8KB alloc=203.27KB/t gc=0(0ms) ext=27917.5KB ab=23172.5KB rss=250116KB
+    [c32] preGc=95951.5KB peak=95951.5KB postGc=86437.4KB alloc=196.47KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=250116KB
+    [c33] preGc=95790.7KB peak=95790.7KB postGc=86619.5KB alloc=194.86KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=250372KB
+    [c34] preGc=95200KB peak=95200KB postGc=87136.8KB alloc=178.76KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=251908KB
+    [c35] preGc=96420.3KB peak=96420.3KB postGc=86738.6KB alloc=193.41KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=251908KB
+    [c36] preGc=97346.1KB peak=97346.1KB postGc=85443.5KB alloc=220.99KB/t gc=0(0ms) ext=27916.4KB ab=23171.5KB rss=250620KB
+    [c37] preGc=96164KB peak=96164KB postGc=85584.2KB alloc=223.34KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=250772KB
+    [c38] preGc=95623.6KB peak=95623.6KB postGc=86589.8KB alloc=209.16KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=248612KB
+    [c39] preGc=96233.7KB peak=96233.7KB postGc=86360.8KB alloc=200.91KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=251684KB
+
+--- Base_c9463f4_run2 (rtreeWasmLoaded=true, traceGcLines=120) ---
+  Steady [8..39] postGcHeapUsed: 84249.1KB -> 86445.7KB (net 2196.6KB)
+  Slopes (KB/cycle): postGcHeap=70.051 (early[8..23]=134.108, late[24..39]=25.456)
+                     preGcHeap=53.237, peakHeap=53.237, external=0.04, arrayBuffers=0.04, rss=181.283
+  Steady means:      alloc=230.34 KB/tick, gcCount=0/cycle, gcMs=0ms/cycle, peakHeap=96532.1KB
+  Final (cycle 39): postGcHeap=86445.7KB, preGcHeap=96990.7KB, peakHeap=96990.7KB, external=29193.7KB, arrayBuffers=24448.8KB, rss=263072KB
+  Checksums: combined=3fb8087b | light=005b7ec5 rs=06784d25 mobs=5142f5f0 fxDrops=a87813c5 fluids=21352345 rtree=76a2fe67
+    [c00] preGc=96801.9KB peak=96801.9KB postGc=81668.3KB alloc=460.81KB/t gc=0(0ms) ext=29381.5KB ab=24636.5KB rss=239340KB
+    [c01] preGc=97726.2KB peak=97726.2KB postGc=81345.4KB alloc=334.54KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=242540KB
+    [c02] preGc=96244.2KB peak=96244.2KB postGc=83154.9KB alloc=310.39KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=243288KB
+    [c03] preGc=97348.8KB peak=97348.8KB postGc=83075KB alloc=295.71KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=254356KB
+    [c04] preGc=96383.5KB peak=96383.5KB postGc=83307.9KB alloc=277.26KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=249004KB
+    [c05] preGc=95665.6KB peak=95665.6KB postGc=83772.4KB alloc=257.45KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=249772KB
+    [c06] preGc=95392.3KB peak=95392.3KB postGc=83747KB alloc=242.08KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=249772KB
+    [c07] preGc=95797.4KB peak=95797.4KB postGc=84682.3KB alloc=251.05KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=252844KB
+    [c08] preGc=96071.6KB peak=96071.6KB postGc=84249.1KB alloc=237.28KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=252812KB
+    [c09] preGc=95771.9KB peak=95771.9KB postGc=84584.4KB alloc=240.06KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=257292KB
+    [c10] preGc=95486.8KB peak=95486.8KB postGc=84709KB alloc=227.13KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=252888KB
+    [c11] preGc=96233.1KB peak=96233.1KB postGc=84328.2KB alloc=240.09KB/t gc=0(0ms) ext=29191.1KB ab=24446.1KB rss=253136KB
+    [c12] preGc=95969.8KB peak=95969.8KB postGc=84235KB alloc=242.53KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=253264KB
+    [c13] preGc=95563.7KB peak=95563.7KB postGc=84296.9KB alloc=236.01KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=253264KB
+    [c14] preGc=96166.8KB peak=96166.8KB postGc=84404.4KB alloc=247.29KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=248596KB
+    [c15] preGc=95773.1KB peak=95773.1KB postGc=84448KB alloc=236.85KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=250680KB
+    [c16] preGc=95650.9KB peak=95650.9KB postGc=84793.8KB alloc=233.39KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=254392KB
+    [c17] preGc=96411.5KB peak=96411.5KB postGc=84801KB alloc=242.04KB/t gc=0(0ms) ext=29194.8KB ab=24449.9KB rss=258576KB
+    [c18] preGc=96187.2KB peak=96187.2KB postGc=85479.1KB alloc=237.21KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=258704KB
+    [c19] preGc=96562.1KB peak=96562.1KB postGc=85742KB alloc=230.9KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=259472KB
+    [c20] preGc=96519.4KB peak=96519.4KB postGc=85811.1KB alloc=224.53KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=251240KB
+    [c21] preGc=96453.1KB peak=96453.1KB postGc=85824.8KB alloc=221.71KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=255080KB
+    [c22] preGc=96461.7KB peak=96461.7KB postGc=86294KB alloc=221.6KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=255208KB
+    [c23] preGc=96748.5KB peak=96748.5KB postGc=85939.3KB alloc=217.8KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=255464KB
+    [c24] preGc=96423.5KB peak=96423.5KB postGc=85666.1KB alloc=218.42KB/t gc=0(0ms) ext=29192.9KB ab=24448KB rss=255464KB
+    [c25] preGc=96439.2KB peak=96439.2KB postGc=85697.2KB alloc=224.44KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=255464KB
+    [c26] preGc=96519.1KB peak=96519.1KB postGc=85734.9KB alloc=225.46KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=255200KB
+    [c27] preGc=96606.7KB peak=96606.7KB postGc=85959.5KB alloc=226.49KB/t gc=0(0ms) ext=29190.3KB ab=24445.4KB rss=255712KB
+    [c28] preGc=96850.2KB peak=96850.2KB postGc=86013.7KB alloc=226.89KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=255968KB
+    [c29] preGc=96731.3KB peak=96731.3KB postGc=86206.1KB alloc=223.28KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=255968KB
+    [c30] preGc=97001.8KB peak=97001.8KB postGc=86177.1KB alloc=224.91KB/t gc=0(0ms) ext=29203.4KB ab=24458.4KB rss=255968KB
+    [c31] preGc=97073.4KB peak=97073.4KB postGc=86225.5KB alloc=227.01KB/t gc=0(0ms) ext=29194.8KB ab=24449.9KB rss=255968KB
+    [c32] preGc=96929.9KB peak=96929.9KB postGc=86192.9KB alloc=223.01KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=255968KB
+    [c33] preGc=96634.9KB peak=96634.9KB postGc=86305.8KB alloc=217.54KB/t gc=0(0ms) ext=29193.3KB ab=24448.4KB rss=255968KB
+    [c34] preGc=96996.7KB peak=96996.7KB postGc=86712.9KB alloc=222.73KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=256736KB
+    [c35] preGc=97058.9KB peak=97058.9KB postGc=86860.6KB alloc=215.54KB/t gc=0(0ms) ext=29194.4KB ab=24449.5KB rss=256532KB
+    [c36] preGc=98435.6KB peak=98435.6KB postGc=85221.6KB alloc=241.15KB/t gc=0(0ms) ext=29193.8KB ab=24448.8KB rss=255648KB
+    [c37] preGc=97092.2KB peak=97092.2KB postGc=85277.1KB alloc=247.31KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=258720KB
+    [c38] preGc=97210.6KB peak=97210.6KB postGc=86349.3KB alloc=248.61KB/t gc=0(0ms) ext=29194.1KB ab=24449.1KB rss=261152KB
+    [c39] preGc=96990.7KB peak=96990.7KB postGc=86445.7KB alloc=221.7KB/t gc=0(0ms) ext=29193.7KB ab=24448.8KB rss=263072KB
+
+--- Cand_4b030cd_run2 (rtreeWasmLoaded=true, traceGcLines=122) ---
+  Steady [8..39] postGcHeapUsed: 84435.6KB -> 86589.2KB (net 2153.6KB)
+  Slopes (KB/cycle): postGcHeap=71.88 (early[8..23]=138.765, late[24..39]=13.779)
+                     preGcHeap=42.467, peakHeap=42.467, external=0.039, arrayBuffers=0.04, rss=278.567
+  Steady means:      alloc=205.62 KB/tick, gcCount=0/cycle, gcMs=0ms/cycle, peakHeap=95599KB
+  Final (cycle 39): postGcHeap=86589.2KB, preGcHeap=96241.9KB, peakHeap=96241.9KB, external=27916.3KB, arrayBuffers=23171.4KB, rss=262976KB
+  Checksums: combined=3fb8087b | light=005b7ec5 rs=06784d25 mobs=5142f5f0 fxDrops=a87813c5 fluids=21352345 rtree=76a2fe67
+    [c00] preGc=95376.9KB peak=95376.9KB postGc=81836.4KB alloc=429.08KB/t gc=0(0ms) ext=28104.1KB ab=23359.2KB rss=241268KB
+    [c01] preGc=96833.1KB peak=96833.1KB postGc=81556.9KB alloc=312.43KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=243592KB
+    [c02] preGc=95563.2KB peak=95563.2KB postGc=83428KB alloc=291.8KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=256008KB
+    [c03] preGc=96339.6KB peak=96339.6KB postGc=83381.2KB alloc=268.99KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=251768KB
+    [c04] preGc=95307.8KB peak=95307.8KB postGc=84273.5KB alloc=248.47KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=257400KB
+    [c05] preGc=95077KB peak=95077KB postGc=83918.1KB alloc=225.07KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=258200KB
+    [c06] preGc=94598.9KB peak=94598.9KB postGc=83965.6KB alloc=222.52KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=258200KB
+    [c07] preGc=94860.7KB peak=94860.7KB postGc=84860.4KB alloc=226.98KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=263448KB
+    [c08] preGc=95243.8KB peak=95243.8KB postGc=84435.6KB alloc=216.32KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=254860KB
+    [c09] preGc=94930.4KB peak=94930.4KB postGc=84451.5KB alloc=218.64KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=258508KB
+    [c10] preGc=94649.5KB peak=94649.5KB postGc=84985.6KB alloc=212.46KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=262988KB
+    [c11] preGc=95390.4KB peak=95390.4KB postGc=84764.3KB alloc=216.77KB/t gc=0(0ms) ext=27913.7KB ab=23168.8KB rss=263280KB
+    [c12] preGc=95188.5KB peak=95188.5KB postGc=84500.1KB alloc=217.17KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=254460KB
+    [c13] preGc=94880.3KB peak=94880.3KB postGc=84869.1KB alloc=216.25KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=257660KB
+    [c14] preGc=95463KB peak=95463KB postGc=84565.9KB alloc=220.71KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=262480KB
+    [c15] preGc=94793.9KB peak=94793.9KB postGc=84679.3KB alloc=213.08KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=263120KB
+    [c16] preGc=95008.6KB peak=95008.6KB postGc=84643.4KB alloc=215.2KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=266576KB
+    [c17] preGc=95630.3KB peak=95630.3KB postGc=85264.7KB alloc=228.89KB/t gc=0(0ms) ext=27917.5KB ab=23172.5KB rss=260520KB
+    [c18] preGc=95191KB peak=95191KB postGc=85230.5KB alloc=206.8KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=261800KB
+    [c19] preGc=95671.3KB peak=95671.3KB postGc=85987.7KB alloc=217.52KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=262568KB
+    [c20] preGc=95545KB peak=95545KB postGc=86053.3KB alloc=199.11KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=262696KB
+    [c21] preGc=95403.7KB peak=95403.7KB postGc=86411.2KB alloc=194.8KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=262824KB
+    [c22] preGc=94805.8KB peak=94805.8KB postGc=86459.2KB alloc=174.89KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=263080KB
+    [c23] preGc=96011KB peak=96011KB postGc=86215.4KB alloc=199KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=263336KB
+    [c24] preGc=95785.8KB peak=95785.8KB postGc=86275KB alloc=199.38KB/t gc=0(0ms) ext=27915.6KB ab=23170.7KB rss=263336KB
+    [c25] preGc=94834.1KB peak=94834.1KB postGc=85996.7KB alloc=178.32KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=263336KB
+    [c26] preGc=95877KB peak=95877KB postGc=85985.6KB alloc=205.84KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=264872KB
+    [c27] preGc=95955.3KB peak=95955.3KB postGc=86208.4KB alloc=207.7KB/t gc=0(0ms) ext=27913KB ab=23168KB rss=266024KB
+    [c28] preGc=96068.5KB peak=96068.5KB postGc=86257.7KB alloc=205.42KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=266152KB
+    [c29] preGc=96042.9KB peak=96042.9KB postGc=86476KB alloc=203.86KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=266152KB
+    [c30] preGc=96077KB peak=96077KB postGc=86420.2KB alloc=200.02KB/t gc=0(0ms) ext=27926KB ab=23181.1KB rss=266152KB
+    [c31] preGc=96136.8KB peak=96136.8KB postGc=86489.1KB alloc=202.43KB/t gc=0(0ms) ext=27917.5KB ab=23172.5KB rss=266152KB
+    [c32] preGc=95979.7KB peak=95979.7KB postGc=86440.1KB alloc=197.72KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=266152KB
+    [c33] preGc=95869.7KB peak=95869.7KB postGc=86548.9KB alloc=196.45KB/t gc=0(0ms) ext=27916KB ab=23171KB rss=266152KB
+    [c34] preGc=96390.8KB peak=96390.8KB postGc=87236.3KB alloc=205.04KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=266664KB
+    [c35] preGc=96373.8KB peak=96373.8KB postGc=87120.7KB alloc=190.36KB/t gc=0(0ms) ext=27917.1KB ab=23172.2KB rss=266792KB
+    [c36] preGc=96363.9KB peak=96363.9KB postGc=85448.9KB alloc=192.57KB/t gc=0(0ms) ext=27916.4KB ab=23171.5KB rss=266624KB
+    [c37] preGc=96150.5KB peak=96150.5KB postGc=85781.8KB alloc=222.95KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=264796KB
+    [c38] preGc=95214.9KB peak=95214.9KB postGc=86270.1KB alloc=196.52KB/t gc=0(0ms) ext=27916.7KB ab=23171.8KB rss=270940KB
+    [c39] preGc=96241.9KB peak=96241.9KB postGc=86589.2KB alloc=207.75KB/t gc=0(0ms) ext=27916.3KB ab=23171.4KB rss=262976KB
+
+=== SUMMARY COMPARISON (2-Run Mean) ===
+Steady-state Slopes (KB/cycle):
+  postGcHeapUsed (full)   : Base=70.9  Cand=67.802  Diff=-3.098
+  postGcHeapUsed (early)  : Base=125.793  Cand=136.238  Diff=10.445
+  postGcHeapUsed (late)   : Base=28.27  Cand=12.866  Diff=-15.404
+  preGcHeapUsed           : Base=49.516  Cand=44.755  Diff=-4.761
+  peakHeapUsed            : Base=49.516  Cand=44.755  Diff=-4.761
+  external                : Base=0.04  Cand=0.039  Diff=-0.001
+  arrayBuffers            : Base=0.04  Cand=0.04  Diff=0.000
+  rss                     : Base=132.176  Cand=239.391  Diff=107.215
+Steady-state Activity Means:
+  allocKBPerTick          : Base=227.785 KB/tick  Cand=204.13 KB/tick  Diff=-23.655
+  gcCountPerCycle         : Base=0 /cycle  Cand=0 /cycle  Diff=0.000
+  gcMsPerCycle            : Base=0 ms/cycle  Cand=0 ms/cycle  Diff=0.000
+  peakHeapUsedKB          : Base=96436.75 KB  Cand=95548.45 KB  Diff=-888.300
+Final Memory at Cycle 39 (KB):
+  postGcHeapUsedKB        : Base=86391.8  Cand=86475  Delta=83.2 KB
+  preGcHeapUsedKB         : Base=97128.5  Cand=96237.8  Delta=-890.7 KB
+  peakHeapUsedKB          : Base=97128.5  Cand=96237.8  Delta=-890.7 KB
+  externalKB              : Base=29193.7  Cand=27916.3  Delta=-1277.4 KB
+  arrayBuffersKB          : Base=24448.8  Cand=23171.4  Delta=-1277.4 KB
+  rssKB                   : Base=256810  Cand=257330  Delta=520.0 KB
+
+=== DETERMINISM & REPRODUCIBILITY CHECKSUMS ===
+  lighting  : PASS (100% MATCH) | Base=005b7ec5 Cand=005b7ec5 | baseRepro=true candRepro=true baseVsCand=true
+  redstone  : PASS (100% MATCH) | Base=06784d25 Cand=06784d25 | baseRepro=true candRepro=true baseVsCand=true
+  mobs      : PASS (100% MATCH) | Base=5142f5f0 Cand=5142f5f0 | baseRepro=true candRepro=true baseVsCand=true
+  fxDrops   : PASS (100% MATCH) | Base=a87813c5 Cand=a87813c5 | baseRepro=true candRepro=true baseVsCand=true
+  fluids    : PASS (100% MATCH) | Base=21352345 Cand=21352345 | baseRepro=true candRepro=true baseVsCand=true
+  rtree     : PASS (100% MATCH) | Base=76a2fe67 Cand=76a2fe67 | baseRepro=true candRepro=true baseVsCand=true
+  combined  : PASS (100% MATCH) | Base=3fb8087b Cand=3fb8087b | baseRepro=true candRepro=true baseVsCand=true
+OVERALL_CHECKSUM_EQUIVALENCE=PASS

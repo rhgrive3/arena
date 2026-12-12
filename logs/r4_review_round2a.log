@@ -1,0 +1,105 @@
+# Round 2A Independent Adversarial Review Log (Agent 1 -> Non-Mob Domains & engine.ts GPU Boundary)
+- Repo: `/tmp/mc-r15-v7/wt-integrated`
+- Diff Range: `c9463f4..4b030cd` (HEAD `4b030cd`, 20 files changed, 0 GPU-exclusive files touched)
+- Audited Files:
+  - `src/game/engine.ts`
+  - `src/game/survival.ts`
+  - `src/game/blockState.ts`
+  - `src/systems/deviceOptimizations.ts`
+  - `src/systems/redstone.ts`
+  - `src/world/lightField.ts`
+- Mode: Read-only static adversarial audit (no code edits, no benchmarks)
+
+---
+
+## 1. Findings by Severity
+
+### [Critical]
+- None.
+
+### [High]
+1. **[High-1] Double Chest Partner-Half Stale `_containerMeta` on In-Place Stack Count Mutation**
+   - **Locations**:
+     - `src/game/engine.ts:17835, 17920` (`hopperTransfer`)
+     - `src/game/engine.ts:15535` (`crafterFire`), `src/game/engine.ts:16814` (`ejectFrom`)
+     - `src/game/engine.ts:19060, 27689, 28542, 28560, 28648` (container UI mutations, esp. `quickMoveSlot` `dst.count += move`)
+     - `src/game/survival.ts:4117-4127` (`getContainerSlots` Proxy `set` trap)
+     - `src/systems/automation.ts:360-366` (`transferOne` in-place `s.count++` / `stack.count--`)
+   - **Root Cause**:
+     - `SV.getContainerSlots()` wraps a 54-slot double chest in a `Proxy` whose `set` trap calls `markContainerDirty(kLeft)` / `markContainerDirty(kRight)` **only on array element assignment** (`proxy[idx] = val`).
+     - When `transferOne()` / `insertStack()` / `quickMoveSlot()` mutates an existing `Stack` object's `.count` **in place** (`s.count++`, `stack.count--`, `dst.count += move`) inside the **partner half** (e.g., slots `27..53` when accessed via `kLeft`), the Proxy `set` trap does **not** fire.
+     - Callers in `engine.ts` only invoke `this.markContainerDirty(destKey, true)` / `this.markContainerDirty(aboveKey, true)` / `this.markContainerDirty(this.stationKey, true)` on the addressed half (`k1`), leaving the partner half (`k2`) marked clean (`dirty = false`) in `_containerMeta`.
+   - **Impact**:
+     - `analogSignal()` (`src/game/survival.ts:6766` -> `engine.getDoubleChestAnalogSignal(kLeft, left, kRight, right)`) reads the cached stale summary for `k2` and outputs an **incorrect comparator redstone signal** until `k2` experiences a slot assignment.
+     - Subsequent direct single-half checks on `k2` (e.g., after splitting or from a hopper targeting `k2`) can read stale `nonEmptySlots` / `emptySlots` / `hasPartialStack`, potentially triggering wrong `destFullSkip` / `srcEmptySkip` decisions.
+   - **Recommended Fix**:
+     - When a double-chest `Proxy` is mutated (or inside `markContainerDirty(key)` / `hopperTransfer` when `destination !== this.containers[destKey]` or `source !== this.containers[aboveKey]`), mark **both** `kLeft` and `kRight` dirty (e.g., store `kLeft`/`kRight` in `DOUBLE_CHEST_BACKING` or resolve partner via `doubleChestPartnerInto` when `blockId` is `chest`/`trapped_chest`).
+
+### [Medium]
+1. **[Medium-1] `movedObserverInTick` Post-Solver Loop Drops `active._extra` (`src/systems/redstone.ts:5330-5344`)**
+   - **Location**: `src/systems/redstone.ts:5330-5344` (compare `ChunkKeySet.forEachCoord` at `redstone.ts:1074-1085` and `suckAllHoppers` at `engine.ts:18028`).
+   - **Root Cause**:
+     - Replaced `this.active.forEachCoord((x, y, z) => { ... })` with a direct walk of `for (let id0 = an.head; id0 !== -1; ) { ... id0 = next[id0]; }`, omitting `an.extraKeys` (`this.active._extra`).
+   - **Impact**:
+     - Active redstone blocks whose coordinates lie outside the packed integer coordinate range (stored in `ChunkKeySet._extra`) are silently skipped during post-solver updates triggered by `movedObserverInTick`.
+   - **Recommended Fix**:
+     - Add an `if (an.extraKeys && an.extraKeys.size > 0)` fallback loop matching `suckAllHoppers` (`engine.ts:18028`), or retain `this.active.forEachCoord(...)` in this cold branch.
+
+### [Low]
+1. **[Low-1] `analogSignal` Read-Path Side-Effect Allocating Empty Partner Array (`src/game/survival.ts:6768-6770`)**
+   - **Location**: `src/game/survival.ts:6766-6771`.
+   - **Details**: When one half of a double chest exists in `e.containers` and the other half is `undefined`, `analogSignal` writes `e.containers[k2] = new Array(27).fill(null)` on read. This matches baseline `getContainerSlots` (`survival.ts:4109-4110`) so it is parity-preserving, but passing a shared read-only empty 27-slot constant would avoid read-path state mutation and save-payload bloat.
+
+### [Pass]
+- **`src/world/lightField.ts`**: `PW_BUCKETS` initial cap `16384 -> 2048` safely doubles dynamically in `pushPwBucket` (`674`) and all 6 BFS neighbor loops (`949, 979, 1009, 1039, 1070, 1101`); `Uint16Array` stamps wrap cleanly at `0xffff`; `QUEUE_CAP = 8192 > 4089` (3D L1 octahedron max for `R <= 14`) cannot overflow; `getLightChunkSlice` properly gated by `this.getCell === Engine.prototype.getCell`.
+- **`src/game/blockState.ts`**: `doubleChestPartnerInto`, `paneJoinsCell`, `wallHasCenterPostFromMask`, `wallTallMaskAbove` are pure zero-alloc refactors with exact vanilla parity.
+- **`src/systems/deviceOptimizations.ts`**:
+  - `DropGridIndex`: exact descending `dropsList` pickup order (`length - 1 -> 0`) preserved via head-insertion + descending insertion sort on `bucketsHit > 1`; `deferSplice` in `suckAllHoppers` skips `d.count <= 0` and compacts in-place preserving order.
+  - `ActiveStationTracker`: unloaded stations remain active to resume on chunk reload; dormant sleep condition (`burn <= 0 && progress <= 0 && blockLitSynced && !canIgnite`) is exact; ES `Map` deletion of current key during `updateStations` iteration is spec-safe.
+  - `ContainerMetaTable`: runtime-only (no save format change), properly cleared in `attachDimensionStore` (`4606`) and `clearChunks` (`4898`), deleted on block break (`6027, 6141`).
+- **`src/game/engine.ts` Save/Load, Dimension, Memory, 20TPS, RNG**:
+  - `changeDimension` (`30629`): `clearChunks()` moved before `this.dimension = dimension` and `redstone.importState(nextRs)` / `fluids.load(nextFluid)` — no longer wipes newly loaded dimension state.
+  - `putHandGeo` / `putHandTex` (`32492-32561`): LRU cap 256 with active-mesh & shield traversal guards, cleared in `dispose()`.
+  - `tickDrops` (`33644-33718`): `_frozenDropsScratch` cleared at both entry and exit (no retained drop refs).
+  - `_chunkEditEpochs` / `_chunkBedEditEpochs` / `_chunkJobPoiEditEpochs`: bounded at 4096 with epoch-base promotion.
+  - 20TPS fixed-step scheduling and RNG call sequence/counts are unchanged.
+
+---
+
+## 2. `src/game/engine.ts` GPU Integration Conflict Boundary Map (`c9463f4..4b030cd`)
+
+GPU-exclusive files (`mesher.ts`, `meshPack.ts`, `postfx.ts`, `waterPass.ts`, `meshWorker.ts`): **0 changes (completely untouched)**.
+
+### A. GPU / Chunk-Mesh / Render-Adjacent Functions (Merge-Attention Boundary)
+| Function | Line Range (HEAD) | Nature of Change in `4b030cd` | GPU Conflict Risk |
+|---|---|---|---|
+| `clearChunks()` | `4849–4901` (hunks `4851, 4898`) | Clears `_containerMeta`, `_activeStations`, `_stationDirty`, `_chunkByNum`, `mobs._spDirty` | **Medium** — GPU branch may also add GPU resource/buffer cleanup in `clearChunks()` |
+| `disposeChunk()` | `4956–4975` (hunk `4967`) | 1-line `chunkNumKey(cx, cz)` key helper replacement | **Low** — adjacent to chunk mesh disposal, minimal 1-line diff |
+| `stream()` | `7472–7670` (hunks `7556, 7612, 7663`) | 3-line `chunkNumKey(cx, cz)` on `sideChunks`/`chunks` eviction | **Low–Medium** — GPU branch may modify chunk streaming/worker dispatch in `stream()` |
+| `mountChunk()` | `8538–8850` (hunks `8579, 8681, 8841`) | 3-line `chunkNumKey(cx, cz)` on `_sideChunkByNum`/`_chunkByNum` | **High proximity** — directly inside chunk mesh/worker mount path, though only 3 isolated lines changed |
+| `cullChunks()` | `9001–9363` (hunks `9336, 9350, 9362`) | `chunkNumKey` + `mob.group.matrixWorldAutoUpdate = mob.group.visible \|\| ...` | **High proximity** — directly inside frustum culling / visibility loop |
+| `sortVisibleTranslucentChunks()` | `9364–9395` (hunks `9371, 9392`) | Reusable `_trSortArg` scratch object around `sortTranslucentQuadsChanged` | **High** — directly touches translucent chunk sorting / index buffer path |
+| `stepFrame()` | `31321–32265` (hunks `31774, 31982, 32261`) | `explosionQueue` drain, `pausedPool` cap 512, `computeAdvancementProgress()` | **Medium** — main frame loop; our hunks are in sim/HUD sections, not render pass calls |
+| `isHandGeoActive` / `putHandGeo` / `putHandTex` / `heldSpriteGeometry` / `getCanvasTex` / `updateHand` | `32492–32901` | First-person hand `BufferGeometry`/`Texture` LRU-256 cache | **Low–Medium** — touches Three.js hand meshes/textures only (independent of world/postfx pipeline) |
+| `dispose()` | `33120–33170` (hunk `33158–33163`) | Clears `handTextures`, `handItemGeo`, `_pausedDrops` | **Medium** — GPU branch may also add renderer/pass disposal here |
+
+*(Note: `applyRenderScale()` at `32317` itself was **NOT** modified; hunk `+32324..32365` is the class fields `DRIFT_KEYS`, `ADV_KEY_MAP`, `ADV_TOTALS`, and `computeAdvancementProgress()` immediately below it.)*
+
+### B. Non-Conflicting Pure CPU / Gameplay / World Functions (Zero GPU Overlap)
+- `FastCellStore` (`1748–1840`): `chunkNumKey` helper calls only.
+- `Engine` container/station helpers & `ensureFullCubeSolidLut` (`1956–2048`): `_containerMeta`, `_dropGrid`, `_activeStations`, 4-state collision LUT.
+- `attachDimensionStore` (`4601–4608`): clears `_containerMeta`, `_activeStations`, `_stationDirty`.
+- `getLoadedChunkData` / `getCell` / `peekCell` (`5260–5335`): `chunkNumKey` helper.
+- `invalidateNbEmitMask` / `invalidateSkyNeighborhood` / `bumpChunk*EditEpoch` (`5545–5612`): `chunkNumKey` + 4096 cap.
+- `setBlock` (`5970–6145`): container/station/redstone/light sync.
+- `handleMobPortal` / `handleVehiclePortal` (`7140, 7425, 7440`): `mobs.removeMobAt`.
+- `collides` / `doorCollisionBoxes` / `collidesNew` (`9397–9560`): 4-state collision LUT.
+- `raycast` / `raycastOutlineDistance` / `raycastFluid` (`10921–11042`): bound `getCell`/`isWaterlogged` closures + static box constants.
+- `containerAt` / `crafterFire` / `ejectFrom` / `hopperTransfer` / `suckHopperDrops` / `suckAllHoppers` (`15395–18055`): container meta & drop grid.
+- `blockLightAt` / `blockLightAtUncached` / `skyLightValueAt` / `computeSkyLight` (`19806–20122`): 512-byte `_dynLightBits` bitset + `getLightChunkSlice` pass-through.
+- `saveStructure` / `runCommandInternal` (`21082–26940`): `markContainerDirty` / `setBaby` / `removeMobAt`.
+- `updateStations` / `takeFurnaceOutput` / `swapOffhandSlot` / `quickMoveSlot` / `applyContainerNbt` (`28105–28956`): `_activeStations` & `markContainerDirty`.
+- `isChunkTicking` / `isEntityChunkTicking` / `generateFlatChunk` / `changeDimension` (`29585–30650`): `chunkNumKey`, `removeMobAt`, `clearChunks()` ordering.
+- `tickLevelWhileDead` (`31222–31297`): dead-state tick sync.
+- `DRIFT_KEYS` / `computeAdvancementProgress` / `cloneSnap*` / `computeEntityCount` (`32324–32475`): snapshot/HUD helpers.
+- `promoteExtraItemFrame` / `detachSupportedItemFrames` / `tickDrops` (`33252–33718`): item-frame meta delete & `_frozenDropsScratch`.

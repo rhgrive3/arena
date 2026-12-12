@@ -1,0 +1,95 @@
+=== R4 INDEPENDENT ADVERSARIAL REVIEW ROUND 2B (Agent 2 — Read-Only Audit) ===
+Target: /tmp/mc-r15-v7/wt-integrated (c9463f4..4b030cd)
+Scope : src/entities/mobs.ts, src/entities/mobdata.ts, R4 statistical & verification logs, GPU 7-file boundary
+Result: CRITICAL=0, HIGH=0, MEDIUM=0, LOW=4, OVERALL=PASS (RELEASE-READY)
+
+----------------------------------------------------------------------
+1. GPU 7-FILE BOUNDARY AUDIT (c9463f4..4b030cd)
+----------------------------------------------------------------------
+[PASS] Strict 0 lines changed across all 7 GPU-owned files:
+  - src/world/mesher.ts
+  - src/world/meshPack.ts
+  - src/render/postfx.ts
+  - src/render/waterPass.ts
+  - src/world/chunk.worker.ts
+  - src/world/chunkJob.ts
+  - src/world/chunkQueryIndex.ts
+  Verified: `git diff c9463f4..4b030cd -- <7 files> | wc -l` == 0.
+  Also verified: `src/entities/mobdata.ts` has 0 lines changed.
+
+----------------------------------------------------------------------
+2. ADVERSARIAL CODE AUDIT: src/entities/mobs.ts (553 lines diff)
+----------------------------------------------------------------------
+[PASS] Mob lifecycle & removeMobAt / _mobById / _spCells consistency:
+  - All removal sites (despawn, death, bucket capture, creeper explode, frog eat,
+    warden dig, offloadAt) route through removeMobAt/removeMob, updating _mobById,
+    _spDirty, _feetCellById, shulkerCount, _catCountCache, and _goalBucketsDirty.
+  - saveOne() temporarily swaps `this.mobs = [m]` in try/finally without invoking
+    spatial/id caches; safe.
+  - spCellKey(cx, cz): 30-bit unsigned Smi key for [-16384..16383] with disjoint
+    >= 2^30 fallback up to +/-2^21 chunks (max ~2^44 < Number.MAX_SAFE_INTEGER).
+  - offloadChunk(): resets `_offloadProtTick = -1`, forces `_spDirty = true; _spEnsureCells()`,
+    copies ascending indices into `_spOffloadIdxBuf`, iterates descending (`cnt - 1 -> 0`)
+    so `mobs.splice(idx, 1)` never shifts unvisited lower indices.
+  - canOffload(): conservative O(1) fast-path via `_offloadProtMobs`/`_offloadProtIds`
+    falling back to exact O(N) scan on hit; no false-negative offload possible.
+  - clear() & dispose(): all lazy spatial buffers, maps, sets, leash attributes/buffers,
+    and leashKnotMat texture/material are cleared/disposed without leak.
+  - hitsBoxRange() & blockCollisionTopAt(): `fullCubeCollisionLutCount !== BLOCKS.length`
+    invalidation and `(id >>> 0) < 4096` bounds guard present on both paths.
+
+[LOW-1] src/entities/mobs.ts:4962 — Missing `this._goalBucketsDirty = true` on `m.baby = false`:
+  - Offline/chunk-sim aging sets `m.baby = false` without marking `_goalBucketsDirty = true`.
+  - Mitigated: all baby-turtle/prey goal consumers (L18342, L18367, L18606, L18708, L18768)
+    explicitly guard `x.baby`, so incorrect targeting cannot occur; stale entry persists
+    only until next spawn/removal rebuild.
+
+[LOW-2] src/entities/mobs.ts:16795 — Missing `this._spDirty = true` after `dodgeProjectile(m)`:
+  - Arrow hit loop calls `this.behaviors.dodgeProjectile(m)` (Enderman teleport) without
+    setting `this._spDirty = true` (unlike L24212, L24483, L24485, L24491).
+  - Mitigated: next tick's `update()` unconditionally sets `this._spDirty = true` (L12870),
+    so stale cell exposure is restricted to a second projectile hitting the same Enderman
+    in the exact same tick when `mobs.length >= 64 && projectiles.length >= 6`.
+
+----------------------------------------------------------------------
+3. STATISTICAL & VERIFICATION LOG CROSS-AUDIT
+----------------------------------------------------------------------
+[PASS] Measurement condition consistency across all 3 ABBA logs:
+  - r4_abba_14babdf.log (14 suites, 14babdf)
+  - r4_abba_final.log (14 suites, d85ef06)
+  - r4_abba_final_w3_fix.log (W3_fluids + W3_physics, 4b030cd)
+  All three ran on identical Node v18.20.4 (V8 10.2.154.26-node.37), `Pinning: none`,
+  same sample counts, and 100% checksum MATCH (0 MISMATCH across all logs).
+  Because 4b030cd only modified `src/systems/fluids.ts` and `src/game/playerPhysics.ts`,
+  the other 12 suites in r4_abba_final.log remain bit-identical for 4b030cd.
+
+[PASS] Regression elimination & no hidden SIGNIFICANT_REGRESSION at 4b030cd:
+  - In r4_abba_final.log (d85ef06), 3 items triggered SIGNIFICANT_REGRESSION:
+    1) W3_fluids `allocKBTotal +3.64%` -> RESOLVED in 4b030cd (`+0.08%`, CI [-4.26%, +4.43%], 0 regressions).
+    2) W3_physics `cpuUserMs +4.57% / p99 +62.45%` -> RESOLVED in 4b030cd (0 regressions; p99 `-14.43%`).
+    3) W2_lighting_dir_block_sky `retainedDeltaKB` -> NON-LEAK METRIC ARTIFACT (see LOW-3).
+  - In r4_abba_final_w3_fix.log (4b030cd): 0 SIGNIFICANT_REGRESSION entries.
+
+[LOW-3] Interpretation of `W2_lighting_dir_block_sky` `retainedDeltaKB` (+826.9 KB):
+  - Raw numbers: Base `preMeasureHeapKB=69,889.2KB -> postGcHeapKB=69,249.5KB` (`retainedDelta=-639.7KB`),
+    Cand `preMeasureHeapKB=69,356.2KB -> postGcHeapKB=69,543.4KB` (`retainedDelta=+187.2KB`).
+  - Cause: Base allocated 8.22 GB triggering 510 GCs (aggressively sweeping pre-measurement warmup
+    buffers, making delta negative), while Cand reduced allocations by -99.60% (32.8 MB, 2 GCs).
+  - Absolute `postGcHeapKB` is EQUIVALENT (+0.42%, +293.9 KB), `externalKB`/`arrayBuffersKB`
+    improved significantly (-1,278.9 KB, -4.03%), `rssKB` improved (-1,240.7 KB), and 40-cycle
+    soak confirms zero leak (`postGcHeapUsed` late slope: Base 28.27 vs Cand 12.87 KB/cycle).
+
+[LOW-4] Audit-trail header string in `r4_final_equiv.log`:
+  - Executed after 4b030cd (timestamp Dec 12 09:58, all 7/7 cross-domain checks PASS), but the
+    banner text still prints hardcoded `Cand b33c178` from the R3 script template. Harmless to
+    test validity, but worth noting in release documentation.
+
+[PASS] Final verification & 40-cycle soak gates (4b030cd):
+  - r4_final_tsc.log: 0 bytes (0 TypeScript errors)
+  - r4_final_verify.log: PASS targeted assertions 719 (328 mesh/bounds + 126 index + 265 targeted)
+  - r4_final_unit_tests.log: 100/100 Redstone contraptions PASS (0 failures)
+  - r4_final_equiv.log: 7/7 cross-domain bit-exact state & RNG checks PASS
+  - r4_final_build.log: Vite production singlefile build succeeded (dist/index.html 17,330.39 kB)
+  - r4_soak_40cycle.log: 40 cycles x 2 ABAB runs PASS; 7/7 checksums 100% MATCH (reproducible
+    & bit-exact); `allocKBPerTick` -23.66 KB/t, `postGcHeap` slope Base 70.90 vs Cand 67.80 KB/cycle
+    (late 28.27 vs 12.87 KB/cycle), `external/arrayBuffers` -1,277.4 KB.

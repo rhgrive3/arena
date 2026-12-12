@@ -1,0 +1,23 @@
+# Round 2A Fix Verification & Final Sign-Off (Agent 1)
+- Repo: `/tmp/mc-r15-v7/wt-integrated`
+- Reviewed Commit: `51015f8dc6c29259395ecf3956fbdf84f91a2a4e` (`4b030cd..51015f8`, 4 files, +70 / -15 lines)
+- PoC Log Verified: `/tmp/mc-r15-v7/logs/r4_review2_fix_poc.log`
+- Verdict: **PASS**
+
+## 1. Fix Verification
+- **[High-1] Double Chest Partner-Half Stale `_containerMeta` — RESOLVED (PASS)**
+  - `src/game/survival.ts`: `DOUBLE_CHEST_BACKING` now retains `{ left, right, kLeft, kRight }` and exports `getDoubleChestKeys(slots)`. `containerTake` (`4186`) and `containerPut` (`4226`) pass `slots` to `markContainerDirty`.
+  - `src/game/engine.ts`: `markContainerDirty(key, wakeStation, slots?)` (`1978`) checks `SV.getDoubleChestKeys(slots)` and marks both `kLeft` and `kRight` dirty (and wakes stations if requested). All container mutation callers (`crafterFire:15542`, `ejectFrom:16821`, `hopperTransfer:17842,17927`, `bundleContainerClick:19067`, `dropContainerSlot:27696`, `swapOffhandSlot:28549`, `swapHotbarSlot:28567`, plus `collectToCursor:28831-28873`) now forward the `slots` reference.
+  - `src/systems/deviceOptimizations.ts`: `getDoubleChestSignal` (`182`) sets `mr.doublePartnerKey = kLeft` bidirectionally, and `markDirty()` (`72-85`) / `delete()` (`88-100`) propagate invalidation to the partner key and clear both partner links cleanly (preventing dangling references when a double chest is split).
+  - Confirmed by PoC 1 (`High-1a`), PoC 2 (`High-1b`), PoC 3 (`High-1c`) in `r4_review2_fix_poc.log`.
+
+- **[Medium-1] `movedObserverInTick` Dropping `active.extraKeys` — RESOLVED (PASS)**
+  - `src/systems/redstone.ts:5345-5359`: Added `if (extraAct && extraAct.size > 0)` loop over `an.extraKeys` with identical `isWire` and `ID_UNLIT_LAMP` post-solver logic as the packed linked-list loop (`5330-5342`), restoring full parity with `ChunkKeySet.forEachCoord`.
+  - Confirmed by PoC 4 (`Medium-1`) in `r4_review2_fix_poc.log`.
+
+## 2. Regression & GPU Conflict Boundary Check
+- **New Bugs / Memory Leaks / Save Compatibility**: None found. `DOUBLE_CHEST_BACKING` remains a `WeakMap`; partner key links are cleared on `markDirty`/`delete`/`clear`; no save schema or 20TPS/RNG impact.
+- **`engine.ts` GPU Conflict Boundary**: **Unchanged (0 increase)**. All hunks in `engine.ts` (`1975`, `15542`, `16821`, `17842`, `17927`, `19067`, `27696`, `28549`, `28567`, `28831-28873`) are strictly inside pure CPU container/hopper/UI methods; none touch GPU-adjacent functions or GPU-exclusive files.
+
+## 3. Final Sign-Off
+- **Status: PASS** — Ready for integration/release from Round 2A audit perspective.

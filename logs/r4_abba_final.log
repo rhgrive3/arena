@@ -1,0 +1,592 @@
+=== R4 UNIFIED STATISTICAL ABBA BENCHMARK (d85ef06) ===
+Timestamp: 2026-12-12T09:27:02.536Z
+Node: /usr/bin/node (v18.20.4, V8 10.2.154.26-node.37)
+Pinning: none
+Base: /tmp/mc-r15-v7/work/source (c9463f4)
+Cand: /tmp/mc-r15-v7/wt-integrated (d85ef06)
+Suites: many_mobs, W1_hopper_drop_storm, W1_furnace_array_mixed, W1_comparator_storage_wall, W1_redstone_active_grid, W2_lighting_dir_block_sky, W2_lightfield_cache, W3_rtree_local, W3_rtree_random, W3_shapes_frozen, W3_shapes_mixed, W3_fluids, W3_physics, W4_particles_drops
+
+[Setup] Building esbuild W1/W2 bundles into /tmp/mc-r15-v7/bench/_bundles/d85ef06_c9463f4_d85ef06...
+[Setup] Bundles ready.
+[Setup] Ensuring many_mobs 13x13 vanilla chunk cache...
+[Setup] Chunk cache ready.
+
+====================================================================
+SUITE: many_mobs (4 ABBA pairs = 8 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4
+  A1 [COLD] cpuU=14523.782ms cpuS=159.233ms avg=120.1135ms p50=68.026ms p95=258.5961ms p99=507.5955ms gc=76(min=70,maj=2,338.928ms,recl=1158348.8KB) alloc=1199086.1KB(9992.3842KB/s) ret=28596.9KB peak=149477.13KB rss=479884KB ivcs=3964 chk=0x1cabf25f
+  A1 [WARM] cpuU=4865.478ms cpuS=59.074ms avg=23.7151ms p50=18.3471ms p95=45.7387ms p99=63.9328ms gc=19(min=19,maj=0,31.705ms,recl=286310.4KB) alloc=323809.31KB(2698.4109KB/s) ret=-6213.2KB peak=174823.86KB rss=545700KB ivcs=710 chk=0xcd04d4f7
+  B1 [COLD] cpuU=14164.932ms cpuS=181.684ms avg=111.8ms p50=89.3716ms p95=239.9929ms p99=316.6438ms gc=78(min=71,maj=2,297.332ms,recl=1159680KB) alloc=1205987.09KB(10049.8924KB/s) ret=28432.96KB peak=158497.03KB rss=458644KB ivcs=4083 chk=0x1cabf25f
+  B1 [WARM] cpuU=5394.406ms cpuS=50.341ms avg=40.8529ms p50=38.6585ms p95=71.3989ms p99=84.5688ms gc=17(min=17,maj=0,58.246ms,recl=270233.6KB) alloc=317848.24KB(2648.7353KB/s) ret=-7239.97KB peak=175765.82KB rss=513316KB ivcs=1233 chk=0xcd04d4f7
+  B2 [COLD] cpuU=13776.088ms cpuS=144.374ms avg=78.5461ms p50=44.3264ms p95=143.1143ms p99=255.0098ms gc=78(min=71,maj=2,221.462ms,recl=1145958.4KB) alloc=1198156.09KB(9984.6341KB/s) ret=28110.02KB peak=148085.99KB rss=480004KB ivcs=3095 chk=0x1cabf25f
+  B2 [WARM] cpuU=4861.331ms cpuS=44.962ms avg=22.4788ms p50=17.4675ms p95=45.4764ms p99=59.2341ms gc=17(min=17,maj=0,24.77ms,recl=270438.4KB) alloc=316733.57KB(2639.4464KB/s) ret=-6509.13KB peak=174912.84KB rss=534448KB ivcs=508 chk=0xcd04d4f7
+  A2 [COLD] cpuU=13611.469ms cpuS=157.392ms avg=66.4919ms p50=40.7423ms p95=122.8323ms p99=188.2824ms gc=77(min=71,maj=2,168.896ms,recl=1170329.6KB) alloc=1203403.23KB(10028.3602KB/s) ret=28608.53KB peak=157743.19KB rss=446508KB ivcs=1723 chk=0x1cabf25f
+  A2 [WARM] cpuU=4940.529ms cpuS=57.919ms avg=22.9717ms p50=18.0146ms p95=42.9846ms p99=53.8663ms gc=19(min=19,maj=0,51.077ms,recl=286208KB) alloc=324827.02KB(2706.8918KB/s) ret=-5872.54KB peak=175837.75KB rss=499380KB ivcs=490 chk=0xcd04d4f7
+  A3 [COLD] cpuU=14646.089ms cpuS=133.806ms avg=150.5495ms p50=117.4876ms p95=299.9527ms p99=372.7893ms gc=78(min=71,maj=2,480.11ms,recl=1175756.8KB) alloc=1216237.22KB(10135.3102KB/s) ret=28013.53KB peak=154138.39KB rss=431472KB ivcs=4846 chk=0x1cabf25f
+  A3 [WARM] cpuU=5948.027ms cpuS=68.089ms avg=81.6451ms p50=75.0194ms p95=124.8174ms p99=190.8487ms gc=19(min=19,maj=0,151.3ms,recl=286720KB) alloc=325568.53KB(2713.0711KB/s) ret=-7437.28KB peak=174871.24KB rss=481516KB ivcs=1783 chk=0xcd04d4f7
+  B3 [COLD] cpuU=15562.456ms cpuS=165.118ms avg=208.0958ms p50=140.3586ms p95=383.0097ms p99=603.2447ms gc=80(min=70,maj=3,686.781ms,recl=1137459.2KB) alloc=1180020.57KB(9833.5048KB/s) ret=28498.55KB peak=142321.02KB rss=474080KB ivcs=4416 chk=0x1cabf25f
+  B3 [WARM] cpuU=5918.178ms cpuS=71.416ms avg=77.1521ms p50=71.244ms p95=137.0903ms p99=168.096ms gc=17(min=17,maj=0,134.488ms,recl=282419.2KB) alloc=327189.09KB(2726.5758KB/s) ret=-7228.86KB peak=175095.26KB rss=517720KB ivcs=1631 chk=0xcd04d4f7
+  B4 [COLD] cpuU=15562.503ms cpuS=159.341ms avg=185.6966ms p50=131.0687ms p95=313.5625ms p99=485.8086ms gc=77(min=70,maj=2,549.858ms,recl=1141760KB) alloc=1193380.94KB(9944.8412KB/s) ret=28248.65KB peak=152945.25KB rss=483524KB ivcs=4480 chk=0x1cabf25f
+  B4 [WARM] cpuU=5930.535ms cpuS=59.39ms avg=67.181ms p50=63.0713ms p95=107.8043ms p99=117.378ms gc=17(min=17,maj=0,111.348ms,recl=270643.2KB) alloc=315096.48KB(2625.804KB/s) ret=-7480.03KB peak=174928.1KB rss=540108KB ivcs=1616 chk=0xcd04d4f7
+  A4 [COLD] cpuU=14717.713ms cpuS=180.605ms avg=184.2478ms p50=131.827ms p95=320.3776ms p99=490.7668ms gc=77(min=71,maj=2,566.899ms,recl=1156710.4KB) alloc=1194213.96KB(9951.783KB/s) ret=28451.77KB peak=167489.59KB rss=473204KB ivcs=4140 chk=0x1cabf25f
+  A4 [WARM] cpuU=5367.202ms cpuS=71.514ms avg=56.8448ms p50=52.4808ms p95=93.0422ms p99=106.4842ms gc=18(min=18,maj=0,117.356ms,recl=288768KB) alloc=339730.63KB(2831.0886KB/s) ret=-7270.79KB peak=175177.78KB rss=511964KB ivcs=1400 chk=0xcd04d4f7
+  --- SUMMARY many_mobs_cold (N=4, checksum=0x1cabf25f vs 0x1cabf25f: MATCH) ---
+    cpuUserMs        : A= 14374.763 B= 14766.495 diff=+391.731 (med +504.704) pct=+2.68% (95%CI [-3.87%, +9.23%]) medPct=+3.47% B<A=1/4 [INCONCLUSIVE]
+    cpuSysMs         : A=   157.759 B=   162.629 diff=+4.870 (med +4.716) pct=+4.36% (95%CI [-22.85%, +31.57%]) medPct=+2.91% B<A=2/4 [INCONCLUSIVE]
+    cpuTotalMs       : A= 14532.522 B= 14929.124 diff=+396.602 (med +487.563) pct=+2.69% (95%CI [-3.76%, +9.13%]) medPct=+3.31% B<A=1/4 [INCONCLUSIVE]
+    avgMs            : A=   130.351 B=   146.035 diff=+15.684 (med +6.752) pct=+12.55% (95%CI [-19.37%, +44.48%]) medPct=+9.46% B<A=1/4 [INCONCLUSIVE]
+    p50Ms            : A=    89.521 B=   101.281 diff=+11.761 (med +12.465) pct=+14.77% (95%CI [-7.15%, +36.68%]) medPct=+14.13% B<A=1/4 [INCONCLUSIVE]
+    p95Ms            : A=   250.440 B=   269.920 diff=+19.480 (med +6.734) pct=+8.72% (95%CI [-17.13%, +34.57%]) medPct=+7.19% B<A=2/4 [INCONCLUSIVE]
+    p99Ms            : A=   389.858 B=   415.177 diff=+25.318 (med +30.885) pct=+14.66% (95%CI [-54.30%, +83.62%]) medPct=+17.21% B<A=2/4 [INCONCLUSIVE]
+    allocKBTotal     : A=1203235.127 B=1194386.173 diff=-8848.955 (med -3040.080) pct=-0.73% (95%CI [-3.21%, +1.75%]) medPct=-0.25% B<A=3/4 [INCONCLUSIVE]
+    allocKBPerSample : A= 10026.959 B=  9953.218 diff=-73.741 (med -25.334) pct=-0.73% (95%CI [-3.21%, +1.75%]) medPct=-0.25% B<A=3/4 [INCONCLUSIVE]
+    gcReclaimedKB    : A=1165286.400 B=1146214.400 diff=-19072.000 (med -19660.800) pct=-1.63% (95%CI [-3.88%, +0.62%]) medPct=-1.69% B<A=3/4 [INCONCLUSIVE]
+    gcCount          : A=    77.000 B=    78.250 diff=+1.250 (med +1.500) pct=+1.62% (95%CI [-0.36%, +3.60%]) medPct=+1.93% B<A=0/4 [INCONCLUSIVE]
+    gcTotalMs        : A=   388.708 B=   438.858 diff=+50.150 (med +17.762) pct=+14.72% (95%CI [-27.52%, +56.96%]) medPct=+14.06% B<A=2/4 [INCONCLUSIVE]
+    preMeasureHeapKB : A= 86273.225 B= 86431.697 diff=+158.472 (med +115.000) pct=+0.18% (95%CI [-0.09%, +0.46%]) medPct=+0.13% B<A=0/4 [EQUIVALENT]
+    peakHeapKB       : A=157212.075 B=150462.323 diff=-6749.752 (med -10737.285) pct=-4.11% (95%CI [-15.00%, +6.78%]) medPct=-6.89% B<A=3/4 [INCONCLUSIVE]
+    preGcHeapKB      : A=124221.952 B=134603.470 diff=+10381.517 (med +9928.360) pct=+8.50% (95%CI [-2.07%, +19.07%]) medPct=+7.96% B<A=0/4 [INCONCLUSIVE]
+    postGcHeapKB     : A=114690.908 B=114754.240 diff=+63.333 (med -75.885) pct=+0.06% (95%CI [-0.43%, +0.54%]) medPct=-0.07% B<A=3/4 [EQUIVALENT]
+    retainedDeltaKB  : A= 28417.682 B= 28322.545 diff=-95.138 (med -183.530) pct=-0.32% (95%CI [-2.66%, +2.01%]) medPct=-0.64% B<A=3/4 [INCONCLUSIVE]
+    externalKB       : A=149892.090 B=149893.240 diff=+1.150 (med +1.150) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/4 [EQUIVALENT]
+    arrayBuffersKB   : A=142189.500 B=142190.650 diff=+1.150 (med +1.150) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/4 [EQUIVALENT]
+    rssKB            : A=457767.000 B=474063.000 diff=+16296.000 (med +21908.000) pct=+3.78% (95%CI [-6.32%, +13.88%]) medPct=+4.84% B<A=1/4 [INCONCLUSIVE]
+    ivcs             : A=  3668.250 B=  4018.500 diff=+350.250 (med +229.500) pct=+20.49% (95%CI [-43.26%, +84.25%]) medPct=+5.61% B<A=1/4 [INCONCLUSIVE]
+  --- SUMMARY many_mobs_warm (N=4, checksum=0xcd04d4f7 vs 0xcd04d4f7: MATCH) ---
+    cpuUserMs        : A=  5280.309 B=  5526.113 diff=+245.804 (med +249.540) pct=+4.82% (95%CI [-5.99%, +15.62%]) medPct=+5.00% B<A=2/4 [INCONCLUSIVE]
+    cpuSysMs         : A=    64.149 B=    56.527 diff=-7.622 (med -10.428) pct=-12.31% (95%CI [-31.24%, +6.63%]) medPct=-15.87% B<A=3/4 [INCONCLUSIVE]
+    cpuTotalMs       : A=  5344.458 B=  5582.640 diff=+238.182 (med +246.837) pct=+4.60% (95%CI [-6.00%, +15.20%]) medPct=+4.85% B<A=2/4 [INCONCLUSIVE]
+    avgMs            : A=    46.294 B=    51.916 diff=+5.622 (med +4.922) pct=+20.70% (95%CI [-36.48%, +77.88%]) medPct=+8.02% B<A=2/4 [INCONCLUSIVE]
+    p50Ms            : A=    40.965 B=    47.610 diff=+6.645 (med +5.022) pct=+30.70% (95%CI [-56.09%, +117.50%]) medPct=+8.57% B<A=2/4 [INCONCLUSIVE]
+    p95Ms            : A=    76.646 B=    90.442 diff=+13.797 (med +13.518) pct=+21.90% (95%CI [-14.98%, +58.77%]) medPct=+12.85% B<A=0/4 [INCONCLUSIVE]
+    p99Ms            : A=   103.783 B=   107.319 diff=+3.536 (med +8.131) pct=+10.14% (95%CI [-18.57%, +38.85%]) medPct=+10.10% B<A=1/4 [INCONCLUSIVE]
+    allocKBTotal     : A=328483.872 B=319216.845 diff=-9267.028 (med -7027.260) pct=-2.77% (95%CI [-7.94%, +2.40%]) medPct=-2.17% B<A=3/4 [INCONCLUSIVE]
+    allocKBPerSample : A=  2737.366 B=  2660.140 diff=-77.225 (med -58.560) pct=-2.77% (95%CI [-7.94%, +2.40%]) medPct=-2.17% B<A=3/4 [INCONCLUSIVE]
+    gcReclaimedKB    : A=287001.600 B=273433.600 diff=-13568.000 (med -15923.200) pct=-4.73% (95%CI [-8.19%, -1.26%]) medPct=-5.56% B<A=4/4 [SIGNIFICANT_IMPROVEMENT]
+    gcCount          : A=    18.750 B=    17.000 diff=-1.750 (med -2.000) pct=-9.28% (95%CI [-13.24%, -5.33%]) medPct=-10.53% B<A=4/4 [SIGNIFICANT_IMPROVEMENT]
+    gcTotalMs        : A=    87.859 B=    82.213 diff=-5.646 (med -11.410) pct=+3.99% (95%CI [-86.70%, +94.69%]) medPct=-8.12% B<A=3/4 [INCONCLUSIVE]
+    preMeasureHeapKB : A=123383.480 B=123465.857 diff=+82.377 (med +184.930) pct=+0.07% (95%CI [-0.27%, +0.40%]) medPct=+0.15% B<A=1/4 [EQUIVALENT]
+    peakHeapKB       : A=175177.658 B=175175.505 diff=-2.152 (med -12.830) pct=+0.00% (95%CI [-0.71%, +0.71%]) medPct=-0.01% B<A=2/4 [EQUIVALENT]
+    preGcHeapKB      : A=164865.753 B=169249.103 diff=+4383.350 (med +6983.685) pct=+2.78% (95%CI [-4.14%, +9.70%]) medPct=+4.31% B<A=1/4 [INCONCLUSIVE]
+    postGcHeapKB     : A=116685.025 B=116351.360 diff=-333.665 (med -210.940) pct=-0.28% (95%CI [-1.31%, +0.75%]) medPct=-0.18% B<A=2/4 [EQUIVALENT]
+    retainedDeltaKB  : A= -6698.453 B= -7114.498 diff=-416.045 (med -422.915) pct=-6.86% (95%CI [-20.44%, +6.72%]) medPct=-6.86% B<A=3/4 [INCONCLUSIVE]
+    externalKB       : A=150232.500 B=150233.650 diff=+1.150 (med +1.150) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/4 [EQUIVALENT]
+    arrayBuffersKB   : A=142529.920 B=142531.060 diff=+1.140 (med +1.140) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/4 [EQUIVALENT]
+    rssKB            : A=509640.000 B=526398.000 diff=+16758.000 (med +31606.000) pct=+3.53% (95%CI [-6.60%, +13.65%]) medPct=+6.26% B<A=1/4 [INCONCLUSIVE]
+    ivcs             : A=  1095.750 B=  1247.000 diff=+151.250 (med +117.000) pct=+21.06% (95%CI [-36.87%, +78.99%]) medPct=+9.55% B<A=1/4 [INCONCLUSIVE]
+
+====================================================================
+SUITE: W1_hopper_drop_storm (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=218.281ms cpuS=1.25ms avg=1.4726ms p50=0.5659ms p95=4.6475ms p99=6.5823ms gc=4(min=4,maj=0,15.975ms,recl=63590.4KB) alloc=75004.72KB(214.2992KB/s) ret=-22.55KB peak=86040.73KB rss=173668KB ivcs=117 chk=574742
+  B1 cpuU=66.728ms cpuS=1.359ms avg=0.295ms p50=0.1679ms p95=0.2631ms p99=3.0963ms gc=2(min=2,maj=0,5.864ms,recl=32153.6KB) alloc=38013.51KB(108.61KB/s) ret=439.64KB peak=85932.9KB rss=171984KB ivcs=51 chk=574742
+  B2 cpuU=63.535ms cpuS=1.22ms avg=0.3125ms p50=0.1625ms p95=0.3064ms p99=4.2171ms gc=2(min=2,maj=0,8.619ms,recl=32153.6KB) alloc=38007.23KB(108.5921KB/s) ret=394.61KB peak=85993.92KB rss=172980KB ivcs=51 chk=574742
+  A2 cpuU=218.415ms cpuS=5.233ms avg=1.6891ms p50=0.6084ms p95=4.7264ms p99=6.5965ms gc=4(min=4,maj=0,26.923ms,recl=63590.4KB) alloc=75085.14KB(214.529KB/s) ret=35.43KB peak=85824.81KB rss=173696KB ivcs=144 chk=574742
+  A3 cpuU=202.979ms cpuS=3.091ms avg=1.2126ms p50=0.5518ms p95=4.6383ms p99=6.5831ms gc=4(min=4,maj=0,12.038ms,recl=63590.4KB) alloc=75039.25KB(214.3979KB/s) ret=717.71KB peak=85796.67KB rss=170896KB ivcs=100 chk=574742
+  B3 cpuU=66.439ms cpuS=3.386ms avg=0.2828ms p50=0.1728ms p95=0.2366ms p99=2.7362ms gc=2(min=2,maj=0,7.439ms,recl=32153.6KB) alloc=38042.71KB(108.6935KB/s) ret=285.12KB peak=85907.45KB rss=173076KB ivcs=53 chk=574742
+  B4 cpuU=70.013ms cpuS=0.379ms avg=0.3335ms p50=0.1741ms p95=0.2353ms p99=4.2241ms gc=2(min=2,maj=0,9.244ms,recl=32153.6KB) alloc=38004.23KB(108.5835KB/s) ret=-20.6KB peak=86184.72KB rss=171888KB ivcs=52 chk=574742
+  A4 cpuU=207.284ms cpuS=2.971ms avg=1.2269ms p50=0.5847ms p95=3.5012ms p99=5.5933ms gc=4(min=4,maj=0,14.324ms,recl=63590.4KB) alloc=74869.76KB(213.9136KB/s) ret=34.34KB peak=85807.78KB rss=174452KB ivcs=152 chk=574742
+  A5 cpuU=222.16ms cpuS=1.244ms avg=1.3475ms p50=0.6027ms p95=4.0319ms p99=4.7458ms gc=4(min=4,maj=0,18.387ms,recl=63692.8KB) alloc=75162.52KB(214.7501KB/s) ret=37.77KB peak=85814.31KB rss=172940KB ivcs=144 chk=574742
+  B5 cpuU=63.311ms cpuS=0.214ms avg=0.2757ms p50=0.1588ms p95=1.1674ms p99=2.31ms gc=2(min=2,maj=0,5.925ms,recl=32153.6KB) alloc=38054.77KB(108.7279KB/s) ret=53.88KB peak=85921.97KB rss=172844KB ivcs=40 chk=574742
+  B6 cpuU=71.545ms cpuS=0.403ms avg=0.3022ms p50=0.176ms p95=0.2964ms p99=3.2439ms gc=2(min=2,maj=0,7.169ms,recl=32153.6KB) alloc=38046.2KB(108.7034KB/s) ret=42.28KB peak=85915.05KB rss=172776KB ivcs=55 chk=574742
+  A6 cpuU=210.981ms cpuS=0.11ms avg=1.2847ms p50=0.5681ms p95=4.1972ms p99=6.5808ms gc=4(min=4,maj=0,19.579ms,recl=63692.8KB) alloc=75151.54KB(214.7187KB/s) ret=241.07KB peak=85806.66KB rss=178328KB ivcs=134 chk=574742
+  --- SUMMARY W1_hopper_drop_storm (N=6, checksum=574742 vs 574742: MATCH) ---
+    cpuUserMs        : A=   213.350 B=    66.928 diff=-146.422 (med -145.494) pct=-68.57% (95%CI [-71.06%, -66.08%]) medPct=-68.35% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuSysMs         : A=     2.317 B=     1.160 diff=-1.156 (med -0.461) pct=+6.32% (95%CI [-135.44%, +148.07%]) medPct=-33.98% B<A=3/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=   215.667 B=    68.089 diff=-147.578 (med -145.654) pct=-68.36% (95%CI [-71.02%, -65.69%]) medPct=-67.75% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    avgMs            : A=     1.372 B=     0.300 diff=-1.072 (med -1.027) pct=-77.83% (95%CI [-81.12%, -74.54%]) medPct=-78.11% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p50Ms            : A=     0.580 B=     0.169 diff=-0.412 (med -0.404) pct=-70.87% (95%CI [-73.09%, -68.64%]) medPct=-70.28% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p95Ms            : A=     4.290 B=     0.417 diff=-3.873 (med -4.143) pct=-90.00% (95%CI [-99.78%, -80.23%]) medPct=-93.40% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p99Ms            : A=     6.114 B=     3.305 diff=-2.809 (med -2.886) pct=-45.66% (95%CI [-59.06%, -32.27%]) medPct=-51.02% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBTotal     : A= 75052.155 B= 38028.108 diff=-37024.047 (med -37037.225) pct=-49.33% (95%CI [-49.39%, -49.27%]) medPct=-49.34% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBPerSample : A=   214.435 B=   108.652 diff=-105.783 (med -105.821) pct=-49.33% (95%CI [-49.39%, -49.27%]) medPct=-49.34% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcReclaimedKB    : A= 63624.533 B= 32153.600 diff=-31470.933 (med -31436.800) pct=-49.46% (95%CI [-49.51%, -49.42%]) medPct=-49.44% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcCount          : A=     4.000 B=     2.000 diff=-2.000 (med -2.000) pct=-50.00% (95%CI [-50.00%, -50.00%]) medPct=-50.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcTotalMs        : A=    17.871 B=     7.377 diff=-10.494 (med -11.261) pct=-56.02% (95%CI [-71.78%, -40.25%]) medPct=-63.34% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preMeasureHeapKB : A= 69695.052 B= 69898.020 diff=+202.968 (med +210.180) pct=+0.29% (95%CI [+0.11%, +0.48%]) medPct=+0.30% B<A=1/6 [EQUIVALENT]
+    peakHeapKB       : A= 85848.493 B= 85976.002 diff=+127.508 (med +109.585) pct=+0.15% (95%CI [-0.04%, +0.34%]) medPct=+0.13% B<A=1/6 [EQUIVALENT]
+    preGcHeapKB      : A= 81122.673 B= 75772.528 diff=-5350.145 (med -5353.965) pct=-6.60% (95%CI [-6.78%, -6.41%]) medPct=-6.60% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    postGcHeapKB     : A= 69869.015 B= 70097.178 diff=+228.163 (med +241.335) pct=+0.33% (95%CI [-0.15%, +0.81%]) medPct=+0.35% B<A=2/6 [EQUIVALENT]
+    retainedDeltaKB  : A=   173.962 B=   199.155 diff=+25.193 (med -19.415) pct=+467.22% (95%CI [-466.34%, +1400.79%]) medPct=-8.81% B<A=3/6 [INCONCLUSIVE]
+    externalKB       : A= 31646.190 B= 30396.840 diff=-1249.350 (med -1249.350) pct=-3.95% (95%CI [-3.95%, -3.95%]) medPct=-3.95% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    arrayBuffersKB   : A= 30116.530 B= 28867.170 diff=-1249.360 (med -1249.360) pct=-4.15% (95%CI [-4.15%, -4.15%]) medPct=-4.15% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    rssKB            : A=173996.667 B=172591.333 diff=-1405.333 (med -1200.000) pct=-0.79% (95%CI [-2.34%, +0.75%]) medPct=-0.69% B<A=5/6 [INCONCLUSIVE]
+    ivcs             : A=   131.833 B=    50.333 diff=-81.500 (med -86.000) pct=-60.83% (95%CI [-70.01%, -51.64%]) medPct=-61.77% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+
+====================================================================
+SUITE: W1_furnace_array_mixed (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=147.166ms cpuS=5.254ms avg=0.2168ms p50=0.1057ms p95=0.3308ms p99=2.3003ms gc=3(min=3,maj=0,4.396ms,recl=48230.4KB) alloc=48698.68KB(60.8734KB/s) ret=119.52KB peak=85751.52KB rss=176512KB ivcs=73 chk=1498164864
+  B1 cpuU=23.307ms cpuS=0.011ms avg=0.0136ms p50=0.0074ms p95=0.0114ms p99=0.0274ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=3728.74KB(4.6609KB/s) ret=-204.49KB peak=73620.88KB rss=173996KB ivcs=13 chk=1498164864
+  B2 cpuU=24.122ms cpuS=0.082ms avg=0.013ms p50=0.0069ms p95=0.0105ms p99=0.0344ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=3988.89KB(4.9861KB/s) ret=84.52KB peak=73596.46KB rss=172168KB ivcs=9 chk=1498164864
+  A2 cpuU=161.959ms cpuS=2.594ms avg=0.3215ms p50=0.1131ms p95=0.8118ms p99=4.492ms gc=3(min=3,maj=0,16.045ms,recl=32153.6KB) alloc=32342.22KB(40.4278KB/s) ret=-226.09KB peak=85763.2KB rss=177648KB ivcs=76 chk=1498164864
+  A3 cpuU=173.941ms cpuS=3.93ms avg=0.3102ms p50=0.1198ms p95=2.1552ms p99=4.1562ms gc=3(min=3,maj=0,7.51ms,recl=48230.4KB) alloc=49863.24KB(62.329KB/s) ret=-242.34KB peak=85843.01KB rss=176260KB ivcs=89 chk=1498164864
+  B3 cpuU=20.998ms cpuS=0.086ms avg=0.0081ms p50=0.0072ms p95=0.0112ms p99=0.0323ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=3766.22KB(4.7078KB/s) ret=95.33KB peak=73356.36KB rss=173700KB ivcs=7 chk=1498164864
+  B4 cpuU=20.095ms cpuS=2.056ms avg=0.0086ms p50=0.0075ms p95=0.0112ms p99=0.0358ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=3728.74KB(4.6609KB/s) ret=-0.1KB peak=73421.63KB rss=173872KB ivcs=9 chk=1498164864
+  A4 cpuU=163.001ms cpuS=5.16ms avg=0.296ms p50=0.1128ms p95=2.1333ms p99=3.3029ms gc=3(min=3,maj=0,8.689ms,recl=48332.8KB) alloc=50425.03KB(63.0313KB/s) ret=15.81KB peak=85640.78KB rss=173320KB ivcs=95 chk=1498164864
+  A5 cpuU=175.23ms cpuS=2.419ms avg=0.4016ms p50=0.1189ms p95=2.3135ms p99=6.1516ms gc=3(min=3,maj=0,21.372ms,recl=48230.4KB) alloc=48814.85KB(61.0186KB/s) ret=-192.55KB peak=85971.66KB rss=176456KB ivcs=78 chk=1498164864
+  B5 cpuU=18.586ms cpuS=0.017ms avg=0.0096ms p50=0.0071ms p95=0.0107ms p99=0.025ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=3779.61KB(4.7245KB/s) ret=92.83KB peak=73376.13KB rss=179140KB ivcs=9 chk=1498164864
+  B6 cpuU=21.486ms cpuS=1.12ms avg=0.0099ms p50=0.0074ms p95=0.011ms p99=0.0356ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=3757.95KB(4.6974KB/s) ret=-144.48KB peak=73577.02KB rss=171804KB ivcs=11 chk=1498164864
+  A6 cpuU=171.663ms cpuS=2.027ms avg=0.1875ms p50=0.1147ms p95=0.3112ms p99=2.081ms gc=3(min=3,maj=0,4.564ms,recl=48230.4KB) alloc=51037.07KB(63.7963KB/s) ret=37.39KB peak=85722.37KB rss=176532KB ivcs=38 chk=1498164864
+  --- SUMMARY W1_furnace_array_mixed (N=6, checksum=1498164864 vs 1498164864: MATCH) ---
+    cpuUserMs        : A=   165.493 B=    21.432 diff=-144.061 (med -146.542) pct=-86.96% (95%CI [-89.00%, -84.92%]) medPct=-87.58% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuSysMs         : A=     3.564 B=     0.562 diff=-3.002 (med -2.808) pct=-83.11% (95%CI [-108.57%, -57.64%]) medPct=-97.33% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuTotalMs       : A=   169.057 B=    21.994 diff=-147.063 (med -148.547) pct=-86.91% (95%CI [-88.78%, -85.04%]) medPct=-86.91% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    avgMs            : A=     0.289 B=     0.011 diff=-0.279 (med -0.295) pct=-96.08% (95%CI [-97.74%, -94.42%]) medPct=-96.53% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p50Ms            : A=     0.114 B=     0.007 diff=-0.107 (med -0.107) pct=-93.64% (95%CI [-94.07%, -93.21%]) medPct=-93.72% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p95Ms            : A=     1.343 B=     0.011 diff=-1.332 (med -1.462) pct=-98.37% (95%CI [-99.92%, -96.82%]) medPct=-99.09% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p99Ms            : A=     3.747 B=     0.032 diff=-3.716 (med -3.696) pct=-99.01% (95%CI [-99.48%, -98.54%]) medPct=-99.07% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBTotal     : A= 46863.515 B=  3791.692 diff=-43071.823 (med -45566.130) pct=-91.66% (95%CI [-93.72%, -89.60%]) medPct=-92.40% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBPerSample : A=    58.579 B=     4.740 diff=-53.840 (med -56.958) pct=-91.66% (95%CI [-93.72%, -89.60%]) medPct=-92.40% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcReclaimedKB    : A= 45568.000 B=     0.000 diff=-45568.000 (med -48230.400) pct=-100.00% (95%CI [-100.00%, -100.00%]) medPct=-100.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcCount          : A=     3.000 B=     0.000 diff=-3.000 (med -3.000) pct=-100.00% (95%CI [-100.00%, -100.00%]) medPct=-100.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcTotalMs        : A=    10.429 B=     0.000 diff=-10.429 (med -8.100) pct=-100.00% (95%CI [-100.00%, -100.00%]) medPct=-100.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preMeasureHeapKB : A= 69650.257 B= 69699.722 diff=+49.465 (med +22.655) pct=+0.07% (95%CI [-0.27%, +0.41%]) medPct=+0.03% B<A=3/6 [EQUIVALENT]
+    peakHeapKB       : A= 85782.090 B= 73491.413 diff=-12290.677 (med -12192.945) pct=-14.33% (95%CI [-14.55%, -14.10%]) medPct=-14.23% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preGcHeapKB      : A= 70945.772 B= 73491.413 diff=+2545.642 (med +2514.735) pct=+3.60% (95%CI [+2.09%, +5.12%]) medPct=+3.56% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    postGcHeapKB     : A= 69568.880 B= 69686.988 diff=+118.108 (med +157.380) pct=+0.17% (95%CI [+0.02%, +0.32%]) medPct=+0.23% B<A=1/6 [EQUIVALENT]
+    retainedDeltaKB  : A=   -81.377 B=   -12.732 diff=+68.645 (med +134.735) pct=-72.20% (95%CI [-349.54%, +205.14%]) medPct=+18.38% B<A=3/6 [INCONCLUSIVE]
+    externalKB       : A= 31626.960 B= 30366.730 diff=-1260.230 (med -1260.230) pct=-3.98% (95%CI [-3.98%, -3.98%]) medPct=-3.98% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    arrayBuffersKB   : A= 30097.290 B= 28837.060 diff=-1260.230 (med -1260.230) pct=-4.19% (95%CI [-4.19%, -4.19%]) medPct=-4.19% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    rssKB            : A=176121.333 B=174113.333 diff=-2008.000 (med -2538.000) pct=-1.13% (95%CI [-2.98%, +0.72%]) medPct=-1.44% B<A=4/6 [INCONCLUSIVE]
+    ivcs             : A=    74.833 B=     9.667 diff=-65.167 (med -68.000) pct=-85.42% (95%CI [-93.61%, -77.23%]) medPct=-88.31% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+
+====================================================================
+SUITE: W1_comparator_storage_wall (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=2993.916ms cpuS=390.96ms avg=8.878ms p50=5.9953ms p95=16.3082ms p99=31.2492ms gc=139(min=133,maj=2,938.628ms,recl=1351270.4KB) alloc=1562272.62KB(3905.6816KB/s) ret=-341.45KB peak=306162.73KB rss=172280KB ivcs=1446 chk=647680
+  B1 cpuU=90.084ms cpuS=0.998ms avg=0.2222ms p50=0.2107ms p95=0.23ms p99=0.4392ms gc=3(min=3,maj=0,1.739ms,recl=48230.4KB) alloc=50287.83KB(125.7196KB/s) ret=-287.36KB peak=86800.36KB rss=179528KB ivcs=36 chk=647680
+  B2 cpuU=89.768ms cpuS=3.019ms avg=0.2678ms p50=0.2157ms p95=0.2725ms p99=1.8333ms gc=3(min=3,maj=0,1.739ms,recl=48332.8KB) alloc=50402.07KB(126.0052KB/s) ret=-54.44KB peak=86581.78KB rss=182764KB ivcs=55 chk=647680
+  A2 cpuU=3167.651ms cpuS=424.864ms avg=7.6757ms p50=6.0436ms p95=11.1145ms p99=13.2435ms gc=139(min=133,maj=2,667.525ms,recl=1350041.6KB) alloc=1560794.21KB(3901.9855KB/s) ret=-456.86KB peak=306562.92KB rss=172980KB ivcs=206 chk=647680
+  A3 cpuU=3067.871ms cpuS=432.531ms avg=7.4363ms p50=5.8613ms p95=10.8594ms p99=13.5496ms gc=139(min=133,maj=2,642.655ms,recl=1363865.6KB) alloc=1561908.99KB(3904.7725KB/s) ret=7.46KB peak=315848.15KB rss=174228KB ivcs=330 chk=647680
+  B3 cpuU=110.503ms cpuS=0.981ms avg=0.2372ms p50=0.2223ms p95=0.2983ms p99=0.4635ms gc=3(min=3,maj=0,1.65ms,recl=48230.4KB) alloc=49917.54KB(124.7939KB/s) ret=173.07KB peak=86397.46KB rss=179912KB ivcs=11 chk=647680
+  B4 cpuU=96.199ms cpuS=2.022ms avg=0.2398ms p50=0.2103ms p95=0.379ms p99=0.4426ms gc=3(min=3,maj=0,1.219ms,recl=48332.8KB) alloc=50596.57KB(126.4914KB/s) ret=177.91KB peak=86776.96KB rss=176748KB ivcs=6 chk=647680
+  A4 cpuU=3035.938ms cpuS=421.305ms avg=7.3588ms p50=5.8479ms p95=10.8203ms p99=15.0711ms gc=139(min=133,maj=2,635.295ms,recl=1346662.4KB) alloc=1555869.54KB(3889.6739KB/s) ret=-333.17KB peak=317690.51KB rss=179052KB ivcs=357 chk=647680
+  A5 cpuU=3249.339ms cpuS=433.1ms avg=7.9079ms p50=6.5204ms p95=11.2843ms p99=16.2079ms gc=139(min=133,maj=2,620.276ms,recl=1352192KB) alloc=1561999.78KB(3904.9995KB/s) ret=-268.16KB peak=317883.05KB rss=177928KB ivcs=315 chk=647680
+  B5 cpuU=101.397ms cpuS=2.016ms avg=0.2362ms p50=0.2202ms p95=0.3008ms p99=0.5033ms gc=3(min=3,maj=0,1.745ms,recl=48230.4KB) alloc=50290.73KB(125.7268KB/s) ret=-251.18KB peak=86806.61KB rss=175684KB ivcs=6 chk=647680
+  B6 cpuU=89.458ms cpuS=2.012ms avg=0.2161ms p50=0.2121ms p95=0.2343ms p99=0.4722ms gc=3(min=3,maj=0,1.673ms,recl=48230.4KB) alloc=50267.52KB(125.6688KB/s) ret=94.35KB peak=86637.58KB rss=177556KB ivcs=1 chk=647680
+  A6 cpuU=3041.06ms cpuS=417.09ms avg=7.3816ms p50=5.9036ms p95=10.9294ms p99=14.9575ms gc=139(min=133,maj=2,624.477ms,recl=1352396.8KB) alloc=1561905.2KB(3904.763KB/s) ret=62.42KB peak=317726.37KB rss=177468KB ivcs=380 chk=647680
+  --- SUMMARY W1_comparator_storage_wall (N=6, checksum=647680 vs 647680: MATCH) ---
+    cpuUserMs        : A=  3092.629 B=    96.235 diff=-2996.394 (med -2954.485) pct=-96.89% (95%CI [-97.17%, -96.61%]) medPct=-96.94% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuSysMs         : A=   419.975 B=     1.841 diff=-418.134 (med -420.564) pct=-99.56% (95%CI [-99.75%, -99.38%]) medPct=-99.53% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuTotalMs       : A=  3512.604 B=    98.076 diff=-3414.528 (med -3377.799) pct=-97.21% (95%CI [-97.43%, -96.98%]) medPct=-97.25% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    avgMs            : A=     7.773 B=     0.237 diff=-7.537 (med -7.303) pct=-96.94% (95%CI [-97.30%, -96.59%]) medPct=-96.91% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p50Ms            : A=     6.029 B=     0.215 diff=-5.814 (med -5.738) pct=-96.43% (95%CI [-96.57%, -96.28%]) medPct=-96.42% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p95Ms            : A=    11.886 B=     0.286 diff=-11.600 (med -10.768) pct=-97.51% (95%CI [-98.24%, -96.78%]) medPct=-97.44% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p99Ms            : A=    17.380 B=     0.692 diff=-16.687 (med -14.557) pct=-95.36% (95%CI [-100.14%, -90.57%]) medPct=-96.87% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBTotal     : A=1560791.723 B= 50293.710 diff=-1510498.013 (med -1511673.365) pct=-96.78% (95%CI [-96.80%, -96.76%]) medPct=-96.78% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBPerSample : A=  3901.979 B=   125.734 diff=-3776.245 (med -3779.183) pct=-96.78% (95%CI [-96.80%, -96.76%]) medPct=-96.78% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcReclaimedKB    : A=1352738.133 B= 48264.533 diff=-1304473.600 (med -1303500.800) pct=-96.43% (95%CI [-96.45%, -96.41%]) medPct=-96.43% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcCount          : A=   139.000 B=     3.000 diff=-136.000 (med -136.000) pct=-97.84% (95%CI [-97.84%, -97.84%]) medPct=-97.84% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcTotalMs        : A=   688.143 B=     1.627 diff=-686.515 (med -637.540) pct=-99.76% (95%CI [-99.80%, -99.72%]) medPct=-99.74% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preMeasureHeapKB : A= 70433.478 B= 70501.382 diff=+67.903 (med +67.355) pct=+0.10% (95%CI [-0.19%, +0.38%]) medPct=+0.10% B<A=3/6 [EQUIVALENT]
+    peakHeapKB       : A=313645.622 B= 86666.792 diff=-226978.830 (med -230182.120) pct=-72.36% (95%CI [-72.90%, -71.82%]) medPct=-72.67% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preGcHeapKB      : A=278487.068 B= 72530.558 diff=-205956.510 (med -207341.900) pct=-73.95% (95%CI [-74.34%, -73.56%]) medPct=-74.05% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    postGcHeapKB     : A= 70211.850 B= 70476.773 diff=+264.923 (med +277.355) pct=+0.38% (95%CI [+0.16%, +0.59%]) medPct=+0.39% B<A=0/6 [EQUIVALENT]
+    retainedDeltaKB  : A=  -221.627 B=   -24.608 diff=+197.018 (med +109.850) pct=+422.46% (95%CI [-503.38%, +1348.31%]) medPct=+69.62% B<A=0/6 [INCONCLUSIVE]
+    externalKB       : A= 31621.460 B= 30363.850 diff=-1257.610 (med -1257.610) pct=-3.98% (95%CI [-3.98%, -3.98%]) medPct=-3.98% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    arrayBuffersKB   : A= 30091.790 B= 28834.190 diff=-1257.600 (med -1257.600) pct=-4.18% (95%CI [-4.18%, -4.18%]) medPct=-4.18% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    rssKB            : A=175656.000 B=178698.667 diff=+3042.667 (med +2886.000) pct=+1.77% (95%CI [-1.37%, +4.91%]) medPct=+1.66% B<A=2/6 [INCONCLUSIVE]
+    ivcs             : A=   505.667 B=    19.167 diff=-486.500 (med -335.000) pct=-93.94% (95%CI [-104.60%, -83.28%]) medPct=-97.80% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+
+====================================================================
+SUITE: W1_redstone_active_grid (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=358.796ms cpuS=1.886ms avg=0.7495ms p50=0.6169ms p95=1.5247ms p99=3.8592ms gc=9(min=9,maj=0,7.413ms,recl=144588.8KB) alloc=154090.45KB(385.2261KB/s) ret=510.11KB peak=87520.17KB rss=184788KB ivcs=122 chk=-1011189956
+  B1 cpuU=425.329ms cpuS=6.116ms avg=0.9201ms p50=0.6435ms p95=3.1401ms p99=5.1924ms gc=9(min=9,maj=0,6.9ms,recl=144486.4KB) alloc=147452.98KB(368.6325KB/s) ret=467.91KB peak=87001.09KB rss=186480KB ivcs=148 chk=-1011189956
+  B2 cpuU=379.963ms cpuS=10.055ms avg=0.7519ms p50=0.6143ms p95=1.2682ms p99=3.8589ms gc=9(min=9,maj=0,7.242ms,recl=144588.8KB) alloc=147095.49KB(367.7387KB/s) ret=433.27KB peak=86796.06KB rss=193944KB ivcs=31 chk=-1011189956
+  A2 cpuU=409.756ms cpuS=7.008ms avg=0.7477ms p50=0.6308ms p95=1.466ms p99=2.9881ms gc=9(min=9,maj=0,3.087ms,recl=144486.4KB) alloc=154367KB(385.9175KB/s) ret=1174.9KB peak=87034.84KB rss=189648KB ivcs=40 chk=-1011189956
+  A3 cpuU=416.319ms cpuS=6.061ms avg=0.7903ms p50=0.6092ms p95=1.8103ms p99=4.0726ms gc=9(min=9,maj=0,8.404ms,recl=144486.4KB) alloc=154289.56KB(385.7239KB/s) ret=1254.96KB peak=87446.63KB rss=184696KB ivcs=53 chk=-1011189956
+  B3 cpuU=405.299ms cpuS=13.102ms avg=0.9843ms p50=0.6474ms p95=3.105ms p99=5.3682ms gc=9(min=9,maj=0,8.486ms,recl=144588.8KB) alloc=147201.35KB(368.0034KB/s) ret=361.23KB peak=86935.35KB rss=194944KB ivcs=102 chk=-1011189956
+  B4 cpuU=449.919ms cpuS=9.075ms avg=1.089ms p50=0.6371ms p95=3.6384ms p99=4.9945ms gc=9(min=9,maj=0,7.682ms,recl=144691.2KB) alloc=147964.96KB(369.9124KB/s) ret=1116.91KB peak=86913.71KB rss=189820KB ivcs=153 chk=-1011189956
+  A4 cpuU=430.361ms cpuS=10.139ms avg=1.0912ms p50=0.636ms p95=3.9607ms p99=5.7359ms gc=9(min=9,maj=0,7.553ms,recl=144588.8KB) alloc=154219.19KB(385.548KB/s) ret=611.02KB peak=86962.03KB rss=192312KB ivcs=110 chk=-1011189956
+  A5 cpuU=371.221ms cpuS=6.913ms avg=0.9062ms p50=0.6041ms p95=3.1156ms p99=4.6729ms gc=9(min=9,maj=0,11.931ms,recl=144691.2KB) alloc=153624.21KB(384.0605KB/s) ret=428.3KB peak=87248.3KB rss=188808KB ivcs=181 chk=-1011189956
+  B5 cpuU=398.35ms cpuS=9.969ms avg=1.2168ms p50=0.64ms p95=3.7052ms p99=7.0569ms gc=9(min=9,maj=0,26.087ms,recl=144588.8KB) alloc=147644.89KB(369.1122KB/s) ret=752.7KB peak=86786.11KB rss=197952KB ivcs=238 chk=-1011189956
+  B6 cpuU=395.562ms cpuS=13.048ms avg=1.159ms p50=0.6396ms p95=4.0063ms p99=6.7284ms gc=9(min=9,maj=0,10.444ms,recl=144588.8KB) alloc=147054.91KB(367.6373KB/s) ret=877.97KB peak=86335.84KB rss=186532KB ivcs=141 chk=-1011189956
+  A6 cpuU=392.338ms cpuS=14.109ms avg=1.0876ms p50=0.646ms p95=3.4666ms p99=6.3648ms gc=9(min=9,maj=0,8.501ms,recl=144793.6KB) alloc=153889.57KB(384.7239KB/s) ret=205.91KB peak=87406.57KB rss=189432KB ivcs=105 chk=-1011189956
+  --- SUMMARY W1_redstone_active_grid (N=6, checksum=-1011189956 vs -1011189956: MATCH) ---
+    cpuUserMs        : A=   396.465 B=   409.070 diff=+12.605 (med +11.391) pct=+3.55% (95%CI [-5.87%, +12.97%]) medPct=+2.68% B<A=2/6 [INCONCLUSIVE]
+    cpuSysMs         : A=     7.686 B=    10.227 diff=+2.542 (med +3.051) pct=+68.35% (95%CI [-25.25%, +161.96%]) medPct=+43.84% B<A=2/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=   404.151 B=   419.298 diff=+15.147 (med +10.329) pct=+4.16% (95%CI [-5.28%, +13.60%]) medPct=+2.37% B<A=2/6 [INCONCLUSIVE]
+    avgMs            : A=     0.895 B=     1.020 diff=+0.125 (med +0.121) pct=+14.75% (95%CI [-0.33%, +29.84%]) medPct=+14.66% B<A=1/6 [INCONCLUSIVE]
+    p50Ms            : A=     0.624 B=     0.637 diff=+0.013 (med +0.014) pct=+2.18% (95%CI [-1.81%, +6.18%]) medPct=+2.24% B<A=2/6 [INCONCLUSIVE]
+    p95Ms            : A=     2.557 B=     3.144 diff=+0.587 (med +0.565) pct=+31.72% (95%CI [-17.84%, +81.28%]) medPct=+17.25% B<A=2/6 [INCONCLUSIVE]
+    p99Ms            : A=     4.616 B=     5.533 diff=+0.918 (med +1.083) pct=+23.22% (95%CI [-0.82%, +47.25%]) medPct=+30.48% B<A=1/6 [INCONCLUSIVE]
+    allocKBTotal     : A=154079.997 B=147402.430 diff=-6677.567 (med -6736.065) pct=-4.33% (95%CI [-4.66%, -4.00%]) medPct=-4.37% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBPerSample : A=   385.200 B=   368.506 diff=-16.694 (med -16.840) pct=-4.33% (95%CI [-4.66%, -4.00%]) medPct=-4.37% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcReclaimedKB    : A=144605.867 B=144588.800 diff=-17.067 (med +0.000) pct=-0.01% (95%CI [-0.11%, +0.09%]) medPct=+0.00% B<A=3/6 [EQUIVALENT]
+    gcCount          : A=     9.000 B=     9.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    gcTotalMs        : A=     7.815 B=    11.140 diff=+3.325 (med +1.036) pct=+45.31% (95%CI [-21.80%, +112.43%]) medPct=+12.28% B<A=1/6 [INCONCLUSIVE]
+    preMeasureHeapKB : A= 70290.762 B= 70614.243 diff=+323.482 (med +209.030) pct=+0.46% (95%CI [-0.33%, +1.26%]) medPct=+0.30% B<A=2/6 [EQUIVALENT]
+    peakHeapKB       : A= 87269.757 B= 86794.693 diff=-475.063 (med -486.735) pct=-0.54% (95%CI [-0.96%, -0.13%]) medPct=-0.56% B<A=6/6 [EQUIVALENT]
+    preGcHeapKB      : A= 79764.892 B= 73427.873 diff=-6337.018 (med -6236.820) pct=-7.94% (95%CI [-8.25%, -7.64%]) medPct=-7.81% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    postGcHeapKB     : A= 70988.297 B= 71282.575 diff=+294.278 (med +225.320) pct=+0.42% (95%CI [+0.08%, +0.75%]) medPct=+0.32% B<A=0/6 [EQUIVALENT]
+    retainedDeltaKB  : A=   697.533 B=   668.332 diff=-29.202 (med +141.100) pct=+57.05% (95%CI [-97.69%, +211.80%]) medPct=+33.73% B<A=3/6 [INCONCLUSIVE]
+    externalKB       : A= 31772.960 B= 30516.600 diff=-1256.360 (med -1256.360) pct=-3.95% (95%CI [-3.95%, -3.95%]) medPct=-3.95% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    arrayBuffersKB   : A= 30243.290 B= 28986.940 diff=-1256.350 (med -1256.350) pct=-4.15% (95%CI [-4.15%, -4.15%]) medPct=-4.15% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    rssKB            : A=188280.667 B=191612.000 diff=+3331.333 (med +2994.000) pct=+1.79% (95%CI [-1.36%, +4.94%]) medPct=+1.59% B<A=2/6 [INCONCLUSIVE]
+    ivcs             : A=   101.833 B=   135.500 diff=+33.667 (med +39.500) pct=+32.69% (95%CI [-5.99%, +71.37%]) medPct=+32.89% B<A=1/6 [INCONCLUSIVE]
+
+====================================================================
+SUITE: W2_lighting_dir_block_sky (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=9713.377ms cpuS=16.646ms avg=55.3623ms p50=51.2815ms p95=75.6729ms p99=102.8269ms gc=510(min=510,maj=0,228.187ms,recl=8198553.6KB) alloc=8203355.96KB(41016.7798KB/s) ret=-606.29KB peak=84040.04KB rss=174544KB ivcs=2456 chk=7323360
+  B1 cpuU=1760.237ms cpuS=2.984ms avg=10.0952ms p50=8.9338ms p95=17.2876ms p99=21.0924ms gc=2(min=2,maj=0,2.093ms,recl=32256KB) alloc=32871.28KB(164.3564KB/s) ret=91.8KB peak=85066.85KB rss=179216KB ivcs=392 chk=7323360
+  B2 cpuU=1827.291ms cpuS=3.081ms avg=16.6734ms p50=16.939ms p95=26.7583ms p99=36.3956ms gc=2(min=2,maj=0,3.738ms,recl=32153.6KB) alloc=32796.42KB(163.9821KB/s) ret=72.32KB peak=85084.45KB rss=176596KB ivcs=1469 chk=7323360
+  A2 cpuU=11985.233ms cpuS=24.902ms avg=163.4248ms p50=148.2934ms p95=266.5377ms p99=298.3942ms gc=510(min=510,maj=0,1114.141ms,recl=8198553.6KB) alloc=8203336.64KB(41016.6832KB/s) ret=-647.34KB peak=84030.17KB rss=176268KB ivcs=8505 chk=7323360
+  A3 cpuU=10097.036ms cpuS=24.028ms avg=105.7707ms p50=105.2399ms p95=146.5349ms p99=169.4709ms gc=510(min=510,maj=0,824.115ms,recl=8238694.4KB) alloc=8243365.77KB(41216.8288KB/s) ret=-746.92KB peak=84083.27KB rss=181228KB ivcs=8998 chk=7323360
+  B3 cpuU=1813.875ms cpuS=3.349ms avg=18.1209ms p50=17.3281ms p95=30.2758ms p99=35.7308ms gc=2(min=2,maj=0,6.117ms,recl=32153.6KB) alloc=32740.19KB(163.701KB/s) ret=325.42KB peak=85079.45KB rss=173308KB ivcs=1525 chk=7323360
+  B4 cpuU=1793.687ms cpuS=4.348ms avg=17.9561ms p50=18.4168ms p95=29.5933ms p99=36.5169ms gc=2(min=2,maj=0,1.68ms,recl=32153.6KB) alloc=32727.55KB(163.6377KB/s) ret=328.83KB peak=85063.13KB rss=173420KB ivcs=1663 chk=7323360
+  A4 cpuU=9508.365ms cpuS=34.453ms avg=55.1947ms p50=48.7844ms p95=92.8169ms p99=101.8037ms gc=510(min=510,maj=0,209.545ms,recl=8198553.6KB) alloc=8203351.27KB(41016.7563KB/s) ret=-485.44KB peak=84045.27KB rss=173828KB ivcs=5286 chk=7323360
+  A5 cpuU=9804.271ms cpuS=10.056ms avg=49.0053ms p50=49.336ms p95=50.8694ms p99=51.6698ms gc=510(min=510,maj=0,118.542ms,recl=8238694.4KB) alloc=8243351.64KB(41216.7582KB/s) ret=-770.74KB peak=84094.88KB rss=174884KB ivcs=110 chk=7323360
+  B5 cpuU=1782.443ms cpuS=7.741ms avg=19.6693ms p50=18.4085ms p95=37.1136ms p99=41.4628ms gc=2(min=2,maj=0,13.548ms,recl=32153.6KB) alloc=32722.44KB(163.6122KB/s) ret=67.78KB peak=85064.75KB rss=171236KB ivcs=2943 chk=7323360
+  B6 cpuU=1779.88ms cpuS=3.36ms avg=16.6383ms p50=14.5256ms p95=33.3322ms p99=43.566ms gc=2(min=2,maj=0,7.491ms,recl=32153.6KB) alloc=32700.49KB(163.5025KB/s) ret=236.89KB peak=85091.4KB rss=173280KB ivcs=1091 chk=7323360
+  A6 cpuU=14495.738ms cpuS=46.627ms avg=109.117ms p50=98.0126ms p95=174.8338ms p99=285.4481ms gc=510(min=510,maj=0,449.2ms,recl=8210329.6KB) alloc=8215165.53KB(41075.8276KB/s) ret=-581.66KB peak=83947.06KB rss=173748KB ivcs=14401 chk=7323360
+  --- SUMMARY W2_lighting_dir_block_sky (N=6, checksum=7323360 vs 7323360: MATCH) ---
+    cpuUserMs        : A= 10934.003 B=  1792.902 diff=-9141.101 (med -8152.494) pct=-83.22% (95%CI [-85.88%, -80.56%]) medPct=-81.96% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuSysMs         : A=    26.119 B=     4.144 diff=-21.975 (med -21.250) pct=-76.49% (95%CI [-104.22%, -48.77%]) medPct=-86.72% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuTotalMs       : A= 10960.122 B=  1797.046 diff=-9163.076 (med -8163.992) pct=-83.22% (95%CI [-85.89%, -80.55%]) medPct=-81.96% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    avgMs            : A=    89.646 B=    16.526 diff=-73.120 (med -66.458) pct=-77.75% (95%CI [-89.83%, -65.68%]) medPct=-82.32% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p50Ms            : A=    83.491 B=    15.759 diff=-67.733 (med -62.917) pct=-77.47% (95%CI [-89.85%, -65.09%]) medPct=-83.06% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p95Ms            : A=   134.544 B=    29.060 diff=-105.484 (med -89.741) pct=-70.42% (95%CI [-93.91%, -46.94%]) medPct=-78.25% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p99Ms            : A=   168.269 B=    35.794 diff=-132.475 (med -107.737) pct=-69.14% (95%CI [-95.93%, -42.35%]) medPct=-79.20% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBTotal     : A=8218654.468 B= 32759.728 diff=-8185894.740 (med -8176544.380) pct=-99.60% (95%CI [-99.60%, -99.60%]) medPct=-99.60% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBPerSample : A= 41093.272 B=   163.799 diff=-40929.474 (med -40882.722) pct=-99.60% (95%CI [-99.60%, -99.60%]) medPct=-99.60% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcReclaimedKB    : A=8213896.533 B= 32170.667 diff=-8181725.867 (med -8172288.000) pct=-99.61% (95%CI [-99.61%, -99.61%]) medPct=-99.61% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcCount          : A=   510.000 B=     2.000 diff=-508.000 (med -508.000) pct=-99.61% (95%CI [-99.61%, -99.61%]) medPct=-99.61% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcTotalMs        : A=   490.622 B=     5.778 diff=-484.844 (med -333.901) pct=-97.35% (95%CI [-101.89%, -92.81%]) medPct=-99.14% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preMeasureHeapKB : A= 69889.228 B= 69356.182 diff=-533.047 (med -518.525) pct=-0.76% (95%CI [-0.88%, -0.64%]) medPct=-0.74% B<A=6/6 [EQUIVALENT]
+    peakHeapKB       : A= 84040.115 B= 85075.005 diff=+1034.890 (med +1022.335) pct=+1.23% (95%CI [+1.15%, +1.31%]) medPct=+1.22% B<A=0/6 [EQUIVALENT]
+    preGcHeapKB      : A= 74647.163 B= 69945.243 diff=-4701.920 (med -4707.870) pct=-6.30% (95%CI [-6.35%, -6.25%]) medPct=-6.31% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    postGcHeapKB     : A= 69249.498 B= 69543.355 diff=+293.857 (med +260.770) pct=+0.42% (95%CI [+0.26%, +0.59%]) medPct=+0.38% B<A=0/6 [EQUIVALENT]
+    retainedDeltaKB  : A=  -639.732 B=   187.173 diff=+826.905 (med +816.410) pct=+131.19% (95%CI [+106.62%, +155.76%]) medPct=+127.93% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    externalKB       : A= 33266.020 B= 31987.170 diff=-1278.850 (med -1278.850) pct=-3.84% (95%CI [-3.84%, -3.84%]) medPct=-3.84% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    arrayBuffersKB   : A= 31736.350 B= 30457.500 diff=-1278.850 (med -1278.850) pct=-4.03% (95%CI [-4.03%, -4.03%]) medPct=-4.03% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    rssKB            : A=175750.000 B=174509.333 diff=-1240.667 (med -438.000) pct=-0.68% (95%CI [-3.17%, +1.80%]) medPct=-0.25% B<A=4/6 [INCONCLUSIVE]
+    ivcs             : A=  6626.000 B=  1513.833 diff=-5112.167 (med -5329.500) pct=+360.78% (95%CI [-777.86%, +1499.42%]) medPct=-82.89% B<A=5/6 [INCONCLUSIVE]
+    [!] SIGNIFICANT REGRESSIONS: retainedDeltaKB
+
+====================================================================
+SUITE: W2_lightfield_cache (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=86.587ms cpuS=1.981ms avg=0.3464ms p50=0.0196ms p95=2.4001ms p99=4.5512ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9198.49KB(36.794KB/s) ret=98.67KB peak=79167.63KB rss=174156KB ivcs=23 chk=43711724
+  B1 cpuU=89.008ms cpuS=0.954ms avg=0.4199ms p50=0.0196ms p95=3.0265ms p99=4.5059ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9248.78KB(36.9951KB/s) ret=97.95KB peak=79387.58KB rss=176236KB ivcs=52 chk=43711724
+  B2 cpuU=87.557ms cpuS=1.935ms avg=0.403ms p50=0.0198ms p95=2.6971ms p99=4.591ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9097.02KB(36.3881KB/s) ret=0.47KB peak=79333.63KB rss=172824KB ivcs=183 chk=43711724
+  A2 cpuU=88.423ms cpuS=1.081ms avg=0.5341ms p50=0.0205ms p95=4.4042ms p99=4.7393ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9183.59KB(36.7344KB/s) ret=75.55KB peak=79176.2KB rss=171608KB ivcs=53 chk=43711724
+  A3 cpuU=91.802ms cpuS=0.997ms avg=0.6572ms p50=0.0196ms p95=5.1966ms p99=7.6922ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9307.26KB(37.229KB/s) ret=319.73KB peak=79287.2KB rss=174268KB ivcs=141 chk=43711724
+  B3 cpuU=89.502ms cpuS=0.903ms avg=0.4857ms p50=0.02ms p95=3.7669ms p99=5.3497ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9185.09KB(36.7404KB/s) ret=129.2KB peak=79352.31KB rss=172904KB ivcs=99 chk=43711724
+  B4 cpuU=85.221ms cpuS=1.163ms avg=0.3454ms p50=0.0196ms p95=2.3627ms p99=3.9378ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9201.37KB(36.8055KB/s) ret=60.16KB peak=79380.99KB rss=174956KB ivcs=35 chk=43711724
+  A4 cpuU=88.35ms cpuS=0.088ms avg=0.3481ms p50=0.0196ms p95=2.5344ms p99=3.9413ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9129.3KB(36.5172KB/s) ret=46.18KB peak=79165.95KB rss=170752KB ivcs=31 chk=43711724
+  A5 cpuU=83.183ms cpuS=1.101ms avg=0.3357ms p50=0.0185ms p95=2.2799ms p99=4.8305ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9202.91KB(36.8116KB/s) ret=41.41KB peak=79240.09KB rss=172332KB ivcs=176 chk=43711724
+  B5 cpuU=86.494ms cpuS=0.186ms avg=0.5212ms p50=0.0197ms p95=4.3726ms p99=4.7476ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9219.4KB(36.8776KB/s) ret=82.43KB peak=79378.59KB rss=175164KB ivcs=63 chk=43711724
+  B6 cpuU=85.675ms cpuS=4.964ms avg=0.3576ms p50=0.0197ms p95=2.5206ms p99=4.1159ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9199.33KB(36.7973KB/s) ret=53.7KB peak=79378.09KB rss=174624KB ivcs=38 chk=43711724
+  A6 cpuU=87.758ms cpuS=0.186ms avg=0.3419ms p50=0.0196ms p95=2.5333ms p99=4.1881ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=9134.96KB(36.5398KB/s) ret=20.8KB peak=79188.31KB rss=173652KB ivcs=19 chk=43711724
+  --- SUMMARY W2_lightfield_cache (N=6, checksum=43711724 vs 43711724: MATCH) ---
+    cpuUserMs        : A=    87.684 B=    87.243 diff=-0.441 (med -1.474) pct=-0.44% (95%CI [-3.69%, +2.81%]) medPct=-1.68% B<A=4/6 [INCONCLUSIVE]
+    cpuSysMs         : A=     0.906 B=     1.684 diff=+0.778 (med +0.380) pct=+620.84% (95%CI [-508.90%, +1750.58%]) medPct=+34.79% B<A=3/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=    88.590 B=    88.927 diff=+0.338 (med +0.691) pct=+0.43% (95%CI [-2.18%, +3.04%]) medPct=+0.78% B<A=3/6 [INCONCLUSIVE]
+    avgMs            : A=     0.427 B=     0.422 diff=-0.005 (med +0.006) pct=+4.94% (95%CI [-27.10%, +36.99%]) medPct=+1.91% B<A=3/6 [INCONCLUSIVE]
+    p50Ms            : A=     0.020 B=     0.020 diff=+0.000 (med +0.000) pct=+0.94% (95%CI [-2.48%, +4.35%]) medPct=+0.26% B<A=1/6 [INCONCLUSIVE]
+    p95Ms            : A=     3.225 B=     3.124 diff=-0.100 (med -0.092) pct=+7.39% (95%CI [-42.02%, +56.80%]) medPct=-3.64% B<A=4/6 [INCONCLUSIVE]
+    p99Ms            : A=     4.990 B=     4.541 diff=-0.449 (med -0.078) pct=-6.35% (95%CI [-18.79%, +6.08%]) medPct=-1.72% B<A=6/6 [INCONCLUSIVE]
+    allocKBTotal     : A=  9192.752 B=  9191.832 diff=-0.920 (med +33.390) pct=-0.01% (95%CI [-0.95%, +0.94%]) medPct=+0.36% B<A=2/6 [EQUIVALENT]
+    allocKBPerSample : A=    36.771 B=    36.767 diff=-0.004 (med +0.134) pct=-0.01% (95%CI [-0.95%, +0.94%]) medPct=+0.36% B<A=2/6 [EQUIVALENT]
+    gcReclaimedKB    : A=     0.000 B=     0.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    gcCount          : A=     0.000 B=     0.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    gcTotalMs        : A=     0.000 B=     0.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    preMeasureHeapKB : A= 70011.478 B= 70176.700 diff=+165.222 (med +156.315) pct=+0.24% (95%CI [+0.17%, +0.31%]) medPct=+0.22% B<A=0/6 [EQUIVALENT]
+    peakHeapKB       : A= 79204.230 B= 79368.532 diff=+164.302 (med +173.605) pct=+0.21% (95%CI [+0.13%, +0.28%]) medPct=+0.22% B<A=0/6 [EQUIVALENT]
+    preGcHeapKB      : A= 79204.230 B= 79368.532 diff=+164.302 (med +173.605) pct=+0.21% (95%CI [+0.13%, +0.28%]) medPct=+0.22% B<A=0/6 [EQUIVALENT]
+    postGcHeapKB     : A= 70111.868 B= 70247.347 diff=+135.478 (med +160.665) pct=+0.19% (95%CI [+0.09%, +0.30%]) medPct=+0.23% B<A=1/6 [EQUIVALENT]
+    retainedDeltaKB  : A=   100.390 B=    70.652 diff=-29.738 (med +6.630) pct=+21.30% (95%CI [-79.85%, +122.45%]) medPct=+14.77% B<A=3/6 [EQUIVALENT]
+    externalKB       : A= 33382.410 B= 32103.560 diff=-1278.850 (med -1278.850) pct=-3.83% (95%CI [-3.83%, -3.83%]) medPct=-3.83% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    arrayBuffersKB   : A= 31852.740 B= 30573.890 diff=-1278.850 (med -1278.850) pct=-4.01% (95%CI [-4.01%, -4.01%]) medPct=-4.01% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    rssKB            : A=172794.667 B=174451.333 diff=+1656.667 (med +1648.000) pct=+0.96% (95%CI [-0.19%, +2.12%]) medPct=+0.95% B<A=1/6 [INCONCLUSIVE]
+    ivcs             : A=    73.833 B=    78.333 diff=+4.500 (med +11.500) pct=+65.05% (95%CI [-55.39%, +185.48%]) medPct=+56.45% B<A=2/6 [INCONCLUSIVE]
+
+====================================================================
+SUITE: W3_rtree_local (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=337.932ms cpuS=4.85ms avg=1.0861ms p50=0.9452ms p95=2.8146ms p99=2.8997ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5720.29KB(14.3007KB/s) ret=-172.53KB peak=25895.95KB rss=94704KB ivcs=1574 chk=0x8ad62e95
+  B1 cpuU=299.416ms cpuS=3.63ms avg=1.0461ms p50=0.7789ms p95=2.8269ms p99=4.7603ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5941.9KB(14.8547KB/s) ret=255.2KB peak=26155.06KB rss=96264KB ivcs=657 chk=0x8ad62e95
+  B2 cpuU=302.828ms cpuS=1.556ms avg=0.8354ms p50=0.7798ms p95=0.9243ms p99=2.7507ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5717.62KB(14.2941KB/s) ret=-55.17KB peak=25995.03KB rss=93320KB ivcs=469 chk=0x8ad62e95
+  A2 cpuU=321.328ms cpuS=1.236ms avg=1.0882ms p50=0.8154ms p95=2.8233ms p99=2.8831ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5767.7KB(14.4192KB/s) ret=-68.75KB peak=26025.13KB rss=95888KB ivcs=103 chk=0x8ad62e95
+  A3 cpuU=331.068ms cpuS=1.874ms avg=1.1362ms p50=0.8821ms p95=2.8293ms p99=4.5594ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5943.2KB(14.858KB/s) ret=18.32KB peak=26121.26KB rss=93576KB ivcs=522 chk=0x8ad62e95
+  B3 cpuU=311.767ms cpuS=3.816ms avg=1.5037ms p50=0.8225ms p95=2.8875ms p99=3.9234ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5713.26KB(14.2832KB/s) ret=15.68KB peak=25931.27KB rss=94880KB ivcs=417 chk=0x8ad62e95
+  B4 cpuU=301.857ms cpuS=0.187ms avg=1.1125ms p50=0.7573ms p95=3.3906ms p99=6.7635ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5725.49KB(14.3137KB/s) ret=-172.89KB peak=25915.87KB rss=94348KB ivcs=202 chk=0x8ad62e95
+  A4 cpuU=327.599ms cpuS=0.851ms avg=1.3831ms p50=0.8951ms p95=2.8803ms p99=3.472ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5717.44KB(14.2936KB/s) ret=-175.83KB peak=25894.82KB rss=95056KB ivcs=296 chk=0x8ad62e95
+  A5 cpuU=345.642ms cpuS=1.171ms avg=1.1896ms p50=0.8815ms p95=2.4544ms p99=4.6906ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5699.53KB(14.2488KB/s) ret=-206.41KB peak=26105.46KB rss=94356KB ivcs=207 chk=0x8ad62e95
+  B5 cpuU=304.167ms cpuS=0ms avg=1.5828ms p50=0.7783ms p95=4.7992ms p99=6.8756ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5826.79KB(14.567KB/s) ret=95.29KB peak=25851.3KB rss=94860KB ivcs=306 chk=0x8ad62e95
+  B6 cpuU=306.482ms cpuS=0.259ms avg=1.3647ms p50=0.8102ms p95=3.5996ms p99=5.4659ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5736.64KB(14.3416KB/s) ret=-51.02KB peak=26014.58KB rss=93620KB ivcs=413 chk=0x8ad62e95
+  A6 cpuU=341.243ms cpuS=2.789ms avg=1.7005ms p50=0.985ms p95=3.8998ms p99=5.6897ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=5721.54KB(14.3039KB/s) ret=-175.84KB peak=25896.31KB rss=93824KB ivcs=355 chk=0x8ad62e95
+  --- SUMMARY W3_rtree_local (N=6, checksum=0x8ad62e95 vs 0x8ad62e95: MATCH) ---
+    cpuUserMs        : A=   334.135 B=   304.420 diff=-29.716 (med -30.252) pct=-8.84% (95%CI [-11.73%, -5.95%]) medPct=-9.02% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuSysMs         : A=     2.128 B=     1.575 diff=-0.554 (med -0.917) pct=-27.40% (95%CI [-111.16%, +56.37%]) medPct=-51.59% B<A=4/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=   336.264 B=   305.994 diff=-30.270 (med -31.849) pct=-8.94% (95%CI [-12.17%, -5.70%]) medPct=-9.44% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    avgMs            : A=     1.264 B=     1.241 diff=-0.023 (med -0.146) pct=-0.14% (95%CI [-27.76%, +27.49%]) medPct=-11.62% B<A=4/6 [INCONCLUSIVE]
+    p50Ms            : A=     0.901 B=     0.788 diff=-0.113 (med -0.120) pct=-12.26% (95%CI [-18.22%, -6.30%]) medPct=-13.55% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p95Ms            : A=     2.950 B=     3.071 diff=+0.121 (med +0.035) pct=+6.80% (95%CI [-48.24%, +61.83%]) medPct=+1.25% B<A=2/6 [INCONCLUSIVE]
+    p99Ms            : A=     4.032 B=     5.090 diff=+1.058 (med +0.864) pct=+30.51% (95%CI [-16.23%, +77.26%]) medPct=+21.32% B<A=3/6 [INCONCLUSIVE]
+    allocKBTotal     : A=  5761.617 B=  5776.950 diff=+15.333 (med +11.575) pct=+0.30% (95%CI [-2.49%, +3.08%]) medPct=+0.20% B<A=2/6 [INCONCLUSIVE]
+    allocKBPerSample : A=    14.404 B=    14.442 diff=+0.038 (med +0.029) pct=+0.30% (95%CI [-2.49%, +3.08%]) medPct=+0.20% B<A=2/6 [INCONCLUSIVE]
+    gcReclaimedKB    : A=     0.000 B=     0.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    gcCount          : A=     0.000 B=     0.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    gcTotalMs        : A=     0.000 B=     0.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    preMeasureHeapKB : A= 20228.205 B= 20200.235 diff=-27.970 (med +28.740) pct=-0.14% (95%CI [-1.04%, +0.77%]) medPct=+0.14% B<A=1/6 [EQUIVALENT]
+    peakHeapKB       : A= 25989.822 B= 25977.185 diff=-12.637 (med -4.525) pct=-0.05% (95%CI [-0.82%, +0.72%]) medPct=-0.02% B<A=3/6 [EQUIVALENT]
+    preGcHeapKB      : A= 25989.822 B= 25977.185 diff=-12.637 (med -4.525) pct=-0.05% (95%CI [-0.82%, +0.72%]) medPct=-0.02% B<A=3/6 [EQUIVALENT]
+    postGcHeapKB     : A= 20098.030 B= 20214.747 diff=+116.717 (med +35.430) pct=+0.58% (95%CI [-0.45%, +1.62%]) medPct=+0.18% B<A=1/6 [EQUIVALENT]
+    retainedDeltaKB  : A=  -130.173 B=    14.515 diff=+144.688 (med +69.200) pct=+78.68% (95%CI [-27.64%, +185.00%]) medPct=+45.37% B<A=1/6 [INCONCLUSIVE]
+    externalKB       : A=  7831.600 B=  7832.740 diff=+1.140 (med +1.140) pct=+0.01% (95%CI [+0.01%, +0.01%]) medPct=+0.01% B<A=0/6 [EQUIVALENT]
+    arrayBuffersKB   : A=  3201.010 B=  3202.150 diff=+1.140 (med +1.140) pct=+0.04% (95%CI [+0.04%, +0.04%]) medPct=+0.04% B<A=0/6 [EQUIVALENT]
+    rssKB            : A= 94567.333 B= 94548.667 diff=-18.667 (med +150.000) pct=-0.01% (95%CI [-1.68%, +1.66%]) medPct=+0.16% B<A=3/6 [EQUIVALENT]
+    ivcs             : A=   509.500 B=   410.667 diff=-98.833 (med -18.000) pct=+51.56% (95%CI [-109.43%, +212.56%]) medPct=-1.89% B<A=3/6 [INCONCLUSIVE]
+
+====================================================================
+SUITE: W3_rtree_random (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=1160.742ms cpuS=3.656ms avg=6.6475ms p50=6.6476ms p95=11.0056ms p99=15.658ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=265.25KB(0.6631KB/s) ret=258.8KB peak=20430.91KB rss=89480KB ivcs=651 chk=0x50b78305
+  B1 cpuU=392.554ms cpuS=0.94ms avg=1.6599ms p50=1.3289ms p95=3.6444ms p99=5.2924ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=281.13KB(0.7028KB/s) ret=-165.73KB peak=20489.2KB rss=88784KB ivcs=551 chk=0x50b78305
+  B2 cpuU=378.605ms cpuS=0ms avg=1.6523ms p50=1.3439ms p95=3.2395ms p99=4.0015ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=244.99KB(0.6125KB/s) ret=-380.77KB peak=20662.8KB rss=90260KB ivcs=480 chk=0x50b78305
+  A2 cpuU=1240.766ms cpuS=5.557ms avg=6.6222ms p50=6.2692ms p95=12.8104ms p99=17.6018ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=246.35KB(0.6159KB/s) ret=-4.01KB peak=20333.24KB rss=95500KB ivcs=1214 chk=0x50b78305
+  A3 cpuU=1177.336ms cpuS=0.934ms avg=6.2441ms p50=5.3824ms p95=12.0387ms p99=16.7993ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=262.7KB(0.6567KB/s) ret=-43.52KB peak=20488.63KB rss=92652KB ivcs=1163 chk=0x50b78305
+  B3 cpuU=393.71ms cpuS=0ms avg=1.6773ms p50=1.1646ms p95=3.6756ms p99=5.5681ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=480.39KB(1.201KB/s) ret=261.21KB peak=20689.61KB rss=90148KB ivcs=373 chk=0x50b78305
+  B4 cpuU=413.183ms cpuS=3.838ms avg=2.2001ms p50=1.1261ms p95=5.0349ms p99=5.1155ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=268.33KB(0.6708KB/s) ret=30.3KB peak=20278.67KB rss=93080KB ivcs=228 chk=0x50b78305
+  A4 cpuU=1248.791ms cpuS=1.938ms avg=6.9173ms p50=7.0278ms p95=11.0538ms p99=14.7571ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=267.29KB(0.6682KB/s) ret=23.22KB peak=20432.73KB rss=85956KB ivcs=831 chk=0x50b78305
+  A5 cpuU=1266.748ms cpuS=10.624ms avg=6.9761ms p50=7.1585ms p95=11.2754ms p99=12.2327ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=463.44KB(1.1586KB/s) ret=-201.02KB peak=20864.55KB rss=90112KB ivcs=1022 chk=0x50b78305
+  B5 cpuU=404.235ms cpuS=2.259ms avg=2.1096ms p50=1.2687ms p95=4.8736ms p99=5.9921ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=310.05KB(0.7751KB/s) ret=52.17KB peak=20508.14KB rss=90900KB ivcs=331 chk=0x50b78305
+  B6 cpuU=363.919ms cpuS=0.652ms avg=1.3135ms p50=0.9722ms p95=2.6047ms p99=4.5273ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=280.06KB(0.7002KB/s) ret=24.74KB peak=20291.9KB rss=93180KB ivcs=266 chk=0x50b78305
+  A6 cpuU=1215.382ms cpuS=2.041ms avg=5.8166ms p50=5.2829ms p95=8.2146ms p99=9.6298ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=264.11KB(0.6603KB/s) ret=28.13KB peak=20428.41KB rss=90248KB ivcs=728 chk=0x50b78305
+  --- SUMMARY W3_rtree_random (N=6, checksum=0x50b78305 vs 0x50b78305: MATCH) ---
+    cpuUserMs        : A=  1218.294 B=   391.034 diff=-827.260 (med -843.535) pct=-67.88% (95%CI [-69.57%, -66.19%]) medPct=-67.50% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuSysMs         : A=     4.125 B=     1.282 diff=-2.844 (med -2.053) pct=-53.84% (95%CI [-133.17%, +25.49%]) medPct=-76.51% B<A=5/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=  1222.419 B=   392.316 diff=-830.103 (med -843.280) pct=-67.88% (95%CI [-69.63%, -66.14%]) medPct=-67.42% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    avgMs            : A=     6.537 B=     1.769 diff=-4.769 (med -4.792) pct=-73.10% (95%CI [-76.78%, -69.42%]) medPct=-74.08% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p50Ms            : A=     6.295 B=     1.201 diff=-5.094 (med -5.122) pct=-80.80% (95%CI [-83.12%, -78.48%]) medPct=-80.80% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p95Ms            : A=    11.066 B=     3.845 diff=-7.221 (med -6.881) pct=-65.10% (95%CI [-73.33%, -56.87%]) medPct=-67.59% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p99Ms            : A=    14.446 B=     5.083 diff=-9.364 (med -10.004) pct=-63.28% (95%CI [-73.53%, -53.02%]) medPct=-65.77% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBTotal     : A=   294.857 B=   310.825 diff=+15.968 (med +8.460) pct=+10.27% (95%CI [-30.11%, +50.65%]) medPct=+3.19% B<A=2/6 [INCONCLUSIVE]
+    allocKBPerSample : A=     0.737 B=     0.777 diff=+0.040 (med +0.021) pct=+10.28% (95%CI [-30.11%, +50.66%]) medPct=+3.19% B<A=2/6 [INCONCLUSIVE]
+    gcReclaimedKB    : A=     0.000 B=     0.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    gcCount          : A=     0.000 B=     0.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    gcTotalMs        : A=     0.000 B=     0.000 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    preMeasureHeapKB : A= 20201.555 B= 20175.895 diff=-25.660 (med -84.585) pct=-0.12% (95%CI [-1.16%, +0.91%]) medPct=-0.42% B<A=4/6 [EQUIVALENT]
+    peakHeapKB       : A= 20496.412 B= 20486.720 diff=-9.692 (med -39.110) pct=-0.04% (95%CI [-1.33%, +1.25%]) medPct=-0.19% B<A=3/6 [EQUIVALENT]
+    preGcHeapKB      : A= 20496.412 B= 20486.720 diff=-9.692 (med -39.110) pct=-0.04% (95%CI [-1.33%, +1.25%]) medPct=-0.19% B<A=3/6 [EQUIVALENT]
+    postGcHeapKB     : A= 20211.823 B= 20146.217 diff=-65.607 (med -96.935) pct=-0.32% (95%CI [-1.49%, +0.84%]) medPct=-0.48% B<A=4/6 [EQUIVALENT]
+    retainedDeltaKB  : A=    10.267 B=   -29.680 diff=-39.947 (med +1.845) pct=-1452.49% (95%CI [-5548.05%, +2643.06%]) medPct=+9.22% B<A=3/6 [INCONCLUSIVE]
+    externalKB       : A=  7820.660 B=  7821.810 diff=+1.150 (med +1.150) pct=+0.01% (95%CI [+0.01%, +0.01%]) medPct=+0.01% B<A=0/6 [EQUIVALENT]
+    arrayBuffersKB   : A=  3190.070 B=  3191.220 diff=+1.150 (med +1.150) pct=+0.04% (95%CI [+0.04%, +0.04%]) medPct=+0.04% B<A=0/6 [EQUIVALENT]
+    rssKB            : A= 90658.000 B= 91058.667 diff=+400.667 (med +46.000) pct=+0.57% (95%CI [-4.48%, +5.63%]) medPct=+0.05% B<A=3/6 [INCONCLUSIVE]
+    ivcs             : A=   934.833 B=   371.500 diff=-563.333 (med -647.000) pct=-57.90% (95%CI [-80.19%, -35.60%]) medPct=-65.54% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+
+====================================================================
+SUITE: W3_shapes_frozen (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=748.377ms cpuS=6.776ms avg=4.3696ms p50=4.0636ms p95=8.1286ms p99=10.193ms gc=7(min=7,maj=0,12.615ms,recl=56627.2KB) alloc=61661.98KB(154.155KB/s) ret=-2.77KB peak=30019.45KB rss=90196KB ivcs=1197 chk=0xbf1f9105
+  B1 cpuU=568.878ms cpuS=1.475ms avg=3.0696ms p50=3.3594ms p95=5.5553ms p99=7.3503ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=455.14KB(1.1379KB/s) ret=140.84KB peak=22168.84KB rss=84252KB ivcs=444 chk=0xbf1f9105
+  B2 cpuU=532.911ms cpuS=0.35ms avg=1.8174ms p50=1.6676ms p95=2.9629ms p99=3.7471ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=450.24KB(1.1256KB/s) ret=39.82KB peak=22172.44KB rss=87780KB ivcs=521 chk=0xbf1f9105
+  A2 cpuU=739.358ms cpuS=1.585ms avg=3.7705ms p50=3.1227ms p95=8.04ms p99=12.0513ms gc=3(min=3,maj=0,7.342ms,recl=48332.8KB) alloc=61411.84KB(153.5296KB/s) ret=219.93KB peak=37850.1KB rss=113132KB ivcs=870 chk=0xbf1f9105
+  A3 cpuU=698.46ms cpuS=5.867ms avg=3.1621ms p50=2.7662ms p95=6.0491ms p99=7.9301ms gc=7(min=7,maj=0,8.069ms,recl=56627.2KB) alloc=61675.18KB(154.188KB/s) ret=233.07KB peak=29908.7KB rss=95860KB ivcs=729 chk=0xbf1f9105
+  B3 cpuU=591.787ms cpuS=1.627ms avg=2.488ms p50=2.0792ms p95=5.4711ms p99=6.9345ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=547.53KB(1.3688KB/s) ret=38.81KB peak=22285.05KB rss=89752KB ivcs=565 chk=0xbf1f9105
+  B4 cpuU=599.546ms cpuS=5.35ms avg=3.1688ms p50=2.8043ms p95=6.8974ms p99=9.6298ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=427.1KB(1.0677KB/s) ret=125.06KB peak=22324.18KB rss=91220KB ivcs=488 chk=0xbf1f9105
+  A4 cpuU=706.968ms cpuS=0.457ms avg=3.384ms p50=2.9054ms p95=7.8149ms p99=9.964ms gc=7(min=7,maj=0,7.659ms,recl=56627.2KB) alloc=61683.61KB(154.209KB/s) ret=4.19KB peak=29919.48KB rss=93816KB ivcs=926 chk=0xbf1f9105
+  A5 cpuU=755.134ms cpuS=2.906ms avg=4.1522ms p50=3.9173ms p95=7.5877ms p99=9.9686ms gc=3(min=3,maj=0,4.278ms,recl=48230.4KB) alloc=61302.5KB(153.2562KB/s) ret=211.57KB peak=37867.71KB rss=109744KB ivcs=463 chk=0xbf1f9105
+  B5 cpuU=583.368ms cpuS=1.61ms avg=2.6118ms p50=2.3861ms p95=4.9204ms p99=5.8767ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=437.22KB(1.0931KB/s) ret=174.64KB peak=22259.97KB rss=90836KB ivcs=717 chk=0xbf1f9105
+  B6 cpuU=559.857ms cpuS=4.088ms avg=2.7626ms p50=3.2453ms p95=5.3094ms p99=6.249ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=461.47KB(1.1537KB/s) ret=50.24KB peak=22176.96KB rss=88284KB ivcs=371 chk=0xbf1f9105
+  A6 cpuU=707.045ms cpuS=3.317ms avg=2.9038ms p50=2.8331ms p95=4.3869ms p99=5.677ms gc=3(min=3,maj=0,5.717ms,recl=48332.8KB) alloc=61402.51KB(153.5063KB/s) ret=35.8KB peak=37839.16KB rss=111420KB ivcs=614 chk=0xbf1f9105
+  --- SUMMARY W3_shapes_frozen (N=6, checksum=0xbf1f9105 vs 0xbf1f9105: MATCH) ---
+    cpuUserMs        : A=   725.890 B=   572.725 diff=-153.166 (med -159.477) pct=-20.99% (95%CI [-26.27%, -15.71%]) medPct=-21.78% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuSysMs         : A=     3.485 B=     2.417 diff=-1.068 (med -1.266) pct=+136.82% (95%CI [-345.01%, +618.64%]) medPct=-58.43% B<A=4/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=   729.375 B=   575.141 diff=-154.234 (med -159.739) pct=-21.03% (95%CI [-26.48%, -15.58%]) medPct=-21.72% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    avgMs            : A=     3.624 B=     2.653 diff=-0.971 (med -0.987) pct=-25.20% (95%CI [-44.28%, -6.11%]) medPct=-25.53% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p50Ms            : A=     3.268 B=     2.590 diff=-0.678 (med -0.696) pct=-19.46% (95%CI [-43.24%, +4.32%]) medPct=-21.08% B<A=5/6 [INCONCLUSIVE]
+    p95Ms            : A=     7.001 B=     5.186 diff=-1.815 (med -1.745) pct=-21.70% (95%CI [-51.65%, +8.24%]) medPct=-21.70% B<A=5/6 [INCONCLUSIVE]
+    p99Ms            : A=     9.297 B=     6.631 diff=-2.666 (med -1.919) pct=-23.95% (95%CI [-53.78%, +5.89%]) medPct=-20.22% B<A=5/6 [INCONCLUSIVE]
+    allocKBTotal     : A= 61522.937 B=   463.117 diff=-61059.820 (med -61044.625) pct=-99.25% (95%CI [-99.32%, -99.17%]) medPct=-99.26% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBPerSample : A=   153.807 B=     1.158 diff=-152.650 (med -152.612) pct=-99.25% (95%CI [-99.32%, -99.17%]) medPct=-99.26% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcReclaimedKB    : A= 52462.933 B=     0.000 diff=-52462.933 (med -52480.000) pct=-100.00% (95%CI [-100.00%, -100.00%]) medPct=-100.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcCount          : A=     5.000 B=     0.000 diff=-5.000 (med -5.000) pct=-100.00% (95%CI [-100.00%, -100.00%]) medPct=-100.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcTotalMs        : A=     7.613 B=     0.000 diff=-7.613 (med -7.500) pct=-100.00% (95%CI [-100.00%, -100.00%]) medPct=-100.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preMeasureHeapKB : A= 21760.357 B= 21768.123 diff=+7.767 (med -6.500) pct=+0.04% (95%CI [-0.45%, +0.52%]) medPct=-0.03% B<A=4/6 [EQUIVALENT]
+    peakHeapKB       : A= 33900.767 B= 22231.240 diff=-11669.527 (med -11729.175) pct=-33.51% (95%CI [-42.52%, -24.50%]) medPct=-33.68% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preGcHeapKB      : A= 30820.360 B= 22231.240 diff=-8589.120 (med -8645.255) pct=-26.63% (95%CI [-37.65%, -15.60%]) medPct=-26.83% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    postGcHeapKB     : A= 21877.323 B= 21863.027 diff=-14.297 (med -2.695) pct=-0.06% (95%CI [-0.89%, +0.76%]) medPct=-0.01% B<A=3/6 [EQUIVALENT]
+    retainedDeltaKB  : A=   116.965 B=    94.902 diff=-22.063 (med -11.245) pct=+1321.14% (95%CI [-1013.42%, +3655.70%]) medPct=+11.44% B<A=3/6 [EQUIVALENT]
+    externalKB       : A=  2619.790 B=  2619.790 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    arrayBuffersKB   : A=    66.580 B=    66.580 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    rssKB            : A=102361.333 B= 88687.333 diff=-13674.000 (med -12508.000) pct=-12.69% (95%CI [-21.54%, -3.84%]) medPct=-11.91% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    ivcs             : A=   799.833 B=   517.667 diff=-282.167 (med -296.000) pct=-26.26% (95%CI [-70.16%, +17.64%]) medPct=-39.85% B<A=5/6 [INCONCLUSIVE]
+
+====================================================================
+SUITE: W3_shapes_mixed (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=168.863ms cpuS=2.73ms avg=0.8322ms p50=0.4083ms p95=2.5797ms p99=4.0846ms gc=7(min=7,maj=0,3.604ms,recl=112537.6KB) alloc=113227.28KB(283.0682KB/s) ret=-36.24KB peak=37858.79KB rss=111728KB ivcs=136 chk=0x696bd015
+  B1 cpuU=56.711ms cpuS=0.127ms avg=0.1483ms p50=0.1319ms p95=0.1499ms p99=0.3598ms gc=7(min=7,maj=0,1.501ms,recl=56422.4KB) alloc=62349.81KB(155.8745KB/s) ret=12.05KB peak=30273.75KB rss=94744KB ivcs=29 chk=0x696bd015
+  B2 cpuU=61.783ms cpuS=2.047ms avg=0.1584ms p50=0.1499ms p95=0.2006ms p99=0.3801ms gc=3(min=3,maj=0,1.157ms,recl=48230.4KB) alloc=61167.75KB(152.9194KB/s) ret=447.13KB peak=37836.74KB rss=113456KB ivcs=23 chk=0x696bd015
+  A2 cpuU=166.926ms cpuS=0.053ms avg=0.4954ms p50=0.3961ms p95=0.9784ms p99=2.48ms gc=14(min=14,maj=0,3.261ms,recl=104857.6KB) alloc=105087.53KB(262.7188KB/s) ret=-185.76KB peak=30019.6KB rss=96624KB ivcs=54 chk=0x696bd015
+  A3 cpuU=167.005ms cpuS=0.067ms avg=0.5376ms p50=0.4021ms p95=0.7846ms p99=4.174ms gc=14(min=14,maj=0,6.942ms,recl=113049.6KB) alloc=113748.97KB(284.3724KB/s) ret=-41.98KB peak=29872.68KB rss=93888KB ivcs=103 chk=0x696bd015
+  B3 cpuU=55.904ms cpuS=2.025ms avg=0.1508ms p50=0.135ms p95=0.16ms p99=0.3349ms gc=7(min=7,maj=0,3.845ms,recl=55910.4KB) alloc=61612.4KB(154.031KB/s) ret=9.74KB peak=30027.38KB rss=94812KB ivcs=16 chk=0x696bd015
+  B4 cpuU=64.406ms cpuS=0.817ms avg=0.2596ms p50=0.1482ms p95=1.5122ms p99=2.1742ms gc=7(min=7,maj=0,5.928ms,recl=56320KB) alloc=59948.34KB(149.8708KB/s) ret=0.53KB peak=29972.83KB rss=95352KB ivcs=38 chk=0x696bd015
+  A4 cpuU=160.449ms cpuS=0.079ms avg=0.445ms p50=0.3828ms p95=0.5333ms p99=2.4332ms gc=14(min=14,maj=0,2.345ms,recl=113049.6KB) alloc=113748.81KB(284.372KB/s) ret=-62.16KB peak=29880.38KB rss=95864KB ivcs=84 chk=0x696bd015
+  A5 cpuU=162.201ms cpuS=2.039ms avg=0.4886ms p50=0.4ms p95=1.0763ms p99=2.4472ms gc=15(min=15,maj=0,6.882ms,recl=113049.6KB) alloc=113249.77KB(283.1244KB/s) ret=-96.41KB peak=30015.76KB rss=95528KB ivcs=62 chk=0x696bd015
+  B5 cpuU=56.305ms cpuS=0ms avg=0.1369ms p50=0.1332ms p95=0.1503ms p99=0.2672ms gc=7(min=7,maj=0,1.276ms,recl=56012.8KB) alloc=61695.63KB(154.2391KB/s) ret=6.75KB peak=29990.05KB rss=94856KB ivcs=44 chk=0x696bd015
+  B6 cpuU=58.581ms cpuS=1.91ms avg=0.1565ms p50=0.1421ms p95=0.159ms p99=0.3275ms gc=7(min=7,maj=0,2.912ms,recl=55910.4KB) alloc=60867.01KB(152.1675KB/s) ret=5.36KB peak=29869.23KB rss=96456KB ivcs=28 chk=0x696bd015
+  A6 cpuU=147.82ms cpuS=1.934ms avg=0.3732ms p50=0.3558ms p95=0.4272ms p99=0.5794ms gc=14(min=14,maj=0,2.307ms,recl=104857.6KB) alloc=105083.92KB(262.7098KB/s) ret=-58KB peak=29986.95KB rss=97040KB ivcs=65 chk=0x696bd015
+  --- SUMMARY W3_shapes_mixed (N=6, checksum=0x696bd015 vs 0x696bd015: MATCH) ---
+    cpuUserMs        : A=   162.211 B=    58.948 diff=-103.262 (med -105.519) pct=-63.57% (95%CI [-66.69%, -60.46%]) medPct=-64.14% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuSysMs         : A=     1.150 B=     1.154 diff=+0.004 (med +0.357) pct=+1237.04% (95%CI [-544.24%, +3018.32%]) medPct=+466.47% B<A=3/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=   163.361 B=    60.103 diff=-103.258 (med -105.542) pct=-63.11% (95%CI [-66.56%, -59.66%]) medPct=-63.55% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    avgMs            : A=     0.529 B=     0.168 diff=-0.360 (med -0.344) pct=-65.64% (95%CI [-80.42%, -50.87%]) medPct=-69.99% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p50Ms            : A=     0.391 B=     0.140 diff=-0.251 (med -0.257) pct=-64.05% (95%CI [-67.47%, -60.63%]) medPct=-64.29% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p95Ms            : A=     1.063 B=     0.389 diff=-0.675 (med -0.701) pct=-36.43% (95%CI [-150.04%, +77.19%]) medPct=-79.55% B<A=5/6 [INCONCLUSIVE]
+    p99Ms            : A=     2.700 B=     0.641 diff=-2.059 (med -2.140) pct=-68.51% (95%CI [-104.02%, -33.00%]) medPct=-86.88% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBTotal     : A=110691.047 B= 61273.490 diff=-49417.557 (med -51215.805) pct=-44.58% (95%CI [-46.88%, -42.28%]) medPct=-45.23% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBPerSample : A=   276.728 B=   153.184 diff=-123.544 (med -128.040) pct=-44.58% (95%CI [-46.88%, -42.28%]) medPct=-45.23% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcReclaimedKB    : A=110233.600 B= 54801.067 diff=-55432.533 (med -56678.400) pct=-50.29% (95%CI [-52.73%, -47.84%]) medPct=-50.32% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcCount          : A=    13.000 B=     6.333 diff=-6.667 (med -7.000) pct=-46.98% (95%CI [-73.83%, -20.13%]) medPct=-50.00% B<A=5/6 [SIGNIFICANT_IMPROVEMENT]
+    gcTotalMs        : A=     4.223 B=     2.770 diff=-1.454 (med -2.103) pct=-11.65% (95%CI [-104.83%, +81.52%]) medPct=-51.48% B<A=4/6 [INCONCLUSIVE]
+    preMeasureHeapKB : A= 22004.722 B= 21777.488 diff=-227.233 (med -238.665) pct=-1.03% (95%CI [-1.57%, -0.49%]) medPct=-1.08% B<A=6/6 [EQUIVALENT]
+    peakHeapKB       : A= 31272.360 B= 31328.330 diff=+55.970 (med +33.370) pct=+1.06% (95%CI [-14.32%, +16.43%]) medPct=+0.11% B<A=3/6 [INCONCLUSIVE]
+    preGcHeapKB      : A= 22462.168 B= 28249.912 diff=+5787.743 (med +4926.795) pct=+25.84% (95%CI [+9.73%, +41.95%]) medPct=+21.87% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    postGcHeapKB     : A= 21924.627 B= 21857.750 diff=-66.877 (med -163.575) pct=-0.30% (95%CI [-1.46%, +0.86%]) medPct=-0.75% B<A=4/6 [EQUIVALENT]
+    retainedDeltaKB  : A=   -80.092 B=    80.260 diff=+160.352 (med +63.025) pct=+152.38% (95%CI [+54.76%, +249.99%]) medPct=+116.22% B<A=0/6 [INCONCLUSIVE]
+    externalKB       : A=  2619.790 B=  2619.790 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    arrayBuffersKB   : A=    66.580 B=    66.580 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    rssKB            : A= 98445.333 B= 98279.333 diff=-166.000 (med -548.000) pct=+0.23% (95%CI [-10.64%, +11.10%]) medPct=-0.57% B<A=4/6 [INCONCLUSIVE]
+    ivcs             : A=    84.000 B=    29.667 diff=-54.333 (med -41.500) pct=-60.21% (95%CI [-80.93%, -39.49%]) medPct=-57.17% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+
+====================================================================
+SUITE: W3_fluids (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=275.134ms cpuS=0.081ms avg=0.683ms p50=0.5873ms p95=1.3887ms p99=2.6838ms gc=16(min=16,maj=0,4.464ms,recl=121139.2KB) alloc=121492.24KB(303.7306KB/s) ret=136.48KB peak=28462.41KB rss=87696KB ivcs=103 chk=0xea09ae95
+  B1 cpuU=275.673ms cpuS=4.54ms avg=0.6768ms p50=0.5855ms p95=0.9161ms p99=2.7492ms gc=15(min=15,maj=0,3.902ms,recl=120115.2KB) alloc=125301.01KB(313.2525KB/s) ret=135.58KB peak=28537.95KB rss=91264KB ivcs=82 chk=0xea09ae95
+  B2 cpuU=258.16ms cpuS=13.397ms avg=0.6076ms p50=0.5556ms p95=0.8134ms p99=2.2683ms gc=7(min=7,maj=0,4.995ms,recl=112332.8KB) alloc=125415.63KB(313.5391KB/s) ret=56.85KB peak=36451.6KB rss=104764KB ivcs=40 chk=0xea09ae95
+  A2 cpuU=291.7ms cpuS=2.567ms avg=0.7286ms p50=0.6283ms p95=1.4103ms p99=2.7123ms gc=16(min=16,maj=0,7.08ms,recl=121139.2KB) alloc=121495.08KB(303.7377KB/s) ret=137.95KB peak=28434.87KB rss=87824KB ivcs=84 chk=0xea09ae95
+  A3 cpuU=266.645ms cpuS=4.007ms avg=0.6311ms p50=0.5614ms p95=0.7702ms p99=2.6767ms gc=16(min=16,maj=0,3.553ms,recl=121139.2KB) alloc=121520.51KB(303.8013KB/s) ret=-26.28KB peak=28653.91KB rss=89636KB ivcs=76 chk=0xea09ae95
+  B3 cpuU=277.644ms cpuS=1.199ms avg=0.6613ms p50=0.5716ms p95=1.0072ms p99=2.9007ms gc=15(min=15,maj=0,3.424ms,recl=121139.2KB) alloc=126467.44KB(316.1686KB/s) ret=149.2KB peak=28576.48KB rss=89884KB ivcs=92 chk=0xea09ae95
+  B4 cpuU=290.992ms cpuS=2.608ms avg=1.9489ms p50=0.6377ms p95=6.9201ms p99=9.4441ms gc=15(min=15,maj=0,37.236ms,recl=119808KB) alloc=125080.83KB(312.7021KB/s) ret=118.82KB peak=28656.7KB rss=88080KB ivcs=266 chk=0xea09ae95
+  A4 cpuU=318.298ms cpuS=1.329ms avg=1.6012ms p50=0.6671ms p95=4.5603ms p99=6.1722ms gc=16(min=16,maj=0,21.284ms,recl=120115.2KB) alloc=120472.72KB(301.1818KB/s) ret=139.99KB peak=28429.98KB rss=89200KB ivcs=224 chk=0xea09ae95
+  A5 cpuU=328.632ms cpuS=2.232ms avg=1.5009ms p50=0.6988ms p95=3.8137ms p99=5.3137ms gc=16(min=16,maj=0,23.353ms,recl=121139.2KB) alloc=121502.86KB(303.7572KB/s) ret=139.33KB peak=28472.3KB rss=87812KB ivcs=244 chk=0xea09ae95
+  B5 cpuU=297.058ms cpuS=1.295ms avg=1.3414ms p50=0.6294ms p95=3.6507ms p99=4.7449ms gc=15(min=15,maj=0,26.133ms,recl=120422.4KB) alloc=125826.26KB(314.5657KB/s) ret=138.52KB peak=28527.9KB rss=89564KB ivcs=216 chk=0xea09ae95
+  B6 cpuU=296.638ms cpuS=4.596ms avg=1.8281ms p50=0.6191ms p95=6.2002ms p99=8.9182ms gc=15(min=15,maj=0,48.27ms,recl=121139.2KB) alloc=126367.1KB(315.9178KB/s) ret=380.38KB peak=28591.05KB rss=88824KB ivcs=196 chk=0xea09ae95
+  A6 cpuU=296.366ms cpuS=4.258ms avg=0.9693ms p50=0.6244ms p95=2.7994ms p99=4.7497ms gc=16(min=16,maj=0,14.098ms,recl=121139.2KB) alloc=121481.35KB(303.7034KB/s) ret=135.89KB peak=28416.37KB rss=87672KB ivcs=171 chk=0xea09ae95
+  --- SUMMARY W3_fluids (N=6, checksum=0xea09ae95 vs 0xea09ae95: MATCH) ---
+    cpuUserMs        : A=   296.129 B=   282.694 diff=-13.435 (med -13.517) pct=-4.21% (95%CI [-10.99%, +2.57%]) medPct=-4.24% B<A=3/6 [INCONCLUSIVE]
+    cpuSysMs         : A=     2.412 B=     4.606 diff=+2.193 (med +0.808) pct=+986.49% (95%CI [-1344.09%, +3317.07%]) medPct=+52.09% B<A=2/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=   298.541 B=   287.300 diff=-11.242 (med -11.050) pct=-3.44% (95%CI [-9.45%, +2.57%]) medPct=-3.76% B<A=3/6 [INCONCLUSIVE]
+    avgMs            : A=     1.019 B=     1.177 diff=+0.158 (med +0.012) pct=+14.49% (95%CI [-26.08%, +55.07%]) medPct=+1.94% B<A=3/6 [INCONCLUSIVE]
+    p50Ms            : A=     0.628 B=     0.600 diff=-0.028 (med -0.017) pct=-4.21% (95%CI [-9.95%, +1.54%]) medPct=-2.63% B<A=5/6 [INCONCLUSIVE]
+    p95Ms            : A=     2.457 B=     3.251 diff=+0.794 (med +0.037) pct=+20.56% (95%CI [-43.81%, +84.94%]) medPct=+13.25% B<A=3/6 [INCONCLUSIVE]
+    p99Ms            : A=     4.051 B=     5.171 diff=+1.119 (med +0.145) pct=+20.75% (95%CI [-22.23%, +63.73%]) medPct=+5.40% B<A=2/6 [INCONCLUSIVE]
+    allocKBTotal     : A=121327.460 B=125743.045 diff=+4415.585 (med +4465.755) pct=+3.64% (95%CI [+3.22%, +4.06%]) medPct=+3.69% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    allocKBPerSample : A=   303.319 B=   314.358 diff=+11.039 (med +11.164) pct=+3.64% (95%CI [+3.22%, +4.06%]) medPct=+3.69% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    gcReclaimedKB    : A=120968.533 B=119159.467 diff=-1809.067 (med -512.000) pct=-1.49% (95%CI [-4.48%, +1.50%]) medPct=-0.42% B<A=4/6 [INCONCLUSIVE]
+    gcCount          : A=    16.000 B=    13.667 diff=-2.333 (med -1.000) pct=-14.58% (95%CI [-36.01%, +6.84%]) medPct=-6.25% B<A=6/6 [INCONCLUSIVE]
+    gcTotalMs        : A=    12.305 B=    20.660 diff=+8.355 (med +1.325) pct=+47.26% (95%CI [-59.91%, +154.44%]) medPct=+4.14% B<A=3/6 [INCONCLUSIVE]
+    preMeasureHeapKB : A= 20208.062 B= 20210.970 diff=+2.908 (med +15.545) pct=+0.02% (95%CI [-0.40%, +0.43%]) medPct=+0.08% B<A=1/6 [EQUIVALENT]
+    peakHeapKB       : A= 28478.307 B= 29890.280 diff=+1411.973 (med +125.110) pct=+4.97% (95%CI [-6.98%, +16.91%]) medPct=+0.44% B<A=1/6 [INCONCLUSIVE]
+    preGcHeapKB      : A= 20566.988 B= 26794.548 diff=+6227.560 (med +4921.465) pct=+30.29% (95%CI [+13.76%, +46.82%]) medPct=+23.97% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    postGcHeapKB     : A= 20318.625 B= 20374.197 diff=+55.572 (med +14.690) pct=+0.27% (95%CI [-0.24%, +0.79%]) medPct=+0.07% B<A=0/6 [EQUIVALENT]
+    retainedDeltaKB  : A=   110.560 B=   163.225 diff=+52.665 (med -0.855) pct=+128.75% (95%CI [-161.50%, +419.00%]) medPct=-0.62% B<A=4/6 [EQUIVALENT]
+    externalKB       : A=  4395.090 B=  4395.090 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    arrayBuffersKB   : A=  1841.880 B=  1841.880 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    rssKB            : A= 88306.667 B= 92063.333 diff=+3756.667 (med +1452.000) pct=+4.28% (95%CI [-3.66%, +12.22%]) medPct=+1.65% B<A=1/6 [INCONCLUSIVE]
+    ivcs             : A=   150.333 B=   148.667 diff=-1.667 (med -2.500) pct=-4.97% (95%CI [-35.21%, +25.27%]) medPct=+1.57% B<A=3/6 [EQUIVALENT]
+    [!] SIGNIFICANT REGRESSIONS: allocKBTotal
+
+====================================================================
+SUITE: W3_physics (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=342.334ms cpuS=4.64ms avg=1.2859ms p50=0.7923ms p95=3.0862ms p99=5.3492ms gc=25(min=25,maj=0,12.282ms,recl=401920KB) alloc=412509.51KB(1031.2738KB/s) ret=48.93KB peak=38158.52KB rss=109736KB ivcs=246 chk=0xcc9afd95
+  B1 cpuU=355.089ms cpuS=5.163ms avg=3.013ms p50=0.8334ms p95=8.8585ms p99=11.8446ms gc=51(min=51,maj=0,112.635ms,recl=407347.2KB) alloc=410961.3KB(1027.4033KB/s) ret=5.39KB peak=30130.35KB rss=94076KB ivcs=283 chk=0xcc9afd95
+  B2 cpuU=368.344ms cpuS=3.606ms avg=3.3732ms p50=0.8538ms p95=9.7127ms p99=11.8992ms gc=25(min=25,maj=0,74.788ms,recl=401920KB) alloc=413248.62KB(1033.1216KB/s) ret=107.17KB peak=38279.34KB rss=110840KB ivcs=273 chk=0xcc9afd95
+  A2 cpuU=341.468ms cpuS=1.268ms avg=1.3032ms p50=0.7705ms p95=3.1096ms p99=4.8808ms gc=51(min=51,maj=0,44.671ms,recl=407347.2KB) alloc=410182.15KB(1025.4554KB/s) ret=4.93KB peak=30309.16KB rss=92236KB ivcs=305 chk=0xcc9afd95
+  A3 cpuU=344.948ms cpuS=7.486ms avg=1.8588ms p50=0.8168ms p95=5.5224ms p99=8.1206ms gc=51(min=51,maj=0,62.372ms,recl=410624KB) alloc=413324.04KB(1033.3101KB/s) ret=-57.27KB peak=30086.23KB rss=94032KB ivcs=258 chk=0xcc9afd95
+  B3 cpuU=353.107ms cpuS=8.76ms avg=2.6856ms p50=0.8748ms p95=7.1505ms p99=10.3716ms gc=25(min=25,maj=0,60.06ms,recl=401920KB) alloc=412645.48KB(1031.6137KB/s) ret=93.89KB peak=38044.14KB rss=109212KB ivcs=313 chk=0xcc9afd95
+  B4 cpuU=354.99ms cpuS=3.143ms avg=2.7673ms p50=0.8388ms p95=6.8269ms p99=8.8088ms gc=25(min=25,maj=0,98.727ms,recl=401920KB) alloc=411999.79KB(1029.9995KB/s) ret=-131.35KB peak=38097.49KB rss=110140KB ivcs=216 chk=0xcc9afd95
+  A4 cpuU=345.499ms cpuS=2.556ms avg=2.456ms p50=0.8031ms p95=6.7759ms p99=8.8203ms gc=51(min=51,maj=0,113.363ms,recl=407347.2KB) alloc=411137.94KB(1027.8448KB/s) ret=51.47KB peak=30139.54KB rss=93828KB ivcs=293 chk=0xcc9afd95
+  A5 cpuU=343.92ms cpuS=5.158ms avg=1.4554ms p50=0.7751ms p95=3.6495ms p99=5.5682ms gc=51(min=51,maj=0,62.164ms,recl=410624KB) alloc=415534.1KB(1038.8352KB/s) ret=252.88KB peak=30193.93KB rss=92912KB ivcs=253 chk=0xcc9afd95
+  B5 cpuU=356.102ms cpuS=6.764ms avg=1.8427ms p50=0.8287ms p95=4.7815ms p99=7.3183ms gc=51(min=51,maj=0,65.054ms,recl=410624KB) alloc=413792.42KB(1034.481KB/s) ret=10.57KB peak=30235.79KB rss=95156KB ivcs=301 chk=0xcc9afd95
+  B6 cpuU=341.82ms cpuS=4.897ms avg=2.0159ms p50=0.8284ms p95=6.0153ms p99=9.1346ms gc=51(min=51,maj=0,104.999ms,recl=409395.2KB) alloc=414966.88KB(1037.4172KB/s) ret=-214.48KB peak=30306.3KB rss=93916KB ivcs=267 chk=0xcc9afd95
+  A6 cpuU=319.017ms cpuS=2.748ms avg=1.361ms p50=0.7479ms p95=2.9885ms p99=6.0719ms gc=25(min=25,maj=0,22.628ms,recl=404275.2KB) alloc=416297.79KB(1040.7445KB/s) ret=-204.33KB peak=38224.66KB rss=110068KB ivcs=264 chk=0xcc9afd95
+  --- SUMMARY W3_physics (N=6, checksum=0xcc9afd95 vs 0xcc9afd95: MATCH) ---
+    cpuUserMs        : A=   339.531 B=   354.909 diff=+15.378 (med +12.469) pct=+4.57% (95%CI [+2.11%, +7.03%]) medPct=+3.63% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    cpuSysMs         : A=     3.976 B=     5.389 diff=+1.413 (med +1.440) pct=+57.50% (95%CI [-12.42%, +127.41%]) medPct=+27.05% B<A=0/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=   343.507 B=   360.298 diff=+16.791 (med +13.533) pct=+4.94% (95%CI [+2.27%, +7.60%]) medPct=+3.89% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    avgMs            : A=     1.620 B=     2.616 diff=+0.996 (med +0.741) pct=+70.84% (95%CI [+7.31%, +134.37%]) medPct=+46.30% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    p50Ms            : A=     0.784 B=     0.843 diff=+0.059 (med +0.056) pct=+7.54% (95%CI [+4.69%, +10.38%]) medPct=+7.01% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    p95Ms            : A=     4.189 B=     7.224 diff=+3.035 (med +2.327) pct=+93.65% (95%CI [+0.33%, +186.97%]) medPct=+66.15% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    p99Ms            : A=     6.468 B=     9.896 diff=+3.428 (med +2.657) pct=+62.45% (95%CI [+2.48%, +122.41%]) medPct=+40.94% B<A=1/6 [SIGNIFICANT_REGRESSION]
+    allocKBTotal     : A=413164.255 B=412935.748 diff=-228.507 (med -1004.735) pct=-0.05% (95%CI [-0.53%, +0.42%]) medPct=-0.24% B<A=4/6 [EQUIVALENT]
+    allocKBPerSample : A=  1032.911 B=  1032.339 diff=-0.571 (med -2.512) pct=-0.05% (95%CI [-0.53%, +0.42%]) medPct=-0.24% B<A=4/6 [EQUIVALENT]
+    gcReclaimedKB    : A=407022.933 B=405521.067 diff=-1501.867 (med -2713.600) pct=-0.36% (95%CI [-1.90%, +1.17%]) medPct=-0.67% B<A=3/6 [EQUIVALENT]
+    gcCount          : A=    42.333 B=    38.000 diff=-4.333 (med -13.000) pct=+9.18% (95%CI [-70.64%, +88.99%]) medPct=-25.49% B<A=3/6 [INCONCLUSIVE]
+    gcTotalMs        : A=    52.913 B=    86.044 diff=+33.130 (med +16.503) pct=+206.09% (95%CI [-141.98%, +554.16%]) medPct=+36.03% B<A=2/6 [INCONCLUSIVE]
+    preMeasureHeapKB : A= 21887.173 B= 21935.285 diff=+48.112 (med +24.890) pct=+0.22% (95%CI [-0.21%, +0.65%]) medPct=+0.11% B<A=1/6 [EQUIVALENT]
+    peakHeapKB       : A= 32852.007 B= 34182.235 diff=+1330.228 (med +3999.885) pct=+6.26% (95%CI [-18.24%, +30.76%]) medPct=+13.22% B<A=2/6 [INCONCLUSIVE]
+    preGcHeapKB      : A= 28028.495 B= 29349.967 diff=+1321.472 (med +2353.485) pct=+7.62% (95%CI [-19.80%, +35.03%]) medPct=+9.32% B<A=3/6 [INCONCLUSIVE]
+    postGcHeapKB     : A= 21903.277 B= 21913.817 diff=+10.540 (med -1.955) pct=+0.05% (95%CI [-0.71%, +0.81%]) medPct=-0.01% B<A=3/6 [EQUIVALENT]
+    retainedDeltaKB  : A=    16.102 B=   -21.468 diff=-37.570 (med -26.845) pct=+298.80% (95%CI [-637.27%, +1234.87%]) medPct=-46.98% B<A=4/6 [EQUIVALENT]
+    externalKB       : A=  2615.790 B=  2615.790 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    arrayBuffersKB   : A=    62.580 B=    62.580 diff=+0.000 (med +0.000) pct=+0.00% (95%CI [+0.00%, +0.00%]) medPct=+0.00% B<A=0/6 [EQUIVALENT]
+    rssKB            : A= 98802.000 B=102223.333 diff=+3421.333 (med +8712.000) pct=+4.53% (95%CI [-12.21%, +21.26%]) medPct=+9.28% B<A=2/6 [INCONCLUSIVE]
+    ivcs             : A=   269.833 B=   275.500 diff=+5.667 (med +20.000) pct=+3.28% (95%CI [-16.51%, +23.07%]) medPct=+8.09% B<A=2/6 [INCONCLUSIVE]
+    [!] SIGNIFICANT REGRESSIONS: cpuUserMs, avgMs, p50Ms, p95Ms, p99Ms
+
+====================================================================
+SUITE: W4_particles_drops (6 ABBA pairs = 12 isolated processes)
+Order: A1 -> B1 -> B2 -> A2 -> A3 -> B3 -> B4 -> A4 -> A5 -> B5 -> B6 -> A6
+  A1 cpuU=147.756ms cpuS=5.08ms avg=0.6861ms p50=0.3385ms p95=2.5002ms p99=3.4683ms gc=3(min=3,maj=0,4.11ms,recl=48230.4KB) alloc=50925.89KB(127.3147KB/s) ret=-235.13KB peak=78216.91KB rss=223956KB ivcs=102 chk=0x3a914f39
+  B1 cpuU=67.103ms cpuS=1.929ms avg=0.1986ms p50=0.145ms p95=0.2411ms p99=2.1777ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=10421.74KB(26.0543KB/s) ret=-55.78KB peak=71960.59KB rss=220824KB ivcs=30 chk=0x3a914f39
+  B2 cpuU=73.808ms cpuS=1.205ms avg=0.221ms p50=0.1469ms p95=0.3689ms p99=2.1625ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=12190.73KB(30.4768KB/s) ret=389.44KB peak=73085.3KB rss=219676KB ivcs=28 chk=0x3a914f39
+  A2 cpuU=158.202ms cpuS=0.579ms avg=0.5052ms p50=0.3262ms p95=1.5721ms p99=3.9632ms gc=3(min=3,maj=0,1.612ms,recl=48332.8KB) alloc=55961.47KB(139.9037KB/s) ret=343.77KB peak=77555.45KB rss=223936KB ivcs=68 chk=0x3a914f39
+  A3 cpuU=147.381ms cpuS=1.793ms avg=0.6538ms p50=0.327ms p95=2.5143ms p99=5.3505ms gc=3(min=3,maj=0,12.975ms,recl=48128KB) alloc=50831.94KB(127.0799KB/s) ret=-263.59KB peak=78268.09KB rss=198992KB ivcs=70 chk=0x3a914f39
+  B3 cpuU=57.987ms cpuS=2.122ms avg=0.1569ms p50=0.128ms p95=0.2261ms p99=0.5754ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=10390.39KB(25.976KB/s) ret=-102.34KB peak=71976.94KB rss=218284KB ivcs=21 chk=0x3a914f39
+  B4 cpuU=77.022ms cpuS=1.192ms avg=0.2933ms p50=0.1535ms p95=1.1735ms p99=2.8067ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=10571.59KB(26.429KB/s) ret=66.29KB peak=71980.01KB rss=209932KB ivcs=51 chk=0x3a914f39
+  A4 cpuU=134.685ms cpuS=2.235ms avg=0.6503ms p50=0.3111ms p95=2.6784ms p99=4.8812ms gc=3(min=3,maj=0,8.858ms,recl=48128KB) alloc=50859.16KB(127.1479KB/s) ret=144.73KB peak=78094.27KB rss=230804KB ivcs=99 chk=0x3a914f39
+  A5 cpuU=146.481ms cpuS=5.212ms avg=0.7542ms p50=0.3331ms p95=2.6917ms p99=4.4582ms gc=3(min=3,maj=0,10.568ms,recl=48332.8KB) alloc=50836.96KB(127.0924KB/s) ret=-226.59KB peak=78039.79KB rss=218836KB ivcs=123 chk=0x3a914f39
+  B5 cpuU=78.572ms cpuS=0.649ms avg=0.2824ms p50=0.1579ms p95=1.2302ms p99=2.5216ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=10571.36KB(26.4284KB/s) ret=-246.72KB peak=72103.53KB rss=219664KB ivcs=46 chk=0x3a914f39
+  B6 cpuU=70.9ms cpuS=0.74ms avg=0.2366ms p50=0.1467ms p95=0.4051ms p99=2.3498ms gc=0(min=0,maj=0,0ms,recl=0KB) alloc=10724.43KB(26.8111KB/s) ret=190.93KB peak=72014.66KB rss=227232KB ivcs=46 chk=0x3a914f39
+  A6 cpuU=136.824ms cpuS=1.984ms avg=0.6251ms p50=0.3229ms p95=2.3485ms p99=3.4004ms gc=3(min=3,maj=0,8.431ms,recl=48230.4KB) alloc=50880.54KB(127.2014KB/s) ret=134.3KB peak=78012.34KB rss=218580KB ivcs=141 chk=0x3a914f39
+  --- SUMMARY W4_particles_drops (N=6, checksum=0x3a914f39 vs 0x3a914f39: MATCH) ---
+    cpuUserMs        : A=   145.221 B=    70.899 diff=-74.323 (med -74.281) pct=-50.99% (95%CI [-57.76%, -44.22%]) medPct=-50.76% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    cpuSysMs         : A=     2.814 B=     1.306 diff=-1.508 (med -1.143) pct=-22.08% (95%CI [-98.80%, +54.64%]) medPct=-54.35% B<A=4/6 [INCONCLUSIVE]
+    cpuTotalMs       : A=   148.035 B=    72.205 diff=-75.831 (med -78.120) pct=-51.06% (95%CI [-57.30%, -44.82%]) medPct=-50.57% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    avgMs            : A=     0.646 B=     0.232 diff=-0.414 (med -0.430) pct=-63.82% (95%CI [-72.50%, -55.14%]) medPct=-62.35% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p50Ms            : A=     0.327 B=     0.146 diff=-0.180 (med -0.178) pct=-55.14% (95%CI [-58.88%, -51.39%]) medPct=-54.77% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p95Ms            : A=     2.384 B=     0.608 diff=-1.777 (med -1.724) pct=-75.19% (95%CI [-92.35%, -58.03%]) medPct=-79.64% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    p99Ms            : A=     4.254 B=     2.099 diff=-2.155 (med -1.869) pct=-48.12% (95%CI [-69.97%, -26.27%]) medPct=-42.97% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBTotal     : A= 51715.993 B= 10811.707 diff=-40904.287 (med -40364.560) pct=-79.11% (95%CI [-79.63%, -78.59%]) medPct=-79.21% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    allocKBPerSample : A=   129.290 B=    27.029 diff=-102.261 (med -100.911) pct=-79.11% (95%CI [-79.63%, -78.59%]) medPct=-79.21% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcReclaimedKB    : A= 48230.400 B=     0.000 diff=-48230.400 (med -48230.400) pct=-100.00% (95%CI [-100.00%, -100.00%]) medPct=-100.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcCount          : A=     3.000 B=     0.000 diff=-3.000 (med -3.000) pct=-100.00% (95%CI [-100.00%, -100.00%]) medPct=-100.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    gcTotalMs        : A=     7.759 B=     0.000 diff=-7.759 (med -8.645) pct=-100.00% (95%CI [-100.00%, -100.00%]) medPct=-100.00% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preMeasureHeapKB : A= 61368.130 B= 61375.132 diff=+7.002 (med +27.315) pct=+0.01% (95%CI [-0.08%, +0.10%]) medPct=+0.04% B<A=2/6 [EQUIVALENT]
+    peakHeapKB       : A= 78031.142 B= 72186.838 diff=-5844.303 (med -6055.970) pct=-7.49% (95%CI [-8.39%, -6.58%]) medPct=-7.76% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+    preGcHeapKB      : A= 64853.723 B= 72186.838 diff=+7333.115 (med +7831.845) pct=+11.36% (95%CI [+8.87%, +13.85%]) medPct=+12.21% B<A=0/6 [SIGNIFICANT_REGRESSION]
+    postGcHeapKB     : A= 61351.047 B= 61415.435 diff=+64.388 (med +11.395) pct=+0.11% (95%CI [-0.07%, +0.28%]) medPct=+0.02% B<A=2/6 [EQUIVALENT]
+    retainedDeltaKB  : A=   -17.085 B=    40.303 diff=+57.388 (med +51.150) pct=+21.64% (95%CI [-29.18%, +72.45%]) medPct=+27.73% B<A=2/6 [EQUIVALENT]
+    externalKB       : A= 21023.660 B= 21028.800 diff=+5.140 (med +5.140) pct=+0.02% (95%CI [+0.02%, +0.02%]) medPct=+0.02% B<A=0/6 [EQUIVALENT]
+    arrayBuffersKB   : A= 18377.070 B= 18382.210 diff=+5.140 (med +5.140) pct=+0.03% (95%CI [+0.03%, +0.03%]) medPct=+0.03% B<A=0/6 [EQUIVALENT]
+    rssKB            : A=219184.000 B=219268.667 diff=+84.667 (med -1152.000) pct=+0.28% (95%CI [-6.30%, +6.86%]) medPct=-0.51% B<A=3/6 [INCONCLUSIVE]
+    ivcs             : A=   100.500 B=    37.000 diff=-63.500 (med -60.500) pct=-62.98% (95%CI [-71.81%, -54.15%]) medPct=-64.99% B<A=6/6 [SIGNIFICANT_IMPROVEMENT]
+
+====================================================================
+FINAL OVERVIEW (c9463f4 vs d85ef06)
+====================================================================
+many_mobs_cold               | chk=MATCH | cpuU=+2.68% (95%CI [-3.87%, +9.23%]) [1/4] (INCONCLUSIVE) | p99=+14.66% (95%CI [-54.30%, +83.62%]) (INCONCLUSIVE) | alloc=-0.73% (95%CI [-3.21%, +1.75%]) | retDiff=-95.1KB
+many_mobs_warm               | chk=MATCH | cpuU=+4.82% (95%CI [-5.99%, +15.62%]) [2/4] (INCONCLUSIVE) | p99=+10.14% (95%CI [-18.57%, +38.85%]) (INCONCLUSIVE) | alloc=-2.77% (95%CI [-7.94%, +2.40%]) | retDiff=-416.0KB
+W1_hopper_drop_storm         | chk=MATCH | cpuU=-68.57% (95%CI [-71.06%, -66.08%]) [6/6] (SIGNIFICANT_IMPROVEMENT) | p99=-45.66% (95%CI [-59.06%, -32.27%]) (SIGNIFICANT_IMPROVEMENT) | alloc=-49.33% (95%CI [-49.39%, -49.27%]) | retDiff=+25.2KB
+W1_furnace_array_mixed       | chk=MATCH | cpuU=-86.96% (95%CI [-89.00%, -84.92%]) [6/6] (SIGNIFICANT_IMPROVEMENT) | p99=-99.01% (95%CI [-99.48%, -98.54%]) (SIGNIFICANT_IMPROVEMENT) | alloc=-91.66% (95%CI [-93.72%, -89.60%]) | retDiff=+68.6KB
+W1_comparator_storage_wall   | chk=MATCH | cpuU=-96.89% (95%CI [-97.17%, -96.61%]) [6/6] (SIGNIFICANT_IMPROVEMENT) | p99=-95.36% (95%CI [-100.14%, -90.57%]) (SIGNIFICANT_IMPROVEMENT) | alloc=-96.78% (95%CI [-96.80%, -96.76%]) | retDiff=+197.0KB
+W1_redstone_active_grid      | chk=MATCH | cpuU=+3.55% (95%CI [-5.87%, +12.97%]) [2/6] (INCONCLUSIVE) | p99=+23.22% (95%CI [-0.82%, +47.25%]) (INCONCLUSIVE) | alloc=-4.33% (95%CI [-4.66%, -4.00%]) | retDiff=-29.2KB
+W2_lighting_dir_block_sky    | chk=MATCH | cpuU=-83.22% (95%CI [-85.88%, -80.56%]) [6/6] (SIGNIFICANT_IMPROVEMENT) | p99=-69.14% (95%CI [-95.93%, -42.35%]) (SIGNIFICANT_IMPROVEMENT) | alloc=-99.60% (95%CI [-99.60%, -99.60%]) | retDiff=+826.9KB
+W2_lightfield_cache          | chk=MATCH | cpuU=-0.44% (95%CI [-3.69%, +2.81%]) [4/6] (INCONCLUSIVE) | p99=-6.35% (95%CI [-18.79%, +6.08%]) (INCONCLUSIVE) | alloc=-0.01% (95%CI [-0.95%, +0.94%]) | retDiff=-29.7KB
+W3_rtree_local               | chk=MATCH | cpuU=-8.84% (95%CI [-11.73%, -5.95%]) [6/6] (SIGNIFICANT_IMPROVEMENT) | p99=+30.51% (95%CI [-16.23%, +77.26%]) (INCONCLUSIVE) | alloc=+0.30% (95%CI [-2.49%, +3.08%]) | retDiff=+144.7KB
+W3_rtree_random              | chk=MATCH | cpuU=-67.88% (95%CI [-69.57%, -66.19%]) [6/6] (SIGNIFICANT_IMPROVEMENT) | p99=-63.28% (95%CI [-73.53%, -53.02%]) (SIGNIFICANT_IMPROVEMENT) | alloc=+10.27% (95%CI [-30.11%, +50.65%]) | retDiff=-39.9KB
+W3_shapes_frozen             | chk=MATCH | cpuU=-20.99% (95%CI [-26.27%, -15.71%]) [6/6] (SIGNIFICANT_IMPROVEMENT) | p99=-23.95% (95%CI [-53.78%, +5.89%]) (INCONCLUSIVE) | alloc=-99.25% (95%CI [-99.32%, -99.17%]) | retDiff=-22.1KB
+W3_shapes_mixed              | chk=MATCH | cpuU=-63.57% (95%CI [-66.69%, -60.46%]) [6/6] (SIGNIFICANT_IMPROVEMENT) | p99=-68.51% (95%CI [-104.02%, -33.00%]) (SIGNIFICANT_IMPROVEMENT) | alloc=-44.58% (95%CI [-46.88%, -42.28%]) | retDiff=+160.4KB
+W3_fluids                    | chk=MATCH | cpuU=-4.21% (95%CI [-10.99%, +2.57%]) [3/6] (INCONCLUSIVE) | p99=+20.75% (95%CI [-22.23%, +63.73%]) (INCONCLUSIVE) | alloc=+3.64% (95%CI [+3.22%, +4.06%]) | retDiff=+52.7KB
+W3_physics                   | chk=MATCH | cpuU=+4.57% (95%CI [+2.11%, +7.03%]) [0/6] (SIGNIFICANT_REGRESSION) | p99=+62.45% (95%CI [+2.48%, +122.41%]) (SIGNIFICANT_REGRESSION) | alloc=-0.05% (95%CI [-0.53%, +0.42%]) | retDiff=-37.6KB
+W4_particles_drops           | chk=MATCH | cpuU=-50.99% (95%CI [-57.76%, -44.22%]) [6/6] (SIGNIFICANT_IMPROVEMENT) | p99=-48.12% (95%CI [-69.97%, -26.27%]) (SIGNIFICANT_IMPROVEMENT) | alloc=-79.11% (95%CI [-79.63%, -78.59%]) | retDiff=+57.4KB
