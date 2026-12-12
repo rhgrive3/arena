@@ -146,6 +146,23 @@ s=s.replace(needle,"""assert.equal(smeltKeys.length, 124);
   }""")
 p.write_text(s)
 PY
+# The RC-4 fixture creates Engine with Object.create, bypassing class field
+# initialization. Instantiate the same real CPU R4 helpers as production.
+python3 - <<'PY'
+from pathlib import Path
+p=Path('scripts/test-recipe-audit.ts')
+s=p.read_text()
+old="export { Engine } from './src/game/engine.ts';"
+assert s.count(old)==1
+s=s.replace(old,old+"\n      export { ActiveStationTracker, ContainerMetaTable } from './src/systems/deviceOptimizations.ts';")
+old="const { resolve, ID, Engine, RECIPES,"
+assert s.count(old)==1
+s=s.replace(old,"const { resolve, ID, Engine, ActiveStationTracker, ContainerMetaTable, RECIPES,")
+old="  e.stationCursor = 0;"
+assert s.count(old)==1
+s=s.replace(old,old+"\n  e._activeStations = new ActiveStationTracker();\n  e._containerMeta = new ContainerMetaTable();\n  e._stationDirty = true;")
+p.write_text(s)
+PY
 git add scripts/test-advancements-audit.ts scripts/test-recipe-audit.ts
 git commit -qm 'Align regression expectations with authoritative JE 1.21.1 data; retain individual charcoal checks'
 git diff --check baseline-v7 HEAD
