@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(git rev-parse --show-toplevel)
+work="${RUNNER_TEMP:-/tmp}/r15-assembly"
+out="$repo/r15-output"
+mkdir -p "$work" "$out"
+exec > >(tee "$out/assembly.log") 2>&1
+base=f78d2706fa0f301b87a09d354c661141b54f5bb6
+r3=1849c6105896793c73c05c2f540997c5578d9aee
+r4=983da0aa689c15bf56aaff31b2781f28ebbd6941
+gpu=627fb2e34fe3c3fc403c47ac4df50d91cc6bb37e
+old=9d6b3539cc15ea20166f880606d489f81e896e03
+for ref in "$base" "$r3" "$r4" "$gpu" "$old"; do
+  git cat-file -e "$ref^{commit}" || git fetch --no-tags origin "$ref"
+done
+git show "$base:minecraft-web-r15-reviewed-v7-verified-source.zip" > "$work/base.zip"
+echo "f935cc463cb9c3fdd859ae81b71f0c6d0d16293dcaa1d908e65e67705a74e78a  $work/base.zip" | sha256sum -c -
+git show "$r3:patches/integrated-r15-v7-cpu-world-mem.patch" > "$work/r3.patch"
+git show "$r4:patches/integrated-r15-v7-cpu-world-mem.patch" > "$work/r4.patch"
+echo "89a52c8748330cc03134c4651d1a5057117afb3fe0d60e32efbf43b4f5de5630  $work/r4.patch" | sha256sum -c -
+git show "$gpu:gpu_final_20261212/r15-v7-gpu-opt-20261212.patch" > "$work/gpu.patch"
+git show "$old:integrated_final_20261212/r15-v7-integrated-cpu-gpu-20261212.patch" > "$work/old.patch"
+base64 -d "$repo/r15_r4_audit/audit.patch.gz.b64" | gzip -dc > "$work/audit.patch"
+echo "5f97013dabc3bf969c4fed480055a1835af0bf54a20547828671077ab6f19317  $work/audit.patch" | sha256sum -c -
+unzip -q "$work/base.zip" -d "$work"
+cd "$work/source"
+git init -q
+git config user.name 'R15 Integration'
+git config user.email 'r15-integration@example.invalid'
+git add -f .
+git commit -qm 'Exact v7 baseline'
+git tag baseline-v7
+git branch audit-baseline
+git branch gpu-only
+git branch cpu-r4
+git apply --check "$work/r3.patch"
+git apply "$work/r3.patch"
+git add -A
+git commit -qm 'CPU R3'
+git tag cpu-r3
+git apply -R --check "$work/r3.patch"
+git apply -R "$work/r3.patch"
+git apply --check "$work/old.patch"
+git apply "$work/old.patch"
+git add -A
+git commit -qm 'Previously integrated R3 + final GPU, including integration fixes'
+git tag old-integrated
+git branch integrated
+git switch cpu-r4
+git apply --check "$work/r4.patch"
+git apply "$work/r4.patch"
+git add -A
+git commit -qm 'CPU R4 exact patch'
+git tag cpu-r4-source
+# Reparent exact R4 content on R3 for a semantic three-way merge, preserving R4 reversions.
+r4tree=$(git rev-parse 'cpu-r4-source^{tree}')
+r4child=$(printf 'CPU R4 content based on R3\n' | git commit-tree "$r4tree" -p cpu-r3)
+git branch cpu-r4-on-r3 "$r4child"
+git switch gpu-only
+git apply --check "$work/gpu.patch"
+git apply "$work/gpu.patch"
+git add -A
+git commit -qm 'GPU final exact patch'
+git tag gpu-final-source
+git switch integrated
+# GPU-specific paths must match published GPU patch; exclude .gitignore and engine integration.
+while IFS= read -r p; do
+  case "$p" in .gitignore|src/game/engine.ts) continue;; esac
+  git diff --exit-code gpu-final-source old-integrated -- "$p"
+done < <(git diff --name-only baseline-v7 gpu-final-source)
+git merge --no-ff --no-edit cpu-r4-on-r3
+git tag integrated-r4
+# Exact CPU R4 paths, including reverted files from R3, excluding the shared engine.
+while IFS= read -r p; do
+  case "$p" in src/game/engine.ts) continue;; esac
+  git diff --exit-code cpu-r4-source integrated-r4 -- "$p"
+done < <( { git diff --name-only baseline-v7 cpu-r4-source; git diff --name-only baseline-v7 cpu-r3; } | sort -u )
+while IFS= read -r p; do
+  case "$p" in .gitignore|src/game/engine.ts) continue;; esac
+  git diff --exit-code gpu-final-source integrated-r4 -- "$p"
+done < <(git diff --name-only baseline-v7 gpu-final-source)
+git switch audit-baseline
+git apply --unidiff-zero --check "$work/audit.patch"
+git apply --unidiff-zero "$work/audit.patch"
+git add -A
+git commit -qm '21 conservative audited parity corrections; preserve legacy advancement alias'
+git tag audit-source
+git switch integrated
+git merge --no-ff --no-edit audit-baseline
+git diff --check baseline-v7 HEAD
+git diff --stat baseline-v7 HEAD
+# Ensure GPU-owned production files remain unmodified by audit.
+while IFS= read -r p; do
+  case "$p" in .gitignore|src/game/engine.ts) continue;; esac
+  git diff --exit-code gpu-final-source HEAD -- "$p"
+done < <(git diff --name-only baseline-v7 gpu-final-source)
+git log -6 --oneline > "$out/source-history.txt"
+git diff --binary baseline-v7 HEAD > "$out/integrated-r4-audit.patch"
+git archive --format=zip --prefix=source/ -o "$out/minecraft-r15-r4-audit-candidate-source.zip" HEAD
+(cd "$out"; sha256sum integrated-r4-audit.patch minecraft-r15-r4-audit-candidate-source.zip > SHA256SUMS.txt)
+git worktree add --detach "$work/baseline" baseline-v7
+echo 'ASSEMBLY PASS; runtime/performance tests still required'
