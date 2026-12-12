@@ -1,4 +1,4 @@
-name: R15 pinned integration candidate (audit closure)
+name: R15 pinned integration candidate (verified recipe and advancement expectations)
 on:
   push:
     branches: [opt/r15-v7-r4-audit-candidate]
@@ -44,7 +44,7 @@ jobs:
           run_check tsc ./node_modules/.bin/tsc --noEmit
           run_check audit ./node_modules/.bin/tsx scripts/test-r15-audit-candidate.ts
           run_check v7 ./node_modules/.bin/tsx verification/r15-v7/verify.mts "$work/baseline"
-          for s in test-mobs test-redstone test-redstone2 test-redstone-audit test-redstone-100-wiki test-region-arena test-packed-quad test-render-batching test-optimization test-item-specs; do
+          for s in test-mobs test-redstone test-redstone2 test-redstone-audit test-redstone-100-wiki test-region-arena test-packed-quad test-render-batching test-optimization test-item-specs test-advancements-audit test-recipe-audit; do
             run_check "$s" ./node_modules/.bin/tsx "scripts/$s.ts"
           done
           cp "$repo/r15_r4_audit/run-combat.mjs" scripts/run-r15-combat.mjs
