@@ -1,0 +1,26 @@
+{
+  "name": "forge-arena",
+  "version": "0.1.0-p0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build --config apps/web/vite.config.ts",
+    "dev": "vite --config apps/web/vite.config.ts"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-deterministic": "0.21.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.49.1",
+    "typescript": "5.6.3",
+    "vite": "5.4.11",
+    "vite-plugin-wasm": "3.3.0",
+    "vitest": "2.1.8"
+  }
+}

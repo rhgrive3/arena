@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@forge-arena/math": ["packages/math/src/index.ts"],
+      "@forge-arena/physics-rapier": ["packages/physics-rapier/src/index.ts"],
+      "@forge-arena/physics-probes": ["packages/physics-probes/src/index.ts"],
+      "@forge-arena/web-worker": ["apps/web-worker/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "apps/*/src/**/*.ts",
+    "tests/**/*.ts"
+  ],
+  "exclude": ["node_modules", "**/dist"]
+}

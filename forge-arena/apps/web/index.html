@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>FORGE ARENA — P0 Browser Physics Bench</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="brand-block">
+          <div class="brand-kicker">FORGE ARENA · PHASE P0 · OFFLINE WORKER</div>
+          <h1 class="brand-title">Physics Engine Gate &amp; Probe Bench</h1>
+        </div>
+        <div class="status-cluster">
+          <span id="worker-status-badge" class="badge badge-idle" data-worker-state="BOOTING">
+            WORKER: BOOTING
+          </span>
+          <span id="bench-status-badge" class="badge badge-idle" data-bench-status="IDLE">
+            BENCH: IDLE
+          </span>
+        </div>
+      </header>
+
+      <div id="live-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+      <section class="action-bar" aria-label="Bench Controls">
+        <button id="btn-run-bench" type="button" class="btn btn-primary" disabled>
+          Run P0 Bench
+        </button>
+        <button id="btn-export-json" type="button" class="btn btn-secondary" disabled>
+          Export JSON
+        </button>
+        <button id="btn-copy-json" type="button" class="btn btn-secondary" disabled>
+          Copy JSON
+        </button>
+        <button id="btn-restart-worker" type="button" class="btn btn-ghost">
+          Restart Worker
+        </button>
+      </section>
+
+      <section id="progress-strip" class="progress-strip" hidden>
+        <div class="progress-meta">
+          <span id="progress-label">Preparing P0 suite…</span>
+          <span id="progress-count">0 / 0</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+      </section>
+
+      <main class="layout-grid">
+        <div class="col-primary">
+          <section class="panel" aria-labelledby="heading-engine">
+            <h2 id="heading-engine" class="panel-title">Engine &amp; Provenance</h2>
+            <dl class="kv-grid">
+              <div class="kv-item">
+                <dt>Package</dt>
+                <dd id="val-engine-pkg">—</dd>
+              </div>
+              <div class="kv-item">
+                <dt>Worker Epoch</dt>
+                <dd id="val-worker-epoch">0</dd>
+              </div>
+              <div class="kv-item">
+                <dt>Cold WASM Init</dt>
+                <dd id="val-cold-init">—</dd>
+              </div>
+              <div class="kv-item">
+                <dt>WASM Size</dt>
+                <dd id="val-wasm-size">—</dd>
+              </div>
+              <div class="kv-item kv-wide">
+                <dt>WASM SHA-256</dt>
+                <dd id="val-wasm-sha" class="mono-wrap">—</dd>
+              </div>
+              <div class="kv-item kv-wide">
+                <dt>State Digest (CF01)</dt>
+                <dd id="val-state-digest" class="mono-wrap">—</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="panel" aria-labelledby="heading-gates">
+            <div class="panel-header-row">
+              <h2 id="heading-gates" class="panel-title">P0 Gates &amp; Probes</h2>
+              <span id="val-gate-summary" class="muted-meta">Not executed</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Time</th>
+                    <th scope="col">Key Metrics</th>
+                  </tr>
+                </thead>
+                <tbody id="gates-tbody">
+                  <tr>
+                    <td colspan="4" class="empty-cell">Run P0 Bench to execute Rapier gates and API probes in the Web Worker.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="heading-coverage">
+            <div class="panel-header-row">
+              <h2 id="heading-coverage" class="panel-title">Browser / Device Coverage Matrix</h2>
+              <span id="val-release-ready" class="badge badge-notrun">RELEASE MATRIX: NOT_RUN</span>
+            </div>
+            <p class="panel-note">
+              未実施のブラウザ・実機（iOS / Android / Firefox / WebKit）は必ず <code>NOT_RUN</code> として明記され、合格扱いにしません。
+            </p>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Target</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Notes</th>
+                  </tr>
+                </thead>
+                <tbody id="coverage-tbody">
+                  <tr>
+                    <td colspan="3" class="empty-cell">Pending bench execution.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <div class="col-secondary">
+          <section class="panel" aria-labelledby="heading-perf">
+            <h2 id="heading-perf" class="panel-title">Measured Timings (p50 / p95 / p99)</h2>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Metric</th>
+                    <th scope="col">p50</th>
+                    <th scope="col">p95</th>
+                    <th scope="col">p99</th>
+                  </tr>
+                </thead>
+                <tbody id="perf-tbody">
+                  <tr>
+                    <td colspan="4" class="empty-cell">No timing samples yet.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <dl class="kv-grid kv-compact">
+              <div class="kv-item">
+                <dt>WASM Memory</dt>
+                <dd id="val-wasm-mem">—</dd>
+              </div>
+              <div class="kv-item">
+                <dt>JS Heap (if available)</dt>
+                <dd id="val-js-heap">—</dd>
+              </div>
+              <div class="kv-item">
+                <dt>WebGL Dependency</dt>
+                <dd>None (Headless Worker)</dd>
+              </div>
+              <div class="kv-item">
+                <dt>Run ID</dt>
+                <dd id="val-run-id" class="mono-wrap">—</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="panel" aria-labelledby="heading-json">
+            <div class="panel-header-row">
+              <h2 id="heading-json" class="panel-title">Bench Output JSON</h2>
+              <span id="val-json-bytes" class="muted-meta">0 bytes</span>
+            </div>
+            <pre id="bench-json-output" class="json-viewer" tabindex="0">No bench report yet.</pre>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

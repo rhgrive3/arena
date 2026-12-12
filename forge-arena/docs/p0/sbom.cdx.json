@@ -1,0 +1,4276 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:6b7d4c10-9f4e-4d28-9a3a-5f2f9e420001",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-13T00:00:00+09:00",
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:npm/forge-arena@0.1.0-p0",
+      "name": "forge-arena",
+      "version": "0.1.0-p0",
+      "purl": "pkg:npm/forge-arena@0.1.0-p0"
+    },
+    "properties": [
+      {
+        "name": "forge-arena:phase",
+        "value": "P0"
+      },
+      {
+        "name": "forge-arena:lockfile-sha256",
+        "value": "bb45bc1988a66bcfdceb449f19eb2c937505b71facb861989bb4d4538181c2ab"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40dimforge/rapier3d-deterministic@0.21.0?path=node_modules/%40dimforge/rapier3d-deterministic",
+      "name": "@dimforge/rapier3d-deterministic",
+      "version": "0.21.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40dimforge/rapier3d-deterministic@0.21.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "21366e09b335860e01d515e2b1a72dafdbd0f8653c51eb874185e2bf6d22b63b7c6a2855fe55e17641ea149a25a19245cae636de0bab09e74809d58e30682e0f"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@dimforge/rapier3d-deterministic"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "false"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-ITZuCbM1hg4B1RXisactr9vQ+GU8UeuHQYXiv20itjt8aihV/lXhdkHqFJoloZJFyuY23gurCedICdWOMGguDw=="
+        },
+        {
+          "name": "forge-arena:wasm-path",
+          "value": "node_modules/@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.wasm"
+        },
+        {
+          "name": "forge-arena:wasm-byte-length",
+          "value": "3105893"
+        },
+        {
+          "name": "forge-arena:wasm-sha256",
+          "value": "4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551"
+        },
+        {
+          "name": "forge-arena:wasm-relaxed-simd",
+          "value": "false"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@dimforge/rapier3d-deterministic/-/rapier3d-deterministic-0.21.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/aix-ppc64@0.21.5?path=node_modules/%40esbuild/aix-ppc64",
+      "name": "@esbuild/aix-ppc64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/aix-ppc64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d520e01fa6523d3960832d7223af836e48b3f31ce91c911502517f00cd6d1cf2ec7f9493a26f6bc2d8c4e21280176d057d75cd4c5a84617c893568751a265e75"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/aix-ppc64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-1SDgH6ZSPTlggy1yI6+Dbkiz8xzpHJEVAlF/AM1tHPLsf5STom9rwtjE4hKAF20FfXXNTFqEYXyJNWh1GiZedQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/android-arm@0.21.5?path=node_modules/%40esbuild/android-arm",
+      "name": "@esbuild/android-arm",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/android-arm@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "bc23efcd28e93c7122d6c899765bc096c3f15e5ed66ce554041028c16ba0e2b2476faf0ec7c2ae6a507ed6870dbd3e5f8efeb0a645faa3f884a5b0eb7faf3372"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/android-arm"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-vCPvzSjpPHEi1siZdlvAlsPxXl7WbOVUBBAowWug4rJHb68Ox8KualB+1ocNvT5fjv6wpkX6o/iEpbDrf68zcg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/android-arm64@0.21.5?path=node_modules/%40esbuild/android-arm64",
+      "name": "@esbuild/android-arm64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/android-arm64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "734b97f55014050edd4c30a3abec1dc862e8c0c76d47f1a80b653921893fec3d47d49602d2ab1e0fbfb5d6230fda644b37d45c08c45c8c2e1831c942cc6c12fc"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/android-arm64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-c0uX9VAUBQ7dTDCjq+wdyGLowMdtR/GoC2U5IYk/7D1H1JYC0qseD7+11iMP2mRLN9RcCMRcjC4YMclCzGwS/A=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/android-x64@0.21.5?path=node_modules/%40esbuild/android-x64",
+      "name": "@esbuild/android-x64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/android-x64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0fb68f45450d1d10701f1cf146fa7ce7aae35074455b549d4004ca5c7da1a80d240196f584a9a2d363a961169c9744f1206cff6665d695b6608f05986826a44c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/android-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-D7aPRUUNHRBwHxzxRvp856rjUHRFW1SdQATKXH2hqA0kAZb1hKmi02OpYRacl0TxIGz/ZmXWlbZgjwWYaCakTA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/darwin-arm64@0.21.5?path=node_modules/%40esbuild/darwin-arm64",
+      "name": "@esbuild/darwin-arm64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/darwin-arm64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0f0a97a99cae9390225967f751f2e2443279103778f7383a3bdc1c959ee450cbf659116be072a35e9ff9b7c259d7541b41f512ebf71108a1b0621b4d018f3c91"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/darwin-arm64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-DwqXqZyuk5AiWWf3UfLiRDJ5EDd49zg6O9wclZ7kUMv2WRFr4HKjXp/5t8JZ11QbQfUS6/cRCKGwYhtNAY88kQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/darwin-x64@0.21.5?path=node_modules/%40esbuild/darwin-x64",
+      "name": "@esbuild/darwin-x64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/darwin-x64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b1efc98c5f0d9662951b890d22ec96315ff6d9969eac1faa6928b931dad7b5de91d3c92fb36a823780b4f668aea64b438adbe1f234457e5c0614141cc594636f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/darwin-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-se/JjF8NlmKVG4kNIuyWMV/22ZaerB+qaSi5MdrXtd6R08kvs2qCN4C09miupktDitvh8jRFflwGFBQcxZRjbw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/freebsd-arm64@0.21.5?path=node_modules/%40esbuild/freebsd-arm64",
+      "name": "@esbuild/freebsd-arm64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/freebsd-arm64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e49711c714435092d7f095e9ff07010b2de910d9c280147d6cde89b18e0e9a17d4b481dedd95b499ac00efe44301c30bacc21969fd373654225fd0c6c81f21e2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/freebsd-arm64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-5JcRxxRDUJLX8JXp/wcBCy3pENnCgBR9bN6JsY4OmhfUtIHe3ZW0mawA7+RDAcMLrMIZaf03NlQiX9DGyB8h4g=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/freebsd-x64@0.21.5?path=node_modules/%40esbuild/freebsd-x64",
+      "name": "@esbuild/freebsd-x64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/freebsd-x64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "27de643418f5ce46cc5ed1d51f6f5b06b890ca0317aa8550390600f884acd3fda5dd3f7f923e36a30da6a6a7ab441c432679a450309a413fdd7cd5d65ff65909"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/freebsd-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-J95kNBj1zkbMXtHVH29bBriQygMXqoVQOQYA+ISs0/2l3T9/kj42ow2mpqerRBxDJnmkUDCaQT/dfNXWX/ZZCQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/linux-arm@0.21.5?path=node_modules/%40esbuild/linux-arm",
+      "name": "@esbuild/linux-arm",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/linux-arm@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6cf6f900766d6de3468c229567d506a86c28f0452ee1c2eaebc13de40e772a5c403d1994c98bf60fa174b9423ae578ac18e2f58413f9993ae89db828fb46c570"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/linux-arm"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-bPb5AHZtbeNGjCKVZ9UGqGwo8EUu4cLq68E95A53KlxAPRmUyYv2D6F0uUI65XisGOL1hBP5mTronbgo+0bFcA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/linux-arm64@0.21.5?path=node_modules/%40esbuild/linux-arm64",
+      "name": "@esbuild/linux-arm64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/linux-arm64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "89b2af9b26332ac05e5fc77c23b307fd331f5835c117775be2a33ab32fbbaded185f26be2b571e9b7a27f5781d4f611018cbb8850c9985a9fb4de43c5e41a9e1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/linux-arm64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-ibKvmyYzKsBeX8d8I7MH/TMfWDXBF3db4qM6sy+7re0YXya+K1cem3on9XgdT2EQGMu4hQyZhan7TeQ8XkGp4Q=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/linux-ia32@0.21.5?path=node_modules/%40esbuild/linux-ia32",
+      "name": "@esbuild/linux-ia32",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/linux-ia32@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "62f8d70ea2d1a8f0e5d9dbd13836269a1cf8acf795298be9a5f198292346772664034d74e3aa4b5b244a288ddac7c7db2682b941bc5b954464c0afcc598d7c4e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/linux-ia32"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-YvjXDqLRqPDl2dvRODYmmhz4rPeVKYvppfGYKSNGdyZkA01046pLWyRKKI3ax8fbJoK5QbxblURkwK/MWY18Tg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/linux-loong64@0.21.5?path=node_modules/%40esbuild/linux-loong64",
+      "name": "@esbuild/linux-loong64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/linux-loong64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b877f5066306f2a12fcddaf302a8364881bfd36fb8fc31c1e9af4a6f26b45c3bf00c4282a02f19456239249bcd7548ed722046150e4fb8196910e5d08fe2504a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/linux-loong64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-uHf1BmMG8qEvzdrzAqg2SIG/02+4/DHB6a9Kbya0XDvwDEKCoC8ZRWI5JJvNdUjtciBGFQ5PuBlpEOXQj+JQSg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/linux-mips64el@0.21.5?path=node_modules/%40esbuild/linux-mips64el",
+      "name": "@esbuild/linux-mips64el",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/linux-mips64el@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "21a8ce98ef8a24adb76e3e7674548d08cb33d503f50ea33a7302d4bf75b5430cb193221679c7da7e7239e797ef486a842b08cc5d52e891c579ca01d6e5bdc96e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/linux-mips64el"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-IajOmO+KJK23bj52dFSNCMsz1QP1DqM6cwLUv3W1QwyxkyIWecfafnI555fvSGqEKwjMXVLokcV5ygHW5b3Jbg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/linux-ppc64@0.21.5?path=node_modules/%40esbuild/linux-ppc64",
+      "name": "@esbuild/linux-ppc64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/linux-ppc64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d611d5fd9e0e11f330a4b3bcae9ec2be58410e78ec0b70adb495c88418bee408f9afe301bf2e1e820ef009b7bffe14ac4fe46f0c01bbb3cd6d02fa4bd97004e3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/linux-ppc64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-1hHV/Z4OEfMwpLO8rp7CvlhBDnjsC3CttJXIhBi+5Aj5r+MBvy4egg7wCbe//hSsT+RvDAG7s81tAvpL2XAE4w=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/linux-riscv64@0.21.5?path=node_modules/%40esbuild/linux-riscv64",
+      "name": "@esbuild/linux-riscv64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/linux-riscv64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d877570cc77d18c8131ab3d69c9ccfd802d2a2413fd0ee4785352f5886c3dd8763304f09c2f4829cd1819d34e1286101f75399873ac9e2a208c64fd2066c830c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/linux-riscv64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-2HdXDMd9GMgTGrPWnJzP2ALSokE/0O5HhTUvWIbD3YdjME8JwvSCnNGBnTThKGEB91OZhzrJ4qIIxk/SBmyDDA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/linux-s390x@0.21.5?path=node_modules/%40esbuild/linux-s390x",
+      "name": "@esbuild/linux-s390x",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/linux-s390x@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ceeb39b31cea0490f7797c70be3375c909117a900d83113d960396daa2e79abf2290c4e98648e05eed47474d4ae05260f21d641040c0a8371942d6eb467078d4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/linux-s390x"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-zus5sxzqBJD3eXxwvjN1yQkRepANgxE9lgOW2qLnmr8ikMTphkjgXu1HR01K4FJg8h1kEEDAqDcZQtbrRnB41A=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/linux-x64@0.21.5?path=node_modules/%40esbuild/linux-x64",
+      "name": "@esbuild/linux-x64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/linux-x64@0.21.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d6b61d4e9cafd378b2705d7e061cebcd024274eb803ad6aa1d35896425af8a3283d8de57bb44ed542f3ffb57da5aa70ff6204258e9a39a1a07f78747f360713d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/linux-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-1rYdTpyv03iycF1+BhzrzQJCdOuAOtaqHTWJZCWvijKD2N5Xu0TtVC8/+1faWqcP9iBCWOmjmhoH94dH82BxPQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/netbsd-x64@0.21.5?path=node_modules/%40esbuild/netbsd-x64",
+      "name": "@esbuild/netbsd-x64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/netbsd-x64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5a88b6317cd78cc50b71c2303272dc8b2647e2708832959002cd38f4a11e32f39c3400d5c68d1404840f7d29b107709629e767820eec59974bbcb733a5ed2d2e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/netbsd-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-Woi2MXzXjMULccIwMnLciyZH4nCIMpWQAs049KEeMvOcNADVxo0UBIQPfSmxB3CWKedngg7sWZdLvLczpe0tLg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/openbsd-x64@0.21.5?path=node_modules/%40esbuild/openbsd-x64",
+      "name": "@esbuild/openbsd-x64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/openbsd-x64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1cb34dc3df71b2fc75da5141530a13f04542b12bd13435713698d9edb3e7f78edbf2024fcde1d6c8d56116c69eadcd27dd3b1b38836f44fd9bc936792ca7b3a3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/openbsd-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-HLNNw99xsvx12lFBUwoT8EVCsSvRNDVxNpjZ7bPn947b8gJPzeHWyNVhFsaerc0n3TsbOINvRP2byTZ5LKezow=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/sunos-x64@0.21.5?path=node_modules/%40esbuild/sunos-x64",
+      "name": "@esbuild/sunos-x64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/sunos-x64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ebe823985a5fcb40475394e9a6d92e87cfaec379a7aef82cf9d48f41740ebf77a46e8addc27cd35446f8aa722f41c617aba8339324e7a19f5d646f83e206ab2a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/sunos-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-6+gjmFpfy0BHU5Tpptkuh8+uw3mnrvgs+dSPQXQOv3ekbordwnzTVEb4qnIvQcYXq6gzkyTnoZ9dZG+D4garKg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/win32-arm64@0.21.5?path=node_modules/%40esbuild/win32-arm64",
+      "name": "@esbuild/win32-arm64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/win32-arm64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "67480e4ddef956f5eacaaee7b25f77cf06a171344e82abee01c60352bfaf3aff2e1e13522913b253deb5920b420f57bde48a8f29240a1fbb414ec9674b7b40f0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/win32-arm64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-Z0gOTd75VvXqyq7nsl93zwahcTROgqvuAcYDUr+vOv8uHhNSKROyU961kgtCD1e95IqPKSQKH7tBTslnS3tA8A=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/win32-ia32@0.21.5?path=node_modules/%40esbuild/win32-ia32",
+      "name": "@esbuild/win32-ia32",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/win32-ia32@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4965c517508bd9154d31a56cf81042970b5f652bc382d2fffc6fec9b001ce6854afd43eed86bbdb486918059981452ab9a0dd2c808d2ac495fd13889d6ff1f60"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/win32-ia32"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-SWXFF1CL2RVNMaVs+BBClwtfZSvDgtL//G/smwAc5oVK/UPu2Gu9tIaRgFmYFFKrmg3SyAjSrElf0TiJ1v8fYA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40esbuild/win32-x64@0.21.5?path=node_modules/%40esbuild/win32-x64",
+      "name": "@esbuild/win32-x64",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40esbuild/win32-x64@0.21.5",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b5077fd5e7c9bb33c2eab085c04bcbb5c8bfc4d15c4d9927997b3df056037c6138c0ff4294557df27c8aaf324a54f3217439e3ccb85d532317e0fb1000f8f023"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@esbuild/win32-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-tQd/1efJuzPC6rCFwEvLtci/xNFcTZknmXs98FYDfGE4wP9ClFV98nyKrzJKVPMhdDnjzLhdUyMX4PsQAPjwIw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40jridgewell/sourcemap-codec@1.6.0?path=node_modules/%40jridgewell/sourcemap-codec",
+      "name": "@jridgewell/sourcemap-codec",
+      "version": "1.6.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40jridgewell/sourcemap-codec@1.6.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4fb8dffb9ce0b191f0349e25bd0eff69ecdbca4d27357fb32555a998703b558b04c7b6bbaabe5183921bb4916a920cdee58dacaeeab545463c43cdfb39dee217"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@jridgewell/sourcemap-codec"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-android-arm-eabi@4.70.2?path=node_modules/%40rollup/rollup-android-arm-eabi",
+      "name": "@rollup/rollup-android-arm-eabi",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-android-arm-eabi@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b7666e2bb02478aaaf489172d8ee3c4671d54826a9eddc7c07a178597df5a8d8b12338c0e56ffacbc6e20ff4d8cd02144b54465d42d2f5a37f41395a74d62f06"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-android-arm-eabi"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-t2ZuK7AkeKqvSJFy2O48RnHVSCap7dx8B6F4WX31qNixIzjA5W/6y8biD/TYzQIUS1RGXULS9aN/QTladNYvBg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-android-arm-eabi/-/rollup-android-arm-eabi-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-android-arm64@4.70.2?path=node_modules/%40rollup/rollup-android-arm64",
+      "name": "@rollup/rollup-android-arm64",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-android-arm64@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8cfd0f7324458a62f9364ec85087ec930254513036ee568429bb77e781047ebf647a45d82bed146cd7709410e2c868e253f646675e688e57e75b11b0764a3a0d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-android-arm64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-jP0PcyRFimL5Nk7IUIfskwJUUTA27laEKbt354EEfr9kekXYK+0UbNdwlBDiyGjiU/ZGZ15ojlfnWxGwdko6DQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-android-arm64/-/rollup-android-arm64-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-android-x64@4.70.2?path=node_modules/%40rollup/rollup-android-x64",
+      "name": "@rollup/rollup-android-x64",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-android-x64@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a1166bb2732b1396b49225caa6e3e41dd45fca1fb0ff786c916a81aa435e307cdf97c9dc948ae8eb91bca8f69e382ff0018ea6ed7c98d392aa281e63a9510cf6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-android-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-oRZrsnMrE5a0kiXKpuPkHdRfyh+w/3hskWqBqkNeMHzfl8nclIro65G8qPaeOC/wAY6m7XyY05KqKB5jqVEM9g=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-android-x64/-/rollup-android-x64-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-darwin-arm64@4.70.2?path=node_modules/%40rollup/rollup-darwin-arm64",
+      "name": "@rollup/rollup-darwin-arm64",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-darwin-arm64@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4926fbd64c4b009077567ed56b90cc92f8974d69546e91c8cb30b72ec11ba2036999f3d35d0d51132516bc15438b7f51e5089cd0eb95bc69c9a25bc50e44c483"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-darwin-arm64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-SSb71kxLAJB3Vn7Va5DMkviXTWlUbpHIyzC3LsEbogNpmfPTXQ1REyUWvBVDi39R5Qic0OuVvGnJolvFDkTEgw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-darwin-arm64/-/rollup-darwin-arm64-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-darwin-x64@4.70.2?path=node_modules/%40rollup/rollup-darwin-x64",
+      "name": "@rollup/rollup-darwin-x64",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-darwin-x64@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "accab17f05d26f8d1869468ae2174b8c7aae790da5df5f19662aa4a4b177e23b0b544b05b44beac5a41df452c81103a7e6d5db26ae2cb421e5233c0879cb5018"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-darwin-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-rMqxfwXSb40YaUaK4hdLjHqueQ2l318ZZiqkpLF34jsLVEsFtEvqxaQd9FLIEQOn5tXbJq4stCHlIzwIectQGA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-darwin-x64/-/rollup-darwin-x64-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-freebsd-arm64@4.70.2?path=node_modules/%40rollup/rollup-freebsd-arm64",
+      "name": "@rollup/rollup-freebsd-arm64",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-freebsd-arm64@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "93472762f6f3e383e35ebc35e12d7ee10eaa684918568dd703ab9d2ff384876d20e25600dfa13b2877ae3b3e0136871f5e0a23e818f8b5f4d0db18c170df5ddf"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-freebsd-arm64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-k0cnYvbz44PjXrw14S1+4Q6qaEkYVo3XA6udL/OEh20g4lYA36E7KHeuOz4BNocfXgoj6Bj4tfTQ2xjBcN9d3w=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-freebsd-arm64/-/rollup-freebsd-arm64-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-freebsd-x64@4.70.2?path=node_modules/%40rollup/rollup-freebsd-x64",
+      "name": "@rollup/rollup-freebsd-x64",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-freebsd-x64@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "17eca8217e9e63201a355ab7e94c42b25f14f37eb13cf50a86d5b390c4559fa349dd2d1aca3a0b93afee947b7eb5c2c79d34e38eae8de3509cb7f5e3b78391df"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-freebsd-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-F+yoIX6eYyAaNVq36UxCsl8U836xPPUKhtWzkMRVn6NJ3S0ayjoLk6/ulHt+tcLHnTTjjq6N41Cct/Xjt4OR3w=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-freebsd-x64/-/rollup-freebsd-x64-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-arm-gnueabihf@4.70.2?path=node_modules/%40rollup/rollup-linux-arm-gnueabihf",
+      "name": "@rollup/rollup-linux-arm-gnueabihf",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-arm-gnueabihf@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6cd747ebe453b1459efd5bd1ca596a2cf682478c937bd20344644282198e1be0d4e8007c1a80e62b35e4d6e6d7ee67e5320f91ac969ce2511fa368ed112bcee9"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-arm-gnueabihf"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-bNdH6+RTsUWe/VvRyllqLPaCR4yTe9IDRGRCghmOG+DU6AB8GoDmKzXk1ubX7mflMg+RrJac4lEfo2jtESvO6Q=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-arm-gnueabihf/-/rollup-linux-arm-gnueabihf-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-arm-musleabihf@4.70.2?path=node_modules/%40rollup/rollup-linux-arm-musleabihf",
+      "name": "@rollup/rollup-linux-arm-musleabihf",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-arm-musleabihf@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f3f8b44019893e9a3badae86faaad3d70a2703a54ec2548badca3aa2650090efedee1dba281b7e418f0427eae48e5dda6d95eff957a9145943a4830f4293b3e3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-arm-musleabihf"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-8/i0QBmJPpo7ra6G+qrT1wonA6VOwlSLrco6omUAkO/t7h26KBt+QY8EJ+rkjl3abZXv+VepFFlDpIMPQpOz4w=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-arm-musleabihf/-/rollup-linux-arm-musleabihf-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-arm64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-arm64-gnu",
+      "name": "@rollup/rollup-linux-arm64-gnu",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-arm64-gnu@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ecdd2838371f7a14575804937b374bf57cae8565b98b5afca0b5c5df9363cd943a64de626cb97a2e15d7756069edcf878c793f357f08d8a04d61e342e826cdd6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-arm64-gnu"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-7N0oODcfehRXWASTezdL9XyuhWW5i1r8oLXF35NjzZQ6ZN5ibLl6LhXXdWBp7c+HjHk/NX8I2KBNYeNC6CbN1g=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-gnu/-/rollup-linux-arm64-gnu-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-arm64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-arm64-musl",
+      "name": "@rollup/rollup-linux-arm64-musl",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-arm64-musl@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "12df0b9cc524d387fcc939abfca4456f4a0b76f5c659d82f5fd4398ab8fd0e349f4d8b24c4d28be291861728e2c6f13096219f6bdc55f8cc0b4e704b6562182c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-arm64-musl"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-Et8LnMUk04f8yTmr/KRFb0oLdvXGWdgvX9Q5irj9DjSfTYskxNKL4pGGFyjixvEwliGfa9xV+MwLTnBLZWIYLA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-musl/-/rollup-linux-arm64-musl-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-loong64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-loong64-gnu",
+      "name": "@rollup/rollup-linux-loong64-gnu",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-loong64-gnu@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "957f1b0d5d5b5d39e570f7c7f29345b14400d53befd88ded4f8f79e4b21f6de18e50b0bde188213115f440e82008bb0c8a1fc2ac9f62197e3c1931c275b1894c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-loong64-gnu"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-lX8bDV1bXTnlcPfH8pNFsUQA1Tvv2I3tT4955LIfbeGOULC94YghMRX0QOggCLsMih/CrJ9iGX48GTHCdbGJTA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-loong64-gnu/-/rollup-linux-loong64-gnu-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-loong64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-loong64-musl",
+      "name": "@rollup/rollup-linux-loong64-musl",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-loong64-musl@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "73a2cc7e63b5616cd5507ed4615baf0e5c07c136babe24a9f2800da1fa7f0e3ff4ff9af8ab01a9a0131e200f3e68cded2a48a00874a3f155ee77c2e22f07c474"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-loong64-musl"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-c6LMfmO1YWzVUH7UYVuvDlwHwTa6viSp8oANofp/Dj/0/5r4qwGpoBMeIA8+aM3tKkigCHSj8VXud8LiLwfEdA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-loong64-musl/-/rollup-linux-loong64-musl-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-ppc64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-ppc64-gnu",
+      "name": "@rollup/rollup-linux-ppc64-gnu",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-ppc64-gnu@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "849a6580fdd117978760beca8977db5a27c92e42a9b3a3eee76d255bc07302d5e56f38dfd0889e4b039e17aa31f6faef24d7e6c0ba16728737ace4e02af4fea8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-ppc64-gnu"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-hJplgP3RF5eHYL7KiXfbWifJLkKps6Pu520lW8BzAtXlbzjf0IieSwOeF6ox9vrvJNfmwLoWcoc3rOTgKvT+qA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-ppc64-gnu/-/rollup-linux-ppc64-gnu-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-ppc64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-ppc64-musl",
+      "name": "@rollup/rollup-linux-ppc64-musl",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-ppc64-musl@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0d18a527157de13110ad241f7e38e55bf2a58138e44142ea029d9cc61aa05e07e6ecc873cba2a9288b0330b0642ac71bbc5a3f3d01f94d4b1266a94f9dae3bf2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-ppc64-musl"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-DRilJxV94TEQrSQffjjlW/KlgTjkQULqAp2cxhqgXgfm7Mhzy6KpKIsDMLBkKscbvFo/PQH5TUsSZqlPna478g=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-ppc64-musl/-/rollup-linux-ppc64-musl-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-riscv64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-riscv64-gnu",
+      "name": "@rollup/rollup-linux-riscv64-gnu",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-riscv64-gnu@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c7f51ed784c8389994be0810f9f78312aaa097ff195ba831caeecee1253c85ea554d0c5d3b30e1d994395153ed9ca5bb57523d86dd96923f1bcaaf6beab3a667"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-riscv64-gnu"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-x/Ue14TIOJmUvggQ+feDEqqgl/8ZW6gxyu7O4SU8hepVTQxdOzDh2ZQ5UVPtnKW7V1I9ht2Wkj8byq9r6rOmZw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-riscv64-gnu/-/rollup-linux-riscv64-gnu-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-riscv64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-riscv64-musl",
+      "name": "@rollup/rollup-linux-riscv64-musl",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-riscv64-musl@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "dd36b3f3a24cfb1df865ff8126e3c74703182c90a36860e5177809f4b6d7d319e471c2a71322976ddaa40440fbef271bf8f47327e4baf5dba9a9769f8c0ea87e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-riscv64-musl"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-3Taz86JM+x34Zf+BJuPHRwMYLJCjaGDlF3gJ9LbX0xnkccKnEyKXbdqkBED77ycb+PRzJ+S69dupqXafjA6ofg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-riscv64-musl/-/rollup-linux-riscv64-musl-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-s390x-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-s390x-gnu",
+      "name": "@rollup/rollup-linux-s390x-gnu",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-s390x-gnu@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "75ae95e325fabe41a739cf96a17cd478ce2245e80034c6b2e9abdac9ea9b269a25967163b593fb079c89e6dd6e7fc5ce5bdd9dcb5db7a98da9f874aa20df6a60"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-s390x-gnu"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-da6V4yX6vkGnOc+WoXzUeM4iRegANMay6avayeqbJpollnFjtZP7B5yJ5t1uf8XOW92dy123qY2p+HSqIN9qYA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-s390x-gnu/-/rollup-linux-s390x-gnu-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-x64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-x64-gnu",
+      "name": "@rollup/rollup-linux-x64-gnu",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-x64-gnu@4.70.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0928a71a9cd5e7bd6a47c4151b37d609c2361d3bb2ea2200ff1c89b251db686d740afe270fb686925c4bc09368cc4984ea4c5edb33ec2a9d4c0b61d35bbde678"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-x64-gnu"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-CSinGpzV571qR8QVGzfWCcI2HTuy6iIA/xyJslHbaG10Cv4nD7aGklxLwJNozEmE6kxe2zPsKp1MC2HTW73meA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-x64-gnu/-/rollup-linux-x64-gnu-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-linux-x64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-x64-musl",
+      "name": "@rollup/rollup-linux-x64-musl",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-linux-x64-musl@4.70.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ba1b6246f26a70f2e9b3977f4ef658ac00737f86519897f7893c72e5cbd32b53eda10a4643a116898a1b4c40e6d5e78257d26451bc3f68fe219c7d5f81b40330"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-linux-x64-musl"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-uhtiRvJqcPLps5d/TvZYrABzf4ZRmJf3iTxy5cvTK1PtoQpGQ6EWiYobTEDm1eeCV9JkUbw/aP4hnH1fgbQDMA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-linux-x64-musl/-/rollup-linux-x64-musl-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-openbsd-x64@4.70.2?path=node_modules/%40rollup/rollup-openbsd-x64",
+      "name": "@rollup/rollup-openbsd-x64",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-openbsd-x64@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0736bbd9ddfb22e47eb9d1ec36916c5a429b379a75ff7d45efe4c636ce614da12cd5650ccff7aa88ea84d5b8916cddd423a685c139448738a69b5cc13db57fd5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-openbsd-x64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-Bza72d37IuR+udHsNpFsWkKbN5p1/31F7+TGNs5hTaEs1WUMz/eqiOqE1biRbN3UI6aFwTlEhzimm1zBPbV/1Q=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-openbsd-x64/-/rollup-openbsd-x64-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-openharmony-arm64@4.70.2?path=node_modules/%40rollup/rollup-openharmony-arm64",
+      "name": "@rollup/rollup-openharmony-arm64",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-openharmony-arm64@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1af82ec217605bc8ef4da96db70ef4943040f49b6fdd016dc748f0b97541544f4e95662c175d59aee5f3b74fb7b06bd8be83baf9ca475327f736e66b40e330db"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-openharmony-arm64"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-GvguwhdgW8jvTalttw70lDBA9Jtv3QFtx0jwuXVBVE9OlWYsF11ZruXzt0+3sGvYvoO6+cpHUyf3NuZrQOMw2w=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-openharmony-arm64/-/rollup-openharmony-arm64-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-win32-arm64-msvc@4.70.2?path=node_modules/%40rollup/rollup-win32-arm64-msvc",
+      "name": "@rollup/rollup-win32-arm64-msvc",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-win32-arm64-msvc@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4ed0e1b0bca6ace89f4208bf537e96236474c09a7dfc782155f3aef02fce57c541dcebf1def859dc39198e4fa84b323b7b8ded3b5ed33320057c7890681a561e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-win32-arm64-msvc"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-TtDhsLymrOifQgi/U36WI2R0wJp9/HghVfOu8C/OV8VB3Ovx3vhZ3DkZjk+oSzI7e43tO17TMyAFfHiQaBpWHg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-win32-ia32-msvc@4.70.2?path=node_modules/%40rollup/rollup-win32-ia32-msvc",
+      "name": "@rollup/rollup-win32-ia32-msvc",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-win32-ia32-msvc@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "64001a5ba0730a942c778d0af5eddcc6422916583fdf0bb9e4263844acb3783cf9f59c963bfa0b7e44bddc7e81b2ef7710121ce5ae1ccfa184eacb680187f881"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-win32-ia32-msvc"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-ZAAaW6BzCpQsd40K9e3cxkIpFlg/3wu55CY4RKyzeDz59ZyWO/oLfkS93H6Bsu93EBIc5a4cz6GE6stoAYf4gQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-win32-ia32-msvc/-/rollup-win32-ia32-msvc-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-win32-x64-gnu@4.70.2?path=node_modules/%40rollup/rollup-win32-x64-gnu",
+      "name": "@rollup/rollup-win32-x64-gnu",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-win32-x64-gnu@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1e420e667e37e6d4e7c90063957a23537db32dc6d7f8058e6a0fedd2a7b391c3a0a12ba1e4c1f747475985ad70a7d4d2162cf2ab82f694f8a3fc1954bda0f3f4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-win32-x64-gnu"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-HkIOZn435tTnyQBjlXojU32zLcbX+AWOag/t0qezkcOgoSuh5MH3R0dZha1wp9TSFizyq4L2lPij/BlUvaDz9A=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-win32-x64-gnu/-/rollup-win32-x64-gnu-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40rollup/rollup-win32-x64-msvc@4.70.2?path=node_modules/%40rollup/rollup-win32-x64-msvc",
+      "name": "@rollup/rollup-win32-x64-msvc",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40rollup/rollup-win32-x64-msvc@4.70.2",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5fb153d2b36db7e06c301578037a482b64d16f27d2d4bc2c953cf4ab0edc4e1278154427b628f3e0374ca451c4f977f76ecf8bfafd70a1f3b9f5b48508d0ef1c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@rollup/rollup-win32-x64-msvc"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-X7FT0rNtt+BsMBV4A3pIK2TRbyfS1LwslTz0qw7cThJ4FUQntijz4DdMpFHE+Xf3bs+L+v1wofO59bSFCNDvHA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@rollup/rollup-win32-x64-msvc/-/rollup-win32-x64-msvc-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40types/estree@1.0.11?path=node_modules/%40types/estree",
+      "name": "@types/estree",
+      "version": "1.0.11",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40types/estree@1.0.11",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "60174d7b925c8d8474b0f8495b54087910a6235d58858bda46e182b3df9609e4d36fe6216f6044d9731ee7fc00a85d7414ae60dfeab53c38500017d3eda5f482"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@types/estree"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitest/expect@2.1.8?path=node_modules/%40vitest/expect",
+      "name": "@vitest/expect",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40vitest/expect@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f32b59fdf147ab68383c9540b435f9ee66b27a62a00d1e97dce6b6168ae8f84ca088e247517842a810002906186a366916821fbc1085d63e91e88611488505bb"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@vitest/expect"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-8ytZ/fFHq2g4PJVAtDX57mayemKgDR6X3Oa2Foro+EygiOJHUXhCqBAAKQYYajZpFoIfvBCF1j6R6IYRSIUFuw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@vitest/expect/-/expect-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitest/mocker@2.1.8?path=node_modules/%40vitest/mocker",
+      "name": "@vitest/mocker",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40vitest/mocker@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ee0b89ff8ec8eaea9fb6da77de6828ea06b91abd559cbe7cadca982b24a1a112bd79bbbc4f946ce87377b3534006205e55375636bc1431c1c7e78b97641378cc"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@vitest/mocker"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-7guJ/47I6uqfttp33mgo6ga5Gr1VnL58rcqYKyShoRK9ebu8T5Rs6HN3s1NABiBeVTdWNrwUMcHH54uXZBN4zA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@vitest/mocker/-/mocker-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitest/pretty-format@2.1.9?path=node_modules/%40vitest/pretty-format",
+      "name": "@vitest/pretty-format",
+      "version": "2.1.9",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40vitest/pretty-format@2.1.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2a144874657653d1ce533c5f887998f081474ddaad3a12330a977c591749884ec3fc751c6550f41204025639be43d8245175a006f3264ed660206e3cc2aeec39"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@vitest/pretty-format"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-KhRIdGV2U9HOUzxfiHmY8IFHTdqtOhIzCpd8WRdJiE7D/HUcZVD0EgQCVjm+Q9gkUXWgBvMmTtZgIG48wq7sOQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@vitest/pretty-format/-/pretty-format-2.1.9.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitest/runner@2.1.8?path=node_modules/%40vitest/runner",
+      "name": "@vitest/runner",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40vitest/runner@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d7bb9bf2f42cb519d1948539939d1b1be40e30b1d18583c09dae6dc3cb586e3fa3ce372ca67c27c2d3ed88e964b8a0b8fa2c433d3b8b662aa25964363d25c756"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@vitest/runner"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-17ub8vQstRnRlIU5k50bG+QOMLHRhYPAna5tw8tYbj+jzjcspnwnwtPtiOlkuKC4+ixDPTuLZiqiWWQ2PSXHVg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@vitest/runner/-/runner-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitest/snapshot@2.1.8?path=node_modules/%40vitest/snapshot",
+      "name": "@vitest/snapshot",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40vitest/snapshot@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "db44fbc5115b9a791f726815133fb3dc053fddbd1c13364eb7fce69ef64472d83ae3f4196d20c91159bd7cb9e79528bbe0a89b991b0ef7f41a6e2fadd2f0913e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@vitest/snapshot"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-20T7xRFbmnkfcmgVEz+z3AU/3b0cEzZOt/zmnvZEctg64/QZbSDJEVm9fLnnlSi74KibmRsO9/Qabi+t0vCRPg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@vitest/snapshot/-/snapshot-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitest/pretty-format@2.1.8?path=node_modules/%40vitest/snapshot/node_modules/%40vitest/pretty-format",
+      "name": "@vitest/pretty-format",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40vitest/pretty-format@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f4789267dce9a8d2ca95b2034563a7016aa0700ef1bbef18c5749e921af462469becf018164864c28a9502b3ceb4984f998784d981e0299963dc23f7eb3d8025"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@vitest/snapshot/node_modules/@vitest/pretty-format"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-9HiSZ9zpqNLKlbIDRWOnAWqgcA7xu+8YxXSekhr0Ykab7PAYFkhkwoqVArPOtJhPmYeE2YHgKZlj3CP36z2AJQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@vitest/pretty-format/-/pretty-format-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitest/spy@2.1.8?path=node_modules/%40vitest/spy",
+      "name": "@vitest/spy",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40vitest/spy@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e6cc237f6abde605de60f7afb56d012e4e87f3e6cf94c6f8570ffd126e211710dc68ec52f9ed0b397e32a8dc681f3311d9a904076c5fa67594ce46689268160e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@vitest/spy"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-5swjf2q95gXeYPevtW0BLk6H8+bPlMb4Vw/9Em4hFxDcaOxS+e0LOX4yqNxoHzMR2akEB2xfpnWUzkZokmgWDg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@vitest/spy/-/spy-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitest/utils@2.1.8?path=node_modules/%40vitest/utils",
+      "name": "@vitest/utils",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40vitest/utils@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7704a8ba2e9d8ddc1b7c598881b2235f66612281bb131ffec69c728848081b38e5898f311a4729213293969e81e0c82d1a41768a5be6f7b70f33de9765a02070"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@vitest/utils"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-dwSoui6djdwbfFmIgbIjX2ZhIoG7Ex/+xpxyiEgIGzjliY8xGkcpITKTlp6B4MgtGkF2ilvm97cPM96XZaAgcA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@vitest/utils/-/utils-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40vitest/pretty-format@2.1.8?path=node_modules/%40vitest/utils/node_modules/%40vitest/pretty-format",
+      "name": "@vitest/pretty-format",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40vitest/pretty-format@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f4789267dce9a8d2ca95b2034563a7016aa0700ef1bbef18c5749e921af462469becf018164864c28a9502b3ceb4984f998784d981e0299963dc23f7eb3d8025"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/@vitest/utils/node_modules/@vitest/pretty-format"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-9HiSZ9zpqNLKlbIDRWOnAWqgcA7xu+8YxXSekhr0Ykab7PAYFkhkwoqVArPOtJhPmYeE2YHgKZlj3CP36z2AJQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@vitest/pretty-format/-/pretty-format-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/assertion-error@2.0.1?path=node_modules/assertion-error",
+      "name": "assertion-error",
+      "version": "2.0.1",
+      "scope": "excluded",
+      "purl": "pkg:npm/assertion-error@2.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2338bc45071f7ea09e3558058a02a58b5b2c92521ba479c261ce809275c662807a82b26ac9e6f2ee3bf5d895108264c09c80e76dc935bb192c4f87733773d604"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/assertion-error"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/assertion-error/-/assertion-error-2.0.1.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/cac@6.7.14?path=node_modules/cac",
+      "name": "cac",
+      "version": "6.7.14",
+      "scope": "excluded",
+      "purl": "pkg:npm/cac@6.7.14",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6fa225bacf9cdd1add0e4f8984b2940107f3ce02c43f2eb0717a92edfff17b51044efb033fa18e446ed216e3ace9c203e5892a7215bf2d765b5f96dcf23ed971"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/cac"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-b6Ilus+c3RrdDk+JhLKUAQfzzgLEPy6wcXqS7f/xe1EETvsDP6GORG7SFuOs6cID5YkqchW/LXZbX5bc8j7ZcQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/cac/-/cac-6.7.14.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/chai@5.3.3?path=node_modules/chai",
+      "name": "chai",
+      "version": "5.3.3",
+      "scope": "excluded",
+      "purl": "pkg:npm/chai@5.3.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e333617490ff88e8d21f4034e5e6be29ee8c5399a6a5071b42c48e92075a50c27dcd39434c3fc6625c28866204daed206b11d88951c49f5170f6667f92d25683"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/chai"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-4zNhdJD/iOjSH0A05ea+Ke6MU5mmpQcbQsSOkgdaUMJ9zTlDTD/GYlwohmIE2u0gaxHYiVHEn1Fw9mZ/ktJWgw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/chai/-/chai-5.3.3.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/check-error@2.1.3?path=node_modules/check-error",
+      "name": "check-error",
+      "version": "2.1.3",
+      "scope": "excluded",
+      "purl": "pkg:npm/check-error@2.1.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3c025d0c9baca319f09b55705b4ed55b050dd6c97bb26982dce2a082f9dd24569dc710d1c852415ff8209eefca138910001edadc3a7c7ff6170b5165529ad698"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/check-error"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-PAJdDJusoxnwm1VwW07VWwUN1sl7smmC3OKggvndJFadxxDRyFJBX/ggnu/KE4kQAB7a3Dp8f/YXC1FlUprWmA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/check-error/-/check-error-2.1.3.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/debug@4.4.3?path=node_modules/debug",
+      "name": "debug",
+      "version": "4.4.3",
+      "scope": "excluded",
+      "purl": "pkg:npm/debug@4.4.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "446c305a7c10be455f6af295b76d8518bc3ec5849dcc04709b4aeee83853540dee994e6165cdbc57790ee2cb6062bcab4e52e9baf808f468a28e5b408cd6dca8"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/debug"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/deep-eql@5.0.2?path=node_modules/deep-eql",
+      "name": "deep-eql",
+      "version": "5.0.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/deep-eql@5.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "87993fe54e74209245a737cbea73bd8da6ae99f8cefdfd8d8cafe8601d838f39b8a7d2fedd3f6a5a966a6768406cb3eeb98abdc2b534f164320532f919b3e4e5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/deep-eql"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-h5k/5U50IJJFpzfL6nO9jaaumfjO/f2NjK/oYB2Djzm4p9L+3T9qWpZqZ2hAbLPuuYq9wrU08WQyBTL5GbPk5Q=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/deep-eql/-/deep-eql-5.0.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/es-module-lexer@1.7.0?path=node_modules/es-module-lexer",
+      "name": "es-module-lexer",
+      "version": "1.7.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/es-module-lexer@1.7.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8c44280b093c8726f6019ce220e2e10eaa66e7edb0c39b8813a9643bfea370e0aeb1f93a2e1307a575df04b5d367b61dcadd23e15a1442feae18d61b756fa404"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/es-module-lexer"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-jEQoCwk8hyb2AZziIOLhDqpm5+2ww5uIE6lkO/6jcOCusfk6LhMHpXXfBLXTZ7Ydyt0j4VoUQv6uGNYbdW+kBA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-1.7.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/esbuild@0.21.5?path=node_modules/esbuild",
+      "name": "esbuild",
+      "version": "0.21.5",
+      "scope": "excluded",
+      "purl": "pkg:npm/esbuild@0.21.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9a0dce3cc578857cb0c29a03c6edd075ae7108a422faf09366af12f49fc4a64841d87cca5eae12345644dfe34af77258c5cf153127a9fa5394482fd154a681ab"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/esbuild"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-mg3OPMV4hXywwpoDxu3Qda5xCKQi+vCTZq8S9J/EpkhB2HzKXq4SNFZE3+NK93JYxc8VMSep+lOUSC/RVKaBqw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/esbuild/-/esbuild-0.21.5.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/estree-walker@3.0.3?path=node_modules/estree-walker",
+      "name": "estree-walker",
+      "version": "3.0.3",
+      "scope": "excluded",
+      "purl": "pkg:npm/estree-walker@3.0.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ed150a7d781230c933b7a66e5e6a9aa4ebab2c63cf7e08fa97db9167b9511a896f934cb6ca871cdf92dd731282e4f419767d8332a8a8010d8da1672b4ca9a6ea"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/estree-walker"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/estree-walker/-/estree-walker-3.0.3.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/expect-type@1.4.0?path=node_modules/expect-type",
+      "name": "expect-type",
+      "version": "1.4.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/expect-type@1.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "29f61b9a9466d156cb8c4bd56bdc86c028bd188df8c6f8bb03f1d761640eeb90920f6bb731ccd4252bb05ca148c651ac801422cd5f6ae49f4d1e3e151b49fea4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/expect-type"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/expect-type/-/expect-type-1.4.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fsevents@2.3.3?path=node_modules/fsevents",
+      "name": "fsevents",
+      "version": "2.3.3",
+      "scope": "excluded",
+      "purl": "pkg:npm/fsevents@2.3.3",
+      "licenses": [],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e71a037d7f9f2fb7da0139da82658fa5b16dc21fd1efb5a630caaa1c64bae42defbc1d181eb805f81d58999df8e35b4c8f99fade4d36d765cda09c339617df43"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/fsevents"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/loupe@3.2.1?path=node_modules/loupe",
+      "name": "loupe",
+      "version": "3.2.1",
+      "scope": "excluded",
+      "purl": "pkg:npm/loupe@3.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "09dceaa3044909e2d4ef66c7bd6ab04410652dc304b48bc6ae5bde7fbe24327576028952f58f3152fd48d14fcc34058c84194a228cae120a09d2dfdb6f01db2d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/loupe"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-CdzqowRJCeLU72bHvWqwRBBlLcMEtIvGrlvef74kMnV2AolS9Y8xUv1I0U/MNAWMhBlKIoyuEgoJ0t/bbwHbLQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/loupe/-/loupe-3.2.1.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/magic-string@0.30.21?path=node_modules/magic-string",
+      "name": "magic-string",
+      "version": "0.30.21",
+      "scope": "excluded",
+      "purl": "pkg:npm/magic-string@0.30.21",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "bddd85e1853211728670b1e8abe4c4c828f1b9e49e1e7171cb28cda7cd328345d5e2f5219c37abfe5bef96a33f6ab0796d740de4adbfde88a7c82472c7c4f609"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/magic-string"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ms@2.1.3?path=node_modules/ms",
+      "name": "ms",
+      "version": "2.1.3",
+      "scope": "excluded",
+      "purl": "pkg:npm/ms@2.1.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e85973b9b4cb646dc9d9afcd542025784863ceae68c601f268253dc985ef70bb2fa1568726afece715c8ebf5d73fab73ed1f7100eb479d23bfb57b45dd645394"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/ms"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/nanoid@3.3.20?path=node_modules/nanoid",
+      "name": "nanoid",
+      "version": "3.3.20",
+      "scope": "excluded",
+      "purl": "pkg:npm/nanoid@3.3.20",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b8a760d86dc63422909fd6f260ea716c6aab4f67c63b9291b7927ff1bde9a24f2b4faab119617a871332262118b407fe155c98b83f6145a0ea5f9b8f15827865"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/nanoid"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/pathe@1.1.2?path=node_modules/pathe",
+      "name": "pathe",
+      "version": "1.1.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/pathe@1.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c212dd58c60bd93c08d3c867f3f66a01bad57a6bb42cd68d349657ef73baa9a21d0937d7badb0b84c923744357d2a86c43db888a6a38fda40e997928a27da70d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/pathe"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-whLdWMYL2TwI08hn8/ZqAbrVemu0LNaNNJZX73O6qaIdCTfXutsLhMkjdENX0qhsQ9uIimo4/aQOmXkoon2nDQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pathe/-/pathe-1.1.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/pathval@2.0.1?path=node_modules/pathval",
+      "name": "pathval",
+      "version": "2.0.1",
+      "scope": "excluded",
+      "purl": "pkg:npm/pathval@2.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fff9ec8660f9e5ce3a16e170dbac55ff1140681e4717d5dd6a9ec7241067aca74077afc6c4305a340d7cef43bbf7ef6e7a0eb57192d255cf8e68595f98e6d855"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/pathval"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-//nshmD55c46FuFw26xV/xFAaB5HF9Xdap7HJBBnrKdAd6/GxDBaNA1870O79+9ueg61cZLSVc+OaFlfmObYVQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pathval/-/pathval-2.0.1.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/picocolors@1.1.1?path=node_modules/picocolors",
+      "name": "picocolors",
+      "version": "1.1.1",
+      "scope": "excluded",
+      "purl": "pkg:npm/picocolors@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c5c787dac9e1b5be4cf658aa0ec984c39ea57b7efa993664117fe311bfd1c4d1727a036e97b78db250973fd1438ff2dcbb45fc284c8c71e3f69eda5a1eb0c454"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/picocolors"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/playwright-core@1.49.1?path=node_modules/playwright-core",
+      "name": "playwright-core",
+      "version": "1.49.1",
+      "scope": "excluded",
+      "purl": "pkg:npm/playwright-core@1.49.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0739a955cb38904d821f5e6b59fce98f354685611125f9a75e69e24b229e45952cf56b3ae66f911888bb9a324afdeb827a07e7de2ee3bea59e5b21def72dd582"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/playwright-core"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-BzmpVcs4kE2CH15rWfzpjzVGhWERJfmnXmniSyKeRZUs9Ws65m+RGIi7mjJK/euCegfn3i7jvqWeWyHe9y3Vgg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.49.1.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss@8.5.35?path=node_modules/postcss",
+      "name": "postcss",
+      "version": "8.5.35",
+      "scope": "excluded",
+      "purl": "pkg:npm/postcss@8.5.35",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "05c3b60084eb99c2cc4fd13a78f31e3c5d9bf3320eddb0d0af07288e7099167709d15e5c7484d2d3d4ce493ee68f5c26fe508230f9b0918517de4639cdd2e27c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/postcss"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/postcss/-/postcss-8.5.35.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/rollup@4.70.2?path=node_modules/rollup",
+      "name": "rollup",
+      "version": "4.70.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/rollup@4.70.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ebe89d20a666a84911f042dcb2be27409f681a47c468118f684b30dc6b05ba9f31254ef42553da0b483c8058f23a6176d367296b412d72e60df1ace1c4d8b354"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/rollup"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-6+idIKZmqEkR8ELcsr4nQJ9oGkfEaBGPaEsw3GsFup8xJU70JVPaC0g8gFjyOmF202cpa0EtcuYN8azhxNizVA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/rollup/-/rollup-4.70.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/siginfo@2.0.0?path=node_modules/siginfo",
+      "name": "siginfo",
+      "version": "2.0.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/siginfo@2.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c9bc7458ed7ff1b4812c459766f11dee0316dd29f7245956dd3bd7d674446c32d135035a78d37c58ad26781c0f74068e23b4ed4514499ff12cd7386bac21eeee"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/siginfo"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-ybx0WO1/8bSBLEWXZvEd7gMW3Sn3JFlW3TvX1nREbDLRNQNaeNN8WK0meBwPdAaOI7TtRRRJn/Es1zhrrCHu7g=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/siginfo/-/siginfo-2.0.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/source-map-js@1.3.0?path=node_modules/source-map-js",
+      "name": "source-map-js",
+      "version": "1.3.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/source-map-js@1.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a5d5157c859c2b490280af37d626ea9190dc2fb23dce58e33aed134059c0f9f890eb2d4262a601ed19133871cee39146320e4ffccbe4ffee13a10ee001800be5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/source-map-js"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/stackback@0.0.2?path=node_modules/stackback",
+      "name": "stackback",
+      "version": "0.0.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/stackback@0.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d573091397d0a358c61fa63fede6e7c0f3811242049d3e10177d9de51d7e557757bde334201309b7ccdf6b15f53f7421570ad87bee7bebe8e400db524b69816f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/stackback"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/stackback/-/stackback-0.0.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/std-env@3.10.0?path=node_modules/std-env",
+      "name": "std-env",
+      "version": "3.10.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/std-env@3.10.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e464b5d8574e64d9623399803b115183b22bd295b3f0c769626e8063a54f906a5b03b67399bccd701250d063efbf25a0718ed00210a07fd532f3d234ddf68b92"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/std-env"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-5GS12FdOZNliM5mAOxFRg7Ir0pWz8MdpYm6AY6VPkGpbA7ZzmbzNcBJQ0GPvvyWgcY7QAhCgf9Uy89I03faLkg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/std-env/-/std-env-3.10.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tinybench@2.9.0?path=node_modules/tinybench",
+      "name": "tinybench",
+      "version": "2.9.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/tinybench@2.9.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d3e0d4bea58c55a94b9a16ba96be240fc88030ad47cd5d3f68a9c2b566fdbfdeb8d539cffcc15becf7366f1a314234d7004aebc9756050e7efd98a8d965a867a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/tinybench"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/tinybench/-/tinybench-2.9.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tinyexec@0.3.2?path=node_modules/tinyexec",
+      "name": "tinyexec",
+      "version": "0.3.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/tinyexec@0.3.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "290411f7237b479f8e4b068ad174288f6da9c07a1396062a994b1c3d8a249cea160967e3ff9fc00533118baf45aca5397df3d587941c16292958923f3f5a1c1c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/tinyexec"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-KQQR9yN7R5+OSwaK0XQoj22pwHoTlgYqmUscPYoknOoWCWfj/5/ABTMRi69FrKU5ffPVh5QcFikpWJI/P1ocHA=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/tinyexec/-/tinyexec-0.3.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tinypool@1.1.1?path=node_modules/tinypool",
+      "name": "tinypool",
+      "version": "1.1.1",
+      "scope": "excluded",
+      "purl": "pkg:npm/tinypool@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "65b6bcdacf3b205abd03d5e68e25f9b9903f011583ac1d3738796af95c357d276dd08fb8fcabadc32f013f863fcbf68e44ca3ad45434bc86f98f8e2f4a8e4f92"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/tinypool"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-Zba82s87IFq9A9XmjiX5uZA/ARWDrB03OHlq+Vw1fSdt0I+4/Kutwy8BP4Y/y/aORMo61FQ0vIb5j44vSo5Pkg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/tinypool/-/tinypool-1.1.1.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tinyrainbow@1.2.0?path=node_modules/tinyrainbow",
+      "name": "tinyrainbow",
+      "version": "1.2.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/tinyrainbow@1.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c1e10312aed9e5e4c73c3878c635fbf3df9f1df17e3fc6e888507ed2f6d6ce96e76ec12bfc645aa218bfb8c2b183c4593179e5d48b408bf2141d632c8c357b91"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/tinyrainbow"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-weEDEq7Z5eTHPDh4xjX789+fHfF+P8boiFB+0vbWzpbnbsEr/GRaohi/uMKxg8RZMXnl1ItAi/IUHWMsjDV7kQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/tinyrainbow/-/tinyrainbow-1.2.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tinyspy@3.0.2?path=node_modules/tinyspy",
+      "name": "tinyspy",
+      "version": "3.0.2",
+      "scope": "excluded",
+      "purl": "pkg:npm/tinyspy@3.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9f5730f24d64d31e29800dbef57ace905c9d4deacd709d735823b9367f6c7161d30fee6da7c760853db1d6e76e41e3d94d981ddd3ba97fec7d0712637898bbed"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/tinyspy"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-n1cw8k1k0x4pgA2+9XrOkFydTerNcJ1zWCO5Nn9scWHTD+5tp8dghT2x1uduQePZTZgd3Tupf+x9BxJjeJi77Q=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/tinyspy/-/tinyspy-3.0.2.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/typescript@5.6.3?path=node_modules/typescript",
+      "name": "typescript",
+      "version": "5.6.3",
+      "scope": "excluded",
+      "purl": "pkg:npm/typescript@5.6.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "863712d6685fbb28b8596f085ad8cfedbac3ac6d9cb8366e932ad8ad26aea1718d831d12ef371e3f4eda758909c9c12be7a04e51334fcdb227a2888dddf9f5ab"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/typescript"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-hjcS1mhfuyi4WW8IWtjP7brDrG2cuDZukyrYrSauoXGNgx0S7zceP07adYkJycEr56BOUTNPzbInooiN3fn1qw=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/typescript/-/typescript-5.6.3.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/vite@5.4.11?path=node_modules/vite",
+      "name": "vite",
+      "version": "5.4.11",
+      "scope": "excluded",
+      "purl": "pkg:npm/vite@5.4.11",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "73b8c54119255ee6b4993ce77865bd415cb1163520c1c8a10b86d712dba3228da8b9609ed408edfda9a7d8f0b16278587dde64d3d257dd207b398585298aa3f1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/vite"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-c7jFQRklXua0mTzneGW9QVyxFjUgwcihC4bXEtujIo2ouWCe1Ajt/amn2PCxYnhYfd5k09JX3SB7OYWFKYqj8Q=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/vite/-/vite-5.4.11.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/vite-node@2.1.8?path=node_modules/vite-node",
+      "name": "vite-node",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/vite-node@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b8f0304abe7b9188c052ec7ef04da3d2ad05c699fc33d568c9f1a2448f0a7e4b73f4d7183027a7c18e519d9c67175593bb74c68988a98ab23369c2cbdd554616"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/vite-node"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-uPAwSr57kYjAUux+8E2j0q0Fxpn8M9VoyfGiRI8Kfktz9NcYMCenwY5RnZxnF1WTu3TGiYipirIzacLL3VVGFg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/vite-node/-/vite-node-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/vite-plugin-wasm@3.3.0?path=node_modules/vite-plugin-wasm",
+      "name": "vite-plugin-wasm",
+      "version": "3.3.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/vite-plugin-wasm@3.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b55873eb0f96f4c56c3821f3c68e9248c4acc02788c381d3ad7122eaa2f7211cc04e5f378e5d3d2553b576306a3d2c1f8e09e954734b61c68c6da0d7e5607fa6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/vite-plugin-wasm"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-tVhz6w+W9MVsOCHzxo6SSMSswCeIw4HTrXEi6qL3IRzATl83jl09JVO1djBqPSwfjgnpVHNLYcaMbaDX5WB/pg=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/vite-plugin-wasm/-/vite-plugin-wasm-3.3.0.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/vitest@2.1.8?path=node_modules/vitest",
+      "name": "vitest",
+      "version": "2.1.8",
+      "scope": "excluded",
+      "purl": "pkg:npm/vitest@2.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d6f04a4d9b241f0fdaa2c5ea41495559694653148947c62d8b264324015e5b690f01e5fa4b74a8a25d268eca4efa45cbbb15569440c3a300407aa78041e7ea2d"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/vitest"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-1vBKTZskHw/aosXqQUlVWWlGUxSJR8YtiyZDJAFeW2kPAeX6S3Sool0mjspO+kXLuxVWlEDDowBAeqeAQefqLQ=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/vitest/-/vitest-2.1.8.tgz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/why-is-node-running@2.3.0?path=node_modules/why-is-node-running",
+      "name": "why-is-node-running",
+      "version": "2.3.0",
+      "scope": "excluded",
+      "purl": "pkg:npm/why-is-node-running@2.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "854ae669605d543731bd8aa7ca1d3dcee9cacd13968db65388dcbc741123912ede8440d089b5c9ed7be59ad6f0b9372552223237e0b25d00f8566928f1f366f3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "forge-arena:install-path",
+          "value": "node_modules/why-is-node-running"
+        },
+        {
+          "name": "forge-arena:dev-dependency",
+          "value": "true"
+        },
+        {
+          "name": "npm:integrity",
+          "value": "sha512-hUrmaWBdVDcxvYqnyh09zunKzROWjbZTiNy8dBEjkS7ehEDQibXJ7XvlmtbwuTclUiIyN+CyXQD4Vmko8fNm8w=="
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/why-is-node-running/-/why-is-node-running-2.3.0.tgz"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/forge-arena@0.1.0-p0",
+      "dependsOn": [
+        "pkg:npm/%40dimforge/rapier3d-deterministic@0.21.0?path=node_modules/%40dimforge/rapier3d-deterministic",
+        "pkg:npm/playwright-core@1.49.1?path=node_modules/playwright-core",
+        "pkg:npm/typescript@5.6.3?path=node_modules/typescript",
+        "pkg:npm/vite-plugin-wasm@3.3.0?path=node_modules/vite-plugin-wasm",
+        "pkg:npm/vite@5.4.11?path=node_modules/vite",
+        "pkg:npm/vitest@2.1.8?path=node_modules/vitest"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40dimforge/rapier3d-deterministic@0.21.0?path=node_modules/%40dimforge/rapier3d-deterministic",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/aix-ppc64@0.21.5?path=node_modules/%40esbuild/aix-ppc64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/android-arm@0.21.5?path=node_modules/%40esbuild/android-arm",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/android-arm64@0.21.5?path=node_modules/%40esbuild/android-arm64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/android-x64@0.21.5?path=node_modules/%40esbuild/android-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/darwin-arm64@0.21.5?path=node_modules/%40esbuild/darwin-arm64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/darwin-x64@0.21.5?path=node_modules/%40esbuild/darwin-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/freebsd-arm64@0.21.5?path=node_modules/%40esbuild/freebsd-arm64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/freebsd-x64@0.21.5?path=node_modules/%40esbuild/freebsd-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-arm@0.21.5?path=node_modules/%40esbuild/linux-arm",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-arm64@0.21.5?path=node_modules/%40esbuild/linux-arm64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-ia32@0.21.5?path=node_modules/%40esbuild/linux-ia32",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-loong64@0.21.5?path=node_modules/%40esbuild/linux-loong64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-mips64el@0.21.5?path=node_modules/%40esbuild/linux-mips64el",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-ppc64@0.21.5?path=node_modules/%40esbuild/linux-ppc64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-riscv64@0.21.5?path=node_modules/%40esbuild/linux-riscv64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-s390x@0.21.5?path=node_modules/%40esbuild/linux-s390x",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/linux-x64@0.21.5?path=node_modules/%40esbuild/linux-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/netbsd-x64@0.21.5?path=node_modules/%40esbuild/netbsd-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/openbsd-x64@0.21.5?path=node_modules/%40esbuild/openbsd-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/sunos-x64@0.21.5?path=node_modules/%40esbuild/sunos-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/win32-arm64@0.21.5?path=node_modules/%40esbuild/win32-arm64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/win32-ia32@0.21.5?path=node_modules/%40esbuild/win32-ia32",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40esbuild/win32-x64@0.21.5?path=node_modules/%40esbuild/win32-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40jridgewell/sourcemap-codec@1.6.0?path=node_modules/%40jridgewell/sourcemap-codec",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-android-arm-eabi@4.70.2?path=node_modules/%40rollup/rollup-android-arm-eabi",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-android-arm64@4.70.2?path=node_modules/%40rollup/rollup-android-arm64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-android-x64@4.70.2?path=node_modules/%40rollup/rollup-android-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-darwin-arm64@4.70.2?path=node_modules/%40rollup/rollup-darwin-arm64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-darwin-x64@4.70.2?path=node_modules/%40rollup/rollup-darwin-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-freebsd-arm64@4.70.2?path=node_modules/%40rollup/rollup-freebsd-arm64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-freebsd-x64@4.70.2?path=node_modules/%40rollup/rollup-freebsd-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-arm-gnueabihf@4.70.2?path=node_modules/%40rollup/rollup-linux-arm-gnueabihf",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-arm-musleabihf@4.70.2?path=node_modules/%40rollup/rollup-linux-arm-musleabihf",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-arm64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-arm64-gnu",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-arm64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-arm64-musl",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-loong64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-loong64-gnu",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-loong64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-loong64-musl",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-ppc64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-ppc64-gnu",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-ppc64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-ppc64-musl",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-riscv64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-riscv64-gnu",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-riscv64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-riscv64-musl",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-s390x-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-s390x-gnu",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-x64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-x64-gnu",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-linux-x64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-x64-musl",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-openbsd-x64@4.70.2?path=node_modules/%40rollup/rollup-openbsd-x64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-openharmony-arm64@4.70.2?path=node_modules/%40rollup/rollup-openharmony-arm64",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-win32-arm64-msvc@4.70.2?path=node_modules/%40rollup/rollup-win32-arm64-msvc",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-win32-ia32-msvc@4.70.2?path=node_modules/%40rollup/rollup-win32-ia32-msvc",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-win32-x64-gnu@4.70.2?path=node_modules/%40rollup/rollup-win32-x64-gnu",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40rollup/rollup-win32-x64-msvc@4.70.2?path=node_modules/%40rollup/rollup-win32-x64-msvc",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40types/estree@1.0.11?path=node_modules/%40types/estree",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40vitest/expect@2.1.8?path=node_modules/%40vitest/expect",
+      "dependsOn": [
+        "pkg:npm/%40vitest/spy@2.1.8?path=node_modules/%40vitest/spy",
+        "pkg:npm/%40vitest/utils@2.1.8?path=node_modules/%40vitest/utils",
+        "pkg:npm/chai@5.3.3?path=node_modules/chai",
+        "pkg:npm/tinyrainbow@1.2.0?path=node_modules/tinyrainbow"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40vitest/mocker@2.1.8?path=node_modules/%40vitest/mocker",
+      "dependsOn": [
+        "pkg:npm/%40vitest/spy@2.1.8?path=node_modules/%40vitest/spy",
+        "pkg:npm/estree-walker@3.0.3?path=node_modules/estree-walker",
+        "pkg:npm/magic-string@0.30.21?path=node_modules/magic-string"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40vitest/pretty-format@2.1.9?path=node_modules/%40vitest/pretty-format",
+      "dependsOn": [
+        "pkg:npm/tinyrainbow@1.2.0?path=node_modules/tinyrainbow"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40vitest/runner@2.1.8?path=node_modules/%40vitest/runner",
+      "dependsOn": [
+        "pkg:npm/%40vitest/utils@2.1.8?path=node_modules/%40vitest/utils",
+        "pkg:npm/pathe@1.1.2?path=node_modules/pathe"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40vitest/snapshot@2.1.8?path=node_modules/%40vitest/snapshot",
+      "dependsOn": [
+        "pkg:npm/%40vitest/pretty-format@2.1.8?path=node_modules/%40vitest/snapshot/node_modules/%40vitest/pretty-format",
+        "pkg:npm/magic-string@0.30.21?path=node_modules/magic-string",
+        "pkg:npm/pathe@1.1.2?path=node_modules/pathe"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40vitest/pretty-format@2.1.8?path=node_modules/%40vitest/snapshot/node_modules/%40vitest/pretty-format",
+      "dependsOn": [
+        "pkg:npm/tinyrainbow@1.2.0?path=node_modules/tinyrainbow"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40vitest/spy@2.1.8?path=node_modules/%40vitest/spy",
+      "dependsOn": [
+        "pkg:npm/tinyspy@3.0.2?path=node_modules/tinyspy"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40vitest/utils@2.1.8?path=node_modules/%40vitest/utils",
+      "dependsOn": [
+        "pkg:npm/%40vitest/pretty-format@2.1.8?path=node_modules/%40vitest/utils/node_modules/%40vitest/pretty-format",
+        "pkg:npm/loupe@3.2.1?path=node_modules/loupe",
+        "pkg:npm/tinyrainbow@1.2.0?path=node_modules/tinyrainbow"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40vitest/pretty-format@2.1.8?path=node_modules/%40vitest/utils/node_modules/%40vitest/pretty-format",
+      "dependsOn": [
+        "pkg:npm/tinyrainbow@1.2.0?path=node_modules/tinyrainbow"
+      ]
+    },
+    {
+      "ref": "pkg:npm/assertion-error@2.0.1?path=node_modules/assertion-error",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/cac@6.7.14?path=node_modules/cac",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/chai@5.3.3?path=node_modules/chai",
+      "dependsOn": [
+        "pkg:npm/assertion-error@2.0.1?path=node_modules/assertion-error",
+        "pkg:npm/check-error@2.1.3?path=node_modules/check-error",
+        "pkg:npm/deep-eql@5.0.2?path=node_modules/deep-eql",
+        "pkg:npm/loupe@3.2.1?path=node_modules/loupe",
+        "pkg:npm/pathval@2.0.1?path=node_modules/pathval"
+      ]
+    },
+    {
+      "ref": "pkg:npm/check-error@2.1.3?path=node_modules/check-error",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/debug@4.4.3?path=node_modules/debug",
+      "dependsOn": [
+        "pkg:npm/ms@2.1.3?path=node_modules/ms"
+      ]
+    },
+    {
+      "ref": "pkg:npm/deep-eql@5.0.2?path=node_modules/deep-eql",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/es-module-lexer@1.7.0?path=node_modules/es-module-lexer",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/esbuild@0.21.5?path=node_modules/esbuild",
+      "dependsOn": [
+        "pkg:npm/%40esbuild/aix-ppc64@0.21.5?path=node_modules/%40esbuild/aix-ppc64",
+        "pkg:npm/%40esbuild/android-arm64@0.21.5?path=node_modules/%40esbuild/android-arm64",
+        "pkg:npm/%40esbuild/android-arm@0.21.5?path=node_modules/%40esbuild/android-arm",
+        "pkg:npm/%40esbuild/android-x64@0.21.5?path=node_modules/%40esbuild/android-x64",
+        "pkg:npm/%40esbuild/darwin-arm64@0.21.5?path=node_modules/%40esbuild/darwin-arm64",
+        "pkg:npm/%40esbuild/darwin-x64@0.21.5?path=node_modules/%40esbuild/darwin-x64",
+        "pkg:npm/%40esbuild/freebsd-arm64@0.21.5?path=node_modules/%40esbuild/freebsd-arm64",
+        "pkg:npm/%40esbuild/freebsd-x64@0.21.5?path=node_modules/%40esbuild/freebsd-x64",
+        "pkg:npm/%40esbuild/linux-arm64@0.21.5?path=node_modules/%40esbuild/linux-arm64",
+        "pkg:npm/%40esbuild/linux-arm@0.21.5?path=node_modules/%40esbuild/linux-arm",
+        "pkg:npm/%40esbuild/linux-ia32@0.21.5?path=node_modules/%40esbuild/linux-ia32",
+        "pkg:npm/%40esbuild/linux-loong64@0.21.5?path=node_modules/%40esbuild/linux-loong64",
+        "pkg:npm/%40esbuild/linux-mips64el@0.21.5?path=node_modules/%40esbuild/linux-mips64el",
+        "pkg:npm/%40esbuild/linux-ppc64@0.21.5?path=node_modules/%40esbuild/linux-ppc64",
+        "pkg:npm/%40esbuild/linux-riscv64@0.21.5?path=node_modules/%40esbuild/linux-riscv64",
+        "pkg:npm/%40esbuild/linux-s390x@0.21.5?path=node_modules/%40esbuild/linux-s390x",
+        "pkg:npm/%40esbuild/linux-x64@0.21.5?path=node_modules/%40esbuild/linux-x64",
+        "pkg:npm/%40esbuild/netbsd-x64@0.21.5?path=node_modules/%40esbuild/netbsd-x64",
+        "pkg:npm/%40esbuild/openbsd-x64@0.21.5?path=node_modules/%40esbuild/openbsd-x64",
+        "pkg:npm/%40esbuild/sunos-x64@0.21.5?path=node_modules/%40esbuild/sunos-x64",
+        "pkg:npm/%40esbuild/win32-arm64@0.21.5?path=node_modules/%40esbuild/win32-arm64",
+        "pkg:npm/%40esbuild/win32-ia32@0.21.5?path=node_modules/%40esbuild/win32-ia32",
+        "pkg:npm/%40esbuild/win32-x64@0.21.5?path=node_modules/%40esbuild/win32-x64"
+      ]
+    },
+    {
+      "ref": "pkg:npm/estree-walker@3.0.3?path=node_modules/estree-walker",
+      "dependsOn": [
+        "pkg:npm/%40types/estree@1.0.11?path=node_modules/%40types/estree"
+      ]
+    },
+    {
+      "ref": "pkg:npm/expect-type@1.4.0?path=node_modules/expect-type",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/fsevents@2.3.3?path=node_modules/fsevents",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/loupe@3.2.1?path=node_modules/loupe",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/magic-string@0.30.21?path=node_modules/magic-string",
+      "dependsOn": [
+        "pkg:npm/%40jridgewell/sourcemap-codec@1.6.0?path=node_modules/%40jridgewell/sourcemap-codec"
+      ]
+    },
+    {
+      "ref": "pkg:npm/ms@2.1.3?path=node_modules/ms",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/nanoid@3.3.20?path=node_modules/nanoid",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pathe@1.1.2?path=node_modules/pathe",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/pathval@2.0.1?path=node_modules/pathval",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/picocolors@1.1.1?path=node_modules/picocolors",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/playwright-core@1.49.1?path=node_modules/playwright-core",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/postcss@8.5.35?path=node_modules/postcss",
+      "dependsOn": [
+        "pkg:npm/nanoid@3.3.20?path=node_modules/nanoid",
+        "pkg:npm/picocolors@1.1.1?path=node_modules/picocolors",
+        "pkg:npm/source-map-js@1.3.0?path=node_modules/source-map-js"
+      ]
+    },
+    {
+      "ref": "pkg:npm/rollup@4.70.2?path=node_modules/rollup",
+      "dependsOn": [
+        "pkg:npm/%40rollup/rollup-android-arm-eabi@4.70.2?path=node_modules/%40rollup/rollup-android-arm-eabi",
+        "pkg:npm/%40rollup/rollup-android-arm64@4.70.2?path=node_modules/%40rollup/rollup-android-arm64",
+        "pkg:npm/%40rollup/rollup-android-x64@4.70.2?path=node_modules/%40rollup/rollup-android-x64",
+        "pkg:npm/%40rollup/rollup-darwin-arm64@4.70.2?path=node_modules/%40rollup/rollup-darwin-arm64",
+        "pkg:npm/%40rollup/rollup-darwin-x64@4.70.2?path=node_modules/%40rollup/rollup-darwin-x64",
+        "pkg:npm/%40rollup/rollup-freebsd-arm64@4.70.2?path=node_modules/%40rollup/rollup-freebsd-arm64",
+        "pkg:npm/%40rollup/rollup-freebsd-x64@4.70.2?path=node_modules/%40rollup/rollup-freebsd-x64",
+        "pkg:npm/%40rollup/rollup-linux-arm-gnueabihf@4.70.2?path=node_modules/%40rollup/rollup-linux-arm-gnueabihf",
+        "pkg:npm/%40rollup/rollup-linux-arm-musleabihf@4.70.2?path=node_modules/%40rollup/rollup-linux-arm-musleabihf",
+        "pkg:npm/%40rollup/rollup-linux-arm64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-arm64-gnu",
+        "pkg:npm/%40rollup/rollup-linux-arm64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-arm64-musl",
+        "pkg:npm/%40rollup/rollup-linux-loong64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-loong64-gnu",
+        "pkg:npm/%40rollup/rollup-linux-loong64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-loong64-musl",
+        "pkg:npm/%40rollup/rollup-linux-ppc64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-ppc64-gnu",
+        "pkg:npm/%40rollup/rollup-linux-ppc64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-ppc64-musl",
+        "pkg:npm/%40rollup/rollup-linux-riscv64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-riscv64-gnu",
+        "pkg:npm/%40rollup/rollup-linux-riscv64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-riscv64-musl",
+        "pkg:npm/%40rollup/rollup-linux-s390x-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-s390x-gnu",
+        "pkg:npm/%40rollup/rollup-linux-x64-gnu@4.70.2?path=node_modules/%40rollup/rollup-linux-x64-gnu",
+        "pkg:npm/%40rollup/rollup-linux-x64-musl@4.70.2?path=node_modules/%40rollup/rollup-linux-x64-musl",
+        "pkg:npm/%40rollup/rollup-openbsd-x64@4.70.2?path=node_modules/%40rollup/rollup-openbsd-x64",
+        "pkg:npm/%40rollup/rollup-openharmony-arm64@4.70.2?path=node_modules/%40rollup/rollup-openharmony-arm64",
+        "pkg:npm/%40rollup/rollup-win32-arm64-msvc@4.70.2?path=node_modules/%40rollup/rollup-win32-arm64-msvc",
+        "pkg:npm/%40rollup/rollup-win32-ia32-msvc@4.70.2?path=node_modules/%40rollup/rollup-win32-ia32-msvc",
+        "pkg:npm/%40rollup/rollup-win32-x64-gnu@4.70.2?path=node_modules/%40rollup/rollup-win32-x64-gnu",
+        "pkg:npm/%40rollup/rollup-win32-x64-msvc@4.70.2?path=node_modules/%40rollup/rollup-win32-x64-msvc",
+        "pkg:npm/%40types/estree@1.0.11?path=node_modules/%40types/estree",
+        "pkg:npm/fsevents@2.3.3?path=node_modules/fsevents"
+      ]
+    },
+    {
+      "ref": "pkg:npm/siginfo@2.0.0?path=node_modules/siginfo",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/source-map-js@1.3.0?path=node_modules/source-map-js",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/stackback@0.0.2?path=node_modules/stackback",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/std-env@3.10.0?path=node_modules/std-env",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/tinybench@2.9.0?path=node_modules/tinybench",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/tinyexec@0.3.2?path=node_modules/tinyexec",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/tinypool@1.1.1?path=node_modules/tinypool",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/tinyrainbow@1.2.0?path=node_modules/tinyrainbow",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/tinyspy@3.0.2?path=node_modules/tinyspy",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/typescript@5.6.3?path=node_modules/typescript",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/vite@5.4.11?path=node_modules/vite",
+      "dependsOn": [
+        "pkg:npm/esbuild@0.21.5?path=node_modules/esbuild",
+        "pkg:npm/fsevents@2.3.3?path=node_modules/fsevents",
+        "pkg:npm/postcss@8.5.35?path=node_modules/postcss",
+        "pkg:npm/rollup@4.70.2?path=node_modules/rollup"
+      ]
+    },
+    {
+      "ref": "pkg:npm/vite-node@2.1.8?path=node_modules/vite-node",
+      "dependsOn": [
+        "pkg:npm/cac@6.7.14?path=node_modules/cac",
+        "pkg:npm/debug@4.4.3?path=node_modules/debug",
+        "pkg:npm/es-module-lexer@1.7.0?path=node_modules/es-module-lexer",
+        "pkg:npm/pathe@1.1.2?path=node_modules/pathe",
+        "pkg:npm/vite@5.4.11?path=node_modules/vite"
+      ]
+    },
+    {
+      "ref": "pkg:npm/vite-plugin-wasm@3.3.0?path=node_modules/vite-plugin-wasm",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/vitest@2.1.8?path=node_modules/vitest",
+      "dependsOn": [
+        "pkg:npm/%40vitest/expect@2.1.8?path=node_modules/%40vitest/expect",
+        "pkg:npm/%40vitest/mocker@2.1.8?path=node_modules/%40vitest/mocker",
+        "pkg:npm/%40vitest/pretty-format@2.1.9?path=node_modules/%40vitest/pretty-format",
+        "pkg:npm/%40vitest/runner@2.1.8?path=node_modules/%40vitest/runner",
+        "pkg:npm/%40vitest/snapshot@2.1.8?path=node_modules/%40vitest/snapshot",
+        "pkg:npm/%40vitest/spy@2.1.8?path=node_modules/%40vitest/spy",
+        "pkg:npm/%40vitest/utils@2.1.8?path=node_modules/%40vitest/utils",
+        "pkg:npm/chai@5.3.3?path=node_modules/chai",
+        "pkg:npm/debug@4.4.3?path=node_modules/debug",
+        "pkg:npm/expect-type@1.4.0?path=node_modules/expect-type",
+        "pkg:npm/magic-string@0.30.21?path=node_modules/magic-string",
+        "pkg:npm/pathe@1.1.2?path=node_modules/pathe",
+        "pkg:npm/std-env@3.10.0?path=node_modules/std-env",
+        "pkg:npm/tinybench@2.9.0?path=node_modules/tinybench",
+        "pkg:npm/tinyexec@0.3.2?path=node_modules/tinyexec",
+        "pkg:npm/tinypool@1.1.1?path=node_modules/tinypool",
+        "pkg:npm/tinyrainbow@1.2.0?path=node_modules/tinyrainbow",
+        "pkg:npm/vite-node@2.1.8?path=node_modules/vite-node",
+        "pkg:npm/vite@5.4.11?path=node_modules/vite",
+        "pkg:npm/why-is-node-running@2.3.0?path=node_modules/why-is-node-running"
+      ]
+    },
+    {
+      "ref": "pkg:npm/why-is-node-running@2.3.0?path=node_modules/why-is-node-running",
+      "dependsOn": [
+        "pkg:npm/siginfo@2.0.0?path=node_modules/siginfo",
+        "pkg:npm/stackback@0.0.2?path=node_modules/stackback"
+      ]
+    }
+  ]
+}
