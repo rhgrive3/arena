@@ -1,0 +1,46 @@
+name: R15 settled live GPU edit comparison
+on:
+  push:
+    branches: [opt/r15-v7-r4-audit-safe-final]
+    paths: ['.github/workflows/r15-settled-webgl.yml']
+permissions:
+  contents: read
+jobs:
+  settled-gl:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [previous, source]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bash r15_r4_audit/assemble.sh
+      - run: |
+          cd "$RUNNER_TEMP/r15-assembly/source"
+          npm ci --no-audit --no-fund
+          ln -s "$PWD/node_modules" ../previous/node_modules
+      - name: Frozen-world GPU readback and edit convergence
+        shell: bash
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/r15-assembly"
+          out="$GITHUB_WORKSPACE/r15-output"
+          chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          python3 "$GITHUB_WORKSPACE/r15_r4_audit/prepare-webgl-settled.py" "$w/$VERSION" "$w/dist" "$chrome"
+          cd "$w/$VERSION"
+          node build-lowmem.mjs "$w/dist"
+          timeout 1000 node verification/r15-v7/verify_gl_fixed_camera_ab.mjs --only=opt_t1 --out-dir="$out/settled" 2>&1 | tee "$out/webgl-settled.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r15-settled-${{ matrix.version }}
+          path: r15-output/
+          retention-days: 30
