@@ -1,0 +1,1040 @@
+{
+  "meta": {
+    "timestamp": "2026-12-12T12:11:20.610Z",
+    "baselineRef": "baseline-v7",
+    "baselineSha": "6f97ec6",
+    "optBranch": "v7-opt-team-a",
+    "optSha": "3cfecf1",
+    "design": "5-pair ABBA (A-B-B-A x 5 = 10 baseline + 10 opt = 20 independent processes, with JIT warmup)",
+    "invariants": {
+      "solidVerts": 800396,
+      "waterVerts": 48828,
+      "uploadMB": 32.4,
+      "packedSolidVerts": 826460,
+      "packedWaterVerts": 23984
+    },
+    "allInvariantsEqual": true
+  },
+  "stats": {
+    "isolated_wall.meshChunk.sum": {
+      "group": "isolated_wall",
+      "name": "meshChunk.sum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 262.062,
+        "median": 261.78,
+        "p95": 298.575,
+        "p99": 311.283
+      },
+      "opt": {
+        "mean": 272.65,
+        "median": 266.295,
+        "p95": 337.078,
+        "p99": 366.912
+      },
+      "deltaMean": 10.588,
+      "pctChange": 4.04,
+      "pairedSd": 23.658,
+      "ci95": [
+        -6.336,
+        27.512
+      ],
+      "tStat": 1.415,
+      "tPValue": 0.1906,
+      "wilcoxonP": 0.3223,
+      "signWins": "4/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_wall.meshChunk.p50": {
+      "group": "isolated_wall",
+      "name": "meshChunk.p50",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 2.526,
+        "median": 2.511,
+        "p95": 2.597,
+        "p99": 2.605
+      },
+      "opt": {
+        "mean": 2.45,
+        "median": 2.453,
+        "p95": 2.516,
+        "p99": 2.527
+      },
+      "deltaMean": -0.076,
+      "pctChange": -3.02,
+      "pairedSd": 0.063,
+      "ci95": [
+        -0.121,
+        -0.032
+      ],
+      "tStat": -3.86,
+      "tPValue": 0.0038,
+      "wilcoxonP": 0.0098,
+      "signWins": "8/10",
+      "signP": 0.1094,
+      "verdict": "統計的に有意な改善"
+    },
+    "isolated_wall.meshChunk.p95": {
+      "group": "isolated_wall",
+      "name": "meshChunk.p95",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 6.57,
+        "median": 6.591,
+        "p95": 10.096,
+        "p99": 10.111
+      },
+      "opt": {
+        "mean": 6.392,
+        "median": 5.778,
+        "p95": 10.844,
+        "p99": 11.516
+      },
+      "deltaMean": -0.178,
+      "pctChange": -2.71,
+      "pairedSd": 3.157,
+      "ci95": [
+        -2.436,
+        2.08
+      ],
+      "tStat": -0.178,
+      "tPValue": 0.8623,
+      "wilcoxonP": 0.7695,
+      "signWins": "6/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_wall.meshChunk.p99": {
+      "group": "isolated_wall",
+      "name": "meshChunk.p99",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 17.81,
+        "median": 17.209,
+        "p95": 24.26,
+        "p99": 24.271
+      },
+      "opt": {
+        "mean": 22.675,
+        "median": 23.864,
+        "p95": 33.817,
+        "p99": 35.471
+      },
+      "deltaMean": 4.865,
+      "pctChange": 27.31,
+      "pairedSd": 7.701,
+      "ci95": [
+        -0.644,
+        10.373
+      ],
+      "tStat": 1.998,
+      "tPValue": 0.0769,
+      "wilcoxonP": 0.084,
+      "signWins": "2/10",
+      "signP": 0.1094,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_wall.packMesh.sum": {
+      "group": "isolated_wall",
+      "name": "packMesh.sum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 27.944,
+        "median": 27.475,
+        "p95": 32.074,
+        "p99": 32.495
+      },
+      "opt": {
+        "mean": 30.279,
+        "median": 27.795,
+        "p95": 43.516,
+        "p99": 46.767
+      },
+      "deltaMean": 2.335,
+      "pctChange": 8.36,
+      "pairedSd": 5.717,
+      "ci95": [
+        -1.754,
+        6.424
+      ],
+      "tStat": 1.292,
+      "tPValue": 0.2287,
+      "wilcoxonP": 0.4922,
+      "signWins": "4/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_wall.packMesh.p50": {
+      "group": "isolated_wall",
+      "name": "packMesh.p50",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 0.315,
+        "median": 0.316,
+        "p95": 0.323,
+        "p99": 0.323
+      },
+      "opt": {
+        "mean": 0.317,
+        "median": 0.318,
+        "p95": 0.327,
+        "p99": 0.328
+      },
+      "deltaMean": 0.002,
+      "pctChange": 0.63,
+      "pairedSd": 0.005,
+      "ci95": [
+        -0.001,
+        0.005
+      ],
+      "tStat": 1.362,
+      "tPValue": 0.2062,
+      "wilcoxonP": 0.2598,
+      "signWins": "2/10",
+      "signP": 0.1094,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_wall.packMesh.p95": {
+      "group": "isolated_wall",
+      "name": "packMesh.p95",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 0.373,
+        "median": 0.349,
+        "p95": 0.486,
+        "p99": 0.534
+      },
+      "opt": {
+        "mean": 0.691,
+        "median": 0.356,
+        "p95": 2.105,
+        "p99": 2.532
+      },
+      "deltaMean": 0.318,
+      "pctChange": 85.26,
+      "pairedSd": 0.715,
+      "ci95": [
+        -0.193,
+        0.83
+      ],
+      "tStat": 1.407,
+      "tPValue": 0.193,
+      "wilcoxonP": 0.3086,
+      "signWins": "3/10",
+      "signP": 0.3438,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_wall.packMesh.p99": {
+      "group": "isolated_wall",
+      "name": "packMesh.p99",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 1.842,
+        "median": 2.175,
+        "p95": 3.121,
+        "p99": 3.122
+      },
+      "opt": {
+        "mean": 2.135,
+        "median": 1.77,
+        "p95": 5.518,
+        "p99": 6.202
+      },
+      "deltaMean": 0.294,
+      "pctChange": 15.96,
+      "pairedSd": 1.552,
+      "ci95": [
+        -0.816,
+        1.404
+      ],
+      "tStat": 0.599,
+      "tPValue": 0.5641,
+      "wilcoxonP": 0.625,
+      "signWins": "5/10",
+      "signP": 1,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_wall.meshChunkPacked.sum": {
+      "group": "isolated_wall",
+      "name": "meshChunkPacked.sum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 441.677,
+        "median": 433.13,
+        "p95": 513.546,
+        "p99": 549.517
+      },
+      "opt": {
+        "mean": 475.514,
+        "median": 460.215,
+        "p95": 584.776,
+        "p99": 636.947
+      },
+      "deltaMean": 33.837,
+      "pctChange": 7.66,
+      "pairedSd": 39.251,
+      "ci95": [
+        5.759,
+        61.915
+      ],
+      "tStat": 2.726,
+      "tPValue": 0.0234,
+      "wilcoxonP": 0.0488,
+      "signWins": "3/10",
+      "signP": 0.3438,
+      "verdict": "統計的に有意な退行"
+    },
+    "isolated_wall.meshChunkPacked.p50": {
+      "group": "isolated_wall",
+      "name": "meshChunkPacked.p50",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 4.389,
+        "median": 4.372,
+        "p95": 4.571,
+        "p99": 4.6
+      },
+      "opt": {
+        "mean": 4.383,
+        "median": 4.38,
+        "p95": 4.606,
+        "p99": 4.668
+      },
+      "deltaMean": -0.006,
+      "pctChange": -0.13,
+      "pairedSd": 0.222,
+      "ci95": [
+        -0.164,
+        0.153
+      ],
+      "tStat": -0.078,
+      "tPValue": 0.9393,
+      "wilcoxonP": 0.9219,
+      "signWins": "5/10",
+      "signP": 1,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_wall.meshChunkPacked.p95": {
+      "group": "isolated_wall",
+      "name": "meshChunkPacked.p95",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 9.664,
+        "median": 9.023,
+        "p95": 14.952,
+        "p99": 16.922
+      },
+      "opt": {
+        "mean": 10.296,
+        "median": 9.626,
+        "p95": 16.12,
+        "p99": 18.499
+      },
+      "deltaMean": 0.631,
+      "pctChange": 6.53,
+      "pairedSd": 3.065,
+      "ci95": [
+        -1.562,
+        2.824
+      ],
+      "tStat": 0.651,
+      "tPValue": 0.5312,
+      "wilcoxonP": 0.375,
+      "signWins": "3/10",
+      "signP": 0.3438,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_wall.meshChunkPacked.p99": {
+      "group": "isolated_wall",
+      "name": "meshChunkPacked.p99",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 24.122,
+        "median": 25.48,
+        "p95": 35.842,
+        "p99": 36.305
+      },
+      "opt": {
+        "mean": 27.846,
+        "median": 27.89,
+        "p95": 41.508,
+        "p99": 47.042
+      },
+      "deltaMean": 3.723,
+      "pctChange": 15.43,
+      "pairedSd": 8.32,
+      "ci95": [
+        -2.229,
+        9.675
+      ],
+      "tStat": 1.415,
+      "tPValue": 0.1907,
+      "wilcoxonP": 0.1934,
+      "signWins": "3/10",
+      "signP": 0.3438,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_cpu.meshChunk.cpuSum": {
+      "group": "isolated_cpu",
+      "name": "meshChunk.cpuSum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 276.076,
+        "median": 272.105,
+        "p95": 301.795,
+        "p99": 310.111
+      },
+      "opt": {
+        "mean": 264.579,
+        "median": 258.11,
+        "p95": 291.566,
+        "p99": 298.849
+      },
+      "deltaMean": -11.497,
+      "pctChange": -4.16,
+      "pairedSd": 19.846,
+      "ci95": [
+        -25.694,
+        2.7
+      ],
+      "tStat": -1.832,
+      "tPValue": 0.1002,
+      "wilcoxonP": 0.1055,
+      "signWins": "7/10",
+      "signP": 0.3438,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_cpu.packMesh.cpuSum": {
+      "group": "isolated_cpu",
+      "name": "packMesh.cpuSum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 27.302,
+        "median": 27.18,
+        "p95": 30.227,
+        "p99": 30.822
+      },
+      "opt": {
+        "mean": 27.238,
+        "median": 26.905,
+        "p95": 29.576,
+        "p99": 30.235
+      },
+      "deltaMean": -0.064,
+      "pctChange": -0.23,
+      "pairedSd": 2.963,
+      "ci95": [
+        -2.184,
+        2.056
+      ],
+      "tStat": -0.068,
+      "tPValue": 0.947,
+      "wilcoxonP": 0.9219,
+      "signWins": "4/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "isolated_cpu.meshChunkPacked.cpuSum": {
+      "group": "isolated_cpu",
+      "name": "meshChunkPacked.cpuSum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 465.133,
+        "median": 453.08,
+        "p95": 522.107,
+        "p99": 524.461
+      },
+      "opt": {
+        "mean": 463.572,
+        "median": 457.12,
+        "p95": 511.754,
+        "p99": 518.263
+      },
+      "deltaMean": -1.561,
+      "pctChange": -0.34,
+      "pairedSd": 46.508,
+      "ci95": [
+        -34.831,
+        31.709
+      ],
+      "tStat": -0.106,
+      "tPValue": 0.9178,
+      "wilcoxonP": 1,
+      "signWins": "4/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.gen.sum": {
+      "group": "e2e_wall",
+      "name": "gen.sum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 1635.743,
+        "median": 1754.725,
+        "p95": 1925.043,
+        "p99": 1929.345
+      },
+      "opt": {
+        "mean": 1710.712,
+        "median": 1784.72,
+        "p95": 2085.214,
+        "p99": 2196.739
+      },
+      "deltaMean": 74.969,
+      "pctChange": 4.58,
+      "pairedSd": 231.937,
+      "ci95": [
+        -90.949,
+        240.887
+      ],
+      "tStat": 1.022,
+      "tPValue": 0.3334,
+      "wilcoxonP": 0.375,
+      "signWins": "4/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.fill.sum": {
+      "group": "e2e_wall",
+      "name": "fill.sum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 5866.315,
+        "median": 6469.295,
+        "p95": 6699.458,
+        "p99": 6712.62
+      },
+      "opt": {
+        "mean": 6311.887,
+        "median": 6603.425,
+        "p95": 7153.404,
+        "p99": 7239.761
+      },
+      "deltaMean": 445.572,
+      "pctChange": 7.6,
+      "pairedSd": 765.754,
+      "ci95": [
+        -102.215,
+        993.359
+      ],
+      "tStat": 1.84,
+      "tPValue": 0.0989,
+      "wilcoxonP": 0.2324,
+      "signWins": "3/10",
+      "signP": 0.3438,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.mesh.sum": {
+      "group": "e2e_wall",
+      "name": "mesh.sum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 569.113,
+        "median": 614.845,
+        "p95": 686.12,
+        "p99": 711
+      },
+      "opt": {
+        "mean": 606.819,
+        "median": 636.885,
+        "p95": 698.053,
+        "p99": 702.395
+      },
+      "deltaMean": 37.706,
+      "pctChange": 6.63,
+      "pairedSd": 117.302,
+      "ci95": [
+        -46.207,
+        121.619
+      ],
+      "tStat": 1.016,
+      "tPValue": 0.3359,
+      "wilcoxonP": 0.5566,
+      "signWins": "5/10",
+      "signP": 1,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.mesh.p50": {
+      "group": "e2e_wall",
+      "name": "mesh.p50",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 3.61,
+        "median": 3.696,
+        "p95": 4.16,
+        "p99": 4.222
+      },
+      "opt": {
+        "mean": 3.587,
+        "median": 3.574,
+        "p95": 4.204,
+        "p99": 4.21
+      },
+      "deltaMean": -0.023,
+      "pctChange": -0.63,
+      "pairedSd": 0.476,
+      "ci95": [
+        -0.364,
+        0.318
+      ],
+      "tStat": -0.151,
+      "tPValue": 0.883,
+      "wilcoxonP": 0.9219,
+      "signWins": "5/10",
+      "signP": 1,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.mesh.p95": {
+      "group": "e2e_wall",
+      "name": "mesh.p95",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 22.422,
+        "median": 22.873,
+        "p95": 29.529,
+        "p99": 30.029
+      },
+      "opt": {
+        "mean": 24.152,
+        "median": 26.191,
+        "p95": 31.148,
+        "p99": 32.414
+      },
+      "deltaMean": 1.73,
+      "pctChange": 7.72,
+      "pairedSd": 7.295,
+      "ci95": [
+        -3.488,
+        6.948
+      ],
+      "tStat": 0.75,
+      "tPValue": 0.4724,
+      "wilcoxonP": 0.5566,
+      "signWins": "5/10",
+      "signP": 1,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.mesh.p99": {
+      "group": "e2e_wall",
+      "name": "mesh.p99",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 45.734,
+        "median": 42.869,
+        "p95": 72.884,
+        "p99": 85.539
+      },
+      "opt": {
+        "mean": 48.888,
+        "median": 52.682,
+        "p95": 56.924,
+        "p99": 56.954
+      },
+      "deltaMean": 3.154,
+      "pctChange": 6.9,
+      "pairedSd": 21.063,
+      "ci95": [
+        -11.914,
+        18.222
+      ],
+      "tStat": 0.474,
+      "tPValue": 0.6471,
+      "wilcoxonP": 0.4922,
+      "signWins": "4/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.pack.sum": {
+      "group": "e2e_wall",
+      "name": "pack.sum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 40.14,
+        "median": 42.12,
+        "p95": 48.721,
+        "p99": 49.336
+      },
+      "opt": {
+        "mean": 48.199,
+        "median": 48.855,
+        "p95": 62.6,
+        "p99": 65.808
+      },
+      "deltaMean": 8.059,
+      "pctChange": 20.08,
+      "pairedSd": 9.136,
+      "ci95": [
+        1.523,
+        14.595
+      ],
+      "tStat": 2.789,
+      "tPValue": 0.0211,
+      "wilcoxonP": 0.0195,
+      "signWins": "2/10",
+      "signP": 0.1094,
+      "verdict": "統計的に有意な退行"
+    },
+    "e2e_wall.pack.p50": {
+      "group": "e2e_wall",
+      "name": "pack.p50",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 0.35,
+        "median": 0.357,
+        "p95": 0.371,
+        "p99": 0.373
+      },
+      "opt": {
+        "mean": 0.346,
+        "median": 0.346,
+        "p95": 0.367,
+        "p99": 0.369
+      },
+      "deltaMean": -0.004,
+      "pctChange": -1.09,
+      "pairedSd": 0.026,
+      "ci95": [
+        -0.022,
+        0.015
+      ],
+      "tStat": -0.465,
+      "tPValue": 0.653,
+      "wilcoxonP": 0.5898,
+      "signWins": "6/9",
+      "signP": 0.5078,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.pack.p95": {
+      "group": "e2e_wall",
+      "name": "pack.p95",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 1.577,
+        "median": 1.712,
+        "p95": 2.557,
+        "p99": 2.6
+      },
+      "opt": {
+        "mean": 2.119,
+        "median": 2.548,
+        "p95": 2.686,
+        "p99": 2.691
+      },
+      "deltaMean": 0.541,
+      "pctChange": 34.32,
+      "pairedSd": 0.724,
+      "ci95": [
+        0.023,
+        1.059
+      ],
+      "tStat": 2.364,
+      "tPValue": 0.0423,
+      "wilcoxonP": 0.0488,
+      "signWins": "3/10",
+      "signP": 0.3438,
+      "verdict": "統計的に有意な退行"
+    },
+    "e2e_wall.pack.p99": {
+      "group": "e2e_wall",
+      "name": "pack.p99",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 3.584,
+        "median": 3.562,
+        "p95": 5.296,
+        "p99": 5.759
+      },
+      "opt": {
+        "mean": 5.166,
+        "median": 4.732,
+        "p95": 9.331,
+        "p99": 11.195
+      },
+      "deltaMean": 1.582,
+      "pctChange": 44.14,
+      "pairedSd": 3.26,
+      "ci95": [
+        -0.75,
+        3.914
+      ],
+      "tStat": 1.535,
+      "tPValue": 0.1592,
+      "wilcoxonP": 0.1309,
+      "signWins": "3/10",
+      "signP": 0.3438,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.total.sum": {
+      "group": "e2e_wall",
+      "name": "total.sum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 8111.312,
+        "median": 8970.8,
+        "p95": 9299.687,
+        "p99": 9380.809
+      },
+      "opt": {
+        "mean": 8677.62,
+        "median": 9001.78,
+        "p95": 9855.715,
+        "p99": 9893.623
+      },
+      "deltaMean": 566.308,
+      "pctChange": 6.98,
+      "pairedSd": 1054.623,
+      "ci95": [
+        -188.124,
+        1320.74
+      ],
+      "tStat": 1.698,
+      "tPValue": 0.1237,
+      "wilcoxonP": 0.1934,
+      "signWins": "3/10",
+      "signP": 0.3438,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.total.p50": {
+      "group": "e2e_wall",
+      "name": "total.p50",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 30.389,
+        "median": 33.474,
+        "p95": 37.638,
+        "p99": 37.851
+      },
+      "opt": {
+        "mean": 32.086,
+        "median": 33.588,
+        "p95": 38.584,
+        "p99": 40.125
+      },
+      "deltaMean": 1.697,
+      "pctChange": 5.58,
+      "pairedSd": 7.322,
+      "ci95": [
+        -3.541,
+        6.935
+      ],
+      "tStat": 0.733,
+      "tPValue": 0.4822,
+      "wilcoxonP": 0.9219,
+      "signWins": "6/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.total.p95": {
+      "group": "e2e_wall",
+      "name": "total.p95",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 319.051,
+        "median": 339.26,
+        "p95": 375.447,
+        "p99": 376.356
+      },
+      "opt": {
+        "mean": 337.313,
+        "median": 352.579,
+        "p95": 443.206,
+        "p99": 488.03
+      },
+      "deltaMean": 18.262,
+      "pctChange": 5.72,
+      "pairedSd": 63.449,
+      "ci95": [
+        -27.127,
+        63.651
+      ],
+      "tStat": 0.91,
+      "tPValue": 0.3865,
+      "wilcoxonP": 0.5566,
+      "signWins": "5/10",
+      "signP": 1,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_wall.total.p99": {
+      "group": "e2e_wall",
+      "name": "total.p99",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 2165.598,
+        "median": 2359.077,
+        "p95": 2481.443,
+        "p99": 2483.898
+      },
+      "opt": {
+        "mean": 2212.529,
+        "median": 2311.654,
+        "p95": 2621.771,
+        "p99": 2712.241
+      },
+      "deltaMean": 46.932,
+      "pctChange": 2.17,
+      "pairedSd": 304.287,
+      "ci95": [
+        -170.742,
+        264.606
+      ],
+      "tStat": 0.488,
+      "tPValue": 0.6374,
+      "wilcoxonP": 0.625,
+      "signWins": "4/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_cpu.gen.cpuSum": {
+      "group": "e2e_cpu",
+      "name": "gen.cpuSum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 2380.129,
+        "median": 2359.555,
+        "p95": 2570.923,
+        "p99": 2574.648
+      },
+      "opt": {
+        "mean": 2360.842,
+        "median": 2346.87,
+        "p95": 2574.186,
+        "p99": 2614.365
+      },
+      "deltaMean": -19.287,
+      "pctChange": -0.81,
+      "pairedSd": 120.628,
+      "ci95": [
+        -105.579,
+        67.005
+      ],
+      "tStat": -0.506,
+      "tPValue": 0.6253,
+      "wilcoxonP": 0.7695,
+      "signWins": "5/10",
+      "signP": 1,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_cpu.fill.cpuSum": {
+      "group": "e2e_cpu",
+      "name": "fill.cpuSum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 7066.186,
+        "median": 7196.21,
+        "p95": 7412.963,
+        "p99": 7419.793
+      },
+      "opt": {
+        "mean": 7101.51,
+        "median": 7122.57,
+        "p95": 7580.874,
+        "p99": 7669.719
+      },
+      "deltaMean": 35.324,
+      "pctChange": 0.5,
+      "pairedSd": 298.132,
+      "ci95": [
+        -177.947,
+        248.595
+      ],
+      "tStat": 0.375,
+      "tPValue": 0.7166,
+      "wilcoxonP": 0.6953,
+      "signWins": "5/10",
+      "signP": 1,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_cpu.mesh.cpuSum": {
+      "group": "e2e_cpu",
+      "name": "mesh.cpuSum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 756.033,
+        "median": 758.765,
+        "p95": 841.661,
+        "p99": 870.292
+      },
+      "opt": {
+        "mean": 737.659,
+        "median": 742.255,
+        "p95": 812.184,
+        "p99": 827.373
+      },
+      "deltaMean": -18.374,
+      "pctChange": -2.43,
+      "pairedSd": 104.635,
+      "ci95": [
+        -93.225,
+        56.477
+      ],
+      "tStat": -0.555,
+      "tPValue": 0.5922,
+      "wilcoxonP": 0.5566,
+      "signWins": "6/10",
+      "signP": 0.7539,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_cpu.pack.cpuSum": {
+      "group": "e2e_cpu",
+      "name": "pack.cpuSum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 52.13,
+        "median": 53.075,
+        "p95": 56.822,
+        "p99": 58.029
+      },
+      "opt": {
+        "mean": 54.517,
+        "median": 56.655,
+        "p95": 64.621,
+        "p99": 65.244
+      },
+      "deltaMean": 2.387,
+      "pctChange": 4.58,
+      "pairedSd": 9.686,
+      "ci95": [
+        -4.542,
+        9.316
+      ],
+      "tStat": 0.779,
+      "tPValue": 0.4558,
+      "wilcoxonP": 0.2754,
+      "signWins": "3/10",
+      "signP": 0.3438,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    },
+    "e2e_cpu.total.cpuSum": {
+      "group": "e2e_cpu",
+      "name": "total.cpuSum",
+      "nPairs": 10,
+      "baseline": {
+        "mean": 10254.48,
+        "median": 10410.945,
+        "p95": 10793.775,
+        "p99": 10843.203
+      },
+      "opt": {
+        "mean": 10254.53,
+        "median": 10326.18,
+        "p95": 10949.939,
+        "p99": 11011.276
+      },
+      "deltaMean": 0.05,
+      "pctChange": 0,
+      "pairedSd": 431.804,
+      "ci95": [
+        -308.844,
+        308.944
+      ],
+      "tStat": 0,
+      "tPValue": 0.9997,
+      "wilcoxonP": 1,
+      "signWins": "5/10",
+      "signP": 1,
+      "verdict": "統計的に未確定（ノイズ範囲）"
+    }
+  }
+}
