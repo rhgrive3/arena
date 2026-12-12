@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 import {
   boxInertia,
   composeCompositeMassProperties,
@@ -397,6 +398,175 @@ describe('PH06: Hinge (continuous & limited) and Prismatic Slider Constraints', 
       expect(minSlideObserved).toBeLessThan(limitMin + 0.005);
     } finally {
       world.free();
+    }
+  });
+});
+
+describe('PH06: RapierPhysicsAdapter-backed limited joints & NEG-10 unlimited control (PR7-01, RL-005)', () => {
+  it('enforces revolute joint limits (limitsEnabled() === true, stop violation <= 0.02 rad)', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      adapter.createBody({ id: 'base', type: 'fixed', translation: [0, 0, 0] });
+      adapter.createBody({
+        id: 'arm',
+        type: 'dynamic',
+        translation: [0.25, 0, 0],
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: 1.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [0.01, 0.02, 0.02],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'arm_col',
+        bodyId: 'arm',
+        shape: { kind: 'box', halfExtents: [0.25, 0.05, 0.05] },
+        frictionMu: 0.5,
+        density: 0,
+      });
+
+      const limitMax = 0.5;
+      adapter.createJoint({
+        id: 'hinge',
+        kind: 'revolute',
+        bodyA: 'base',
+        bodyB: 'arm',
+        anchorA: [0, 0, 0],
+        anchorB: [-0.25, 0, 0],
+        axisA: [0, 0, 1],
+        limits: [-limitMax, limitMax],
+        contactsEnabled: false,
+      });
+
+      const rawJoint = adapter.getRapierJoint('hinge') as RAPIER.RevoluteImpulseJoint;
+      expect(rawJoint.limitsEnabled()).toBe(true);
+
+      for (let i = 0; i < 240; i++) {
+        adapter.clearForcesAndTorques();
+        adapter.addTorque('arm', [0, 0, 1.5]);
+        adapter.stepSubstep();
+      }
+
+      const js = adapter.getJointState('hinge');
+      expect(js.position).toBeLessThanOrEqual(limitMax + 0.02);
+      expect(js.position).toBeGreaterThanOrEqual(-limitMax - 0.02);
+      expect(js.anchorError).toBeLessThanOrEqual(0.002);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('enforces prismatic joint limits (limitsEnabled() === true, stop violation <= 2 mm)', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      adapter.createBody({ id: 'rail', type: 'fixed', translation: [0, 0, 0] });
+      adapter.createBody({
+        id: 'carriage',
+        type: 'dynamic',
+        translation: [0, 0, 0],
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: 1.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [0.01, 0.01, 0.01],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'car_col',
+        bodyId: 'carriage',
+        shape: { kind: 'box', halfExtents: [0.1, 0.1, 0.1] },
+        frictionMu: 0.5,
+        density: 0,
+      });
+
+      const limitMax = 0.2;
+      adapter.createJoint({
+        id: 'slider',
+        kind: 'prismatic',
+        bodyA: 'rail',
+        bodyB: 'carriage',
+        anchorA: [0, 0, 0],
+        anchorB: [0, 0, 0],
+        axis: [1, 0, 0],
+        limits: [-limitMax, limitMax],
+        contactsEnabled: false,
+      });
+
+      const rawJoint = adapter.getRapierJoint('slider') as RAPIER.PrismaticImpulseJoint;
+      expect(rawJoint.limitsEnabled()).toBe(true);
+
+      for (let i = 0; i < 240; i++) {
+        adapter.clearForcesAndTorques();
+        adapter.addForce('carriage', [10.0, 0, 0]);
+        adapter.stepSubstep();
+      }
+
+      const js = adapter.getJointState('slider');
+      expect(js.position).toBeLessThanOrEqual(limitMax + 0.002);
+      expect(js.position).toBeGreaterThanOrEqual(-limitMax - 0.002);
+      expect(js.anchorError).toBeLessThanOrEqual(0.002);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('NEG-10: unlimited revolute joint under identical torque MUST exceed 0.5 + 0.02 rad stop check', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      adapter.createBody({ id: 'base', type: 'fixed', translation: [0, 0, 0] });
+      adapter.createBody({
+        id: 'arm',
+        type: 'dynamic',
+        translation: [0.25, 0, 0],
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: 1.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [0.01, 0.02, 0.02],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'arm_col',
+        bodyId: 'arm',
+        shape: { kind: 'box', halfExtents: [0.25, 0.05, 0.05] },
+        frictionMu: 0.5,
+        density: 0,
+      });
+
+      adapter.createJoint({
+        id: 'hinge_unlimited',
+        kind: 'revolute',
+        bodyA: 'base',
+        bodyB: 'arm',
+        anchorA: [0, 0, 0],
+        anchorB: [-0.25, 0, 0],
+        axisA: [0, 0, 1],
+        limits: null,
+        contactsEnabled: false,
+      });
+
+      let maxAbsAngle = 0;
+      for (let i = 0; i < 60; i++) {
+        adapter.clearForcesAndTorques();
+        adapter.addTorque('arm', [0, 0, 1.5]);
+        adapter.stepSubstep();
+        maxAbsAngle = Math.max(maxAbsAngle, Math.abs(adapter.getJointState('hinge_unlimited').position));
+      }
+
+      // Must clearly exceed 0.5 + 0.02 rad under the same torque
+      expect(maxAbsAngle).toBeGreaterThan(0.5 + 0.02);
+    } finally {
+      adapter.dispose();
     }
   });
 });

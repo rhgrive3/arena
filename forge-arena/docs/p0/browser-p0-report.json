@@ -2,9 +2,9 @@
   "reportVersion": "1.0",
   "suite": "forge-arena-p0-browser",
   "protocolVersion": "1.0",
-  "runId": "p0-20261212155804-61fe",
+  "runId": "p0-20261212183917-c1bc",
   "status": "OK",
-  "generatedAtIso": "2026-12-12T15:58:06.279Z",
+  "generatedAtIso": "2026-12-12T18:39:19.256Z",
   "environment": {
     "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
     "hardwareConcurrency": 2,
@@ -12,8 +12,8 @@
     "rapierPackage": "@dimforge/rapier3d-deterministic@0.21.0",
     "runtime": "browser-web-worker",
     "webglUsed": false,
-    "workerEpoch": 1,
-    "wasmInitMs": 88.9,
+    "workerEpoch": 2,
+    "wasmInitMs": 59.4,
     "solverConfig": {
       "externalHz": 120,
       "internalSubsteps": 2,
@@ -28,16 +28,16 @@
     }
   },
   "summary": {
-    "totalGates": 13,
-    "requiredGates": 13,
-    "passed": 13,
+    "totalGates": 15,
+    "requiredGates": 15,
+    "passed": 15,
     "failed": 0,
     "notRun": 0,
-    "requiredPassed": 13,
+    "requiredPassed": 15,
     "requiredFailed": 0,
     "requiredNotRun": 0,
     "allRequiredPassed": true,
-    "totalDurationMs": 1731.7
+    "totalDurationMs": 1321.4
   },
   "gates": [
     {
@@ -46,7 +46,7 @@
       "category": "physics",
       "required": true,
       "status": "PASS",
-      "durationMs": 114.7,
+      "durationMs": 13,
       "summary": "240Hz離散誤差 9.17e-7 m、速度誤差 5.63e-6 m/s、1次収束比 1.998666",
       "metrics": {
         "integratorModel": "TGS-Soft (numSolverIterations=8 substeps)",
@@ -67,7 +67,7 @@
       "category": "physics",
       "required": true,
       "status": "PASS",
-      "durationMs": 2.5,
+      "durationMs": 11.4,
       "summary": "質量誤差 4.44e-8、慣性Frobenius誤差 1.28e-7、回転応答誤差 8.80e-7",
       "metrics": {
         "analyticalMassKg": 34.35,
@@ -85,7 +85,7 @@
       "category": "physics",
       "required": true,
       "status": "PASS",
-      "durationMs": 37,
+      "durationMs": 41.2,
       "summary": "μ=0.722842 (θcrit=35.860969°): 静止側変位 -0.000011 m / 滑り側変位 0.211409 m",
       "metrics": {
         "muEffective": 0.722842,
@@ -105,7 +105,7 @@
       "category": "physics",
       "required": true,
       "status": "PASS",
-      "durationMs": 23,
+      "durationMs": 14.1,
       "summary": "e=0.05実測 0.05 / e=1.0実測 1、最大運動量誤差 4.77e-8",
       "metrics": {
         "inelasticMomentumRelErr": 4.7684e-8,
@@ -117,12 +117,12 @@
     },
     {
       "id": "PH06",
-      "name": "ヒンジ/直動拘束のアンカーずれ・限界超過",
+      "name": "ヒンジ/直動拘束のアンカーずれ・限界超過 (RapierPhysicsAdapter)",
       "category": "physics",
       "required": true,
       "status": "PASS",
-      "durationMs": 43.7,
-      "summary": "ヒンジずれ 0.001 mm / 直動横ずれ 0.000 mm",
+      "durationMs": 27,
+      "summary": "ヒンジずれ 0.001 mm (超過 0.0000 rad) / 直動横ずれ 0.000 mm",
       "metrics": {
         "maxHingeAnchorDriftMm": 0.001026,
         "maxHingeLimitOvershootRad": 0,
@@ -136,18 +136,18 @@
       "category": "physics",
       "required": true,
       "status": "PASS",
-      "durationMs": 552.5,
-      "summary": "本番最大fixture (48剛体/160 collider/47関節+TriMesh+駆動) 240 tick 全値有限・発散なし (最大速度 2.85262 m/s)",
+      "durationMs": 396,
+      "summary": "本番最大fixture (48剛体/160 collider/47関節+TriMesh+駆動) 240 tick 全値有限・発散なし (最大速度 2.655261 m/s)",
       "metrics": {
         "dynamicBodyCount": 48,
         "dynamicColliderCount": 160,
         "jointCount": 47,
         "outerTicks": 240,
-        "collisionEvents": 0,
+        "collisionEvents": 90,
         "allFinite": true,
         "maxPosNormM": 2.49904,
-        "maxLinSpeedMs": 2.85262,
-        "maxAngSpeedRadS": 12.804271
+        "maxLinSpeedMs": 2.655261,
+        "maxAngSpeedRadS": 7.133326
       }
     },
     {
@@ -156,7 +156,7 @@
       "category": "probe",
       "required": true,
       "status": "PASS",
-      "durationMs": 76.9,
+      "durationMs": 58.2,
       "summary": "FIX_INTERNAL_EDGES(144): 球 maxVy=0 m/s、円柱 ΔY=1.85mm (無効時 7.17mm)、材質境界 3.06mm",
       "metrics": {
         "fixInternalEdgesFlag": 144,
@@ -177,7 +177,7 @@
       "category": "probe",
       "required": true,
       "status": "PASS",
-      "durationMs": 9.9,
+      "durationMs": 7.2,
       "summary": "減速終端 0 rad/s (逆転なし)、保持 0.0075 rad/s、超過滑り 10.000496 rad/s",
       "metrics": {
         "motorModel": "ForceBased",
@@ -195,7 +195,7 @@
       "category": "probe",
       "required": true,
       "status": "PASS",
-      "durationMs": 78,
+      "durationMs": 68.4,
       "summary": "非復元連続実行と汚染ロールバック後120 substep の状態digest・EventQueue・IntegrationParams・snapshotバイト列が完全一致 (13143 bytes)",
       "metrics": {
         "checkpointBytes": 13143,
@@ -214,7 +214,7 @@
       "category": "probe",
       "required": true,
       "status": "PASS",
-      "durationMs": 38.4,
+      "durationMs": 43.8,
       "summary": "60 substep 全受理: 最大残差 9.33e-4 rad/s、最大電圧 23.998001 V、終端速度 37.095272 rad/s",
       "metrics": {
         "allAccepted": true,
@@ -231,7 +231,7 @@
       "category": "probe",
       "required": true,
       "status": "PASS",
-      "durationMs": 47.4,
+      "durationMs": 44.7,
       "summary": "0.08m段差通過 (z=-4.234502 m)、200 m/s 10mm壁で CCD無効は貫通 (z=-5.499999 m) / CCD有効は阻止 (z=1.090399 m)",
       "metrics": {
         "stepClimbPassed": true,
@@ -243,19 +243,62 @@
       }
     },
     {
+      "id": "PROBE_ANGVEL_CLAMP",
+      "name": "高角速度保持・Rapier内部クランプ境界検査 (50–200 rad/s)",
+      "category": "probe",
+      "required": true,
+      "status": "PASS",
+      "durationMs": 1.2,
+      "summary": "50–150 rad/s 非クランプ保持 (最大相対誤差 8.14e-7), 200 rad/s 実測 188.50 rad/s",
+      "metrics": {
+        "allFinite": true,
+        "maxUnclampedRelErr": 0.000001,
+        "rapierInternalClampDetectedAt200": true,
+        "omega_50_after": 50.000011,
+        "omega_100_after": 99.999977,
+        "omega_150_after": 149.999878,
+        "omega_200_after": 188.495407
+      }
+    },
+    {
+      "id": "PROBE_WORKER_POOL",
+      "name": "10.4節 Transferable 4バッファプール・所有権/detach 検証",
+      "category": "probe",
+      "required": true,
+      "status": "PASS",
+      "durationMs": 24.5,
+      "summary": "MessageChannel 実転送で detach(byteLength=0)・align8 zero-padding・例外安全・stale epoch/runId/gen/length 拒否を検証",
+      "metrics": {
+        "alignedAnglesOffset": 88,
+        "snapshotByteLength": 128,
+        "oddBodyAlignment": true,
+        "exceptionSafeCommit": true,
+        "detachVerifiedOnAll4": true,
+        "exhaustionSkipsGracefully": true,
+        "all4RecycledFree": true,
+        "rejectsStaleEpoch": true,
+        "rejectsRunIdMismatch": true,
+        "rejectsStaleGeneration": true,
+        "rejectsByteLengthMismatch": true,
+        "recycleMessagesProcessed": 4
+      }
+    },
+    {
       "id": "CF01",
-      "name": "同一Web Worker 10回実行ビット完全一致 (全tick軌跡 + 最終snapshot)",
+      "name": "同一Web Worker 10回実行ビット完全一致 (stateDigest v1 + 最終snapshot)",
       "category": "conformance",
       "required": true,
       "status": "PASS",
-      "durationMs": 415.5,
-      "summary": "10/10 回 毎tick軌跡(120 ticks)および最終snapshot SHA-256が完全一致",
+      "durationMs": 293.3,
+      "summary": "10/10 回 毎tick stateDigest v1 (120 ticks)および最終snapshot SHA-256が完全一致",
       "metrics": {
         "runs": 10,
         "externalTicksPerRun": 120,
         "uniqueTraceCount": 1,
+        "uniqueStateDigestCount": 1,
         "uniqueSnapshotCount": 1,
-        "traceDigestSha256": "a72891e9b3ff4660db98767aad5d2df4f27069f111f4181bb29c96a44ba08919",
+        "stateDigestSha256": "a9fb529a00c65b947f4d68fef1bd219db6827ae43334a73bf56809b53f0fd1ef",
+        "traceDigestSha256": "b8da0f279db18acff51fb4dba372d2af7e9bd33eb0d262fa5f682117b122fce5",
         "finalSnapshotSha256": "68767f13a7594b7609a335b8bcfe1db93b0251ab8de732f98e34bfd729c024c9"
       }
     },
@@ -265,53 +308,55 @@
       "category": "perf",
       "required": true,
       "status": "PASS",
-      "durationMs": 273.2,
-      "summary": "代表機体 p50=0.5ms / p95=0.6ms / p99=0.7ms、最大48剛体 p95=1.2ms、snap/restore(小) p95=0.5/0.6ms",
+      "durationMs": 216.9,
+      "summary": "代表機体 p50=0.3ms / p95=0.5ms (<=4.0ms予算) / p99=0.7ms、最大48剛体 p95=1ms、WASM=3473408B",
       "metrics": {
-        "smallTickP50Ms": 0.5,
-        "smallTickP95Ms": 0.6,
+        "smallTickP50Ms": 0.3,
+        "smallTickP95Ms": 0.5,
         "smallTickP99Ms": 0.7,
-        "maxTickP50Ms": 0.8,
-        "maxTickP95Ms": 1.2,
-        "maxTickP99Ms": 1.7,
-        "snapshotSmallP95Ms": 0.5,
+        "smallTickBudgetP95Ms": 4,
+        "smallTickMeets4msTarget": true,
+        "maxTickP50Ms": 0.7,
+        "maxTickP95Ms": 1,
+        "maxTickP99Ms": 1.1,
+        "snapshotSmallP95Ms": 0.6,
         "restoreSmallP95Ms": 0.6,
-        "snapshotMaxP95Ms": 1.2,
-        "restoreMaxP95Ms": 1.2,
+        "snapshotMaxP95Ms": 1.3,
+        "restoreMaxP95Ms": 1,
         "snapshotBytesSmall": 299482,
         "snapshotBytesMax": 539628,
         "jsHeapUsedBytes": null,
-        "wasmMemoryBytes": null
+        "wasmMemoryBytes": 3473408
       }
     }
   ],
   "performance": {
     "smallFixtureStepMs": {
       "samples": 240,
-      "minMs": 0.3,
-      "p50Ms": 0.5,
-      "p95Ms": 0.6,
+      "minMs": 0.2,
+      "p50Ms": 0.3,
+      "p95Ms": 0.5,
       "p99Ms": 0.7,
-      "maxMs": 1.1,
-      "meanMs": 0.4775
+      "maxMs": 1.6,
+      "meanMs": 0.353333
     },
     "maxFixtureStepMs": {
       "samples": 120,
-      "minMs": 0.7,
-      "p50Ms": 0.8,
-      "p95Ms": 1.2,
-      "p99Ms": 1.7,
-      "maxMs": 2.4,
-      "meanMs": 0.86
+      "minMs": 0.5,
+      "p50Ms": 0.7,
+      "p95Ms": 1,
+      "p99Ms": 1.1,
+      "maxMs": 1.4,
+      "meanMs": 0.686667
     },
     "snapshotSmallMs": {
       "samples": 20,
       "minMs": 0.2,
       "p50Ms": 0.3,
-      "p95Ms": 0.5,
-      "p99Ms": 1.5,
-      "maxMs": 1.5,
-      "meanMs": 0.4
+      "p95Ms": 0.6,
+      "p99Ms": 1.3,
+      "maxMs": 1.3,
+      "meanMs": 0.365
     },
     "restoreSmallMs": {
       "samples": 20,
@@ -320,45 +365,51 @@
       "p95Ms": 0.6,
       "p99Ms": 0.7,
       "maxMs": 0.7,
-      "meanMs": 0.3
+      "meanMs": 0.305
     },
     "snapshotMaxMs": {
       "samples": 15,
       "minMs": 0.6,
       "p50Ms": 0.7,
-      "p95Ms": 1.2,
-      "p99Ms": 1.2,
-      "maxMs": 1.2,
-      "meanMs": 0.76
+      "p95Ms": 1.3,
+      "p99Ms": 1.3,
+      "maxMs": 1.3,
+      "meanMs": 0.766667
     },
     "restoreMaxMs": {
       "samples": 15,
-      "minMs": 0.5,
-      "p50Ms": 0.6,
-      "p95Ms": 1.2,
-      "p99Ms": 1.2,
-      "maxMs": 1.2,
-      "meanMs": 0.626667
+      "minMs": 0.3,
+      "p50Ms": 0.5,
+      "p95Ms": 1,
+      "p99Ms": 1,
+      "maxMs": 1,
+      "meanMs": 0.546667
     },
     "snapshotBytesSmall": 299482,
     "snapshotBytesMax": 539628,
-    "wasmMemoryBytes": null,
+    "wasmMemoryBytes": 3473408,
     "jsHeapUsedBytes": null
   },
   "e2eVerification": {
-    "verifiedAtIso": "2026-12-12T15:58:09.156Z",
+    "verifiedAtIso": "2026-12-12T18:39:21.914Z",
     "chromiumExecutable": "/usr/bin/chromium",
+    "secureContext": true,
+    "workerRestartVerified": true,
+    "cooperativeAbortVerified": true,
+    "snapshotsRecycledDesktop": 15,
+    "snapshotsRecycledMobile": 15,
     "consoleErrorCount": 0,
     "pageErrorCount": 0,
     "downloadVerified": true,
     "downloadMode": "browser-download-event",
-    "downloadedFilename": "forge-arena-p0-report-p0-20261212155804-61fe.json",
+    "downloadedFilename": "forge-arena-p0-report-p0-20261212183917-c1bc.json",
     "desktopViewport": {
       "width": 1280,
       "height": 800,
       "preRunOverflowPx": 0,
       "postRunOverflowPx": 0,
       "minButtonHeightPx": 62,
+      "minButtonWidthPx": 150.33,
       "canvasCount": 0
     },
     "mobileViewport": {

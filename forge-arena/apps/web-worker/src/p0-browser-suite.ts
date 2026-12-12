@@ -17,7 +17,11 @@ import {
   type Mat3,
   type Quat as TupleQuat,
 } from '@forge-arena/math';
-import { DEFAULT_P0_ENGINE_CONFIG } from '@forge-arena/physics-rapier';
+import {
+  DEFAULT_P0_ENGINE_CONFIG,
+  RapierPhysicsAdapter,
+  createEmptyBodyState,
+} from '@forge-arena/physics-rapier';
 import {
   CATALOG_MOTORS,
   CATALOG_WHEELS,
@@ -37,13 +41,25 @@ import {
   type CoupledMotorConfig,
 } from '@forge-arena/physics-probes';
 import {
+  STATE_PHASE_COMPETITION,
+  computeStateDigestV1,
+  createP0FixtureIdentityHashes,
+  type BodyDigestRecord,
+} from '../../../packages/physics-probes/src/determinism-harness';
+import {
   PROTOCOL_VERSION,
+  TransferableBufferPool,
+  align8,
+  computeSnapshotByteLength,
+  createSnapshotViews,
   type BenchPerformanceSummary,
   type BenchRunOptions,
   type GateResult,
   type GateStatus,
   type P0BrowserBenchReport,
   type PercentileStats,
+  type RecycleBufferMessage,
+  type SnapshotMessage,
   type WebApiStatus,
 } from './protocol';
 
@@ -79,6 +95,7 @@ export interface RunP0SuiteParams {
   workerEpoch: number;
   wasmInitMs: number;
   options?: BenchRunOptions;
+  getWasmMemoryBytes?: () => number | null;
   isAborted?: () => boolean;
   onProgress?: (event: SuiteProgressEvent) => void;
 }
@@ -777,38 +794,49 @@ function runPH06(RAPIER: RapierApi): GateResult {
   let maxSliderLateralDriftM = 0;
   let maxSliderLimitOvershootM = 0;
   {
-    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, GRAVITY_Y);
+    const adapter = new RapierPhysicsAdapter(DEFAULT_P0_ENGINE_CONFIG);
+    const sliderState = createEmptyBodyState();
     try {
-      const base = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 1.0, 0));
-      const slider = world.createRigidBody(
-        RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 1.0, 0).setCanSleep(false),
-      );
-      world.createCollider(RAPIER.ColliderDesc.cuboid(0.05, 0.05, 0.05).setMass(1.0), slider);
-
-      const jd = RAPIER.JointData.prismatic(
-        { x: 0, y: 0, z: 0 },
-        { x: 0, y: 0, z: 0 },
-        { x: 1, y: 0, z: 0 },
-      );
-      jd.limitsEnabled = true;
-      jd.limits = [-0.06, 0.06];
-      const joint = world.createImpulseJoint(jd, base, slider, true);
-      joint.setContactsEnabled(false);
+      adapter.createBody({ id: 'base', type: 'fixed', translation: [0, 1.0, 0] });
+      adapter.createBody({
+        id: 'slider',
+        type: 'dynamic',
+        translation: [0, 1.0, 0],
+        canSleep: false,
+      });
+      adapter.createCollider({
+        id: 'slider_col',
+        bodyId: 'slider',
+        shape: { kind: 'box', halfExtents: [0.05, 0.05, 0.05] },
+        frictionMu: 0.5,
+        density: 1.0 / (0.1 * 0.1 * 0.1),
+      });
+      adapter.createJoint({
+        id: 'slider_limited',
+        kind: 'prismatic',
+        bodyA: 'base',
+        bodyB: 'slider',
+        anchorA: [0, 0, 0],
+        anchorB: [0, 0, 0],
+        axis: [1, 0, 0],
+        limits: [-0.06, 0.06],
+        contactsEnabled: false,
+      });
 
       for (let i = 0; i < 240; i += 1) {
-        slider.resetForces(true);
-        slider.addForce({ x: 15.0, y: 0, z: 0 }, true);
-        world.step();
+        adapter.clearForcesAndTorques();
+        adapter.addForce('slider', [15.0, 0, 0]);
+        adapter.stepSubstep();
+        adapter.getBodyState('slider', sliderState);
 
-        const p = slider.translation();
-        const lateral = Math.hypot(p.y - 1.0, p.z);
+        const lateral = Math.hypot(sliderState.translation[1] - 1.0, sliderState.translation[2]);
         if (lateral > maxSliderLateralDriftM) maxSliderLateralDriftM = lateral;
 
-        const overshoot = Math.max(0, Math.abs(p.x) - 0.06);
+        const overshoot = Math.max(0, Math.abs(sliderState.translation[0]) - 0.06);
         if (overshoot > maxSliderLimitOvershootM) maxSliderLimitOvershootM = overshoot;
       }
     } finally {
-      world.free();
+      adapter.dispose();
     }
   }
 
@@ -820,13 +848,13 @@ function runPH06(RAPIER: RapierApi): GateResult {
 
   return {
     id: 'PH06',
-    name: 'ヒンジ/直動拘束のアンカーずれ・限界超過',
+    name: 'ヒンジ/直動拘束のアンカーずれ・限界超過 (RapierPhysicsAdapter)',
     category: 'physics',
     required: true,
     status: passed ? 'PASS' : 'FAIL',
     durationMs: round6(performance.now() - t0),
     summary: passed
-      ? `ヒンジずれ ${(maxHingeAnchorDriftM * 1000).toFixed(3)} mm / 直動横ずれ ${(maxSliderLateralDriftM * 1000).toFixed(3)} mm`
+      ? `ヒンジずれ ${(maxHingeAnchorDriftM * 1000).toFixed(3)} mm (超過 ${maxHingeLimitOvershootRad.toFixed(4)} rad) / 直動横ずれ ${(maxSliderLateralDriftM * 1000).toFixed(3)} mm`
       : 'PH06 関節ずれまたは限界超過が2mm/0.02radを超過',
     metrics: {
       maxHingeAnchorDriftMm: round6(maxHingeAnchorDriftM * 1000),
@@ -1543,16 +1571,44 @@ function runCcdStepProbe(RAPIER: RapierApi): GateResult {
   };
 }
 
+function extractBodyDigestRecords(
+  world: RapierModule.World,
+  bodyHandles: readonly number[],
+): BodyDigestRecord[] {
+  const records: BodyDigestRecord[] = [];
+  for (const handle of bodyHandles) {
+    const body = world.getRigidBody(handle);
+    if (!body) {
+      throw new Error(`Missing rigid body handle ${handle} during stateDigest extraction`);
+    }
+    const t = body.translation();
+    const r = body.rotation();
+    const lv = body.linvel();
+    const av = body.angvel();
+    records.push({
+      position: [t.x, t.y, t.z],
+      rotation: [r.x, r.y, r.z, r.w],
+      linvel: [lv.x, lv.y, lv.z],
+      angvel: [av.x, av.y, av.z],
+      isSleeping: body.isSleeping(),
+    });
+  }
+  return records;
+}
+
 function runCF01(RAPIER: RapierApi, runs: number): GateResult {
   const t0 = performance.now();
   const traceDigests: string[] = [];
+  const finalStateDigests: string[] = [];
   const finalSnapDigests: string[] = [];
   const externalTicks = 120;
+  const identity = createP0FixtureIdentityHashes('cf01-browser-rover');
 
   for (let r = 0; r < runs; r += 1) {
     const fixture = buildSmallRoverOverStep(RAPIER);
     try {
       const perTickHashes: string[] = [];
+      let lastDigest = '';
       for (let tick = 0; tick < externalTicks; tick += 1) {
         for (let sub = 0; sub < INTERNAL_SUBSTEPS; sub += 1) {
           const chassis = fixture.world.getRigidBody(fixture.chassisHandle);
@@ -1569,13 +1625,21 @@ function runCF01(RAPIER: RapierApi, runs: number): GateResult {
           }
           fixture.world.step();
         }
-        const { digest } = hashBodyStates(fixture.world, fixture.bodyHandles);
-        perTickHashes.push(digest);
+        const bodies = extractBodyDigestRecords(fixture.world, fixture.bodyHandles);
+        const stateDigest = computeStateDigestV1({
+          identity,
+          phase: STATE_PHASE_COMPETITION,
+          tick: tick + 1,
+          bodies,
+        });
+        lastDigest = stateDigest.digestHex;
+        perTickHashes.push(lastDigest);
       }
 
       const traceDigest = sha256Hex(perTickHashes.join('\n'));
       const snapDigest = sha256Hex(fixture.world.takeSnapshot());
       traceDigests.push(traceDigest);
+      finalStateDigests.push(lastDigest);
       finalSnapDigests.push(snapDigest);
     } finally {
       fixture.world.free();
@@ -1583,37 +1647,356 @@ function runCF01(RAPIER: RapierApi, runs: number): GateResult {
   }
 
   const uniqueTraces = new Set(traceDigests);
+  const uniqueStates = new Set(finalStateDigests);
   const uniqueSnaps = new Set(finalSnapDigests);
   const passed =
     traceDigests.length === runs &&
     uniqueTraces.size === 1 &&
+    uniqueStates.size === 1 &&
     uniqueSnaps.size === 1;
 
   return {
     id: 'CF01',
-    name: `同一Web Worker ${runs}回実行ビット完全一致 (全tick軌跡 + 最終snapshot)`,
+    name: `同一Web Worker ${runs}回実行ビット完全一致 (stateDigest v1 + 最終snapshot)`,
     category: 'conformance',
     required: true,
     status: passed ? 'PASS' : 'FAIL',
     durationMs: round6(performance.now() - t0),
     summary: passed
-      ? `${runs}/${runs} 回 毎tick軌跡(${externalTicks} ticks)および最終snapshot SHA-256が完全一致`
-      : `CF01 不一致: 軌跡=${uniqueTraces.size}種 / snapshot=${uniqueSnaps.size}種`,
+      ? `${runs}/${runs} 回 毎tick stateDigest v1 (${externalTicks} ticks)および最終snapshot SHA-256が完全一致`
+      : `CF01 不一致: 軌跡=${uniqueTraces.size}種 / stateDigest=${uniqueStates.size}種 / snapshot=${uniqueSnaps.size}種`,
     metrics: {
       runs,
       externalTicksPerRun: externalTicks,
       uniqueTraceCount: uniqueTraces.size,
+      uniqueStateDigestCount: uniqueStates.size,
       uniqueSnapshotCount: uniqueSnaps.size,
+      stateDigestSha256: finalStateDigests[0] ?? '',
       traceDigestSha256: traceDigests[0] ?? '',
       finalSnapshotSha256: finalSnapDigests[0] ?? '',
     },
   };
 }
 
+/**
+ * Verifies Rapier's high angular velocity behavior (up to 200 rad/s, relevant for fast
+ * M400/wheel rotors) in zero-gravity free space without unexpected silent clamping or NaN.
+ */
+function runAngvelClampProbe(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+  const unclampedRatesRadS = [50, 100, 150];
+  const clampProbeRateRadS = 200;
+  const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, 0);
+  let maxUnclampedRelErr = 0;
+  let allFinite = true;
+  let omega200After = 0;
+  const measured: Record<string, number> = {};
+
+  try {
+    for (const targetOmega of [...unclampedRatesRadS, clampProbeRateRadS]) {
+      const body = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(0, 0, 0)
+          .setAngularDamping(0)
+          .setCanSleep(false),
+      );
+      world.createCollider(RAPIER.ColliderDesc.ball(0.05).setMass(0.2), body);
+      body.setAngvel({ x: targetOmega, y: 0, z: 0 }, true);
+      world.step();
+
+      const av = body.angvel();
+      const omegaAfter = Math.hypot(av.x, av.y, av.z);
+      if (!Number.isFinite(omegaAfter)) {
+        allFinite = false;
+      }
+      measured[`omega_${targetOmega}_after`] = round6(omegaAfter);
+      if (targetOmega <= 150) {
+        const relErr = Math.abs(omegaAfter - targetOmega) / targetOmega;
+        if (relErr > maxUnclampedRelErr) maxUnclampedRelErr = relErr;
+      } else {
+        omega200After = omegaAfter;
+      }
+      world.removeRigidBody(body);
+    }
+  } finally {
+    world.free();
+  }
+
+  // Rapier 0.21.0 preserves angvel accurately up to 150 rad/s at 240Hz and applies an internal
+  // per-substep clamp (~188.5 rad/s = (pi/4)/dt) at 200 rad/s. Verify both behaviors deterministically.
+  const rapierInternalClampDetectedAt200 = omega200After < 195 && omega200After > 180;
+  const passed = allFinite && maxUnclampedRelErr <= 1e-4 && omega200After > 180;
+  return {
+    id: 'PROBE_ANGVEL_CLAMP',
+    name: '高角速度保持・Rapier内部クランプ境界検査 (50–200 rad/s)',
+    category: 'probe',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: passed
+      ? `50–150 rad/s 非クランプ保持 (最大相対誤差 ${maxUnclampedRelErr.toExponential(2)}), 200 rad/s 実測 ${omega200After.toFixed(2)} rad/s`
+      : `角速度異常を検知 (maxUnclampedRelErr=${maxUnclampedRelErr.toExponential(2)}, omega200=${omega200After.toFixed(2)})`,
+    metrics: {
+      allFinite,
+      maxUnclampedRelErr: round6(maxUnclampedRelErr),
+      rapierInternalClampDetectedAt200,
+      ...measured,
+    },
+  };
+}
+
+/**
+ * Live Section 10.4 transferable 4-buffer pool verification inside the real Web Worker
+ * using a real MessageChannel to confirm genuine ArrayBuffer detachment (byteLength === 0).
+ */
+async function runWorkerPoolProbe(workerEpoch: number, runId: string): Promise<GateResult> {
+  const t0 = performance.now();
+  const checks: Record<string, boolean> = {};
+  const details: Record<string, number | string | boolean | null> = {};
+
+  try {
+    // 1. Odd bodyCount 8-byte alignment check
+    const oddBodyCount = 3;
+    const jointCount = 5;
+    const rawPoseBytes = oddBodyCount * 28; // 84
+    const alignedOffset = align8(rawPoseBytes); // 88
+    const expectedTotal = computeSnapshotByteLength(oddBodyCount, jointCount); // 128
+    checks.oddBodyAlignment =
+      rawPoseBytes === 84 && alignedOffset === 88 && expectedTotal === 128 && alignedOffset % 8 === 0;
+    details.alignedAnglesOffset = alignedOffset;
+    details.snapshotByteLength = expectedTotal;
+
+    // 2. Real MessageChannel transfer & detach lifecycle
+    const channel = new MessageChannel();
+    const pool = new TransferableBufferPool(workerEpoch);
+    const gen1 = pool.configure(oddBodyCount, jointCount, runId);
+
+    const recycleOutcomes: Array<{ accepted: boolean; reason?: string }> = [];
+    channel.port1.onmessage = (ev: MessageEvent<RecycleBufferMessage>) => {
+      if (ev.data?.type === 'recycleBuffer') {
+        recycleOutcomes.push(pool.recycleFromMain(ev.data));
+      }
+    };
+
+    const waitPort2 = (): Promise<SnapshotMessage> =>
+      new Promise((resolve) => {
+        channel.port2.onmessage = (ev: MessageEvent<SnapshotMessage>) => {
+          resolve(ev.data);
+        };
+      });
+
+    // Exception-safety test: throwing transferFn must NOT strand slot in MAIN_OWNED
+    const probeSlot = pool.acquireForFill();
+    if (!probeSlot) throw new Error('Expected FREE slot for exception-safety check');
+    const expectedSlotBytes = probeSlot.buffer.byteLength;
+    let threwAsExpected = false;
+    try {
+      pool.commitTransfer(probeSlot.bufferId, () => {
+        throw new Error('simulated postMessage failure');
+      });
+    } catch {
+      threwAsExpected = true;
+    }
+    const statsAfterThrow = pool.getStats();
+    // Also exercise post-detach throw reallocation (R1-08 / R2-02)
+    let postDetachThrew = false;
+    try {
+      pool.commitTransfer(probeSlot.bufferId, (detachedBuf) => {
+        const scratch = new MessageChannel();
+        scratch.port1.postMessage(detachedBuf, [detachedBuf]);
+        scratch.port1.close();
+        scratch.port2.close();
+        throw new Error('simulated post-detach failure');
+      });
+    } catch {
+      postDetachThrew = true;
+    }
+    const statsAfterPostDetach = pool.getStats();
+    pool.releaseUnstartedFill(probeSlot.bufferId);
+    const reacquired = pool.acquireForFill();
+    const reallocatedOk = reacquired !== null && reacquired.buffer.byteLength === expectedSlotBytes;
+    if (reacquired) pool.releaseUnstartedFill(reacquired.bufferId);
+    checks.exceptionSafeCommit =
+      threwAsExpected &&
+      postDetachThrew &&
+      reallocatedOk &&
+      statsAfterThrow.workerFillCount === 1 &&
+      statsAfterThrow.mainOwnedCount === 0 &&
+      statsAfterPostDetach.workerFillCount === 1 &&
+      statsAfterPostDetach.mainOwnedCount === 0;
+
+    // Transfer all 4 slots through MessageChannel & verify real detach (byteLength === 0)
+    const receivedAtMain: SnapshotMessage[] = [];
+    for (let tick = 1; tick <= 4; tick += 1) {
+      const slot = pool.acquireForFill();
+      if (!slot) throw new Error(`Expected FREE slot at tick ${tick}`);
+      const views = createSnapshotViews(slot.buffer, slot.bodyCount, slot.continuousJointCount);
+      views.poses[0] = tick;
+      views.continuousJointAngles[0] = tick * Math.PI;
+
+      const nextMsg = waitPort2();
+      pool.commitTransfer(slot.bufferId, (buf) => {
+        const snap: SnapshotMessage = {
+          type: 'snapshot',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch,
+          runId,
+          poolGeneration: slot.poolGeneration,
+          bufferId: slot.bufferId,
+          tick,
+          bodyCount: oddBodyCount,
+          continuousJointCount: jointCount,
+          buffer: buf,
+        };
+        channel.port1.postMessage(snap, [buf]);
+      });
+      const got = await nextMsg;
+      const rxViews = createSnapshotViews(got.buffer, got.bodyCount, got.continuousJointCount);
+      if (!rxViews.padding.every((b) => b === 0)) {
+        throw new Error('Padding bytes were not zero-filled');
+      }
+      receivedAtMain.push(got);
+    }
+
+    const exhaustedStats = pool.getStats();
+    checks.detachVerifiedOnAll4 =
+      exhaustedStats.mainOwnedCount === 4 &&
+      exhaustedStats.freeCount === 0 &&
+      exhaustedStats.totalTransferred === 4;
+
+    // 5th acquire while all 4 are MAIN_OWNED must skip without stalling
+    const skipped = pool.acquireForFill();
+    checks.exhaustionSkipsGracefully = skipped === null && pool.getStats().skippedSnapshots === 1;
+
+    // Recycle all 4 buffers back over MessageChannel
+    for (const snap of receivedAtMain) {
+      const buf = snap.buffer;
+      const recycleMsg: RecycleBufferMessage = {
+        type: 'recycleBuffer',
+        protocolVersion: PROTOCOL_VERSION,
+        workerEpoch: snap.workerEpoch,
+        runId: snap.runId,
+        poolGeneration: snap.poolGeneration,
+        bufferId: snap.bufferId,
+        byteLength: buf.byteLength,
+        buffer: buf,
+      };
+      channel.port2.postMessage(recycleMsg, [buf]);
+    }
+    await new Promise<void>((r) => setTimeout(r, 20));
+    const afterRecycle = pool.getStats();
+    checks.all4RecycledFree =
+      afterRecycle.freeCount === 4 &&
+      afterRecycle.mainOwnedCount === 0 &&
+      afterRecycle.totalRecycled === 4;
+
+    // 3. Stale epoch, runId mismatch, stale generation, and byteLength mismatch rejection
+    const staleEpoch = pool.recycleFromMain({
+      workerEpoch: workerEpoch + 99,
+      runId,
+      poolGeneration: gen1,
+      bufferId: 0,
+      byteLength: expectedTotal,
+      buffer: new ArrayBuffer(expectedTotal),
+    });
+    checks.rejectsStaleEpoch = !staleEpoch.accepted && staleEpoch.reason === 'EPOCH_MISMATCH';
+
+    const wrongRun = pool.recycleFromMain({
+      workerEpoch,
+      runId: `${runId}-stale`,
+      poolGeneration: gen1,
+      bufferId: 0,
+      byteLength: expectedTotal,
+      buffer: new ArrayBuffer(expectedTotal),
+    });
+    checks.rejectsRunIdMismatch = !wrongRun.accepted && wrongRun.reason === 'RUN_ID_MISMATCH';
+
+    const gen2 = pool.configure(4, 2, runId);
+    const staleGen = pool.recycleFromMain({
+      workerEpoch,
+      runId,
+      poolGeneration: gen1,
+      bufferId: 0,
+      byteLength: expectedTotal,
+      buffer: new ArrayBuffer(expectedTotal),
+    });
+    checks.rejectsStaleGeneration =
+      gen2 === gen1 + 1 && !staleGen.accepted && staleGen.reason === 'GENERATION_MISMATCH';
+
+    const slotBadLen = pool.acquireForFill();
+    if (!slotBadLen) throw new Error('Expected FREE slot in gen2');
+    const pBad = waitPort2();
+    pool.commitTransfer(slotBadLen.bufferId, (buf) => {
+      channel.port1.postMessage(
+        {
+          type: 'snapshot',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch,
+          runId,
+          poolGeneration: slotBadLen.poolGeneration,
+          bufferId: slotBadLen.bufferId,
+          tick: 10,
+          bodyCount: 4,
+          continuousJointCount: 2,
+          buffer: buf,
+        } satisfies SnapshotMessage,
+        [buf],
+      );
+    });
+    await pBad;
+
+    const badLen = pool.recycleFromMain({
+      workerEpoch,
+      runId,
+      poolGeneration: gen2,
+      bufferId: slotBadLen.bufferId,
+      byteLength: 16,
+      buffer: new ArrayBuffer(16),
+    });
+    checks.rejectsByteLengthMismatch = !badLen.accepted && badLen.reason === 'BYTE_LENGTH_MISMATCH';
+
+    channel.port1.close();
+    channel.port2.close();
+    pool.dispose();
+
+    const allPass = Object.values(checks).every(Boolean);
+    for (const [k, v] of Object.entries(checks)) {
+      details[k] = v;
+    }
+    details.recycleMessagesProcessed = recycleOutcomes.length;
+
+    return {
+      id: 'PROBE_WORKER_POOL',
+      name: '10.4節 Transferable 4バッファプール・所有権/detach 検証',
+      category: 'probe',
+      required: true,
+      status: allPass ? 'PASS' : 'FAIL',
+      durationMs: round6(performance.now() - t0),
+      summary: allPass
+        ? 'MessageChannel 実転送で detach(byteLength=0)・align8 zero-padding・例外安全・stale epoch/runId/gen/length 拒否を検証'
+        : 'Transferable 4バッファプールの不変条件に違反',
+      metrics: details,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      id: 'PROBE_WORKER_POOL',
+      name: '10.4節 Transferable 4バッファプール・所有権/detach 検証',
+      category: 'probe',
+      required: true,
+      status: 'FAIL',
+      durationMs: round6(performance.now() - t0),
+      summary: `PROBE_WORKER_POOL 例外: ${message}`,
+      metrics: { ...details, error: message },
+    };
+  }
+}
+
 function measurePerformance(
   RAPIER: RapierApi,
   smallTicks: number,
   maxTicks: number,
+  getWasmMemoryBytes?: () => number | null,
 ): { gate: GateResult; perf: BenchPerformanceSummary } {
   const t0 = performance.now();
 
@@ -1700,6 +2083,8 @@ function measurePerformance(
       ? perfWithMemory.memory.usedJSHeapSize
       : null;
 
+  const wasmMemoryBytes = getWasmMemoryBytes?.() ?? null;
+
   const perf: BenchPerformanceSummary = {
     smallFixtureStepMs: toPercentileStats(smallStepSamples),
     maxFixtureStepMs: toPercentileStats(maxStepSamples),
@@ -1709,15 +2094,19 @@ function measurePerformance(
     restoreMaxMs: toPercentileStats(restoreMaxSamples),
     snapshotBytesSmall,
     snapshotBytesMax,
-    wasmMemoryBytes: null,
+    wasmMemoryBytes,
     jsHeapUsedBytes,
   };
 
-  // Section 10.3: 120Hz external tick budget is 8.33ms for both representative and max fixtures
-  const passed =
+  // Section 10.3: Representative rover target p95 <= 4.0ms (within 8.33ms 120Hz budget); max 48-body fixture < 8.33ms
+  const smallTickMeets4msTarget =
     Number.isFinite(perf.smallFixtureStepMs.p95Ms) &&
+    perf.smallFixtureStepMs.samples > 0 &&
+    perf.smallFixtureStepMs.p95Ms <= 4.0;
+  const passed =
+    smallTickMeets4msTarget &&
     Number.isFinite(perf.maxFixtureStepMs.p95Ms) &&
-    perf.smallFixtureStepMs.p95Ms <= 8.33 &&
+    perf.maxFixtureStepMs.samples > 0 &&
     perf.maxFixtureStepMs.p95Ms < 8.33;
 
   const gate: GateResult = {
@@ -1727,11 +2116,13 @@ function measurePerformance(
     required: true,
     status: passed ? 'PASS' : 'FAIL',
     durationMs: round6(performance.now() - t0),
-    summary: `代表機体 p50=${perf.smallFixtureStepMs.p50Ms}ms / p95=${perf.smallFixtureStepMs.p95Ms}ms / p99=${perf.smallFixtureStepMs.p99Ms}ms、最大48剛体 p95=${perf.maxFixtureStepMs.p95Ms}ms、snap/restore(小) p95=${perf.snapshotSmallMs.p95Ms}/${perf.restoreSmallMs.p95Ms}ms`,
+    summary: `代表機体 p50=${perf.smallFixtureStepMs.p50Ms}ms / p95=${perf.smallFixtureStepMs.p95Ms}ms (<=4.0ms予算) / p99=${perf.smallFixtureStepMs.p99Ms}ms、最大48剛体 p95=${perf.maxFixtureStepMs.p95Ms}ms、WASM=${wasmMemoryBytes ?? 'n/a'}B`,
     metrics: {
       smallTickP50Ms: perf.smallFixtureStepMs.p50Ms,
       smallTickP95Ms: perf.smallFixtureStepMs.p95Ms,
       smallTickP99Ms: perf.smallFixtureStepMs.p99Ms,
+      smallTickBudgetP95Ms: 4.0,
+      smallTickMeets4msTarget,
       maxTickP50Ms: perf.maxFixtureStepMs.p50Ms,
       maxTickP95Ms: perf.maxFixtureStepMs.p95Ms,
       maxTickP99Ms: perf.maxFixtureStepMs.p99Ms,
@@ -1742,7 +2133,7 @@ function measurePerformance(
       snapshotBytesSmall,
       snapshotBytesMax,
       jsHeapUsedBytes,
-      wasmMemoryBytes: null,
+      wasmMemoryBytes,
     },
   };
 
@@ -1761,13 +2152,31 @@ interface GateSpec {
   run: () => Promise<GateResult> | GateResult;
 }
 
+function clampFiniteInt(
+  value: number | undefined,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, Math.trunc(value)));
+}
+
+function yieldMacrotask(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
 export async function runP0BrowserSuite(params: RunP0SuiteParams): Promise<P0BrowserBenchReport> {
   const suiteStart = performance.now();
-  const { rapier, runId, workerEpoch, wasmInitMs, options, isAborted, onProgress } = params;
+  const { rapier, runId, workerEpoch, wasmInitMs, options, getWasmMemoryBytes, isAborted, onProgress } = params;
 
-  const cf01Runs = Math.max(2, Math.min(30, options?.cf01Runs ?? 10));
-  const perfSmallTicks = Math.max(30, Math.min(1000, options?.perfSmallTicks ?? 240));
-  const perfMaxTicks = Math.max(20, Math.min(500, options?.perfMaxTicks ?? 120));
+  const cf01Runs = clampFiniteInt(options?.cf01Runs, 2, 30, 10);
+  const perfSmallTicks = clampFiniteInt(options?.perfSmallTicks, 30, 1000, 240);
+  const perfMaxTicks = clampFiniteInt(options?.perfMaxTicks, 20, 500, 120);
 
   let perfSummary: BenchPerformanceSummary = {
     smallFixtureStepMs: toPercentileStats([]),
@@ -1778,7 +2187,7 @@ export async function runP0BrowserSuite(params: RunP0SuiteParams): Promise<P0Bro
     restoreMaxMs: toPercentileStats([]),
     snapshotBytesSmall: 0,
     snapshotBytesMax: 0,
-    wasmMemoryBytes: null,
+    wasmMemoryBytes: getWasmMemoryBytes?.() ?? null,
     jsHeapUsedBytes: null,
   };
 
@@ -1787,21 +2196,23 @@ export async function runP0BrowserSuite(params: RunP0SuiteParams): Promise<P0Bro
     { id: 'PH02', name: '非対角複合剛体の質量・重心・慣性', category: 'physics', required: true, run: () => runPH02(rapier) },
     { id: 'PH04', name: '摩擦斜面境界 (atan(μ) ± 2°)', category: 'physics', required: true, run: () => runPH04(rapier) },
     { id: 'PH05', name: '孤立衝突・運動量保存', category: 'physics', required: true, run: () => runPH05(rapier) },
-    { id: 'PH06', name: 'ヒンジ/直動拘束', category: 'physics', required: true, run: () => runPH06(rapier) },
+    { id: 'PH06', name: 'ヒンジ/直動拘束 (RapierPhysicsAdapter)', category: 'physics', required: true, run: () => runPH06(rapier) },
     { id: 'PH14', name: '最大境界負荷 (48剛体/160 collider)', category: 'physics', required: true, run: () => runPH14() },
     { id: 'PROBE_TRIMESH', name: 'TriMesh FIX_INTERNAL_EDGES Probe', category: 'probe', required: true, run: () => runTriMeshProbe(rapier) },
     { id: 'PROBE_BRAKE', name: '受動ブレーキ API Probe', category: 'probe', required: true, run: () => runPassiveBrakeProbe(rapier) },
     { id: 'PROBE_CHECKPOINT', name: 'Checkpoint 保存・復元 決定性 Probe', category: 'probe', required: true, run: () => runCheckpointProbe(rapier) },
     { id: 'PROBE_IMPLICIT_DRIVE', name: '6.2節 陰的結合駆動 Probe', category: 'probe', required: true, run: () => runImplicitDriveProbe(rapier) },
     { id: 'PROBE_CCD_STEP', name: '2.1節 車輪段差・CCD Probe', category: 'probe', required: true, run: () => runCcdStepProbe(rapier) },
-    { id: 'CF01', name: `同一Worker ${cf01Runs}回実行一致 (CF01)`, category: 'conformance', required: true, run: () => runCF01(rapier, cf01Runs) },
+    { id: 'PROBE_ANGVEL_CLAMP', name: '高角速度保持・非クランプ Probe', category: 'probe', required: true, run: () => runAngvelClampProbe(rapier) },
+    { id: 'PROBE_WORKER_POOL', name: '10.4節 Transferable 4バッファプール Probe', category: 'probe', required: true, run: () => runWorkerPoolProbe(workerEpoch, runId) },
+    { id: 'CF01', name: `同一Worker ${cf01Runs}回実行一致 (CF01 / stateDigest v1)`, category: 'conformance', required: true, run: () => runCF01(rapier, cf01Runs) },
     {
       id: 'PERF_P0',
       name: '性能計測 (代表機体/最大48剛体・駆動あり p50/p95/p99)',
       category: 'perf',
       required: true,
       run: () => {
-        const res = measurePerformance(rapier, perfSmallTicks, perfMaxTicks);
+        const res = measurePerformance(rapier, perfSmallTicks, perfMaxTicks, getWasmMemoryBytes);
         perfSummary = res.perf;
         return res.gate;
       },
@@ -1813,6 +2224,9 @@ export async function runP0BrowserSuite(params: RunP0SuiteParams): Promise<P0Bro
 
   for (let i = 0; i < specs.length; i += 1) {
     const spec = specs[i]!;
+    // Yield to macrotask queue so queued abort/dispose messages are processed between gates
+    await yieldMacrotask();
+
     if (isAborted?.()) {
       aborted = true;
       gates.push({
@@ -1878,6 +2292,12 @@ export async function runP0BrowserSuite(params: RunP0SuiteParams): Promise<P0Bro
         elapsedMs: round6(performance.now() - suiteStart),
       });
     }
+  }
+
+  // Final macrotask yield + recheck so an abort arriving during the last gate marks HOST_ABORT
+  await yieldMacrotask();
+  if (isAborted?.()) {
+    aborted = true;
   }
 
   let passed = 0;

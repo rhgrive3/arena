@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 
 const G_STANDARD = 9.80665;
 const Y0 = 1.0;
@@ -197,5 +198,100 @@ describe('PH01: 1m Freefall (0.3s pre-collision) with Rapier deterministic', () 
     expect(posDiff).toBeGreaterThan(1e-3);
     expect(velDiff).toBeGreaterThan(1e-3);
     expect(passesPh01Gate(sample, G_STANDARD)).toBe(false);
+  });
+});
+
+describe('PH01: RapierPhysicsAdapter-backed freefall & g=9.5 negative control (PR7-01)', () => {
+  it('matches exact semi-implicit Euler freefall through RapierPhysicsAdapter (240 Hz, K=8)', () => {
+    const adapter = new RapierPhysicsAdapter();
+    try {
+      const dt = 1 / 240;
+      const y0 = 1.0;
+      const outerTicks = 36; // 36 outer ticks * 2 substeps = 72 substeps = 0.3 s
+      const totalSubsteps = outerTicks * 2;
+
+      adapter.createBody({
+        id: 'drop_body',
+        type: 'dynamic',
+        translation: [0, y0, 0],
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: 1.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [0.01, 0.01, 0.01],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'drop_col',
+        bodyId: 'drop_body',
+        shape: { kind: 'box', halfExtents: [0.1, 0.1, 0.1] },
+        frictionMu: 0.5,
+        density: 0,
+      });
+
+      for (let i = 0; i < outerTicks; i++) {
+        adapter.stepOuterTick();
+      }
+
+      const st = adapter.getBodyState('drop_body');
+      const kSolver = adapter.getEngineMetadata().config.numSolverIterations; // K = 8 TGS-Soft substeps
+      const nEff = totalSubsteps * kSolver;
+      const dtEff = dt / kSolver;
+      const yDiscreteExact = y0 - G_STANDARD * dtEff * dtEff * ((nEff * (nEff + 1)) / 2);
+      const vyDiscreteExact = -G_STANDARD * dtEff * nEff;
+
+      expect(Number.isFinite(st.translation[1])).toBe(true);
+      expect(Number.isFinite(st.linvel[1])).toBe(true);
+      expect(Math.abs(st.translation[1] - yDiscreteExact)).toBeLessThan(1e-5);
+      expect(Math.abs(st.linvel[1] - vyDiscreteExact)).toBeLessThan(1e-4);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('negative control: g=9.5 m/s^2 through RapierPhysicsAdapter MUST fail PH01 1 mm gate tolerance', () => {
+    const stdAdapter = new RapierPhysicsAdapter({ gravity: [0, -G_STANDARD, 0] });
+    const wrongAdapter = new RapierPhysicsAdapter({ gravity: [0, -9.5, 0] });
+    try {
+      for (const a of [stdAdapter, wrongAdapter]) {
+        a.createBody({
+          id: 'b',
+          type: 'dynamic',
+          translation: [0, 10.0, 0],
+          linearDamping: 0,
+          angularDamping: 0,
+          canSleep: false,
+          explicitMassProperties: {
+            mass: 1.0,
+            centerOfMass: [0, 0, 0],
+            principalAngularInertia: [0.01, 0.01, 0.01],
+            angularInertiaLocalFrame: [0, 0, 0, 1],
+          },
+        });
+        a.createCollider({
+          id: 'c',
+          bodyId: 'b',
+          shape: { kind: 'box', halfExtents: [0.1, 0.1, 0.1] },
+          frictionMu: 0.5,
+          density: 0,
+        });
+      }
+
+      // 1.0 s = 120 outer ticks = 240 substeps
+      for (let i = 0; i < 120; i++) {
+        stdAdapter.stepOuterTick();
+        wrongAdapter.stepOuterTick();
+      }
+
+      const yStd = stdAdapter.getBodyState('b').translation[1];
+      const yWrong = wrongAdapter.getBodyState('b').translation[1];
+      expect(Math.abs(yWrong - yStd)).toBeGreaterThan(0.15);
+    } finally {
+      stdAdapter.dispose();
+      wrongAdapter.dispose();
+    }
   });
 });

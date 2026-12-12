@@ -227,7 +227,7 @@ export const ANGLE_BYTES_PER_JOINT = 8 as const; // float64 x 1
 export type BufferOwnerState = 'FREE' | 'WORKER_FILL' | 'MAIN_OWNED';
 
 export function align8(bytes: number): number {
-  if (!Number.isFinite(bytes) || bytes < 0) {
+  if (!Number.isInteger(bytes) || bytes < 0) {
     throw new RangeError(`Invalid byte size for align8: ${bytes}`);
   }
   return Math.ceil(bytes / 8) * 8;
@@ -250,6 +250,36 @@ export function computeSnapshotByteLength(
   return align8(bodyCount * POSE_BYTES_PER_BODY) + continuousJointCount * ANGLE_BYTES_PER_JOINT;
 }
 
+export interface SnapshotBufferViews {
+  readonly poses: Float32Array;
+  readonly padding: Uint8Array;
+  readonly continuousJointAngles: Float64Array;
+  readonly angleByteOffset: number;
+  readonly totalByteLength: number;
+}
+
+export function createSnapshotViews(
+  buffer: ArrayBuffer,
+  bodyCount: number,
+  continuousJointCount: number,
+): SnapshotBufferViews {
+  const poseBytes = bodyCount * POSE_BYTES_PER_BODY;
+  const angleByteOffset = align8(poseBytes);
+  const totalByteLength = angleByteOffset + continuousJointCount * ANGLE_BYTES_PER_JOINT;
+  if (buffer.byteLength !== totalByteLength) {
+    throw new RangeError(
+      `Snapshot ArrayBuffer byteLength mismatch: expected ${totalByteLength}, got ${buffer.byteLength}`,
+    );
+  }
+  return {
+    poses: new Float32Array(buffer, 0, bodyCount * 7),
+    padding: new Uint8Array(buffer, poseBytes, angleByteOffset - poseBytes),
+    continuousJointAngles: new Float64Array(buffer, angleByteOffset, continuousJointCount),
+    angleByteOffset,
+    totalByteLength,
+  };
+}
+
 export interface PoolBufferSlot {
   readonly bufferId: number;
   state: BufferOwnerState;
@@ -258,6 +288,7 @@ export interface PoolBufferSlot {
 
 export interface AcquiredSnapshotBuffer {
   readonly workerEpoch: number;
+  readonly runId: string | null;
   readonly poolGeneration: number;
   readonly bufferId: number;
   readonly byteLength: number;
@@ -268,13 +299,22 @@ export interface AcquiredSnapshotBuffer {
   readonly buffer: ArrayBuffer;
 }
 
+export type RecycleRejectionReason =
+  | 'EPOCH_MISMATCH'
+  | 'RUN_ID_MISMATCH'
+  | 'GENERATION_MISMATCH'
+  | 'INVALID_BUFFER_ID'
+  | 'STATE_MISMATCH'
+  | 'BYTE_LENGTH_MISMATCH';
+
 export interface RecycleResult {
   accepted: boolean;
-  reason?: 'EPOCH_MISMATCH' | 'GENERATION_MISMATCH' | 'INVALID_BUFFER_ID' | 'STATE_MISMATCH' | 'BYTE_LENGTH_MISMATCH';
+  reason?: RecycleRejectionReason;
 }
 
 export interface BufferPoolStats {
   workerEpoch: number;
+  runId: string | null;
   poolGeneration: number;
   bodyCount: number;
   continuousJointCount: number;
@@ -283,6 +323,8 @@ export interface BufferPoolStats {
   workerFillCount: number;
   mainOwnedCount: number;
   skippedSnapshots: number;
+  totalTransferred: number;
+  totalRecycled: number;
 }
 
 /**
@@ -291,12 +333,15 @@ export interface BufferPoolStats {
  */
 export class TransferableBufferPool {
   private readonly workerEpoch: number;
+  private runId: string | null = null;
   private poolGeneration = 0;
   private bodyCount = 0;
   private continuousJointCount = 0;
   private byteLength = 0;
   private slots: PoolBufferSlot[] = [];
   private skippedSnapshots = 0;
+  private totalTransferred = 0;
+  private totalRecycled = 0;
 
   constructor(workerEpoch: number) {
     this.workerEpoch = workerEpoch;
@@ -304,11 +349,16 @@ export class TransferableBufferPool {
 
   /**
    * Allocates a new generation of 4 zeroed ArrayBuffers whenever
-   * bodyCount or continuousJointCount changes.
+   * bodyCount, continuousJointCount, or runId changes.
    */
-  public configure(bodyCount: number, continuousJointCount: number): number {
+  public configure(
+    bodyCount: number,
+    continuousJointCount: number,
+    runId: string | null = null,
+  ): number {
     const nextByteLength = computeSnapshotByteLength(bodyCount, continuousJointCount);
     this.poolGeneration += 1;
+    this.runId = runId;
     this.bodyCount = bodyCount;
     this.continuousJointCount = continuousJointCount;
     this.byteLength = nextByteLength;
@@ -339,6 +389,7 @@ export class TransferableBufferPool {
         }
         return {
           workerEpoch: this.workerEpoch,
+          runId: this.runId,
           poolGeneration: this.poolGeneration,
           bufferId: slot.bufferId,
           byteLength: this.byteLength,
@@ -355,16 +406,57 @@ export class TransferableBufferPool {
   }
 
   /**
-   * Marks a buffer as transferred to the main thread. Clears the worker's
-   * local reference so the detached buffer is never touched again.
+   * Exception-safe transferable commit (Section 10.4):
+   * Invokes transferFn(buffer), verifies genuine ArrayBuffer detachment (byteLength === 0),
+   * and transitions WORKER_FILL -> MAIN_OWNED only after transfer succeeds.
+   * If transferFn throws before detaching, the slot remains intact in WORKER_FILL;
+   * if transferFn throws after already detaching the buffer (byteLength === 0),
+   * a fresh ArrayBuffer is reallocated for the slot before rethrowing so no 0-byte
+   * detached buffer is ever stranded.
+   */
+  public commitTransfer(bufferId: number, transferFn: (buffer: ArrayBuffer) => void): void {
+    const slot = this.slots[bufferId];
+    if (!slot || slot.state !== 'WORKER_FILL' || slot.buffer === null) {
+      throw new Error(
+        `Cannot transfer buffer ${bufferId}: expected WORKER_FILL with owned buffer (got ${slot?.state ?? 'MISSING'})`,
+      );
+    }
+    const buf = slot.buffer;
+    try {
+      transferFn(buf);
+    } catch (err) {
+      if (buf.byteLength === 0) {
+        slot.buffer = new ArrayBuffer(this.byteLength);
+      }
+      throw err;
+    }
+    if (buf.byteLength !== 0) {
+      throw new Error(
+        `Transferable detach verification failed for buffer ${bufferId}: byteLength=${buf.byteLength} (expected 0)`,
+      );
+    }
+    slot.buffer = null;
+    slot.state = 'MAIN_OWNED';
+    this.totalTransferred += 1;
+  }
+
+  /**
+   * Marks a buffer as transferred to the main thread after postMessage has already detached it.
+   * Verifies that the buffer was genuinely detached (byteLength === 0) before clearing reference.
    */
   public markTransferredToMain(bufferId: number): void {
     const slot = this.slots[bufferId];
-    if (!slot || slot.state !== 'WORKER_FILL') {
+    if (!slot || slot.state !== 'WORKER_FILL' || slot.buffer === null) {
       throw new Error(`Cannot transfer buffer ${bufferId}: invalid state ${slot?.state ?? 'MISSING'}`);
+    }
+    if (slot.buffer.byteLength !== 0) {
+      throw new Error(
+        `Cannot mark buffer ${bufferId} as MAIN_OWNED: buffer is not detached (byteLength=${slot.buffer.byteLength})`,
+      );
     }
     slot.state = 'MAIN_OWNED';
     slot.buffer = null;
+    this.totalTransferred += 1;
   }
 
   /**
@@ -372,7 +464,7 @@ export class TransferableBufferPool {
    */
   public releaseUnstartedFill(bufferId: number): void {
     const slot = this.slots[bufferId];
-    if (!slot || slot.state !== 'WORKER_FILL') {
+    if (!slot || slot.state !== 'WORKER_FILL' || slot.buffer === null) {
       return;
     }
     slot.state = 'FREE';
@@ -380,17 +472,20 @@ export class TransferableBufferPool {
 
   /**
    * Validates and recycles a buffer returned from the main thread.
-   * Buffers from older generations are safely discarded without mixing into the active pool.
+   * Buffers from older epochs, runs, or generations are safely discarded without mixing into the active pool.
    */
   public recycleFromMain(message: Pick<
     RecycleBufferMessage,
-    'workerEpoch' | 'poolGeneration' | 'bufferId' | 'byteLength' | 'buffer'
+    'workerEpoch' | 'runId' | 'poolGeneration' | 'bufferId' | 'byteLength' | 'buffer'
   >): RecycleResult {
     if (!(message.buffer instanceof ArrayBuffer)) {
       return { accepted: false, reason: 'BYTE_LENGTH_MISMATCH' };
     }
     if (message.workerEpoch !== this.workerEpoch) {
       return { accepted: false, reason: 'EPOCH_MISMATCH' };
+    }
+    if (this.runId !== null && message.runId !== this.runId) {
+      return { accepted: false, reason: 'RUN_ID_MISMATCH' };
     }
     if (message.poolGeneration !== this.poolGeneration) {
       return { accepted: false, reason: 'GENERATION_MISMATCH' };
@@ -399,7 +494,7 @@ export class TransferableBufferPool {
     if (!slot) {
       return { accepted: false, reason: 'INVALID_BUFFER_ID' };
     }
-    if (slot.state !== 'MAIN_OWNED') {
+    if (slot.state !== 'MAIN_OWNED' || slot.buffer !== null) {
       return { accepted: false, reason: 'STATE_MISMATCH' };
     }
     if (
@@ -410,10 +505,13 @@ export class TransferableBufferPool {
     }
     slot.buffer = message.buffer;
     slot.state = 'FREE';
+    this.totalRecycled += 1;
     return { accepted: true };
   }
 
   public dispose(): void {
+    this.poolGeneration += 1;
+    this.runId = null;
     this.slots = [];
     this.byteLength = 0;
   }
@@ -429,6 +527,7 @@ export class TransferableBufferPool {
     }
     return {
       workerEpoch: this.workerEpoch,
+      runId: this.runId,
       poolGeneration: this.poolGeneration,
       bodyCount: this.bodyCount,
       continuousJointCount: this.continuousJointCount,
@@ -437,6 +536,8 @@ export class TransferableBufferPool {
       workerFillCount,
       mainOwnedCount,
       skippedSnapshots: this.skippedSnapshots,
+      totalTransferred: this.totalTransferred,
+      totalRecycled: this.totalRecycled,
     };
   }
 }

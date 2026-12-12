@@ -97,6 +97,19 @@ export const ACCEPT_CURRENT_DIFF_A = 0.002;
 export const ACCEPT_TORQUE_DIFF_NM = 0.002;
 export const ACCEPT_GEAR_DISSIPATION_TOL_J = 1e-8;
 export const BISECTION_ITERATIONS = 24;
+export const MAX_EVALS = 105;
+export const MAX_SAFE_DELTA_THETA_RAD = Math.PI - 1e-3;
+
+export function normalizeZero(v: number): number {
+  return v === 0 ? 0 : v;
+}
+
+function assertFinite(v: number, label: string): number {
+  if (!Number.isFinite(v)) {
+    throw new Error(`Non-finite value for ${label}: ${String(v)}`);
+  }
+  return normalizeZero(v);
+}
 
 // ============================================================================
 // Quaternion & Vector Helpers (for exact relative hinge Δθ measurement)
@@ -131,13 +144,15 @@ export function quatMultiply(a: Quat, b: Quat): Quat {
 export function rotateVecByQuat(q: Quat, v: Vec3): Vec3 {
   const qv: Quat = { x: v.x, y: v.y, z: v.z, w: 0 };
   const res = quatMultiply(quatMultiply(q, qv), quatConjugate(q));
-  return { x: res.x, y: res.y, z: res.z };
+  return { x: normalizeZero(res.x), y: normalizeZero(res.y), z: normalizeZero(res.z) };
 }
 
 /**
  * Computes the signed relative hinge angle increment Δθ (rad) of body B with
  * respect to body A about A's local unit axis `axisA`, over a single substep.
- * Valid for |Δθ| < π.
+ *
+ * Sign-canonicalizes `qDelta` (`qDelta.w >= 0`) before `atan2` so quaternion
+ * double-cover flips (`q` vs `-q`) never inject ±2π spikes. Valid for |Δθ| < π.
  */
 export function computeRelativeHingeDeltaTheta(
   qA0: Quat,
@@ -150,9 +165,11 @@ export function computeRelativeHingeDeltaTheta(
   const qRel1 = quatMultiply(quatConjugate(qA1), qB1);
   // Relative rotation expressed in parent body A's frame: qRel1 = qDelta * qRel0 => qDelta = qRel1 * qRel0^*
   const qDelta = quatMultiply(qRel1, quatConjugate(qRel0));
-  const sinHalf = qDelta.x * axisA.x + qDelta.y * axisA.y + qDelta.z * axisA.z;
-  const cosHalf = qDelta.w;
-  return 2 * Math.atan2(sinHalf, cosHalf);
+  // Hemisphere canonicalization (Red-Team PR7-02): ensure w >= 0 before atan2
+  const sign = qDelta.w < 0 ? -1 : 1;
+  const sinHalf = sign * (qDelta.x * axisA.x + qDelta.y * axisA.y + qDelta.z * axisA.z);
+  const cosHalf = sign * qDelta.w;
+  return normalizeZero(2 * Math.atan2(sinHalf, cosHalf));
 }
 
 // ============================================================================
@@ -177,6 +194,7 @@ export interface LocalCurrentBounds {
  *  - Shaft rating:     |Kt*I*wm| <= pLim
  *  - Commanded drive:  sign(I) = sign(u), |I| <= |u| * tauMax / Kt
  *
+ * Throws on non-finite or invalid (ratio <= 0, vLim < 0, pLim < 0) inputs (Spec 3.1).
  * Returns open circuit (lo=0, hi=0, isOpenCircuit=true) if u=0 or intersection is empty.
  */
 export function computeLocalCurrentBounds(
@@ -187,39 +205,42 @@ export function computeLocalCurrentBounds(
   vLim: number = motor.vNominal - V_LIM_RESERVE,
   pLim: number = motor.pRated - P_LIM_RESERVE,
 ): LocalCurrentBounds {
-  if (
-    !Number.isFinite(u) ||
-    !Number.isFinite(wm) ||
-    !Number.isFinite(ratio) ||
-    ratio <= 0 ||
-    !Number.isFinite(vLim) ||
-    !Number.isFinite(pLim) ||
-    vLim < 0 ||
-    pLim < 0 ||
-    u === 0
-  ) {
+  const uFin = assertFinite(u, 'computeLocalCurrentBounds.u');
+  const wmFin = assertFinite(wm, 'computeLocalCurrentBounds.wm');
+  const ratioFin = assertFinite(ratio, 'computeLocalCurrentBounds.ratio');
+  const vLimFin = assertFinite(vLim, 'computeLocalCurrentBounds.vLim');
+  const pLimFin = assertFinite(pLim, 'computeLocalCurrentBounds.pLim');
+
+  if (ratioFin <= 0) {
+    throw new Error(`Invalid ratio (must be > 0): ${ratioFin}`);
+  }
+  if (vLimFin < 0 || pLimFin < 0) {
+    throw new Error(`Invalid electrical limits: vLim=${vLimFin}, pLim=${pLimFin}`);
+  }
+
+  if (uFin === 0) {
     return { sign: 0, lo: 0, hi: 0, isOpenCircuit: true, iReqAbs: 0 };
   }
 
-  const uClamped = Math.max(-1, Math.min(1, u));
+  const uClamped = Math.max(-1, Math.min(1, uFin));
   const sign: -1 | 1 = uClamped > 0 ? 1 : -1;
   const iMaxWinding = motor.tauMax / motor.Kt;
-  const iReqAbs = Math.abs(uClamped) * iMaxWinding;
+  const iReqAbs = normalizeZero(Math.abs(uClamped) * iMaxWinding);
 
   // Command & winding upper bound
   let hi = Math.min(iReqAbs, iMaxWinding);
 
   // Shaft power rating: |Kt * I * wm| <= pLim
-  const absKtWm = motor.Kt * Math.abs(wm);
+  const absKtWm = motor.Kt * Math.abs(wmFin);
   if (absKtWm > 0) {
-    hi = Math.min(hi, pLim / absKtWm);
+    hi = Math.min(hi, pLimFin / absKtWm);
   }
 
   // Terminal voltage: |R*(s*x) + Ke*wm| <= vLim
   // Equivalent to: -vLim <= R*x + s*Ke*wm <= vLim
-  const eSigned = sign * motor.Ke * wm;
-  const vLo = (-vLim - eSigned) / motor.R;
-  const vHi = (vLim - eSigned) / motor.R;
+  const eSigned = sign * motor.Ke * wmFin;
+  const vLo = (-vLimFin - eSigned) / motor.R;
+  const vHi = (vLimFin - eSigned) / motor.R;
 
   const lo = Math.max(0, vLo);
   hi = Math.min(hi, vHi);
@@ -230,8 +251,8 @@ export function computeLocalCurrentBounds(
 
   return {
     sign,
-    lo,
-    hi,
+    lo: normalizeZero(lo),
+    hi: normalizeZero(hi),
     isOpenCircuit: false,
     iReqAbs,
   };
@@ -242,6 +263,7 @@ export function computeLocalCurrentBounds(
 // ============================================================================
 
 export interface BatteryAllocationMotorInput {
+  readonly id?: string;
   readonly motor: MotorSpec;
   readonly ratio: number;
   readonly u: number;
@@ -264,9 +286,30 @@ export interface BatteryAllocationResult {
   readonly bisectionIterations: number;
 }
 
+/**
+ * Returns canonical motor index ordering sorted by UTF-16 code-point `id`
+ * so floating-point bus power summation is invariant to input array permutation (CF08/PH26).
+ */
+function canonicalOrderIndices(motors: readonly BatteryAllocationMotorInput[]): number[] {
+  const indices = motors.map((_, idx) => idx);
+  const hasAnyId = motors.some((m) => m.id !== undefined);
+  if (!hasAnyId) {
+    return indices;
+  }
+  indices.sort((a, b) => {
+    const idA = motors[a]!.id ?? '';
+    const idB = motors[b]!.id ?? '';
+    if (idA < idB) return -1;
+    if (idA > idB) return 1;
+    return a - b;
+  });
+  return indices;
+}
+
 function evaluateAllocationAtLambda(
   motors: readonly BatteryAllocationMotorInput[],
   boundsList: readonly LocalCurrentBounds[],
+  order: readonly number[],
   lambda: number,
 ): {
   totalBusPower: number;
@@ -280,7 +323,8 @@ function evaluateAllocationAtLambda(
   const isOpenCircuit = new Array<boolean>(n);
   let totalBusPower = 0;
 
-  for (let i = 0; i < n; i++) {
+  for (let k = 0; k < order.length; k++) {
+    const i = order[k]!;
     const m = motors[i]!;
     const b = boundsList[i]!;
     if (b.isOpenCircuit || lambda <= 0 || lambda * b.hi < b.lo) {
@@ -288,9 +332,10 @@ function evaluateAllocationAtLambda(
       busPowers[i] = 0;
       isOpenCircuit[i] = true;
     } else {
-      const I = b.sign * lambda * b.hi;
+      const I = normalizeZero(b.sign * lambda * b.hi);
       // Per-motor max(0, ...) — regenerative offsetting across motors is forbidden
-      const p = Math.max(0, m.motor.R * I * I + m.motor.Ke * m.wm * I);
+      const rawP = m.motor.R * I * I + m.motor.Ke * m.wm * I;
+      const p = rawP > 0 ? normalizeZero(rawP) : 0;
       currents[i] = I;
       busPowers[i] = p;
       isOpenCircuit[i] = false;
@@ -298,12 +343,19 @@ function evaluateAllocationAtLambda(
     }
   }
 
-  return { totalBusPower, currents, busPowers, isOpenCircuit };
+  return {
+    totalBusPower: normalizeZero(totalBusPower),
+    currents,
+    busPowers,
+    isOpenCircuit,
+  };
 }
 
 /**
  * Solves the 1D shared battery budget allocation problem (Section 6.2.2).
  *
+ * - Rejects non-finite `pCapInput` (Spec 3.1).
+ * - Sums bus powers in canonical motor ID order (CF08/PH26 permutation invariance).
  * - P_guard = min(0.1, pCap * 1e-4) (0 if pCap <= 0)
  * - P_alloc = max(0, pCap - P_guard)
  * - If all motors at lambda = 1 fit within P_alloc, returns lambda = 1 immediately.
@@ -314,9 +366,10 @@ export function solveBatteryAllocation(
   motors: readonly BatteryAllocationMotorInput[],
   pCapInput: number,
 ): BatteryAllocationResult {
-  const pCap = Number.isFinite(pCapInput) && pCapInput > 0 ? pCapInput : 0;
-  const pGuard = pCap <= 0 ? 0 : Math.min(0.1, pCap * 1e-4);
-  const pAlloc = Math.max(0, pCap - pGuard);
+  const pCapFin = assertFinite(pCapInput, 'solveBatteryAllocation.pCapInput');
+  const pCap = pCapFin > 0 ? pCapFin : 0;
+  const pGuard = pCap <= 0 ? 0 : normalizeZero(Math.min(0.1, pCap * 1e-4));
+  const pAlloc = normalizeZero(Math.max(0, pCap - pGuard));
 
   const boundsList: LocalCurrentBounds[] = motors.map((m) =>
     m.bounds ??
@@ -329,9 +382,10 @@ export function solveBatteryAllocation(
       m.pLim ?? m.motor.pRated - P_LIM_RESERVE,
     ),
   );
+  const order = canonicalOrderIndices(motors);
 
   // Check lambda = 1 first: if within P_alloc, MUST return lambda = 1
-  const atOne = evaluateAllocationAtLambda(motors, boundsList, 1.0);
+  const atOne = evaluateAllocationAtLambda(motors, boundsList, order, 1.0);
   if (atOne.totalBusPower <= pAlloc) {
     return {
       lambda: 1.0,
@@ -352,7 +406,7 @@ export function solveBatteryAllocation(
   let hi = 1.0;
   for (let iter = 0; iter < BISECTION_ITERATIONS; iter++) {
     const mid = 0.5 * (lo + hi);
-    const evalMid = evaluateAllocationAtLambda(motors, boundsList, mid);
+    const evalMid = evaluateAllocationAtLambda(motors, boundsList, order, mid);
     if (evalMid.totalBusPower <= pAlloc) {
       lo = mid;
     } else {
@@ -360,9 +414,9 @@ export function solveBatteryAllocation(
     }
   }
 
-  const finalEval = evaluateAllocationAtLambda(motors, boundsList, lo);
+  const finalEval = evaluateAllocationAtLambda(motors, boundsList, order, lo);
   return {
-    lambda: lo,
+    lambda: normalizeZero(lo),
     pCap,
     pGuard,
     pAlloc,
@@ -399,7 +453,7 @@ export interface BlendedGearTorqueResult {
 function clamp01(x: number): number {
   if (x <= 0) return 0;
   if (x >= 1) return 1;
-  return x;
+  return normalizeZero(x);
 }
 
 /**
@@ -417,23 +471,37 @@ export function computeBlendedGearTorque(
   Pblend: number = P_BLEND_DEFAULT,
   dt: number = 1 / 240,
 ): BlendedGearTorqueResult {
-  const tauM = motor.Kt * I;
-  const wm = ratio * w;
-  const p0 = tauM * wm;
-  const a = clamp01(p0 / Pblend);
-  const b = clamp01(-p0 / Pblend);
-  const f = 1 - (1 - eta) * a + (1 / eta - 1) * b;
-  const tauJ = ratio * tauM * f;
+  const ratioFin = assertFinite(ratio, 'computeBlendedGearTorque.ratio');
+  const etaFin = assertFinite(eta, 'computeBlendedGearTorque.eta');
+  const iFin = assertFinite(I, 'computeBlendedGearTorque.I');
+  const wFin = assertFinite(w, 'computeBlendedGearTorque.w');
+  const pBlendFin = assertFinite(Pblend, 'computeBlendedGearTorque.Pblend');
+  const dtFin = assertFinite(dt, 'computeBlendedGearTorque.dt');
 
-  const deltaTheta = w * dt;
-  const Wm = tauM * ratio * deltaTheta;
-  const Wj = tauJ * deltaTheta;
-  const Wgear = Wm - Wj;
+  if (ratioFin <= 0 || etaFin <= 0 || etaFin > 1 || pBlendFin <= 0 || dtFin <= 0) {
+    throw new Error(
+      `Invalid gear/step params: ratio=${ratioFin}, eta=${etaFin}, Pblend=${pBlendFin}, dt=${dtFin}`,
+    );
+  }
 
-  const E_cu = motor.R * I * I * dt;
-  const E_bus = Math.max(0, Wm + E_cu);
-  const E_dump = Math.max(0, -(Wm + E_cu));
-  const V_avg = motor.R * I + motor.Ke * wm;
+  const tauM = normalizeZero(motor.Kt * iFin);
+  const wm = normalizeZero(ratioFin * wFin);
+  const p0 = normalizeZero(tauM * wm);
+  const a = clamp01(p0 / pBlendFin);
+  const b = clamp01(-p0 / pBlendFin);
+  const f = normalizeZero(1 - (1 - etaFin) * a + (1 / etaFin - 1) * b);
+  const tauJ = normalizeZero(ratioFin * tauM * f);
+
+  const deltaTheta = wFin * dtFin;
+  const Wm = normalizeZero(tauM * ratioFin * deltaTheta);
+  const Wj = normalizeZero(tauJ * deltaTheta);
+  const Wgear = normalizeZero(Wm - Wj);
+
+  const E_cu = normalizeZero(motor.R * iFin * iFin * dtFin);
+  const netBus = Wm + E_cu;
+  const E_bus = netBus > 0 ? normalizeZero(netBus) : 0;
+  const E_dump = netBus < 0 ? normalizeZero(-netBus) : 0;
+  const V_avg = normalizeZero(motor.R * iFin + motor.Ke * wm);
 
   return {
     tauM,
@@ -479,12 +547,14 @@ export type CoupledStepFn = (
 export interface CoupledImplicitSolverOptions {
   readonly dt: number; // internal substep δ (e.g. 1/240)
   readonly pCap: number; // available motor power budget W
+  readonly eRemainingJ?: number; // optional remaining motor energy budget J (Spec 6.2.2/6.2.4)
   readonly motors: readonly CoupledMotorConfig[];
   readonly pBlend?: number;
   readonly vLimAlloc?: number; // default 24 - 0.002
   readonly pLimReserve?: number; // default 0.02
   readonly maxRelaxationUpdates?: number; // default 3
   readonly maxNewtonUpdates?: number; // default 4
+  readonly maxEvals?: number; // default MAX_EVALS (105), hard-capped at 105
   readonly residualTolRadS?: number; // default 0.001
   readonly currentDiffTolA?: number; // default 0.002
   readonly torqueDiffTolNm?: number; // default 0.002
@@ -584,7 +654,7 @@ function solveLinearSystemF64(
     if (!Number.isFinite(val)) {
       return null;
     }
-    x[row] = val;
+    x[row] = normalizeZero(val);
   }
 
   return x;
@@ -616,15 +686,23 @@ interface EvalCandidate {
 /**
  * Reference coupled implicit solver (FORGE ARENA v1.3, Section 6.2.4).
  *
- * Uses Rapier `takeSnapshot` / `World.restoreSnapshot` so every candidate evaluation
- * starts from the exact same substep checkpoint.
+ * Uses Rapier `takeSnapshot` + reusable `SerializationPipeline` with `raw.free()`
+ * so every candidate evaluation starts from the exact same substep checkpoint
+ * with zero WASM memory leaks.
  *
- * Memory contract:
+ * External force preservation contract (`モーター試行時の外力保存`):
+ *  - Caller clears stale forces/torques at substep start, applies all non-motor
+ *    loads (springs, external forces/torques, passive brakes) BEFORE calling
+ *    `solveCoupledImplicitStep`, and inside `stepFn` adds ONLY `jointTorques`
+ *    without calling `resetForces()` or `resetTorques()`.
+ *
+ * Memory & rollback contract:
  *  - Rejected trial worlds are immediately `.free()`d.
  *  - When `result.accepted === true`, `result.world` is the newly stepped world
  *    (caller must replace its world reference and `.free()` the old world).
  *  - When `result.accepted === false`, `result.world` is `null` and the original
- *    `world` passed in remains untouched.
+ *    `world` passed in remains completely untouched (including on the zero-drive
+ *    fast path, RL-024).
  */
 let sharedSerializationPipeline: RAPIER.SerializationPipeline | null = null;
 
@@ -670,38 +748,71 @@ export function solveCoupledImplicitStep(
   const {
     dt,
     pCap,
+    eRemainingJ,
     motors,
     pBlend = P_BLEND_DEFAULT,
     vLimAlloc = V_NOMINAL - V_LIM_RESERVE,
     pLimReserve = P_LIM_RESERVE,
     maxRelaxationUpdates = 3,
     maxNewtonUpdates = 4,
+    maxEvals = MAX_EVALS,
     residualTolRadS = ACCEPT_RESIDUAL_RAD_S,
     currentDiffTolA = ACCEPT_CURRENT_DIFF_A,
     torqueDiffTolNm = ACCEPT_TORQUE_DIFF_NM,
     gearDissipationTolJ = ACCEPT_GEAR_DISSIPATION_TOL_J,
   } = options;
 
+  assertFinite(dt, 'solveCoupledImplicitStep.dt');
+  if (dt <= 0) {
+    throw new Error(`solveCoupledImplicitStep.dt must be > 0, got ${dt}`);
+  }
+  assertFinite(pCap, 'solveCoupledImplicitStep.pCap');
+  if (eRemainingJ !== undefined) {
+    assertFinite(eRemainingJ, 'solveCoupledImplicitStep.eRemainingJ');
+  }
+  const evalCap = Math.max(1, Math.min(MAX_EVALS, Math.floor(assertFinite(maxEvals, 'maxEvals'))));
+
+  const effectivePCap =
+    eRemainingJ !== undefined
+      ? Math.max(0, Math.min(pCap, Math.max(0, eRemainingJ / dt)))
+      : Math.max(0, pCap);
+
   const numMotors = motors.length;
   const activeIndices: number[] = [];
   for (let i = 0; i < numMotors; i++) {
-    if (motors[i]!.u !== 0) {
+    const m = motors[i]!;
+    assertFinite(m.u, `motor(${m.id}).u`);
+    assertFinite(m.initialMotorSpeedRadS, `motor(${m.id}).initialMotorSpeedRadS`);
+    if (m.u !== 0) {
       activeIndices.push(i);
     }
   }
 
-  // Fast path: no motors or all drive commands are 0 -> single step in-place, zero snapshot/restore
+  const pipeline = getSharedSerializationPipeline();
+
+  // Fast path (Spec 6.2.4 / RL-024): no motors or all drive commands are 0 ->
+  // single step with no nonlinear iteration, isolated via pre-step snapshot so a
+  // non-finite or wrap-exceeding step NEVER leaves the caller's `world` mutated.
   if (activeIndices.length === 0) {
+    const preSnap = world.takeSnapshot();
+    const trialWorld = restoreWorldFromSnapshot(pipeline, preSnap);
     const zeroTorques = new Array<number>(numMotors).fill(0);
-    const { deltaThetas } = stepFn(world, zeroTorques);
-    const fFull = motors.map((m, i) => (m.ratio * deltaThetas[i]!) / dt);
+    let deltaThetas: readonly number[];
+    try {
+      ({ deltaThetas } = stepFn(trialWorld, zeroTorques));
+    } catch (err) {
+      trialWorld.free();
+      throw err;
+    }
+
+    const fFull = motors.map((m, i) => normalizeZero((m.ratio * deltaThetas[i]!) / dt));
     const summaries: CoupledMotorEnergySummary[] = motors.map((m, i) => ({
       id: m.id,
       currentA: 0,
       torqueNm: 0,
-      deltaThetaRad: deltaThetas[i]!,
+      deltaThetaRad: normalizeZero(deltaThetas[i]!),
       motorSpeedRadS: fFull[i]!,
-      terminalVoltageV: m.motor.Ke * fFull[i]!,
+      terminalVoltageV: normalizeZero(m.motor.Ke * fFull[i]!),
       Wm: 0,
       Wj: 0,
       Wgear: 0,
@@ -711,7 +822,9 @@ export function solveCoupledImplicitStep(
       isOpenCircuit: true,
     }));
     const allFinite = deltaThetas.every(Number.isFinite) && fFull.every(Number.isFinite);
-    if (!allFinite) {
+    const wrapExceeded = deltaThetas.some((d) => Math.abs(d) >= MAX_SAFE_DELTA_THETA_RAD);
+    if (!allFinite || wrapExceeded) {
+      trialWorld.free();
       return {
         accepted: false,
         world: null,
@@ -729,13 +842,13 @@ export function solveCoupledImplicitStep(
         evalCount: 1,
         relaxationUpdates: 0,
         newtonUpdates: 0,
-        failureReason: 'NON_FINITE_STATE',
+        failureReason: !allFinite ? 'NON_FINITE_STATE' : 'DELTA_THETA_WRAP_EXCEEDED',
         elapsedMs: performance.now() - tStart,
       };
     }
     return {
       accepted: true,
-      world,
+      world: trialWorld,
       z: fFull,
       F: fFull,
       residuals: new Array<number>(numMotors).fill(0),
@@ -756,12 +869,22 @@ export function solveCoupledImplicitStep(
   }
 
   // Freeze substep start checkpoint and reuse module-level SerializationPipeline
-  const pipeline = getSharedSerializationPipeline();
   const snapshot = world.takeSnapshot();
   const nActive = activeIndices.length;
   let evalCount = 0;
   let relaxationUpdates = 0;
   let newtonUpdates = 0;
+
+  // Canonical summation order for committed bus energy (CF08/PH26)
+  const summaryOrder = motors
+    .map((_, idx) => idx)
+    .sort((a, b) => {
+      const idA = motors[a]!.id;
+      const idB = motors[b]!.id;
+      if (idA < idB) return -1;
+      if (idA > idB) return 1;
+      return a - b;
+    });
 
   const evaluate = (zActive: readonly number[]): EvalCandidate => {
     evalCount++;
@@ -770,6 +893,7 @@ export function solveCoupledImplicitStep(
     const activeAllocInputs: BatteryAllocationMotorInput[] = activeIndices.map((idx, aIdx) => {
       const cfg = motors[idx]!;
       return {
+        id: cfg.id,
         motor: cfg.motor,
         ratio: cfg.ratio,
         u: cfg.u,
@@ -779,7 +903,7 @@ export function solveCoupledImplicitStep(
       };
     });
 
-    const alloc = solveBatteryAllocation(activeAllocInputs, pCap);
+    const alloc = solveBatteryAllocation(activeAllocInputs, effectivePCap);
 
     const zFull = new Array<number>(numMotors).fill(0);
     const currentsFull = new Array<number>(numMotors).fill(0);
@@ -800,7 +924,7 @@ export function solveCoupledImplicitStep(
         pBlend,
         dt,
       );
-      zFull[idx] = wmCand;
+      zFull[idx] = normalizeZero(wmCand);
       currentsFull[idx] = I;
       torquesFull[idx] = gear.tauJ;
       isOpenCircuitFull[idx] = alloc.isOpenCircuit[aIdx]!;
@@ -808,7 +932,13 @@ export function solveCoupledImplicitStep(
 
     // 2. Restore checkpoint & step world once
     const trialWorld = restoreWorldFromSnapshot(pipeline, snapshot);
-    const { deltaThetas } = stepFn(trialWorld, torquesFull);
+    let deltaThetas: readonly number[];
+    try {
+      ({ deltaThetas } = stepFn(trialWorld, torquesFull));
+    } catch (err) {
+      trialWorld.free();
+      throw err;
+    }
 
     // 3. Measure actual motor-side speeds F_i = g_i * Δθ_i / δ & residuals
     const fFull = new Array<number>(numMotors);
@@ -816,19 +946,22 @@ export function solveCoupledImplicitStep(
     const rActive = new Array<number>(nActive);
     let maxResidual = 0;
     let allFinite = true;
+    let wrapExceeded = false;
 
     for (let i = 0; i < numMotors; i++) {
       const dTheta = deltaThetas[i]!;
-      const F = (motors[i]!.ratio * dTheta) / dt;
+      const F = normalizeZero((motors[i]!.ratio * dTheta) / dt);
       fFull[i] = F;
       if (!Number.isFinite(dTheta) || !Number.isFinite(F)) {
         allFinite = false;
+      } else if (Math.abs(dTheta) >= MAX_SAFE_DELTA_THETA_RAD) {
+        wrapExceeded = true;
       }
     }
 
     for (let aIdx = 0; aIdx < nActive; aIdx++) {
       const idx = activeIndices[aIdx]!;
-      const r = fFull[idx]! - zActive[aIdx]!;
+      const r = normalizeZero(fFull[idx]! - zActive[aIdx]!);
       rActive[aIdx] = r;
       rFull[idx] = r;
       if (!Number.isFinite(r)) {
@@ -840,26 +973,28 @@ export function solveCoupledImplicitStep(
       }
     }
 
-    // 4. Actual energy accounting at actual displacement Δθ
+    // 4. Actual energy accounting at actual displacement Δθ (canonical ID summation order)
     const motorSummaries: CoupledMotorEnergySummary[] = new Array(numMotors);
     let totalBusEnergyJ = 0;
     let totalCopperLossJ = 0;
     let totalGearLossJ = 0;
     let totalDumpEnergyJ = 0;
 
-    for (let i = 0; i < numMotors; i++) {
+    for (let k = 0; k < summaryOrder.length; k++) {
+      const i = summaryOrder[k]!;
       const cfg = motors[i]!;
       const I = currentsFull[i]!;
       const tauJ = torquesFull[i]!;
-      const dTheta = deltaThetas[i]!;
+      const dTheta = normalizeZero(deltaThetas[i]!);
       const F = fFull[i]!;
-      const Wm = cfg.motor.Kt * I * cfg.ratio * dTheta;
-      const Wj = tauJ * dTheta;
-      const Wgear = Wm - Wj;
-      const E_cu = cfg.motor.R * I * I * dt;
-      const E_bus = Math.max(0, Wm + E_cu);
-      const E_dump = Math.max(0, -(Wm + E_cu));
-      const V_avg = cfg.motor.R * I + cfg.motor.Ke * F;
+      const Wm = normalizeZero(cfg.motor.Kt * I * cfg.ratio * dTheta);
+      const Wj = normalizeZero(tauJ * dTheta);
+      const Wgear = normalizeZero(Wm - Wj);
+      const E_cu = normalizeZero(cfg.motor.R * I * I * dt);
+      const netBus = Wm + E_cu;
+      const E_bus = netBus > 0 ? normalizeZero(netBus) : 0;
+      const E_dump = netBus < 0 ? normalizeZero(-netBus) : 0;
+      const V_avg = normalizeZero(cfg.motor.R * I + cfg.motor.Ke * F);
 
       totalBusEnergyJ += E_bus;
       totalCopperLossJ += E_cu;
@@ -883,7 +1018,11 @@ export function solveCoupledImplicitStep(
       };
     }
 
-    const totalBusPowerW = totalBusEnergyJ / dt;
+    totalBusEnergyJ = normalizeZero(totalBusEnergyJ);
+    totalCopperLossJ = normalizeZero(totalCopperLossJ);
+    totalGearLossJ = normalizeZero(totalGearLossJ);
+    totalDumpEnergyJ = normalizeZero(totalDumpEnergyJ);
+    const totalBusPowerW = normalizeZero(totalBusEnergyJ / dt);
 
     // 5. Acceptance check (Section 6.2.4 step 4)
     let accepted = true;
@@ -892,6 +1031,9 @@ export function solveCoupledImplicitStep(
     if (!allFinite || !Number.isFinite(totalBusEnergyJ)) {
       accepted = false;
       failureReason = 'NON_FINITE_STATE';
+    } else if (wrapExceeded) {
+      accepted = false;
+      failureReason = 'DELTA_THETA_WRAP_EXCEEDED';
     } else if (maxResidual > residualTolRadS) {
       accepted = false;
       failureReason = `RESIDUAL_EXCEEDED(${maxResidual.toFixed(6)}>${residualTolRadS})`;
@@ -900,6 +1042,7 @@ export function solveCoupledImplicitStep(
       const actualAllocInputs: BatteryAllocationMotorInput[] = activeIndices.map((idx) => {
         const cfg = motors[idx]!;
         return {
+          id: cfg.id,
           motor: cfg.motor,
           ratio: cfg.ratio,
           u: cfg.u,
@@ -908,7 +1051,7 @@ export function solveCoupledImplicitStep(
           pLim: Math.max(0, cfg.motor.pRated - pLimReserve),
         };
       });
-      const actualAlloc = solveBatteryAllocation(actualAllocInputs, pCap);
+      const actualAlloc = solveBatteryAllocation(actualAllocInputs, effectivePCap);
 
       for (let aIdx = 0; aIdx < nActive; aIdx++) {
         const idx = activeIndices[aIdx]!;
@@ -980,11 +1123,14 @@ export function solveCoupledImplicitStep(
         }
       }
 
-      // Strict battery budget check (Section 6.2.4: never accept over-budget even if residual is small)
-      const pCapClamped = Number.isFinite(pCap) && pCap > 0 ? pCap : 0;
-      if (accepted && totalBusPowerW > pCapClamped) {
+      // Strict battery power & remaining energy checks (Section 6.2.4)
+      if (accepted && totalBusPowerW > effectivePCap) {
         accepted = false;
-        failureReason = `BATTERY_POWER_EXCEEDED(${totalBusPowerW.toFixed(4)}>${pCapClamped.toFixed(4)})`;
+        failureReason = `BATTERY_POWER_EXCEEDED(${totalBusPowerW.toFixed(4)}>${effectivePCap.toFixed(4)})`;
+      }
+      if (accepted && eRemainingJ !== undefined && totalBusEnergyJ > Math.max(0, eRemainingJ)) {
+        accepted = false;
+        failureReason = `BATTERY_ENERGY_EXCEEDED(${totalBusEnergyJ.toFixed(6)}>${Math.max(0, eRemainingJ).toFixed(6)})`;
       }
     }
 
@@ -1039,14 +1185,13 @@ export function solveCoupledImplicitStep(
   if (current.accepted) {
     return toFinalResult(current, true);
   }
-  // Free the trial world of `current` immediately once we know it's not accepted
-  // (we only keep its numerical vectors; accepted candidates return immediately)
   current.world.free();
 
   // Step 2: Fixed-point relaxation z <- z + d * r(z), d = 1, 1/2, 1/4, 1/8, 1/16, max 3 updates
-  for (let relIter = 0; relIter < maxRelaxationUpdates; relIter++) {
+  for (let relIter = 0; relIter < maxRelaxationUpdates && evalCount < evalCap; relIter++) {
     let improved = false;
     for (const d of STEP_SCALES) {
+      if (evalCount >= evalCap) break;
       const zCand = current.zActive.map((zi, i) => zi + d * current.rActive[i]!);
       const cand = evaluate(zCand);
       if (cand.accepted) {
@@ -1067,7 +1212,7 @@ export function solveCoupledImplicitStep(
   }
 
   // Step 3: Finite-difference Jacobian Newton, max 4 updates
-  for (let newtIter = 0; newtIter < maxNewtonUpdates; newtIter++) {
+  for (let newtIter = 0; newtIter < maxNewtonUpdates && evalCount + nActive < evalCap; newtIter++) {
     // Build Jacobian column-by-column in canonical order
     const J: number[][] = Array.from({ length: nActive }, () => new Array<number>(nActive).fill(0));
     for (let col = 0; col < nActive; col++) {
@@ -1075,6 +1220,10 @@ export function solveCoupledImplicitStep(
       const zPerturbed = [...current.zActive];
       zPerturbed[col] = zPerturbed[col]! + h;
       const probe = evaluate(zPerturbed);
+      if (probe.accepted) {
+        newtonUpdates++;
+        return toFinalResult(probe, true);
+      }
       probe.world.free();
       for (let row = 0; row < nActive; row++) {
         J[row]![col] = (probe.rActive[row]! - current.rActive[row]!) / h;
@@ -1087,6 +1236,7 @@ export function solveCoupledImplicitStep(
     let improved = false;
     if (delta !== null) {
       for (const alpha of STEP_SCALES) {
+        if (evalCount >= evalCap) break;
         const zCand = current.zActive.map((zi, i) => zi + alpha * delta[i]!);
         const cand = evaluate(zCand);
         if (cand.accepted) {
@@ -1106,6 +1256,7 @@ export function solveCoupledImplicitStep(
     // Fallback: if singular or Newton did not reduce residual, retry positive r relaxation
     if (!improved) {
       for (const d of STEP_SCALES) {
+        if (evalCount >= evalCap) break;
         const zCand = current.zActive.map((zi, i) => zi + d * current.rActive[i]!);
         const cand = evaluate(zCand);
         if (cand.accepted) {
@@ -1127,11 +1278,11 @@ export function solveCoupledImplicitStep(
     }
   }
 
-  // Step 4 (discontinuity / local-minimum escape fallback):
+  // Step 4 (discontinuity / local-minimum escape fallback, strictly within evalCap <= 105):
   // When trapped on a non-monotone 1/z power hump or open-circuit boundary (e.g. overspeed full-reverse),
-  // restart once from z = 0 (or F(z0)) if not already near zero, and run up to 2 Newton updates.
+  // restart once from z = 0 if not already near zero, and run up to 2 Newton updates.
   const maxAbsZ = current.zActive.reduce((acc, v) => Math.max(acc, Math.abs(v)), 0);
-  if (maxAbsZ > 1.0) {
+  if (maxAbsZ > 1.0 && evalCount < evalCap) {
     const zeroSeed = new Array<number>(nActive).fill(0);
     let restartCurr = evaluate(zeroSeed);
     if (restartCurr.accepted) {
@@ -1143,13 +1294,23 @@ export function solveCoupledImplicitStep(
       current = restartCurr;
     }
 
-    for (let rIter = 0; rIter < Math.min(2, maxNewtonUpdates); rIter++) {
-      const J: number[][] = Array.from({ length: nActive }, () => new Array<number>(nActive).fill(0));
+    for (
+      let rIter = 0;
+      rIter < Math.min(2, maxNewtonUpdates) && evalCount + nActive < evalCap;
+      rIter++
+    ) {
+      const J: number[][] = Array.from({ length: nActive }, () =>
+        new Array<number>(nActive).fill(0),
+      );
       for (let col = 0; col < nActive; col++) {
         const h = Math.max(0.01, 1e-4 * Math.abs(restartCurr.zActive[col]!));
         const zPerturbed = [...restartCurr.zActive];
         zPerturbed[col] = zPerturbed[col]! + h;
         const probe = evaluate(zPerturbed);
+        if (probe.accepted) {
+          newtonUpdates++;
+          return toFinalResult(probe, true);
+        }
         probe.world.free();
         for (let row = 0; row < nActive; row++) {
           J[row]![col] = (probe.rActive[row]! - restartCurr.rActive[row]!) / h;
@@ -1161,6 +1322,7 @@ export function solveCoupledImplicitStep(
 
       let rImproved = false;
       for (const alpha of STEP_SCALES) {
+        if (evalCount >= evalCap) break;
         const zCand = restartCurr.zActive.map((zi, i) => zi + alpha * delta[i]!);
         const cand = evaluate(zCand);
         if (cand.accepted) {

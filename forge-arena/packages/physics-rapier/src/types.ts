@@ -51,7 +51,7 @@ export interface ExplicitMassProperties {
   readonly mass: number;
   /** Center of mass in the body's local frame (m). */
   readonly centerOfMass: Vec3;
-  /** Principal angular inertia eigenvalues [Ix, Iy, Iz] in kg*m^2 (>= 0). */
+  /** Principal angular inertia eigenvalues [Ix, Iy, Iz] in kg*m^2 (> 0). */
   readonly principalAngularInertia: Vec3;
   /** Orientation of the principal inertia axes in the body's local frame [x, y, z, w]. */
   readonly angularInertiaLocalFrame: Quat;
@@ -74,6 +74,13 @@ export interface RigidBodySpec {
    * to prevent mass/inertia double counting (Design Spec 5 #6).
    */
   readonly explicitMassProperties?: ExplicitMassProperties;
+}
+
+export interface BodyPoseSpec {
+  readonly translation?: Vec3;
+  readonly rotation?: Quat;
+  /** Whether to wake up dynamic bodies after pose update. Default: true. */
+  readonly wakeUp?: boolean;
 }
 
 export interface BoxShapeSpec {
@@ -181,6 +188,8 @@ export interface PrismaticJointSpec {
   readonly anchorB: Vec3;
   /** Prismatic translation axis in local frame (non-zero; normalized by adapter). */
   readonly axis: Vec3;
+  /** Optional zero-position offset along `axis` in bodyA local frame in meters (Spec 3.2 S1 slider). Default: 0. */
+  readonly zeroOffsetM?: number;
   /** Optional linear limits [minMeters, maxMeters]. */
   readonly limits?: readonly [number, number] | null;
   /** Whether contacts between bodyA and bodyB remain enabled. Default: true. */
@@ -218,7 +227,7 @@ export interface BodyState {
 export interface JointState {
   id: string;
   kind: 'revolute' | 'prismatic' | 'fixed';
-  /** Revolute: signed angle in [-pi, pi] rad. Prismatic: signed displacement in m. Fixed: 0. */
+  /** Revolute: signed wrapped angle in half-open [-pi, pi) rad. Prismatic: signed displacement in m. Fixed: 0. */
   position: number;
   /** Revolute: relative angular velocity (rad/s) along worldAxis. Prismatic: relative linear velocity (m/s). Fixed: 0. */
   velocity: number;
@@ -227,6 +236,10 @@ export interface JointState {
   worldAxis: MutableVec3;
   /** Revolute/Fixed: Euclidean anchor separation (m). Prismatic: perpendicular lateral error (m). */
   anchorError: number;
+  /** Revolute: continuous unwrapped angle in rad tracked across substeps. Prismatic: same as position. Fixed: 0. */
+  unwrapAngleRad?: number;
+  /** Revolute: true when |omega_rel| * substepDt >= 0.9 * pi (Spec 6.2.4 unwrap-aliasing guard). */
+  unwrapAliasRisk?: boolean;
 }
 
 export type TorquePairRequest =
@@ -267,6 +280,19 @@ export interface ContactForceEvent {
 
 export type ContactEvent = CollisionContactEvent | ContactForceEvent;
 
+export interface ActiveContactInfo {
+  readonly colliderA: string;
+  readonly colliderB: string;
+  readonly bodyA: string;
+  readonly bodyB: string;
+  readonly solverContactCount: number;
+  readonly friction: number;
+  readonly restitution: number;
+  readonly normal: Vec3;
+  readonly maxPenetrationM: number;
+  readonly totalNormalImpulse: number;
+}
+
 export interface PhysicsCheckpoint {
   readonly engineName: string;
   readonly worldBytes: Uint8Array;
@@ -302,7 +328,17 @@ export interface PhysicsAdapter {
   createBody(spec: RigidBodySpec): string;
   removeBody(bodyId: string): void;
   createCollider(spec: ColliderSpec): string;
+  removeCollider(colliderId: string, wakeUp?: boolean): void;
   createJoint(spec: JointSpec): string;
+  removeJoint(jointId: string, wakeUp?: boolean): void;
+
+  /** Updates body pose (kinematic next pose or dynamic/fixed pose reset with revolute unwrap sync). */
+  setBodyPose(bodyId: string, pose: BodyPoseSpec): void;
+  setBodyPose(bodyId: string, translation: Vec3, rotation?: Quat, wakeUp?: boolean): void;
+  /** Updates linear and/or angular velocity of a rigid body. */
+  setBodyVelocity(bodyId: string, linvel?: Vec3, angvel?: Vec3, wakeUp?: boolean): void;
+  /** Excludes or re-enables contact pairs between two specific colliders via PhysicsHooks. */
+  setExcludedColliderPair(colliderIdA: string, colliderIdB: string, excluded?: boolean): void;
 
   /** Reads rigid-body state. Pass a pre-allocated `out` object for zero-allocation reads. */
   getBodyState(bodyId: string, out?: BodyState): BodyState;
@@ -342,6 +378,8 @@ export interface PhysicsAdapter {
 
   /** Drains and returns accumulated contact/collision events since the last drain or restore. */
   drainContactEvents(): ContactEvent[];
+  /** Returns diagnostic summaries of currently active non-sensor contact pairs in canonical order. */
+  getActiveContacts(): ActiveContactInfo[];
 
   /** Captures a full deterministic checkpoint of the physics world and logical handle mappings. */
   takeCheckpoint(): PhysicsCheckpoint;

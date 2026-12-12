@@ -18,7 +18,9 @@
  */
 
 import type RAPIER from '@dimforge/rapier3d-deterministic';
-import { bytesToHex, sha256Bytes, sha256Hex } from './sha256.js';
+import { bytesToHex, hexToBytes, sha256Bytes, sha256Hex } from './sha256.js';
+import p0PhysicsConfig from '../../../rulesets/p0-physics-config.json';
+import p0StateLayout from '../../../docs/p0/state-layout-p0.json';
 
 export type RapierModule = typeof RAPIER;
 
@@ -261,17 +263,94 @@ function assertHash32(bytes: Uint8Array, name: string): void {
 }
 
 /**
+ * Deterministic RFC 8785-style canonical JSON serializer:
+ * - Object keys sorted by UTF-16 code units
+ * - Finite IEEE 754 numbers only (-0 normalized to 0)
+ * - No whitespace
+ */
+export function canonicalizeJson(value: unknown): string {
+  if (value === null) return 'null';
+  const t = typeof value;
+  if (t === 'boolean') return value ? 'true' : 'false';
+  if (t === 'number') {
+    const n = normalizeFiniteF64(value as number, 'canonicalJson.number');
+    return JSON.stringify(n);
+  }
+  if (t === 'string') return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalizeJson(item)).join(',')}]`;
+  }
+  if (t === 'object') {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const parts: string[] = [];
+    for (const k of keys) {
+      const v = obj[k];
+      if (v === undefined) continue;
+      parts.push(`${JSON.stringify(k)}:${canonicalizeJson(v)}`);
+    }
+    return `{${parts.join(',')}}`;
+  }
+  throw new TypeError(`Unsupported JSON value type: ${t}`);
+}
+
+/**
+ * Computes the SHA-256 (32 bytes) of canonical docs/p0/state-layout-p0.json.
+ */
+export function computeP0StateLayoutHashBytes(layout: unknown = p0StateLayout): Uint8Array {
+  return sha256Bytes(canonicalizeJson(layout));
+}
+
+/**
+ * Computes the P0 rulesetHash (32 bytes) from canonical rulesets/p0-physics-config.json
+ * combined with the SHA-256 of docs/p0/state-layout-p0.json (Spec 9.1).
+ */
+export function computeP0RulesetHashBytes(
+  physicsConfig: unknown = p0PhysicsConfig,
+  stateLayout: unknown = p0StateLayout,
+): Uint8Array {
+  const stateLayoutSha256 = bytesToHex(computeP0StateLayoutHashBytes(stateLayout));
+  return sha256Bytes(
+    canonicalizeJson({
+      physicsConfig,
+      stateLayoutSha256,
+    }),
+  );
+}
+
+/**
+ * Decodes the pinned rapier_wasm3d_bg.wasm SHA-256 hex digest into 32 raw bytes.
+ */
+export function getP0EngineWasmHashBytes(
+  wasmSha256Hex: string = p0PhysicsConfig.engine.wasmSha256,
+): Uint8Array {
+  if (!/^[0-9a-fA-F]{64}$/.test(wasmSha256Hex)) {
+    throw new RangeError(`engineWasmSha256Hex must be 64 hex characters, got "${wasmSha256Hex}"`);
+  }
+  const bytes = hexToBytes(wasmSha256Hex.toLowerCase());
+  assertHash32(bytes, 'engineHash');
+  return bytes;
+}
+
+export const P0_STATE_LAYOUT_HASH_HEX = bytesToHex(computeP0StateLayoutHashBytes());
+export const P0_RULESET_HASH_HEX = bytesToHex(computeP0RulesetHashBytes());
+export const P0_ENGINE_WASM_HASH_HEX = p0PhysicsConfig.engine.wasmSha256.toLowerCase();
+
+/**
  * Generates deterministic 32-byte identity hashes for independent P0 fixtures.
+ * - `rulesetHash` is computed from canonical `rulesets/p0-physics-config.json` +
+ *   `docs/p0/state-layout-p0.json` SHA-256 (Spec 9.1).
+ * - `engineHash` is bound to the actual `rapier_wasm3d_bg.wasm` 32-byte SHA-256.
  */
 export function createP0FixtureIdentityHashes(
   fixtureName: string,
-  engineVersion = '@dimforge/rapier3d-deterministic@0.21.0',
+  engineWasmSha256Hex: string = p0PhysicsConfig.engine.wasmSha256,
 ): StateIdentityHashes {
   return {
     physicsHash: sha256Bytes(`forge-arena:p0:physics:${fixtureName}`),
-    rulesetHash: sha256Bytes(`forge-arena:p0:ruleset:p0-probe-v1`),
+    rulesetHash: computeP0RulesetHashBytes(),
     catalogHash: sha256Bytes(`forge-arena:p0:catalog:p0-independent`),
-    engineHash: sha256Bytes(`forge-arena:p0:engine:${engineVersion}`),
+    engineHash: getP0EngineWasmHashBytes(engineWasmSha256Hex),
     courseHash: sha256Bytes(`forge-arena:p0:course:${fixtureName}`),
     simCoreHash: sha256Bytes(`forge-arena:p0:sim-core:determinism-harness-v1`),
   };
@@ -670,6 +749,7 @@ export function restoreCheckpoint(
   }
   const restoreMs = nowMs() - t0;
 
+  try {
   // 1. Measure IntegrationParameters preservation BEFORE any re-application
   const afterParams = readIntegrationParameters(world);
   const beforeParams = checkpoint.integrationParams;
@@ -815,6 +895,10 @@ export function restoreCheckpoint(
     jointsById,
     colliderHandleToId,
   };
+  } catch (err) {
+    world.free();
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -838,6 +922,27 @@ function rotateVecByQuat(v: Vec3Tuple, q: QuaternionTuple): Vec3Tuple {
 
 function quatConj(q: QuaternionTuple): QuaternionTuple {
   return [-q[0], -q[1], -q[2], q[3]];
+}
+
+const TWO_PI = 2 * Math.PI;
+const WRAPPED_ANGLE_PI_EPSILON = 1e-12;
+
+/**
+ * Normalizes a finite revolute angle (rad) into the half-open interval [-pi, pi).
+ * Maps +pi (within 1e-12 rad) to -pi so exact 180-degree poses yield -Math.PI
+ * identically across both RapierPhysicsAdapter and determinism-harness (R1-05).
+ */
+export function normalizeWrappedAngleRad(angle: number, label = 'angle'): number {
+  const finite = normalizeFiniteF64(angle, label);
+  let wrapped = (finite + Math.PI) % TWO_PI;
+  if (wrapped < 0) {
+    wrapped += TWO_PI;
+  }
+  wrapped -= Math.PI;
+  if (Math.abs(wrapped - Math.PI) <= WRAPPED_ANGLE_PI_EPSILON || wrapped < -Math.PI) {
+    wrapped = -Math.PI;
+  }
+  return normalizeFiniteF64(wrapped, label);
 }
 
 function quatMul(a: QuaternionTuple, b: QuaternionTuple): QuaternionTuple {
@@ -917,14 +1022,14 @@ export function extractRapierJointsState(
       const qBind = j.initialRelativeQuat
         ? quatMul(qRelCurr, quatConj(j.initialRelativeQuat))
         : qRelCurr;
-      // Canonicalize sign so qBind.w >= 0, guaranteeing q/-q invariance and [-pi, pi] uniqueness
-      const qSigned: QuaternionTuple =
-        qBind[3] < 0 ? [-qBind[0], -qBind[1], -qBind[2], -qBind[3]] : qBind;
+      // Canonicalize sign using full Spec 9.1 first-nonzero-component (w, x, y, z) rule
+      // so exact 180-degree poses (w === 0) map q and -q identically without +pi/-pi flip
+      const qSigned = canonicalizeQuaternionSign(qBind);
       const proj =
         qSigned[0] * j.axisLocalA[0] +
         qSigned[1] * j.axisLocalA[1] +
         qSigned[2] * j.axisLocalA[2];
-      const angle = normalizeFiniteF64(2 * Math.atan2(proj, qSigned[3]), `joint(${j.id}).angle`);
+      const angle = normalizeWrappedAngleRad(2 * Math.atan2(proj, qSigned[3]), `joint(${j.id}).angle`);
       const avA = bodyA.angvel();
       const avB = bodyB.angvel();
       const relAngVel = normalizeFiniteF64(

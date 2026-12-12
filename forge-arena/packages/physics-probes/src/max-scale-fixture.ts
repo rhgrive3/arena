@@ -238,6 +238,7 @@ function makeCuboidCollider(
   return RAPIER.ColliderDesc.cuboid(hx, hy, hz)
     .setTranslation(tx, ty, tz)
     .setDensity(0)
+    .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
     .setFriction(frictionFactor(material))
     .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
     .setRestitution(RESTITUTION_COMPETITION)
@@ -256,6 +257,7 @@ function makeWheelCylinderCollider(
     .setTranslation(tx, ty, tz)
     .setRotation(QUAT_Y_TO_X)
     .setDensity(0)
+    .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
     .setFriction(frictionFactor(material))
     .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
     .setRestitution(RESTITUTION_COMPETITION)
@@ -549,6 +551,7 @@ export function buildMaxScaleFixture(options: FixtureBuildOptions = {}): Physics
           RAPIER.ColliderDesc.cylinder(0.045, 0.012)
             .setTranslation(0, 0.075, 0)
             .setDensity(0)
+            .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
             .setFriction(frictionFactor('metal'))
             .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
             .setRestitution(RESTITUTION_COMPETITION)
@@ -715,8 +718,10 @@ export function buildMaxScaleFixture(options: FixtureBuildOptions = {}): Physics
       const joint = world.createImpulseJoint(jData, parentBody, linkBody, true);
       joint.setContactsEnabled(false);
 
-      // Mild passive joint damping via ForceBased motor toward 0 velocity
+      // RL-005: Rapier 0.21 ignores jointData.limits on revolute joints; enforce via setLimits()
       const revJoint = joint as RAPIER.RevoluteImpulseJoint;
+      revJoint.setLimits(-0.3, 0.3);
+      // Mild passive joint damping via ForceBased motor toward 0 velocity
       revJoint.configureMotorModel(RAPIER.MotorModel.ForceBased);
       revJoint.configureMotorVelocity(0, 1.5);
       revJoint.setMotorMaxForce(2.0);
@@ -883,6 +888,7 @@ export interface StabilityReport {
   readonly maxLinearSpeedMps: number;
   readonly maxAngularSpeedRadps: number;
   readonly minBodyYM: number;
+  readonly minColliderLowestYM: number;
   readonly terrainPenetrationDetected: boolean;
   readonly earlyP95Ms: number;
   readonly lateP95Ms: number;
@@ -1111,7 +1117,7 @@ export function createBaselineRunner(fixture: PhysicsFixture): StepRunner {
  * Optimized runner (Section 10.1):
  * - Reuses a single EventQueue across all substeps
  * - Caches fixed-index RigidBody[] references (eliminates per-tick handle map lookups)
- * - Resets forces/torques only on bodies that receive external forces/torques
+ * - Resets forces/torques via resetForces(false)/resetTorques(false) on all cached dynamic bodies to preserve bit-exact Rapier snapshot state
  * - Uses Rapier out-parameter scratch objects + pre-allocated Float64Array state buffer
  * - Reuses pre-allocated Float32Array snapshot buffer and scratch force/torque vectors
  * - Preserves 100% identical physics call order and floating-point arithmetic (bit-exact)
@@ -1384,6 +1390,7 @@ export interface TickBenchmarkResult {
   readonly memoryAfter: MemorySnapshot;
   readonly jsHeapDeltaBytes: number | null;
   readonly wasmMemoryDeltaBytes: number | null;
+  readonly totalCollisionEvents: number;
   readonly stability: StabilityReport;
 }
 
@@ -1471,6 +1478,11 @@ export function runTickAndStabilityBenchmark(
   for (let i = 0; i < bodyCount; i++) {
     bodies[i] = fixture.world.getRigidBody(fixture.dynamicBodyHandles[i]!)!;
   }
+  const colliderCount = fixture.dynamicColliderHandles.length;
+  const dynamicColliders: RAPIER.Collider[] = new Array(colliderCount);
+  for (let i = 0; i < colliderCount; i++) {
+    dynamicColliders[i] = fixture.world.getCollider(fixture.dynamicColliderHandles[i]!)!;
+  }
   const scratchP1 = { x: 0, y: 0, z: 0 };
   const scratchQ1 = { x: 0, y: 0, z: 0, w: 1 };
   const scratchP2 = { x: 0, y: 0, z: 0 };
@@ -1495,6 +1507,7 @@ export function runTickAndStabilityBenchmark(
     let maxLinearSpeedMps = 0;
     let maxAngularSpeedRadps = 0;
     let minBodyYM = Infinity;
+    let minColliderLowestYM = Infinity;
     let terrainPenetrationDetected = false;
 
     for (let t = 0; t < measuredTicks; t++) {
@@ -1534,15 +1547,44 @@ export function runTickAndStabilityBenchmark(
           }
 
           if (scratchP1.y < minBodyYM) minBodyYM = scratchP1.y;
-          const groundY = evaluatePracticeTerrainHeight(-scratchP1.z);
-          if (scratchP1.y < groundY - 0.15) {
-            terrainPenetrationDetected = true;
-          }
 
           const linSpeed = Math.hypot(scratchV.x, scratchV.y, scratchV.z);
           if (linSpeed > maxLinearSpeedMps) maxLinearSpeedMps = linSpeed;
           const angSpeed = Math.hypot(scratchW.x, scratchW.y, scratchW.z);
           if (angSpeed > maxAngularSpeedRadps) maxAngularSpeedRadps = angSpeed;
+        }
+
+        // RL-009: Check each dynamic body's collider lowest point (using half-extents/radius) against groundY - 0.15 m
+        for (let ci = 0; ci < colliderCount; ci++) {
+          const col = dynamicColliders[ci]!;
+          const cp = col.translation();
+          const cq = col.rotation();
+          const r10 = 2 * (cq.x * cq.y + cq.w * cq.z);
+          const r11 = 1 - 2 * (cq.x * cq.x + cq.z * cq.z);
+          const r12 = 2 * (cq.y * cq.z - cq.w * cq.x);
+          const shapeType = col.shapeType();
+          let halfExtentY = 0;
+          if (shapeType === RAPIER.ShapeType.Cuboid) {
+            const he = col.halfExtents();
+            if (he) {
+              halfExtentY = Math.abs(r10) * he.x + Math.abs(r11) * he.y + Math.abs(r12) * he.z;
+            }
+          } else if (shapeType === RAPIER.ShapeType.Cylinder) {
+            const hh = col.halfHeight();
+            const r = col.radius();
+            const sinTheta = Math.sqrt(Math.max(0, 1 - r11 * r11));
+            halfExtentY = Math.abs(r11) * hh + sinTheta * r;
+          } else if (shapeType === RAPIER.ShapeType.Capsule) {
+            halfExtentY = Math.abs(r11) * col.halfHeight() + col.radius();
+          } else if (shapeType === RAPIER.ShapeType.Ball) {
+            halfExtentY = col.radius();
+          }
+          const lowestY = cp.y - halfExtentY;
+          if (lowestY < minColliderLowestYM) minColliderLowestYM = lowestY;
+          const groundY = evaluatePracticeTerrainHeight(-cp.z);
+          if (lowestY < groundY - 0.15) {
+            terrainPenetrationDetected = true;
+          }
         }
 
         // Check joint anchor separation (perpendicular to slider axis for prismatic, full 3D for revolute)
@@ -1647,6 +1689,7 @@ export function runTickAndStabilityBenchmark(
       memoryAfter,
       jsHeapDeltaBytes,
       wasmMemoryDeltaBytes,
+      totalCollisionEvents: runner.totalCollisionEvents,
       stability: {
         ticksExecuted: measuredTicks,
         simulatedSeconds,
@@ -1655,6 +1698,7 @@ export function runTickAndStabilityBenchmark(
         maxLinearSpeedMps,
         maxAngularSpeedRadps,
         minBodyYM,
+        minColliderLowestYM,
         terrainPenetrationDetected,
         earlyP95Ms: earlyStats.p95Ms,
         lateP95Ms: lateStats.p95Ms,
@@ -1998,5 +2042,68 @@ export function runABOptimizationComparison(
     maxStateAbsDiff: globalMaxDiff,
     snapshotBytesIdentical: allSnapshotsIdentical,
     roundDetails,
+  };
+}
+
+// ============================================================================
+// World Lifecycle Create/Dispose Leak Check (PR6 Thread #34 safe refIdx)
+// ============================================================================
+
+export interface WorldLifecycleLeakResult {
+  readonly fixtureName: string;
+  readonly cycles: number;
+  readonly ticksPerCycle: number;
+  readonly referenceCycleIndex: number;
+  readonly wasmMemoryBytesPerCycle: readonly (number | null)[];
+  readonly steadyStateWasmDeltaBytes: number | null;
+  readonly wasmMemoryAvailable: boolean;
+}
+
+export function runWorldLifecycleLeakCheck(
+  buildFixture: () => PhysicsFixture,
+  options: {
+    readonly cycles?: number;
+    readonly ticksPerCycle?: number;
+    readonly enableDrive?: boolean;
+    readonly wasmMemory?: WebAssembly.Memory | null;
+  } = {},
+): WorldLifecycleLeakResult {
+  const cycles = Math.max(2, options.cycles ?? 20);
+  const ticksPerCycle = options.ticksPerCycle ?? 10;
+  const enableDrive = options.enableDrive ?? true;
+  const wasmMemory = options.wasmMemory ?? null;
+  const referenceCycleIndex = Math.min(4, Math.max(0, cycles - 2));
+
+  let fixtureName = '';
+  const wasmMemoryBytesPerCycle: (number | null)[] = [];
+
+  for (let c = 0; c < cycles; c++) {
+    const fixture = buildFixture();
+    fixtureName = fixture.name;
+    const runner = createOptimizedRunner(fixture);
+    try {
+      for (let t = 0; t < ticksPerCycle; t++) {
+        runner.stepOuterTick(t, enableDrive);
+      }
+    } finally {
+      runner.free();
+      fixture.free();
+    }
+    wasmMemoryBytesPerCycle.push(wasmMemory ? wasmMemory.buffer.byteLength : null);
+  }
+
+  const refBytes = wasmMemoryBytesPerCycle[referenceCycleIndex] ?? null;
+  const lastBytes = wasmMemoryBytesPerCycle[cycles - 1] ?? null;
+  const steadyStateWasmDeltaBytes =
+    refBytes !== null && lastBytes !== null ? lastBytes - refBytes : null;
+
+  return {
+    fixtureName,
+    cycles,
+    ticksPerCycle,
+    referenceCycleIndex,
+    wasmMemoryBytesPerCycle,
+    steadyStateWasmDeltaBytes,
+    wasmMemoryAvailable: wasmMemory !== null,
   };
 }

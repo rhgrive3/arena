@@ -13,7 +13,7 @@
     "arrayEncoding": "u32 elementCount followed by elementCount consecutive elements",
     "stringEncoding": "u32 utf8ByteLength followed by UTF-8 bytes (no null terminator)",
     "quaternionNormalization": "sign-canonicalized only (first non-zero component in w,x,y,z order made positive; NO grid quantization so stateDigest does not mask drift)",
-    "digestAlgorithm": "SHA-256 over concatenation of header + all sections in ascending tag order",
+    "digestAlgorithm": "SHA-256 over concatenation of header + all 7 sections in ascending tag order (1..7)",
     "sectionEnvelope": {
       "tag": "u16",
       "byteLength": "u32",
@@ -21,13 +21,13 @@
     }
   },
   "header": [
-    { "name": "magic", "type": "ascii_z", "bytes": 14, "value": "FORGE-STATE-1\\0" },
-    { "name": "physicsHash", "type": "bytes32", "bytes": 32, "p0Note": "In P0 standalone fixtures without MachineIR, zero-filled 32 bytes unless fixture provides a canonical hash" },
-    { "name": "rulesetHash", "type": "bytes32", "bytes": 32, "p0Note": "SHA-256 of canonical rulesets/p0-physics-config.json" },
-    { "name": "catalogHash", "type": "bytes32", "bytes": 32, "p0Note": "Zero-filled 32 bytes in P0; populated from packages/catalog in P1+" },
-    { "name": "engineHash", "type": "bytes32", "bytes": 32, "p0Note": "SHA-256 of rapier_wasm3d_bg.wasm (4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551)" },
-    { "name": "courseHash", "type": "bytes32", "bytes": 32, "p0Note": "Zero-filled 32 bytes in P0; populated from course.json in P3+" },
-    { "name": "simCoreHash", "type": "bytes32", "bytes": 32, "p0Note": "Zero-filled 32 bytes in P0; populated from packages/sim-core in P2+" },
+    { "name": "magic", "type": "ascii_z", "bytes": 14, "value": "FORGE-STATE-1\u0000" },
+    { "name": "physicsHash", "type": "bytes32", "bytes": 32, "p0Note": "In P0 standalone fixtures without MachineIR, deterministic fixture physics hash (32 bytes)" },
+    { "name": "rulesetHash", "type": "bytes32", "bytes": 32, "p0Note": "SHA-256 of canonical JSON combining rulesets/p0-physics-config.json and SHA-256 of docs/p0/state-layout-p0.json" },
+    { "name": "catalogHash", "type": "bytes32", "bytes": 32, "p0Note": "P0 independent catalog hash; populated from packages/catalog in P1+" },
+    { "name": "engineHash", "type": "bytes32", "bytes": 32, "p0Note": "Raw 32-byte SHA-256 of rapier_wasm3d_bg.wasm (4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551)" },
+    { "name": "courseHash", "type": "bytes32", "bytes": 32, "p0Note": "P0 fixture course hash; populated from course.json in P3+" },
+    { "name": "simCoreHash", "type": "bytes32", "bytes": 32, "p0Note": "P0 determinism harness hash; populated from packages/sim-core in P2+" },
     { "name": "phase", "type": "u8", "bytes": 1, "enum": { "0": "SETTLING", "1": "COMPETITION" } },
     { "name": "tick", "type": "u32", "bytes": 4, "note": "Committed outer ticks within current phase (initial 0)" }
   ],
@@ -43,9 +43,9 @@
       "countType": "u32",
       "elementByteLength": 105,
       "elementFields": [
-        { "name": "translationX", "type": "f64", "bytes": 8, "units": "m" },
-        { "name": "translationY", "type": "f64", "bytes": 8, "units": "m" },
-        { "name": "translationZ", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "positionX", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "positionY", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "positionZ", "type": "f64", "bytes": 8, "units": "m" },
         { "name": "rotationX", "type": "f64", "bytes": 8, "note": "Sign-canonicalized [x,y,z,w], unquantized" },
         { "name": "rotationY", "type": "f64", "bytes": 8 },
         { "name": "rotationZ", "type": "f64", "bytes": 8 },
@@ -67,51 +67,46 @@
       "ordering": "Deterministic joint insertion index order (PhysicsAdapter.getJointIds())",
       "structure": "array",
       "countType": "u32",
-      "elementByteLength": 30,
+      "elementByteLength": 24,
       "elementFields": [
         {
-          "name": "jointKind",
-          "type": "u8",
-          "bytes": 1,
-          "enum": { "0": "FIXED", "1": "HINGE_CONTINUOUS", "2": "HINGE_LIMITED", "3": "SLIDER" }
-        },
-        {
-          "name": "positionOrContinuousAngle",
+          "name": "positionOrAngle",
           "type": "f64",
           "bytes": 8,
           "units": "rad_or_m",
-          "note": "Continuous hinge: unwrapped cumulative angle (rad); limited hinge: signed angle (rad); slider: offset-adjusted displacement (m); fixed: 0.0"
+          "note": "Revolute: signed twist angle normalized to half-open [-π, π) (rad; +π maps to -π); prismatic: axis displacement (m); fixed: 0.0"
         },
         { "name": "velocity", "type": "f64", "bytes": 8, "units": "rad/s_or_m/s" },
-        { "name": "unwrapTurns", "type": "i32", "bytes": 4, "note": "Integer 2*pi turn count for continuous hinges; 0 otherwise" },
-        { "name": "prevWrappedAngle", "type": "f64", "bytes": 8, "units": "rad", "note": "Previous committed wrapped angle in [-pi, pi); 0.0 if unused" },
-        { "name": "hasUnwrapState", "type": "u8", "bytes": 1, "enum": { "0": "FALSE", "1": "TRUE" } }
+        {
+          "name": "unwrappedAngle",
+          "type": "f64",
+          "bytes": 8,
+          "units": "rad",
+          "note": "Continuous hinge cumulative unwrapped angle (rad); 0.0 for non-revolute joints"
+        }
       ]
     },
     {
       "tag": 3,
       "name": "power_and_actuators",
-      "status": "RESERVED_P2",
-      "introducedIn": "P2",
-      "ordering": "Battery scalars followed by actuator index order (sorted by canonical actuator ID)",
-      "p0Encoding": "Omitted or empty payload (byteLength = 0) in P0 standalone fixtures; required in P2+",
-      "plannedFields": [
-        { "name": "batteryEnergyRemainingJ", "type": "f64", "bytes": 8, "units": "J" },
-        { "name": "cumulativeBusEnergyJ", "type": "f64", "bytes": 8, "units": "J" },
-        { "name": "cumulativeComputerEnergyJ", "type": "f64", "bytes": 8, "units": "J" },
-        { "name": "cumulativeCopperLossJ", "type": "f64", "bytes": 8, "units": "J" },
-        { "name": "cumulativeGearLossJ", "type": "f64", "bytes": 8, "units": "J" },
-        { "name": "cumulativeDumpEnergyJ", "type": "f64", "bytes": 8, "units": "J" },
+      "status": "FROZEN_P0_SCHEMA",
+      "introducedIn": "P0",
+      "ordering": "Battery scalars followed by actuator array in canonical actuator index order",
+      "p0Encoding": "Always emitted; defaults to batteryRemainingJ=0, cumulativeEnergyJ=0, actuators=[] (20 bytes)",
+      "structure": "struct",
+      "basePayloadByteLength": 20,
+      "fields": [
+        { "name": "batteryRemainingJ", "type": "f64", "bytes": 8, "units": "J" },
+        { "name": "cumulativeEnergyJ", "type": "f64", "bytes": 8, "units": "J" },
         {
           "name": "actuators",
           "type": "array",
           "countType": "u32",
+          "elementByteLength": 24,
           "elementFields": [
-            { "name": "commandMode", "type": "u8", "enum": { "0": "OPEN_CIRCUIT", "1": "DRIVE", "2": "PASSIVE_BRAKE" } },
-            { "name": "latchedCommand", "type": "f64", "note": "Drive in [-1,1] or brake in [0,1]" },
-            { "name": "appliedMeanCurrentA", "type": "f64", "units": "A", "note": "2-substep time average; 0 during passive brake/open circuit" },
-            { "name": "appliedPassiveBrake", "type": "f64", "note": "[0,1] passive brake factor" },
-            { "name": "lastAcceptedMeanMotorSpeedRadS", "type": "f64", "units": "rad/s", "note": "Initial guess z for next substep 6.2.4 solver" }
+            { "name": "command", "type": "f64", "bytes": 8, "note": "Latched drive command in [-1, 1]" },
+            { "name": "actualCurrentA", "type": "f64", "bytes": 8, "units": "A" },
+            { "name": "passiveBrake", "type": "f64", "bytes": 8, "note": "Passive brake factor in [0, 1]" }
           ]
         }
       ]
@@ -119,26 +114,17 @@
     {
       "tag": 4,
       "name": "controller_vm",
-      "status": "RESERVED_P1_P2",
-      "introducedIn": "P1",
-      "ordering": "VM fixed-point registers (S=1,000,000), latched outputs in actuator index order, and diagnostic flags/counters",
-      "p0Encoding": "Omitted or empty payload (byteLength = 0) in P0 standalone fixtures; required in P1/P2+",
-      "plannedFields": [
-        { "name": "registers", "type": "array", "countType": "u32", "elementType": "i64" },
-        {
-          "name": "outputLatches",
-          "type": "array",
-          "countType": "u32",
-          "elementFields": [
-            { "name": "mode", "type": "u8", "enum": { "0": "NONE", "1": "OUTPUT", "2": "BRAKE" } },
-            { "name": "valueFixed", "type": "i64", "note": "Fixed-point S=1,000,000" }
-          ]
-        },
-        { "name": "tickDiagFlags", "type": "u32", "bitmask": { "1": "DIV_ZERO", "2": "MOD_DOMAIN", "4": "SQRT_DOMAIN", "8": "SATURATED" } },
-        { "name": "cumDivZeroCount", "type": "u32" },
-        { "name": "cumModDomainCount", "type": "u32" },
-        { "name": "cumSqrtDomainCount", "type": "u32" },
-        { "name": "cumSaturatedCount", "type": "u32" }
+      "status": "FROZEN_P0_SCHEMA",
+      "introducedIn": "P0",
+      "ordering": "VM i64 registers, f64 output latches, and u32 diagnostic flags/counters",
+      "p0Encoding": "Always emitted; defaults to registers=[], outputLatches=[], diagFlags=0, cumulativeDiagCount=0 (16 bytes)",
+      "structure": "struct",
+      "basePayloadByteLength": 16,
+      "fields": [
+        { "name": "registers", "type": "array", "countType": "u32", "elementType": "i64", "elementByteLength": 8 },
+        { "name": "outputLatches", "type": "array", "countType": "u32", "elementType": "f64", "elementByteLength": 8 },
+        { "name": "diagFlags", "type": "u32", "bytes": 4 },
+        { "name": "cumulativeDiagCount", "type": "u32", "bytes": 4 }
       ]
     },
     {
@@ -149,79 +135,51 @@
       "ordering": "Deterministic part/collider index order (PhysicsAdapter.getColliderIds() in P0; canonical part collider order in P2+)",
       "structure": "array",
       "countType": "u32",
-      "elementByteLength": 3,
+      "elementByteLength": 2,
       "elementFields": [
         {
-          "name": "contactLatch",
+          "name": "latchedContact",
           "type": "u8",
           "bytes": 1,
           "enum": { "0": "NO_CONTACT", "1": "CONTACTED" },
-          "note": "Logical OR of valid non-sensor external environment contacts across all substeps since last control sample"
+          "note": "Logical OR of valid non-sensor external environment contacts across substeps since last control sample"
         },
         {
           "name": "contactNow",
           "type": "u8",
           "bytes": 1,
           "enum": { "0": "NO_CONTACT", "1": "CONTACTED" },
-          "note": "Valid external environment contact during the immediately preceding committed outer tick"
-        },
-        {
-          "name": "substepContactMask",
-          "type": "u8",
-          "bytes": 1,
-          "note": "Bit 0 = substep 0 contact, Bit 1 = substep 1 contact"
+          "note": "Persistent active contact state during the immediately preceding committed outer tick"
         }
       ]
     },
     {
       "tag": 6,
       "name": "course_progress_and_rules",
-      "status": "RESERVED_P3",
-      "introducedIn": "P3",
-      "p0Encoding": "Omitted or empty payload (byteLength = 0) in P0 standalone fixtures; required in P3+",
-      "plannedFields": [
-        { "name": "progressOriginS", "type": "f64", "units": "m" },
-        { "name": "maxLegalProjectedS", "type": "f64", "units": "m" },
-        { "name": "normalizedProgress", "type": "f64", "note": "[0, 1]" },
-        { "name": "confirmedGateIndex", "type": "i32", "note": "-1 before first gate" },
-        { "name": "pendingGate", "type": "u8", "enum": { "0": "FALSE", "1": "TRUE" } },
-        { "name": "cumulativeOutOfBoundsTicks", "type": "u32" },
-        { "name": "envelopeViolated", "type": "u8", "enum": { "0": "FALSE", "1": "TRUE" } },
-        {
-          "name": "terminalReason",
-          "type": "u8",
-          "enum": {
-            "0": "RUNNING",
-            "1": "FINISHED",
-            "2": "TIME_LIMIT",
-            "3": "OUT_OF_BOUNDS",
-            "4": "ENVELOPE_LIMIT",
-            "5": "INVALID_DESIGN",
-            "6": "SIM_NUMERICAL_FAILURE",
-            "7": "VM_ERROR",
-            "8": "HOST_ABORT"
-          }
-        }
+      "status": "FROZEN_P0_SCHEMA",
+      "introducedIn": "P0",
+      "p0Encoding": "Always emitted; defaults to zeros, confirmedGateIndex=-1, pendingGate=false, envelopeViolated=false, terminationReason='' (38 bytes)",
+      "structure": "struct",
+      "basePayloadByteLength": 38,
+      "fields": [
+        { "name": "progressDistanceM", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "originM", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "maxProjectionM", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "confirmedGateIndex", "type": "i32", "bytes": 4, "note": "-1 before first gate" },
+        { "name": "pendingGate", "type": "u8", "bytes": 1, "enum": { "0": "FALSE", "1": "TRUE" } },
+        { "name": "outOfBoundsTicks", "type": "u32", "bytes": 4 },
+        { "name": "envelopeViolated", "type": "u8", "bytes": 1, "enum": { "0": "FALSE", "1": "TRUE" } },
+        { "name": "terminationReason", "type": "utf8_string", "countType": "u32", "note": "u32 UTF-8 byte length followed by UTF-8 bytes" }
       ]
     },
     {
       "tag": 7,
       "name": "extension_state",
-      "status": "RESERVED_P3_PLUS",
-      "introducedIn": "P3+",
-      "p0Encoding": "Omitted or empty payload (byteLength = 0) in P0; reserved for additional shared state affecting next tick and Section 15 CompetitionModule namespaced state",
-      "plannedFields": [
-        {
-          "name": "modules",
-          "type": "array",
-          "countType": "u32",
-          "elementFields": [
-            { "name": "moduleId", "type": "string" },
-            { "name": "moduleVersion", "type": "string" },
-            { "name": "payload", "type": "bytes" }
-          ]
-        }
-      ]
+      "status": "FROZEN_P0_SCHEMA",
+      "introducedIn": "P0",
+      "p0Encoding": "Always emitted; defaults to empty payload (0 bytes) in P0",
+      "structure": "raw_bytes",
+      "basePayloadByteLength": 0
     }
   ],
   "checkpointSeparationNote": "Engine-internal warm-start and solver caches are validated separately via PhysicsAdapter.takeCheckpoint() / checkpoint digest and MUST NOT be conflated with the public FORGE-STATE-1 stateDigest."

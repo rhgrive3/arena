@@ -92,6 +92,9 @@ export function validateQuatInput(
   q: ReadonlyQuat,
   normTol: number = QUAT_INPUT_NORM_TOLERANCE,
 ): void {
+  if (typeof normTol !== 'number' || !Number.isFinite(normTol) || normTol < 0) {
+    throw new RangeError(`Invalid quaternion norm tolerance: ${String(normTol)}`);
+  }
   if (q.length !== 4) {
     throw new RangeError(`Quaternion must have 4 components, got ${q.length}`);
   }
@@ -167,6 +170,58 @@ export function canonicalizeQuat(
     normalizeZero(z),
     normalizeZero(w),
   ];
+}
+
+/**
+ * Sign-only quaternion canonicalization for runtime state and binary digest hashing (Section 9.1):
+ * validates finiteness, normalizes -0 to +0, flips all 4 components if the first non-zero
+ * component in (w, x, y, z) order is negative, and normalizes -0 to +0 again.
+ * Performs NO grid quantization and NO zero-snapping.
+ */
+export function canonicalizeQuatSignOnly(q: ReadonlyQuat): Quat {
+  if (q.length !== 4) {
+    throw new RangeError(`Quaternion must have 4 components, got ${q.length}`);
+  }
+  let x = assertFinite(q[0], 'q.x');
+  let y = assertFinite(q[1], 'q.y');
+  let z = assertFinite(q[2], 'q.z');
+  let w = assertFinite(q[3], 'q.w');
+
+  let sign = 1;
+  if (w !== 0) {
+    sign = w < 0 ? -1 : 1;
+  } else if (x !== 0) {
+    sign = x < 0 ? -1 : 1;
+  } else if (y !== 0) {
+    sign = y < 0 ? -1 : 1;
+  } else if (z !== 0) {
+    sign = z < 0 ? -1 : 1;
+  }
+
+  if (sign < 0) {
+    x = -x;
+    y = -y;
+    z = -z;
+    w = -w;
+  }
+
+  return [
+    normalizeZero(x),
+    normalizeZero(y),
+    normalizeZero(z),
+    normalizeZero(w),
+  ];
+}
+
+/**
+ * Full Section 9 quaternion canonicalization for physics and rendering:
+ * applies 1e-12 grid canonicalization and re-normalizes to unit length via Math.hypot.
+ */
+export function canonicalizeQuatPhysics(
+  q: ReadonlyQuat,
+  normTol: number = QUAT_INPUT_NORM_TOLERANCE,
+): Quat {
+  return quatNormalize(canonicalizeQuat(q, normTol));
 }
 
 /** Hamilton product a * b of two quaternions [x, y, z, w]. */
@@ -299,6 +354,9 @@ export function mat3FrobeniusDiff(a: ReadonlyMat3, b: ReadonlyMat3): number {
 
 /** Verify that a 3x3 matrix is a valid right-handed rotation matrix (M^T M = I, det = +1). */
 export function assertValidRotationMat3(m: ReadonlyMat3, tol = 1e-6): void {
+  if (typeof tol !== 'number' || !Number.isFinite(tol) || tol < 0) {
+    throw new RangeError(`Invalid rotation matrix tolerance: ${String(tol)}`);
+  }
   const mt = mat3Transpose(m);
   const mtm = mat3Mul(mt, m);
   const orthoErr = mat3FrobeniusDiff(mtm, MAT3_IDENTITY);

@@ -11,6 +11,7 @@ import {
   runABOptimizationComparison,
   runSnapshotRestoreBenchmark,
   runTickAndStabilityBenchmark,
+  runWorldLifecycleLeakCheck,
 } from '../../packages/physics-probes/src/max-scale-fixture';
 
 interface NodeFsLike {
@@ -32,6 +33,7 @@ interface NodeProcessLike {
   version: string;
   platform: string;
   arch: string;
+  env?: Record<string, string | undefined>;
   cwd(): string;
 }
 
@@ -66,7 +68,7 @@ async function tryGetRapierWasmMemory(): Promise<WebAssembly.Memory | null> {
 }
 
 describe('P0 Performance Benchmark & A/B Optimization Suite', () => {
-  it('measures representative & max-scale fixtures, 14400-tick stability, snapshot/restore, memory, and A/B gains and writes docs/p0/perf-baseline.json', async () => {
+  it('measures representative & max-scale fixtures, 14400-tick stability, snapshot/restore, memory, lifecycle leak check, and A/B gains', async () => {
     const [{ fs, os, path, proc }, wasmMemory] = await Promise.all([
       loadNodeModules(),
       tryGetRapierWasmMemory(),
@@ -126,6 +128,14 @@ describe('P0 Performance Benchmark & A/B Optimization Suite', () => {
       enableDrive: true,
     });
 
+    // 3. 20-cycle world create/dispose lifecycle leak check (zero steady-state WASM growth)
+    const lifecycleLeak = runWorldLifecycleLeakCheck(() => buildMaxScaleFixture(), {
+      cycles: 20,
+      ticksPerCycle: 10,
+      enableDrive: true,
+      wasmMemory,
+    });
+
     // Section 10.3 budgets
     const BUDGET_120HZ_MS = 1000 / OUTER_TICK_HZ; // 8.3333 ms
     const BUDGET_TARGET_P95_MS = 4.0;
@@ -171,19 +181,31 @@ describe('P0 Performance Benchmark & A/B Optimization Suite', () => {
         longRun14400Ticks: maxLongRun,
         snapshotRestore: maxSnapshot,
         abComparison: maxAB,
+        worldLifecycleLeakCheck: lifecycleLeak,
       },
     };
 
-    const outPath = path.resolve(proc.cwd(), 'docs/p0/perf-baseline.json');
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    // CI Hygiene: only write tracked baseline JSON when explicitly requested via WRITE_PERF_BASELINE=1
+    if (proc.env?.WRITE_PERF_BASELINE === '1') {
+      const outPath = path.resolve(proc.cwd(), 'docs/p0/perf-baseline.json');
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+      expect(fs.existsSync(outPath)).toBe(true);
+    }
 
-    // Correctness & zero-regression assertions
-    expect(fs.existsSync(outPath)).toBe(true);
+    // RL-027: WASM linear memory instrumentation & zero-leak reused restore assertions
+    expect(report.environment.wasmLinearMemoryAvailable).toBe(true);
+    expect(repSnapshot.restoreComparison.reusedWasmMemoryDeltaBytes).toBe(0);
+    expect(maxSnapshot.restoreComparison.reusedWasmMemoryDeltaBytes).toBe(0);
+
+    // 20-cycle world create/dispose lifecycle leak assertion
+    expect(lifecycleLeak.wasmMemoryAvailable).toBe(true);
+    expect(lifecycleLeak.steadyStateWasmDeltaBytes).toBe(0);
 
     // Representative assertions
     expect(repTick.stability.allFinite).toBe(true);
     expect(repTick.stability.terrainPenetrationDetected).toBe(false);
+    expect(repTick.totalCollisionEvents).toBeGreaterThan(0);
     expect(repSnapshot.handleReacquisitionVerified).toBe(true);
     expect(repSnapshot.continuationBitExact).toBe(true);
     expect(repSnapshot.restoreComparison.restoredStateBitExact).toBe(true);
@@ -195,6 +217,7 @@ describe('P0 Performance Benchmark & A/B Optimization Suite', () => {
     expect(maxLongRun.stability.ticksExecuted).toBe(14400);
     expect(maxLongRun.stability.allFinite).toBe(true);
     expect(maxLongRun.stability.terrainPenetrationDetected).toBe(false);
+    expect(maxLongRun.totalCollisionEvents).toBeGreaterThan(0);
     expect(maxLongRun.stability.maxJointAnchorErrorM).toBeLessThan(0.02);
     expect(maxSnapshot.handleReacquisitionVerified).toBe(true);
     expect(maxSnapshot.continuationBitExact).toBe(true);

@@ -5,6 +5,40 @@ import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 
+const WORKSPACE_DIRS = [
+  'packages/math',
+  'packages/physics-rapier',
+  'packages/physics-probes',
+  'apps/web-worker',
+  'apps/web',
+] as const;
+
+/**
+ * Allowed internal workspace dependency DAG (Spec 1.1 & P0 architecture):
+ *   @forge-arena/math -> (none)
+ *   @forge-arena/physics-rapier -> @forge-arena/math
+ *   @forge-arena/physics-probes -> @forge-arena/math, @forge-arena/physics-rapier
+ *   @forge-arena/web-worker -> @forge-arena/math, @forge-arena/physics-rapier, @forge-arena/physics-probes
+ *   @forge-arena/web -> @forge-arena/web-worker
+ */
+const ALLOWED_WORKSPACE_DEPS: Record<string, ReadonlySet<string>> = {
+  '@forge-arena/math': new Set([]),
+  '@forge-arena/physics-rapier': new Set(['@forge-arena/math']),
+  '@forge-arena/physics-probes': new Set(['@forge-arena/math', '@forge-arena/physics-rapier']),
+  '@forge-arena/web-worker': new Set([
+    '@forge-arena/math',
+    '@forge-arena/physics-rapier',
+    '@forge-arena/physics-probes',
+  ]),
+  '@forge-arena/web': new Set(['@forge-arena/web-worker']),
+};
+
+const EXACT_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+function isExactPinnedVersion(spec: string): boolean {
+  return EXACT_SEMVER_RE.test(spec.trim());
+}
+
 function sha256File(filePath: string): { sha256: string; byteSize: number } {
   const buf = fs.readFileSync(filePath);
   const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
@@ -29,17 +63,72 @@ function collectSourceFiles(dirPath: string): string[] {
       results.push(full);
     }
   }
-  return results;
+  return results.sort();
 }
 
 /**
  * Strip single-line and block comments so comment text mentioning forbidden APIs
- * does not trigger false positives, while keeping actual code and import paths intact.
+ * does not trigger false positives, while keeping actual code, import paths,
+ * and template literal `${...}` expressions intact (RL-044).
  */
 function stripComments(source: string): string {
   return source
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
+function extractImportSpecifiers(source: string): string[] {
+  const specs: string[] = [];
+  const withoutComments = stripComments(source);
+  const re =
+    /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(withoutComments)) !== null) {
+    const spec = m[1] ?? m[2];
+    if (spec) {
+      specs.push(spec);
+    }
+  }
+  return specs;
+}
+
+interface WorkspaceInfo {
+  readonly dir: string;
+  readonly name: string;
+  readonly dependencies: Record<string, string>;
+  readonly devDependencies: Record<string, string>;
+  readonly peerDependencies: Record<string, string>;
+}
+
+function discoverWorkspaces(): WorkspaceInfo[] {
+  const discovered: string[] = [];
+  for (const parent of ['packages', 'apps']) {
+    const absParent = path.join(REPO_ROOT, parent);
+    if (!fs.existsSync(absParent)) continue;
+    for (const entry of fs.readdirSync(absParent, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const pkgRel = path.join(parent, entry.name, 'package.json');
+      if (fs.existsSync(path.join(REPO_ROOT, pkgRel))) {
+        discovered.push(path.join(parent, entry.name));
+      }
+    }
+  }
+  discovered.sort();
+  return discovered.map((dir) => {
+    const pkg = readJson<{
+      name: string;
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+    }>(path.join(dir, 'package.json'));
+    return {
+      dir,
+      name: pkg.name,
+      dependencies: pkg.dependencies ?? {},
+      devDependencies: pkg.devDependencies ?? {},
+      peerDependencies: pkg.peerDependencies ?? {},
+    };
+  });
 }
 
 interface ForbiddenViolation {
@@ -56,6 +145,7 @@ interface ForbiddenRule {
 const CORE_FORBIDDEN_PATTERNS: ForbiddenRule[] = [
   { rule: 'DOM global (window)', regex: /\bwindow\b/g },
   { rule: 'DOM global (document)', regex: /\bdocument\b/g },
+  { rule: 'Non-deterministic Math.random', regex: /\bMath\s*\.\s*random\b/g },
   {
     rule: 'Three.js import',
     regex:
@@ -72,7 +162,7 @@ const CORE_FORBIDDEN_PATTERNS: ForbiddenRule[] = [
 
 // packages/physics-probes is shared with the browser Web Worker and performs
 // latency benchmarking (Section 6.1 permits wall-clock solely for performance measurement).
-// DOM, Three.js, node:*, and Date.now remain strictly forbidden.
+// DOM, Three.js, node:*, Math.random, and Date.now remain strictly forbidden.
 const PROBE_FORBIDDEN_PATTERNS: ForbiddenRule[] = CORE_FORBIDDEN_PATTERNS.filter(
   (r) => r.rule !== 'Wall-clock (performance.now)',
 );
@@ -102,6 +192,128 @@ describe('P0 Architecture & Dependency Integrity', () => {
   const wasmRelPath = 'node_modules/@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.wasm';
   const wasmFullPath = path.join(REPO_ROOT, wasmRelPath);
   const expectedWasmSha256 = '4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551';
+
+  it('enforces an acyclic workspace dependency DAG across all packages/* and apps/*', () => {
+    const workspaces = discoverWorkspaces();
+    expect(workspaces.map((w) => w.dir).sort()).toEqual([...WORKSPACE_DIRS].sort());
+
+    const wsNames = new Set(workspaces.map((w) => w.name));
+    const adjacency = new Map<string, Set<string>>();
+
+    for (const ws of workspaces) {
+      const allowed = ALLOWED_WORKSPACE_DEPS[ws.name];
+      expect(allowed, `Missing DAG policy for workspace ${ws.name}`).toBeDefined();
+
+      const actualInternalDeps = new Set<string>();
+      for (const depMap of [ws.dependencies, ws.devDependencies, ws.peerDependencies]) {
+        for (const depName of Object.keys(depMap)) {
+          if (wsNames.has(depName)) {
+            actualInternalDeps.add(depName);
+            expect(
+              allowed!.has(depName),
+              `Forbidden package.json workspace dependency: ${ws.name} -> ${depName}`,
+            ).toBe(true);
+          }
+        }
+      }
+
+      for (const file of collectSourceFiles(path.join(REPO_ROOT, ws.dir, 'src'))) {
+        const src = fs.readFileSync(file, 'utf-8');
+        for (const spec of extractImportSpecifiers(src)) {
+          for (const candidate of wsNames) {
+            if (spec === candidate || spec.startsWith(`${candidate}/`)) {
+              actualInternalDeps.add(candidate);
+              expect(
+                allowed!.has(candidate),
+                `Forbidden source import in ${path.relative(REPO_ROOT, file)}: ${ws.name} -> ${spec}`,
+              ).toBe(true);
+            }
+          }
+          if (ws.name === '@forge-arena/web') {
+            expect(
+              spec.startsWith('@dimforge/rapier'),
+              `apps/web must not import Rapier directly: ${path.relative(REPO_ROOT, file)} -> ${spec}`,
+            ).toBe(false);
+          }
+          if (ws.name === '@forge-arena/math') {
+            expect(
+              spec.startsWith('@dimforge/rapier'),
+              `packages/math must not import Rapier: ${path.relative(REPO_ROOT, file)} -> ${spec}`,
+            ).toBe(false);
+          }
+        }
+      }
+
+      adjacency.set(ws.name, actualInternalDeps);
+    }
+
+    const state = new Map<string, 0 | 1 | 2>();
+    const dfs = (node: string, trail: string[]): void => {
+      state.set(node, 1);
+      for (const next of adjacency.get(node) ?? []) {
+        const s = state.get(next) ?? 0;
+        if (s === 1) {
+          throw new Error(`Circular workspace dependency detected: ${[...trail, next].join(' -> ')}`);
+        }
+        if (s === 0) {
+          dfs(next, [...trail, next]);
+        }
+      }
+      state.set(node, 2);
+    };
+
+    for (const ws of workspaces) {
+      if ((state.get(ws.name) ?? 0) === 0) {
+        dfs(ws.name, [ws.name]);
+      }
+    }
+  });
+
+  it('pins all root and workspace package.json versions strictly to exact semver and forbids non-deterministic Rapier', () => {
+    const workspaces = discoverWorkspaces();
+    const pkgPaths = ['package.json', ...workspaces.map((w) => path.join(w.dir, 'package.json'))];
+
+    for (const rel of pkgPaths) {
+      const pkg = readJson<{
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        peerDependencies?: Record<string, string>;
+      }>(rel);
+
+      for (const section of ['dependencies', 'devDependencies', 'peerDependencies'] as const) {
+        const deps = pkg[section] ?? {};
+        for (const [depName, versionSpec] of Object.entries(deps)) {
+          expect(
+            isExactPinnedVersion(versionSpec),
+            `Non-pinned or mutable version "${versionSpec}" for "${depName}" in ${rel}`,
+          ).toBe(true);
+
+          expect(
+            depName === '@dimforge/rapier3d' || depName === '@dimforge/rapier3d-compat',
+            `Non-deterministic Rapier package "${depName}" is forbidden in ${rel}`,
+          ).toBe(false);
+        }
+      }
+    }
+
+    // Self-test strict semver pinning against floating and mutable specs (RL-043)
+    expect(isExactPinnedVersion('0.21.0')).toBe(true);
+    expect(isExactPinnedVersion('0.1.0-p0')).toBe(true);
+    for (const bad of [
+      '^0.21.0',
+      '~0.21.0',
+      '*',
+      'latest',
+      'github:org/repo#main',
+      'npm:some-pkg@latest',
+      'file:../local',
+      'workspace:*',
+      '>=1.0.0',
+      '1.2.x',
+    ]) {
+      expect(isExactPinnedVersion(bad), `Expected "${bad}" to be rejected`).toBe(false);
+    }
+  });
 
   it('verifies deps.lock.json matches the actual rapier_wasm3d_bg.wasm SHA-256 and byte size', () => {
     expect(fs.existsSync(wasmFullPath)).toBe(true);
@@ -324,19 +536,21 @@ describe('P0 Architecture & Dependency Integrity', () => {
     expect(probesDeps).not.toContain('@forge-arena/web-worker');
   });
 
-  it('self-tests that the forbidden-dependency scanner catches DOM, Three.js, node:*, and wall-clock usage', () => {
+  it('self-tests that the forbidden-dependency scanner catches DOM, Three.js, node:*, wall-clock, and template-literal expressions', () => {
     const sampleBadCode = `
       // comment mentioning window and Date.now should be ignored
       import * as THREE from 'three';
       import fs from 'node:fs';
       export function bad() {
-        return [window.innerWidth, document.body, Date.now(), performance.now(), THREE, fs];
+        const interpolated = \`w=\${window.innerWidth},r=\${Math.random()}\`;
+        return [interpolated, document.body, Date.now(), performance.now(), THREE, fs];
       }
     `;
     const found = scanSourceForForbiddenApis('virtual/bad.ts', sampleBadCode, CORE_FORBIDDEN_PATTERNS);
     const rules = found.map((v) => v.rule);
     expect(rules).toContain('DOM global (window)');
     expect(rules).toContain('DOM global (document)');
+    expect(rules).toContain('Non-deterministic Math.random');
     expect(rules).toContain('Three.js import');
     expect(rules).toContain('Node builtin import (node:*)');
     expect(rules).toContain('Wall-clock (Date.now)');

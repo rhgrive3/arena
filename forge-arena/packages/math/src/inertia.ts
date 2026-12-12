@@ -33,7 +33,7 @@ import {
 export const JACOBI_MAX_SWEEPS = 32;
 export const DEGENERATE_CLUSTER_REL_TOL = 1e-12;
 export const RECONSTRUCTION_REL_FROBENIUS_TOL = 1e-10;
-export const ORTHOGONALITY_TOL = 1e-10;
+export const ORTHOGONALITY_TOL = 1e-12;
 
 const JACOBI_PIVOTS: readonly (readonly [number, number])[] = [
   [0, 1],
@@ -365,7 +365,7 @@ export function decomposeInertiaTensor(inertia: ReadonlyMat3): InertiaDecomposit
     Math.abs(inertia[2] - inertia[6]),
     Math.abs(inertia[5] - inertia[7]),
   );
-  if (asym > 1e-10 * Math.max(1, rawNorm)) {
+  if (asym > 1e-10 * rawNorm) {
     throw new InertiaNumericalError(`Inertia tensor is not symmetric (max asymmetry ${asym})`);
   }
 
@@ -632,16 +632,24 @@ export function composeCompositeMassProperties(
 
 /** Invert an invertible 3x3 matrix (used for analytical angular acceleration I^-1 * tau). */
 export function invertMat3(m: ReadonlyMat3): Mat3 {
+  const norm = mat3FrobeniusNorm(m);
+  const scale = norm * norm * norm;
   const det = mat3Det(m);
-  if (!Number.isFinite(det) || Math.abs(det) < 1e-30) {
-    throw new InertiaNumericalError(`Matrix is singular (det = ${det})`);
+  if (
+    !Number.isFinite(norm) ||
+    !Number.isFinite(scale) ||
+    scale === 0 ||
+    !Number.isFinite(det) ||
+    Math.abs(det) <= 1e-30 * scale
+  ) {
+    throw new InertiaNumericalError(`Matrix is singular (det = ${det}, norm = ${norm})`);
   }
   const invDet = 1 / det;
   const m00 = m[0], m01 = m[1], m02 = m[2];
   const m10 = m[3], m11 = m[4], m12 = m[5];
   const m20 = m[6], m21 = m[7], m22 = m[8];
 
-  return [
+  const inv: Mat3 = [
     normalizeZero((m11 * m22 - m12 * m21) * invDet),
     normalizeZero((m02 * m21 - m01 * m22) * invDet),
     normalizeZero((m01 * m12 - m02 * m11) * invDet),
@@ -652,4 +660,10 @@ export function invertMat3(m: ReadonlyMat3): Mat3 {
     normalizeZero((m01 * m20 - m00 * m21) * invDet),
     normalizeZero((m00 * m11 - m01 * m10) * invDet),
   ];
+  for (let i = 0; i < 9; i++) {
+    if (!Number.isFinite(inv[i]!)) {
+      throw new InertiaNumericalError(`Matrix inverse produced non-finite entry at index ${i}`);
+    }
+  }
+  return inv;
 }

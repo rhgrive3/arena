@@ -1,18 +1,27 @@
+import nodeCrypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
+import p0PhysicsConfig from '../../rulesets/p0-physics-config.json';
+import p0StateLayout from '../../docs/p0/state-layout-p0.json';
 import {
   SHA256_TEST_VECTORS,
+  bytesToHex,
+  sha256Bytes,
   sha256Hex,
   sha256HexAsync,
   verifySha256SelfTest,
   verifySha256WebCryptoParity,
 } from '../../packages/physics-probes/src/sha256.js';
 import {
+  P0_ENGINE_WASM_HASH_HEX,
+  P0_RULESET_HASH_HEX,
   STATE_DIGEST_MAGIC_BYTES,
   STATE_PHASE_COMPETITION,
   applyIntegrationParameters,
   canonicalizeQuaternionSign,
   captureCheckpoint,
+  computeP0RulesetHashBytes,
   computeStateDigestV1,
   createP0FixtureIdentityHashes,
   drainEventQueueCanonical,
@@ -25,7 +34,7 @@ import {
   type BodyDigestRecord,
   type HandleRegistry,
   type ApplyIntegrationParametersInput,
-  type IntegrationParametersSnapshot,
+  type PartContactDigestRecord,
   type TrackedEntityHandle,
   type TrackedJointHandle,
 } from '../../packages/physics-probes/src/determinism-harness.js';
@@ -50,6 +59,7 @@ interface ComplexFixtureContext {
   colliderHandleToId: Map<number, string>;
   bodiesById: Map<string, RAPIER.RigidBody>;
   jointsById: Map<string, RAPIER.ImpulseJoint>;
+  activeContactPairs: Set<string>;
 }
 
 /**
@@ -294,6 +304,7 @@ function buildComplexFixture(): ComplexFixtureContext {
     colliderHandleToId,
     bodiesById,
     jointsById,
+    activeContactPairs: new Set<string>(),
   };
 }
 
@@ -350,6 +361,7 @@ interface TickObservation {
   readonly collisionEventCount: number;
   readonly contactForceEventCount: number;
   readonly bodies: readonly BodyDigestRecord[];
+  readonly contacts: readonly PartContactDigestRecord[];
 }
 
 function stepAndObserve(
@@ -361,14 +373,32 @@ function stepAndObserve(
   ctx.world.step(ctx.eventQueue);
 
   const drained = drainEventQueueCanonical(ctx.eventQueue, ctx.colliderHandleToId);
+  const startedThisTick = new Set<string>();
+  for (const e of drained.collisionEvents) {
+    const pairKey = `${e.colliderA}|${e.colliderB}`;
+    if (e.started) {
+      ctx.activeContactPairs.add(pairKey);
+      startedThisTick.add(e.colliderA);
+      startedThisTick.add(e.colliderB);
+    } else {
+      ctx.activeContactPairs.delete(pairKey);
+    }
+  }
+
+  const activeColliders = new Set<string>();
+  for (const pairKey of ctx.activeContactPairs) {
+    const sep = pairKey.indexOf('|');
+    activeColliders.add(pairKey.slice(0, sep));
+    activeColliders.add(pairKey.slice(sep + 1));
+  }
+
   const bodies = extractRapierBodiesState(ctx.world, ctx.registry);
   const joints = extractRapierJointsState(ctx.world, ctx.registry);
 
-  const contacts = ctx.registry.colliders.map((c) => {
-    const active = drained.collisionEvents.some(
-      (e) => e.started && (e.colliderA === c.id || e.colliderB === c.id),
-    );
-    return { latchedContact: active, contactNow: active };
+  const contacts: PartContactDigestRecord[] = ctx.registry.colliders.map((c) => {
+    const contactNow = activeColliders.has(c.id);
+    const latchedContact = contactNow || startedThisTick.has(c.id);
+    return { latchedContact, contactNow };
   });
 
   const digest = computeStateDigestV1({
@@ -387,6 +417,7 @@ function stepAndObserve(
     collisionEventCount: drained.collisionEvents.length,
     contactForceEventCount: drained.contactForceEvents.length,
     bodies,
+    contacts,
   };
 }
 
@@ -403,7 +434,15 @@ describe('P0 SHA-256 & Section 9.1 stateDigest v1 contract', () => {
     }
 
     const parity = await verifySha256WebCryptoParity();
-    expect(parity.matches).toBe(true);
+    if (parity.available) {
+      expect(parity.matches).toBe(true);
+    } else {
+      // Node 18 worker_threads may omit globalThis.crypto; verify no false-positive and check node:crypto SHA-256 directly
+      expect(parity.matches).toBe(false);
+      const sample = new TextEncoder().encode('FORGE-ARENA-P0-DETERMINISM-CHECK');
+      const nodeDigestHex = nodeCrypto.createHash('sha256').update(sample).digest('hex');
+      expect(nodeDigestHex).toBe(parity.pureTsHex);
+    }
   });
 
   it('enforces FORGE-STATE-1\\0 header, -0 -> +0 normalization, quaternion sign canonicalization, and non-finite rejection', () => {
@@ -517,6 +556,7 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
     }
 
     const savedCheckpoint = captureCheckpoint(ctxB.world, ctxB.registry);
+    const savedActiveContactPairs = new Set(ctxB.activeContactPairs);
 
     // Pollute the live world heavily (impulses, teleports, extra steps, bogus events)
     for (const [id, body] of ctxB.bodiesById.entries()) {
@@ -563,6 +603,7 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
       colliderHandleToId: new Map(restored.colliderHandleToId),
       bodiesById: new Map(restored.bodiesById),
       jointsById: new Map(restored.jointsById),
+      activeContactPairs: new Set(savedActiveContactPairs),
     };
 
     for (let t = CHECKPOINT_TICK; t < TOTAL_TICKS; t++) {
@@ -596,6 +637,15 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
     // Sanity check: make sure events & CCD actually happened during ticks 300..600
     expect(totalCollisionEventsPostRestore).toBeGreaterThan(0);
     expect(totalContactForceEventsPostRestore).toBeGreaterThan(0);
+    // RL-025: verify persistent resting contacts remain true on ticks with zero new collision events
+    const quietRestingTicks = obsA
+      .slice(CHECKPOINT_TICK)
+      .filter(
+        (o) =>
+          o.collisionEventCount === 0 &&
+          o.contacts.some((c) => c.contactNow && c.latchedContact),
+      );
+    expect(quietRestingTicks.length).toBeGreaterThan(0);
 
     // Verify final tick=600 checkpointDigest and raw bytes match bit-for-bit
     expect(finalCheckpointB.digestHex).toBe(finalCheckpointA.digestHex);
@@ -952,5 +1002,490 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
     console.info(
       `[CF01(d)] 20-joint chain + contacts + CCD (${TOTAL_TICKS} ticks): Run1==Run2==CheckpointRun3 bit-identical | midSnapshot=${midCp.byteLength}B (capture=${midCp.captureMs.toFixed(3)}ms, restore=${restored.restoreMs.toFixed(3)}ms) | finalCheckpointDigest=${cp1.digestHex}`,
     );
+  });
+});
+
+describe('Spec 9.1 state-layout-p0.json 1:1 schema parity, real ruleset/engine hashes, RL-028 & RL-035', () => {
+  it('verifies state-layout-p0.json matches encodeStateV1 byte-for-byte across Header and Tags 1..7 (RL-002, RL-013, RL-031)', () => {
+    const utf8 = new TextEncoder();
+
+    // RL-013: magic must be NUL-terminated 14 bytes exact
+    const magicField = p0StateLayout.header[0]!;
+    expect(magicField.name).toBe('magic');
+    expect(magicField.value).toBe('FORGE-STATE-1\u0000');
+    const magicBytes = utf8.encode(magicField.value);
+    expect(magicBytes.byteLength).toBe(14);
+    expect(findFirstByteDiff(magicBytes, STATE_DIGEST_MAGIC_BYTES)).toBe(-1);
+
+    // Header byte length must be 211 exact
+    const headerSum = p0StateLayout.header.reduce((acc, f) => acc + f.bytes, 0);
+    expect(p0StateLayout.headerByteLength).toBe(211);
+    expect(headerSum).toBe(211);
+
+    // RL-031: rulesetHash must be computed from p0-physics-config.json + state-layout-p0.json (never hardcoded literal)
+    const identity = createP0FixtureIdentityHashes('schema-parity-check');
+    expect(bytesToHex(identity.rulesetHash)).toBe(P0_RULESET_HASH_HEX);
+    expect(bytesToHex(identity.rulesetHash)).not.toBe(
+      bytesToHex(sha256Bytes('forge-arena:p0:ruleset:p0-probe-v1')),
+    );
+
+    // Mutating either rulesets/p0-physics-config.json or docs/p0/state-layout-p0.json MUST change rulesetHash
+    const mutatedConfigHash = computeP0RulesetHashBytes(
+      { ...p0PhysicsConfig, solver: { ...p0PhysicsConfig.solver, numSolverIterations: 12 } },
+      p0StateLayout,
+    );
+    expect(bytesToHex(mutatedConfigHash)).not.toBe(P0_RULESET_HASH_HEX);
+
+    const mutatedLayoutHash = computeP0RulesetHashBytes(p0PhysicsConfig, {
+      ...p0StateLayout,
+      layoutId: 'mutated-layout',
+    });
+    expect(bytesToHex(mutatedLayoutHash)).not.toBe(P0_RULESET_HASH_HEX);
+
+    // RL-031: engineHash must be bound to the real rapier_wasm3d_bg.wasm 32-byte SHA-256
+    const expectedWasmSha256 = '4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551';
+    expect(P0_ENGINE_WASM_HASH_HEX).toBe(expectedWasmSha256);
+    expect(bytesToHex(identity.engineHash)).toBe(expectedWasmSha256);
+
+    // Encode a populated state covering all 7 tags and parse binary envelope against state-layout-p0.json
+    const bodies: BodyDigestRecord[] = [
+      {
+        position: [1, 2, 3],
+        rotation: [0, 0, 0, 1],
+        linvel: [0.1, 0.2, 0.3],
+        angvel: [0, 0, 0],
+        isSleeping: false,
+      },
+      {
+        position: [-1, 0.5, 0],
+        rotation: [0, 0, 1, 0],
+        linvel: [0, 0, 0],
+        angvel: [0.5, -0.5, 0],
+        isSleeping: true,
+      },
+    ];
+    const joints = [
+      { positionOrAngle: 0.5, velocity: 1.2, unwrappedAngle: 6.783185307179586 },
+    ];
+    const power = {
+      batteryRemainingJ: 12000,
+      cumulativeEnergyJ: 450.5,
+      actuators: [{ command: 0.75, actualCurrentA: 4.2, passiveBrake: 0 }],
+    };
+    const vm = {
+      registers: [0n, 1000000n, -500000n],
+      outputLatches: [0.5, -0.25],
+      diagFlags: 3,
+      cumulativeDiagCount: 7,
+    };
+    const contacts: PartContactDigestRecord[] = [
+      { latchedContact: true, contactNow: true },
+      { latchedContact: true, contactNow: false },
+      { latchedContact: false, contactNow: false },
+    ];
+    const progress = {
+      progressDistanceM: 12.5,
+      originM: 0,
+      maxProjectionM: 12.5,
+      confirmedGateIndex: 2,
+      pendingGate: true,
+      outOfBoundsTicks: 0,
+      envelopeViolated: false,
+      terminationReason: 'FINISHED',
+    };
+    const extra = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
+
+    const encoded = encodeStateV1({
+      identity,
+      phase: STATE_PHASE_COMPETITION,
+      tick: 1234,
+      bodies,
+      joints,
+      power,
+      vm,
+      contacts,
+      progress,
+      extra,
+    });
+    const dv = new DataView(encoded.buffer, encoded.byteOffset, encoded.byteLength);
+
+    // Verify 211-byte header layout
+    expect(findFirstByteDiff(encoded.subarray(0, 14), STATE_DIGEST_MAGIC_BYTES)).toBe(-1);
+    expect(findFirstByteDiff(encoded.subarray(14, 46), identity.physicsHash)).toBe(-1);
+    expect(findFirstByteDiff(encoded.subarray(46, 78), identity.rulesetHash)).toBe(-1);
+    expect(findFirstByteDiff(encoded.subarray(78, 110), identity.catalogHash)).toBe(-1);
+    expect(findFirstByteDiff(encoded.subarray(110, 142), identity.engineHash)).toBe(-1);
+    expect(findFirstByteDiff(encoded.subarray(142, 174), identity.courseHash)).toBe(-1);
+    expect(findFirstByteDiff(encoded.subarray(174, 206), identity.simCoreHash)).toBe(-1);
+    expect(dv.getUint8(206)).toBe(STATE_PHASE_COMPETITION);
+    expect(dv.getUint32(207, true)).toBe(1234);
+
+    // Parse sections 1..7 and verify exact byteLength parity with state-layout-p0.json
+    const sectionByTag = new Map(p0StateLayout.sections.map((s) => [s.tag, s]));
+    const expectedSectionLengths = new Map<number, number>([
+      [1, 4 + bodies.length * (sectionByTag.get(1)!.elementByteLength as number)],
+      [2, 4 + joints.length * (sectionByTag.get(2)!.elementByteLength as number)],
+      [3, (sectionByTag.get(3)!.basePayloadByteLength as number) + power.actuators.length * 24],
+      [
+        4,
+        (sectionByTag.get(4)!.basePayloadByteLength as number) +
+          vm.registers.length * 8 +
+          vm.outputLatches.length * 8,
+      ],
+      [5, 4 + contacts.length * (sectionByTag.get(5)!.elementByteLength as number)],
+      [
+        6,
+        (sectionByTag.get(6)!.basePayloadByteLength as number) +
+          utf8.encode(progress.terminationReason).byteLength,
+      ],
+      [7, (sectionByTag.get(7)!.basePayloadByteLength as number) + extra.byteLength],
+    ]);
+
+    let offset = p0StateLayout.headerByteLength;
+    const seenTags: number[] = [];
+    while (offset < encoded.byteLength) {
+      const tag = dv.getUint16(offset, true);
+      const byteLength = dv.getUint32(offset + 2, true);
+      offset += 6;
+      seenTags.push(tag);
+      expect(byteLength, `Tag ${tag} byteLength mismatch vs state-layout-p0.json`).toBe(
+        expectedSectionLengths.get(tag),
+      );
+      offset += byteLength;
+    }
+    expect(seenTags).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(offset).toBe(encoded.byteLength);
+
+    // Also verify default P0 empty-section lengths match basePayloadByteLength in state-layout-p0.json
+    const minimal = encodeStateV1({
+      identity,
+      phase: STATE_PHASE_COMPETITION,
+      tick: 0,
+      bodies: [],
+    });
+    const minDv = new DataView(minimal.buffer, minimal.byteOffset, minimal.byteLength);
+    let minOffset = 211;
+    const minLengths = new Map<number, number>();
+    while (minOffset < minimal.byteLength) {
+      const tag = minDv.getUint16(minOffset, true);
+      const len = minDv.getUint32(minOffset + 2, true);
+      minLengths.set(tag, len);
+      minOffset += 6 + len;
+    }
+    expect(minLengths.get(1)).toBe(4);
+    expect(minLengths.get(2)).toBe(4);
+    expect(minLengths.get(3)).toBe(sectionByTag.get(3)!.basePayloadByteLength);
+    expect(minLengths.get(4)).toBe(sectionByTag.get(4)!.basePayloadByteLength);
+    expect(minLengths.get(5)).toBe(4);
+    expect(minLengths.get(6)).toBe(sectionByTag.get(6)!.basePayloadByteLength);
+    expect(minLengths.get(7)).toBe(sectionByTag.get(7)!.basePayloadByteLength);
+    expect(minOffset).toBe(minimal.byteLength);
+  });
+
+  it('RL-028: extractRapierJointsState maps exact 180-degree hinge q and -q (w === 0) to identical angles', () => {
+    const measureAtQuat = (qB: { x: number; y: number; z: number; w: number }): number => {
+      const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+      try {
+        const bA = world.createRigidBody(
+          RAPIER.RigidBodyDesc.fixed().setRotation({ x: 0, y: 0, z: 0, w: 1 }),
+        );
+        const bB = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setRotation(qB));
+        const jd = RAPIER.JointData.revolute(
+          { x: 0, y: 0, z: 0 },
+          { x: 0, y: 0, z: 0 },
+          { x: 1, y: 0, z: 0 },
+        );
+        const j = world.createImpulseJoint(jd, bA, bB, true);
+        const registry: HandleRegistry = {
+          bodies: [
+            { id: 'a', handle: bA.handle },
+            { id: 'b', handle: bB.handle },
+          ],
+          colliders: [],
+          joints: [
+            {
+              id: 'hinge',
+              handle: j.handle,
+              kind: 'revolute',
+              bodyAId: 'a',
+              bodyBId: 'b',
+              axisLocalA: [1, 0, 0],
+            },
+          ],
+        };
+        const [jointState] = extractRapierJointsState(world, registry);
+        return jointState!.positionOrAngle;
+      } finally {
+        world.free();
+      }
+    };
+
+    const measureAdapterAtQuat = (qB: readonly [number, number, number, number]): number => {
+      const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+      try {
+        adapter.createBody({ id: 'a', type: 'fixed', translation: [0, 0, 0], rotation: [0, 0, 0, 1] });
+        adapter.createBody({ id: 'b', type: 'dynamic', translation: [0, 0, 0], rotation: [0, 0, 0, 1] });
+        adapter.createJoint({
+          id: 'hinge',
+          kind: 'revolute',
+          bodyA: 'a',
+          bodyB: 'b',
+          anchorA: [0, 0, 0],
+          anchorB: [0, 0, 0],
+          axisA: [1, 0, 0],
+        });
+        adapter.setBodyPose('b', [0, 0, 0], qB);
+        return adapter.getJointState('hinge').position;
+      } finally {
+        adapter.dispose();
+      }
+    };
+
+    const anglePos = measureAtQuat({ x: 1, y: 0, z: 0, w: 0 });
+    const angleNeg = measureAtQuat({ x: -1, y: 0, z: 0, w: 0 });
+    const adapterAnglePos = measureAdapterAtQuat([1, 0, 0, 0]);
+    const adapterAngleNeg = measureAdapterAtQuat([-1, 0, 0, 0]);
+
+    // R1-05: half-open [-pi, pi) normalization maps exact 180-deg (+pi) to -Math.PI identically
+    // across both extractRapierJointsState and RapierPhysicsAdapter.getJointState
+    expect(anglePos).toBe(-Math.PI);
+    expect(angleNeg).toBe(-Math.PI);
+    expect(adapterAnglePos).toBe(-Math.PI);
+    expect(adapterAngleNeg).toBe(-Math.PI);
+    expect(anglePos).toBe(adapterAnglePos);
+    expect(angleNeg).toBe(adapterAngleNeg);
+  });
+
+  it('RL-035: restoreCheckpoint cleans up restored WASM world when rebinding throws', () => {
+    const world = new RAPIER.World(GRAVITY);
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic());
+    const cp = captureCheckpoint(world, {
+      bodies: [{ id: 'b0', handle: body.handle }],
+      colliders: [],
+      joints: [],
+    });
+    world.free();
+
+    // Inject an extra bogus body entry so fallback rebind throws after deserializing restored world
+    const badCp = {
+      ...cp,
+      registry: {
+        ...cp.registry,
+        bodies: [
+          ...cp.registry.bodies,
+          { id: 'missing_body', handle: 999999 },
+        ],
+      },
+    };
+    expect(() => restoreCheckpoint(RAPIER, badCp)).toThrow(/Failed to rebind rigid body/);
+  });
+});
+
+describe('Adapter-Backed CF01 & Checkpoint Security / Integrity (RapierPhysicsAdapter)', () => {
+  const buildAdapterScenario = (gravity?: readonly [number, number, number]) => {
+    const adapter = new RapierPhysicsAdapter(gravity ? { gravity } : undefined);
+    adapter.createBody({ id: 'ground', type: 'fixed', translation: [0, -0.5, 0] });
+    adapter.createCollider({
+      id: 'ground_col',
+      bodyId: 'ground',
+      shape: { kind: 'box', halfExtents: [10, 0.5, 10] },
+      frictionMu: 0.85,
+      activeEvents: 'collision',
+    });
+
+    adapter.createBody({ id: 'chassis', type: 'dynamic', translation: [0, 0.35, 0], canSleep: false });
+    adapter.createCollider({
+      id: 'chassis_col',
+      bodyId: 'chassis',
+      shape: { kind: 'box', halfExtents: [0.2, 0.08, 0.3] },
+      frictionMu: 0.35,
+      density: 400,
+      activeEvents: 'collision',
+    });
+
+    adapter.createBody({ id: 'wheel', type: 'dynamic', translation: [0.28, 0.25, 0], canSleep: false });
+    adapter.createCollider({
+      id: 'wheel_col',
+      bodyId: 'wheel',
+      shape: { kind: 'cylinderX', halfLength: 0.04, radius: 0.14 },
+      frictionMu: 0.95,
+      density: 600,
+      activeEvents: 'collision',
+    });
+
+    adapter.createJoint({
+      id: 'axle',
+      kind: 'revolute',
+      bodyA: 'chassis',
+      bodyB: 'wheel',
+      anchorA: [0.28, -0.1, 0],
+      anchorB: [0, 0, 0],
+      axisA: [1, 0, 0],
+      contactsEnabled: false,
+    });
+    return adapter;
+  };
+
+  it('produces 10x bit-identical Spec 9.1 stateDigest on every tick via RapierPhysicsAdapter', () => {
+    const RUNS = 10;
+    const TICKS = 90;
+    const identity = createP0FixtureIdentityHashes('adapter-cf01-10x');
+
+    let baselineTickDigests: string[] | null = null;
+    let baselineFinalCkptSha: string | null = null;
+
+    for (let run = 0; run < RUNS; run++) {
+      const adapter = buildAdapterScenario();
+      try {
+        const activePairs = new Set<string>();
+        const tickDigests: string[] = [];
+
+        for (let tick = 0; tick < TICKS; tick++) {
+          adapter.clearForcesAndTorques();
+          adapter.applyEqualOppositeTorquePair({ jointId: 'axle', torque: -2.0 });
+          adapter.stepOuterTick();
+
+          const events = adapter.drainContactEvents();
+          const startedThisTick = new Set<string>();
+          for (const ev of events) {
+            if (ev.kind === 'collision' && ev.colliderA !== null && ev.colliderB !== null) {
+              const pairKey = `${ev.colliderA}|${ev.colliderB}`;
+              if (ev.started) {
+                activePairs.add(pairKey);
+                startedThisTick.add(ev.colliderA);
+                startedThisTick.add(ev.colliderB);
+              } else {
+                activePairs.delete(pairKey);
+              }
+            }
+          }
+
+          const activeColliders = new Set<string>();
+          for (const pairKey of activePairs) {
+            const sep = pairKey.indexOf('|');
+            activeColliders.add(pairKey.slice(0, sep));
+            activeColliders.add(pairKey.slice(sep + 1));
+          }
+
+          const bodies: BodyDigestRecord[] = adapter.getBodyIds().map((id) => {
+            const s = adapter.getBodyState(id);
+            return {
+              position: s.translation,
+              rotation: s.rotation,
+              linvel: s.linvel,
+              angvel: s.angvel,
+              isSleeping: s.isSleeping,
+            };
+          });
+          const joints = adapter.getJointIds().map((id) => {
+            const js = adapter.getJointState(id);
+            return {
+              positionOrAngle: js.position,
+              velocity: js.velocity,
+              unwrappedAngle: js.position,
+            };
+          });
+          const contacts: PartContactDigestRecord[] = adapter.getColliderIds().map((id) => {
+            const contactNow = activeColliders.has(id);
+            return {
+              latchedContact: contactNow || startedThisTick.has(id),
+              contactNow,
+            };
+          });
+
+          const digest = computeStateDigestV1({
+            identity,
+            phase: STATE_PHASE_COMPETITION,
+            tick: tick + 1,
+            bodies,
+            joints,
+            contacts,
+          });
+          tickDigests.push(digest.digestHex);
+        }
+
+        const cp = adapter.takeCheckpoint();
+        const ckptSha = sha256Hex(cp.worldBytes);
+
+        if (baselineTickDigests === null) {
+          baselineTickDigests = tickDigests;
+          baselineFinalCkptSha = ckptSha;
+        } else {
+          for (let t = 0; t < TICKS; t++) {
+            expect(tickDigests[t], `adapter run ${run} diverged at tick ${t + 1}`).toBe(
+              baselineTickDigests[t],
+            );
+          }
+          expect(ckptSha, `adapter run ${run} checkpoint SHA mismatch`).toBe(baselineFinalCkptSha);
+        }
+      } finally {
+        adapter.dispose();
+      }
+    }
+  });
+
+  it('rejects foreign checkpoints from another RapierPhysicsAdapter instance', () => {
+    const adapterA = buildAdapterScenario();
+    const adapterB = buildAdapterScenario();
+    try {
+      adapterA.stepOuterTick();
+      const cpFromA = adapterA.takeCheckpoint();
+      const chassisBefore = adapterB.getBodyState('chassis');
+
+      expect(() => adapterB.restoreCheckpoint(cpFromA)).toThrow();
+      // Live world on adapterB must remain intact
+      expect(adapterB.getBodyState('chassis')).toEqual(chassisBefore);
+    } finally {
+      adapterA.dispose();
+      adapterB.dispose();
+    }
+  });
+
+  it('protects against caller mutation of checkpoint.worldBytes', () => {
+    const adapter = buildAdapterScenario();
+    try {
+      adapter.stepOuterTick();
+      const cp = adapter.takeCheckpoint();
+      const refChassis = adapter.getBodyState('chassis');
+
+      // Advance world, then corrupt exposed checkpoint.worldBytes in place
+      for (let i = 0; i < 10; i++) adapter.stepOuterTick();
+      const bytes = cp.worldBytes as Uint8Array;
+      const mid = Math.floor(bytes.byteLength / 2);
+      bytes[0] = (bytes[0]! ^ 0xff) & 0xff;
+      bytes[mid] = (bytes[mid]! ^ 0xff) & 0xff;
+
+      // Must either reject tampered bytes by throwing OR restore exact uncorrupted internal snapshot
+      let threw = false;
+      try {
+        adapter.restoreCheckpoint(cp);
+      } catch {
+        threw = true;
+      }
+      if (!threw) {
+        expect(adapter.getBodyState('chassis')).toEqual(refChassis);
+      } else {
+        // Live world must remain usable after failed restore
+        expect(adapter.getRapierBody('chassis').isValid()).toBe(true);
+      }
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('rejects checkpoints with mismatched gravity', () => {
+    const earthAdapter = buildAdapterScenario([0, -9.80665, 0]);
+    const moonAdapter = buildAdapterScenario([0, -1.62, 0]);
+    try {
+      moonAdapter.stepOuterTick();
+      const moonCp = moonAdapter.takeCheckpoint();
+      const earthBefore = earthAdapter.getBodyState('chassis');
+
+      expect(() => earthAdapter.restoreCheckpoint(moonCp)).toThrow();
+      expect(earthAdapter.getBodyState('chassis')).toEqual(earthBefore);
+    } finally {
+      earthAdapter.dispose();
+      moonAdapter.dispose();
+    }
   });
 });

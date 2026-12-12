@@ -5,6 +5,7 @@ import {
   CATALOG_WHEELS,
   GEAR_EFFICIENCY,
   COMPUTER_POWER_W,
+  MAX_EVALS,
   computeLocalCurrentBounds,
   solveBatteryAllocation,
   computeBlendedGearTorque,
@@ -23,6 +24,20 @@ function percentile(values: number[], p: number): number {
 }
 
 /**
+ * Clean substep-start helper (Spec 6.2.4): clears stale user forces and torques
+ * from the previous substep BEFORE non-motor external/spring loads are applied
+ * and BEFORE `solveCoupledImplicitStep` takes the substep checkpoint.
+ */
+function clearDynamicForcesAndTorques(world: RAPIER.World): void {
+  world.bodies.forEach((b) => {
+    if (b.isDynamic()) {
+      b.resetForces(false);
+      b.resetTorques(false);
+    }
+  });
+}
+
+/**
  * Helper: isolated 1-DOF rotor world (fixed base + dynamic wheel on +X revolute joint).
  */
 function createIsolatedRotorWorld(dt: number, inertiaX: number, initialOmegaX: number, solverIters = 8) {
@@ -32,7 +47,11 @@ function createIsolatedRotorWorld(dt: number, inertiaX: number, initialOmegaX: n
 
   const base = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 0, 0));
   const rotor = world.createRigidBody(
-    RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0, 0).setCanSleep(false),
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(0, 0, 0)
+      .setCanSleep(false)
+      .setLinearDamping(0)
+      .setAngularDamping(0),
   );
   rotor.setAdditionalMassProperties(
     CATALOG_WHEELS.W090.mass,
@@ -54,12 +73,17 @@ function createIsolatedRotorWorld(dt: number, inertiaX: number, initialOmegaX: n
 }
 
 describe('P0 Probe: Sec 6.2 Pure Electrical & Gear Models', () => {
-  it('verifies computeLocalCurrentBounds across stall, knee, power-limit, voltage-limit, overspeed, and open-circuit', () => {
+  it('verifies computeLocalCurrentBounds across stall, knee, power-limit, voltage-limit, overspeed, open-circuit, and NaN rejection', () => {
     const m = CATALOG_MOTORS.M400; // R=0.35, Kt=Ke=0.0382, tauMax=1.6, pRated=400
     const iMax = m.tauMax / m.Kt; // 41.8848 A
 
     // u = 0 -> open circuit
     expect(computeLocalCurrentBounds(m, 20, 0, 100).isOpenCircuit).toBe(true);
+
+    // Non-finite inputs MUST throw (Spec 3.1)
+    expect(() => computeLocalCurrentBounds(m, 20, Number.NaN, 100)).toThrow();
+    expect(() => computeLocalCurrentBounds(m, 20, 1, Number.POSITIVE_INFINITY)).toThrow();
+    expect(() => computeLocalCurrentBounds(m, 0, 1, 100)).toThrow();
 
     // Stall (wm = 0, u = 1) -> [0, iMax]
     const stall = computeLocalCurrentBounds(m, 20, 1, 0);
@@ -91,13 +115,13 @@ describe('P0 Probe: Sec 6.2 Pure Electrical & Gear Models', () => {
     expect(computeLocalCurrentBounds(m, 20, 1, -2000).isOpenCircuit).toBe(true);
   });
 
-  it('verifies solveBatteryAllocation monotonicity, no-regen-offsetting, and 24-iter bisection', () => {
+  it('verifies solveBatteryAllocation monotonicity, no-regen-offsetting, 24-iter bisection, and canonical ID-order permutation invariance (CF08/PH26)', () => {
     const m = CATALOG_MOTORS.M400;
 
     // 1) Monotonicity across overspeed switch point (lo > 0)
     const inputs = [
-      { motor: m, ratio: 10, u: 1, wm: 100 }, // motoring
-      { motor: m, ratio: 10, u: 1, wm: -700 }, // overspeed braking (lo > 0, bus power = 0)
+      { id: 'mA', motor: m, ratio: 10, u: 1, wm: 100 }, // motoring
+      { id: 'mB', motor: m, ratio: 10, u: 1, wm: -700 }, // overspeed braking (lo > 0, bus power = 0)
     ];
     let prevPower = -1;
     for (let k = 0; k <= 50; k++) {
@@ -109,17 +133,34 @@ describe('P0 Probe: Sec 6.2 Pure Electrical & Gear Models', () => {
     }
 
     // 2) No regenerative offsetting: braking motor MUST NOT raise motoring motor's budget
-    const motoringOnly = solveBatteryAllocation([{ motor: m, ratio: 10, u: 1, wm: 200 }], 200);
+    const motoringOnly = solveBatteryAllocation([{ id: 'm1', motor: m, ratio: 10, u: 1, wm: 200 }], 200);
     const withBraking = solveBatteryAllocation(
       [
-        { motor: m, ratio: 10, u: 1, wm: 200 },
-        { motor: m, ratio: 10, u: -1, wm: 400 }, // regenerating/braking (p_i = max(0, ...) = 0)
+        { id: 'm1', motor: m, ratio: 10, u: 1, wm: 200 },
+        { id: 'm2', motor: m, ratio: 10, u: -1, wm: 400 }, // regenerating/braking (p_i = max(0, ...) = 0)
       ],
       200,
     );
     expect(withBraking.currents[0]!).toBeCloseTo(motoringOnly.currents[0]!, 8);
     expect(withBraking.busPowers[1]!).toBe(0);
     expect(withBraking.bisectionIterations).toBe(24);
+
+    // 3) Canonical ID-order permutation invariance (bit-exact lambda and totalBusPower)
+    const baseMotors = [
+      { id: 'driveR', motor: m, ratio: 10, u: -0.75, wm: 12.3456789 },
+      { id: 'driveL', motor: m, ratio: 10, u: 0.75, wm: -11.9876543 },
+      { id: 'driveRearR', motor: m, ratio: 10, u: -0.65, wm: 9.8765432 },
+      { id: 'driveRearL', motor: m, ratio: 10, u: 0.85, wm: -14.1234567 },
+    ];
+    const permutedMotors = [baseMotors[2]!, baseMotors[0]!, baseMotors[3]!, baseMotors[1]!];
+    const allocBase = solveBatteryAllocation(baseMotors, 998);
+    const allocPerm = solveBatteryAllocation(permutedMotors, 998);
+    expect(allocPerm.lambda).toBe(allocBase.lambda);
+    expect(allocPerm.totalBusPower).toBe(allocBase.totalBusPower);
+    expect(Object.is(allocBase.lambda, -0)).toBe(false);
+
+    // 4) Non-finite pCap must throw
+    expect(() => solveBatteryAllocation(baseMotors, Number.NaN)).toThrow();
   });
 
   it('verifies computeBlendedGearTorque non-negative gear dissipation and exact energy conservation', () => {
@@ -148,7 +189,7 @@ describe('P0 Probe: Sec 6.2 Pure Electrical & Gear Models', () => {
 });
 
 describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapshot/Restore)', () => {
-  it('converges for isolated lightweight high-reduction rotor (M400 / ratio=20 / W090) across all 5 regimes (PH07/08/09/25)', () => {
+  it('converges for isolated lightweight high-reduction rotor (M400 / ratio=20 / W090) across all 6 regimes (PH07/08/09/25)', () => {
     const dt = 1 / 240;
     const solverIters = 8;
     const motor = CATALOG_MOTORS.M400;
@@ -196,6 +237,9 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
       let minWgear = Number.POSITIVE_INFINITY;
 
       for (let step = 0; step < reg.steps; step++) {
+        // Clean substep lifecycle: clear stale forces/torques BEFORE taking snapshot
+        clearDynamicForcesAndTorques(world);
+
         const base0 = world.getRigidBody(baseHandle)!;
         const rotor0 = world.getRigidBody(rotorHandle)!;
         const qA0 = { ...base0.rotation() };
@@ -214,9 +258,9 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
         const res = solveCoupledImplicitStep(
           world,
           (trialWorld, torques) => {
+            // Never resetTorques inside trial stepFn — only add candidate motor torque!
             const b = trialWorld.getRigidBody(baseHandle)!;
             const r = trialWorld.getRigidBody(rotorHandle)!;
-            r.resetTorques(true);
             r.addTorque({ x: torques[0]!, y: 0, z: 0 }, true);
             trialWorld.step();
             const dTheta = computeRelativeHingeDeltaTheta(
@@ -233,6 +277,7 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
 
         expect(res.accepted, `Regime ${reg.name} step ${step} failed: ${res.failureReason}`).toBe(true);
         expect(res.world).not.toBeNull();
+        expect(res.evalCount).toBeLessThanOrEqual(MAX_EVALS);
         expect(res.maxResidual).toBeLessThanOrEqual(0.001);
 
         const mSum = res.motorSummaries[0]!;
@@ -288,10 +333,9 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
     }
 
     // Diagnostic probe: extreme overspeed full-reverse (w0=33, u=-1.0) on ultra-light W090/ratio=20
-    // exposes a non-monotone 1/z shaft-power hump where maxNewtonUpdates=4 stalls at |r|≈95.6 rad/s,
-    // confirming the need for either maxNewtonUpdates>=6 or a better initial predictor in P2!
     {
       const { world, baseHandle, rotorHandle } = createIsolatedRotorWorld(dt, I_x, 33.0, solverIters);
+      clearDynamicForcesAndTorques(world);
       const qA0 = { ...world.getRigidBody(baseHandle)!.rotation() };
       const qB0 = { ...world.getRigidBody(rotorHandle)!.rotation() };
       const cfg: CoupledMotorConfig = {
@@ -305,7 +349,6 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
       const stepFn = (trialWorld: RAPIER.World, torques: readonly number[]) => {
         const b = trialWorld.getRigidBody(baseHandle)!;
         const r = trialWorld.getRigidBody(rotorHandle)!;
-        r.resetTorques(true);
         r.addTorque({ x: torques[0]!, y: 0, z: 0 }, true);
         trialWorld.step();
         return {
@@ -315,8 +358,10 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
       const res4 = solveCoupledImplicitStep(world, stepFn, { dt, pCap, motors: [cfg], maxNewtonUpdates: 4 });
       const res8 = solveCoupledImplicitStep(world, stepFn, { dt, pCap, motors: [cfg], maxNewtonUpdates: 8 });
       expect(res4.accepted).toBe(true);
+      expect(res4.evalCount).toBeLessThanOrEqual(MAX_EVALS);
       expect(res4.maxResidual).toBeLessThanOrEqual(0.001);
       expect(res8.accepted).toBe(true);
+      expect(res8.evalCount).toBeLessThanOrEqual(MAX_EVALS);
       expect(res8.maxResidual).toBeLessThanOrEqual(0.001);
       console.log(
         `[PROBE implicit-drive] overspeed full-reverse (W090/r20, w0=33, u=-1): ` +
@@ -329,6 +374,195 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
     }
 
     console.log('[PROBE implicit-drive] Isolated M400/ratio20/W090 regimes:', JSON.stringify(summaryLog));
+  });
+
+  it('preserves off-center external force (addForceAtPoint) and external torque across multi-trial implicit drive steps without accumulating prior trial or prior substep motor torques', () => {
+    const dt = 1 / 240;
+    const motor = CATALOG_MOTORS.M400;
+    const ratio = 20 as const;
+    const eta = GEAR_EFFICIENCY[ratio];
+    const I_rotor = CATALOG_WHEELS.W090.inertiaAxial; // 0.00162 kg·m² -> triggers multiple trials per substep
+    const pCap = 2000 - COMPUTER_POWER_W;
+
+    let world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+    world.timestep = dt;
+    world.numSolverIterations = 8;
+
+    const chassis = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(0, 0, 0)
+        .setCanSleep(false)
+        .setLinearDamping(0)
+        .setAngularDamping(0),
+    );
+    chassis.setAdditionalMassProperties(
+      4.0,
+      { x: 0, y: 0, z: 0 },
+      { x: 0.25, y: 0.25, z: 0.25 },
+      { x: 0, y: 0, z: 0, w: 1 },
+      true,
+    );
+
+    const rotor = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(0, 0, 0)
+        .setCanSleep(false)
+        .setLinearDamping(0)
+        .setAngularDamping(0),
+    );
+    rotor.setAdditionalMassProperties(
+      CATALOG_WHEELS.W090.mass,
+      { x: 0, y: 0, z: 0 },
+      { x: I_rotor, y: I_rotor, z: I_rotor },
+      { x: 0, y: 0, z: 0, w: 1 },
+      true,
+    );
+
+    const joint = world.createImpulseJoint(
+      RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }),
+      chassis,
+      rotor,
+      true,
+    );
+    joint.setContactsEnabled(false);
+
+    const chassisHandle = chassis.handle;
+    const rotorHandle = rotor.handle;
+    let prevMotorSpeed = 0;
+    let sawMultiTrialStep = false;
+
+    // Constant Spec-6.3-style off-center spring force on chassis + explicit external torque on rotor
+    const springForce = { x: 0, y: 12.0, z: -5.0 };
+    const springOffset = { x: 0, y: 0.15, z: 0.3 }; // lever arm r = (0, 0.15, 0.3) -> r × F = (-0.75 - 3.6 = -4.35, 0, 0)
+    const extRotorTorque = { x: -1.25, y: 0, z: 0 };
+
+    for (let step = 0; step < 5; step++) {
+      // 1. Clean substep start: clear stale forces/torques from previous substep
+      clearDynamicForcesAndTorques(world);
+
+      const ch0 = world.getRigidBody(chassisHandle)!;
+      const r0 = world.getRigidBody(rotorHandle)!;
+      const chPos = ch0.translation();
+      const worldSpringPoint = {
+        x: chPos.x + springOffset.x,
+        y: chPos.y + springOffset.y,
+        z: chPos.z + springOffset.z,
+      };
+
+      // 2. Apply external/spring loads ONCE before taking the substep checkpoint
+      ch0.addForceAtPoint(springForce, worldSpringPoint, true);
+      r0.addTorque(extRotorTorque, true);
+
+      // Snapshot the exact pre-motor userForce/userTorque on both bodies
+      const expectedChForce = { ...ch0.userForce() };
+      const expectedChTorque = { ...ch0.userTorque() };
+      const expectedRForce = { ...r0.userForce() };
+      const expectedRTorque = { ...r0.userTorque() };
+
+      // Verify addForceAtPoint actually produced BOTH linear force and off-center torque
+      expect(Math.abs(expectedChForce.y - 12.0)).toBeLessThan(1e-5);
+      expect(Math.abs(expectedChTorque.x)).toBeGreaterThan(1.0);
+      expect(Math.abs(expectedRTorque.x - extRotorTorque.x)).toBeLessThan(1e-5);
+
+      // Also save a clean pre-step snapshot to verify committed state against an independent reference step
+      const refSnap = world.takeSnapshot();
+
+      const qA0 = { ...ch0.rotation() };
+      const qB0 = { ...r0.rotation() };
+      const worldAxis = rotateVecByQuat(qA0, { x: 1, y: 0, z: 0 });
+
+      const cfg: CoupledMotorConfig = {
+        id: 'drive0',
+        motor,
+        ratio,
+        eta,
+        u: 0.85,
+        initialMotorSpeedRadS: prevMotorSpeed,
+      };
+
+      let trialIndex = 0;
+      const res = solveCoupledImplicitStep(
+        world,
+        (trialWorld, torques) => {
+          trialIndex++;
+          const ch = trialWorld.getRigidBody(chassisHandle)!;
+          const r = trialWorld.getRigidBody(rotorHandle)!;
+
+          // (a) Verify external force + off-center spring torque + external rotor torque are
+          //     preserved identically on EVERY trial, with ZERO leak from prior trials or prior substeps
+          const chF = ch.userForce();
+          const chT = ch.userTorque();
+          const rF = r.userForce();
+          const rT = r.userTorque();
+
+          expect(chF.x).toBeCloseTo(expectedChForce.x, 5);
+          expect(chF.y).toBeCloseTo(expectedChForce.y, 5);
+          expect(chF.z).toBeCloseTo(expectedChForce.z, 5);
+          expect(chT.x).toBeCloseTo(expectedChTorque.x, 5);
+          expect(chT.y).toBeCloseTo(expectedChTorque.y, 5);
+          expect(chT.z).toBeCloseTo(expectedChTorque.z, 5);
+
+          expect(rF.x).toBeCloseTo(expectedRForce.x, 5);
+          expect(rF.y).toBeCloseTo(expectedRForce.y, 5);
+          expect(rF.z).toBeCloseTo(expectedRForce.z, 5);
+          expect(rT.x).toBeCloseTo(expectedRTorque.x, 5);
+          expect(rT.y).toBeCloseTo(expectedRTorque.y, 5);
+          expect(rT.z).toBeCloseTo(expectedRTorque.z, 5);
+
+          // (b) Add ONLY candidate equal-and-opposite motor torque (NEVER resetTorques!)
+          const tau = torques[0]!;
+          r.addTorque({ x: worldAxis.x * tau, y: worldAxis.y * tau, z: worldAxis.z * tau }, true);
+          ch.addTorque({ x: -worldAxis.x * tau, y: -worldAxis.y * tau, z: -worldAxis.z * tau }, true);
+
+          trialWorld.step();
+          return {
+            deltaThetas: [
+              computeRelativeHingeDeltaTheta(qA0, qB0, ch.rotation(), r.rotation(), { x: 1, y: 0, z: 0 }),
+            ],
+          };
+        },
+        { dt, pCap, motors: [cfg] },
+      );
+
+      expect(res.accepted, `External-force preservation step ${step} failed: ${res.failureReason}`).toBe(true);
+      expect(res.world).not.toBeNull();
+      if (trialIndex > 1) sawMultiTrialStep = true;
+
+      // (c) Verify committed world matches an independent single-step reference world with
+      //     the exact same pre-step external/spring loads + committed motor torque
+      const pipe = new RAPIER.SerializationPipeline();
+      const refWorld = restoreWorldFromSnapshot(pipe, refSnap);
+      pipe.free();
+      const refCh = refWorld.getRigidBody(chassisHandle)!;
+      const refR = refWorld.getRigidBody(rotorHandle)!;
+      const committedTau = res.motorSummaries[0]!.torqueNm;
+      refR.addTorque(
+        { x: worldAxis.x * committedTau, y: worldAxis.y * committedTau, z: worldAxis.z * committedTau },
+        true,
+      );
+      refCh.addTorque(
+        { x: -worldAxis.x * committedTau, y: -worldAxis.y * committedTau, z: -worldAxis.z * committedTau },
+        true,
+      );
+      refWorld.step();
+
+      const nextCh = res.world!.getRigidBody(chassisHandle)!;
+      const nextR = res.world!.getRigidBody(rotorHandle)!;
+      expect(nextCh.linvel().y).toBe(refCh.linvel().y);
+      expect(nextCh.linvel().z).toBe(refCh.linvel().z);
+      expect(nextCh.angvel().x).toBe(refCh.angvel().x);
+      expect(nextR.angvel().x).toBe(refR.angvel().x);
+      // Chassis must have accelerated along +Y from the preserved off-center spring force
+      expect(nextCh.linvel().y).toBeGreaterThan(0);
+
+      refWorld.free();
+      prevMotorSpeed = res.F[0]!;
+      world.free();
+      world = res.world!;
+    }
+
+    expect(sawMultiTrialStep).toBe(true);
+    world.free();
   });
 
   it('verifies 4-motor shared battery budget (Sec 13 Reference Rover stall: 2kW -> lambda=1, 1kW -> lambda≈0.85, PH10/PH26)', () => {
@@ -367,6 +601,7 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
         rotorHandles.push(rotor.handle);
       }
 
+      clearDynamicForcesAndTorques(world);
       const qA0 = { ...base.rotation() };
       const qB0s = rotorHandles.map((h) => ({ ...world.getRigidBody(h)!.rotation() }));
       const pCap = batteryMaxW - COMPUTER_POWER_W;
@@ -386,7 +621,6 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
           const b = trialWorld.getRigidBody(base.handle)!;
           for (let i = 0; i < 4; i++) {
             const r = trialWorld.getRigidBody(rotorHandles[i]!)!;
-            r.resetTorques(true);
             r.addTorque({ x: torques[i]!, y: 0, z: 0 }, true);
           }
           trialWorld.step();
@@ -424,7 +658,7 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
     );
   });
 
-  it('benchmarks grounded 4-wheel rover with contacts and constraints (convergence, evals, step time)', () => {
+  it('benchmarks grounded 4-wheel rover with contacts and constraints (convergence, evals, step time, eRemainingJ)', () => {
     const dt = 1 / 240;
     const motor = CATALOG_MOTORS.M400;
     const ratio = 10 as const;
@@ -436,7 +670,6 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
     world.timestep = dt;
     world.numSolverIterations = 8;
 
-    // Flat asphalt ground (mu = 0.85 -> sqrt(0.85) with Multiply combine rule per Sec 6.3)
     const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.05, 0));
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(50, 0.05, 50)
@@ -501,12 +734,10 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
       wheelHandles.push(wb.handle);
     }
 
-    // Brief settle (24 substeps = 0.1s)
     for (let s = 0; s < 24; s++) {
       world.step();
     }
 
-    // Measure standalone snapshot/restore/step micro-cost using reusable SerializationPipeline + raw.free()
     const snapBytes = world.takeSnapshot();
     const probePipeline = new RAPIER.SerializationPipeline();
     const tRestore0 = performance.now();
@@ -520,16 +751,18 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
 
     const startZ = world.getRigidBody(chassisHandle)!.translation().z;
     const pCap = 2000 - COMPUTER_POWER_W;
+    let eRemainingJ = 180_000;
     let prevMotorSpeeds = [0, 0, 0, 0];
 
     const evalCounts: number[] = [];
     const stepTimesMs: number[] = [];
-    const relaxCounts: number[] = [];
     const newtonCounts: number[] = [];
     let maxResidualAll = 0;
 
-    const totalSubsteps = 60; // 0.25s of coupled grounded acceleration
+    const totalSubsteps = 60;
     for (let step = 0; step < totalSubsteps; step++) {
+      clearDynamicForcesAndTorques(world);
+
       const ch0 = world.getRigidBody(chassisHandle)!;
       const qA0 = { ...ch0.rotation() };
       const qB0s = wheelHandles.map((h) => ({ ...world.getRigidBody(h)!.rotation() }));
@@ -548,7 +781,6 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
         world,
         (trialWorld, torques) => {
           const ch = trialWorld.getRigidBody(chassisHandle)!;
-          ch.resetTorques(true);
           let rx = 0;
           let ry = 0;
           let rz = 0;
@@ -557,7 +789,6 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
             const wb = trialWorld.getRigidBody(wheelHandles[i]!)!;
             const tau = torques[i]!;
             const ax = worldAxes[i]!;
-            wb.resetTorques(true);
             wb.addTorque({ x: ax.x * tau, y: ax.y * tau, z: ax.z * tau }, true);
             rx -= ax.x * tau;
             ry -= ax.y * tau;
@@ -579,16 +810,18 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
           );
           return { deltaThetas };
         },
-        { dt, pCap, motors },
+        { dt, pCap, eRemainingJ, motors },
       );
 
       expect(res.accepted, `Grounded rover step ${step} failed: ${res.failureReason}`).toBe(true);
       expect(res.world).not.toBeNull();
+      expect(res.evalCount).toBeLessThanOrEqual(MAX_EVALS);
       expect(res.totalBusPowerW).toBeLessThanOrEqual(pCap + 1e-6);
+      expect(res.totalBusEnergyJ).toBeLessThanOrEqual(eRemainingJ);
 
+      eRemainingJ -= res.totalBusEnergyJ;
       evalCounts.push(res.evalCount);
       stepTimesMs.push(res.elapsedMs);
-      relaxCounts.push(res.relaxationUpdates);
       newtonCounts.push(res.newtonUpdates);
       maxResidualAll = Math.max(maxResidualAll, res.maxResidual);
       prevMotorSpeeds = [...res.F];
@@ -624,14 +857,289 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
     world.free();
   });
 
-  it('verifies zero WASM memory leak across 200 consecutive snapshot restores with reusable SerializationPipeline', () => {
+  it('verifies grounded wall-push stall (RL-065) and 18.435 deg slope rollback-to-climb (PH19)', () => {
+    const dt = 1 / 240;
+    const gravity = 9.80665;
+    const slopeRad = Math.atan(1 / 3); // 18.4349488 deg (practice-01)
+    const wheelRadius = 0.14;
+    const wheelMass = 0.85;
+    const chassisMass = 4.15;
+    const iWheelX = 0.5 * wheelMass * wheelRadius * wheelRadius;
+    const qYtoX = { x: 0, y: 0, z: -Math.SQRT1_2, w: Math.SQRT1_2 };
+    const motor = CATALOG_MOTORS.M400;
+    const ratio = 10 as const;
+    const eta = GEAR_EFFICIENCY[ratio];
+    const pCap = 2000 - COMPUTER_POWER_W;
+
+    // (a) Flat ground launch + wall-push stall (RL-065: must check BOTH Cu loss > 0.1 AND final speed < 0.1)
+    let wallStallCuEnergyJ = 0;
+    let wallStallFinalSpeedMps = 0;
+    {
+      let world = new RAPIER.World({ x: 0, y: -gravity, z: 0 });
+      world.timestep = dt;
+      world.numSolverIterations = 8;
+
+      const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(5, 0.1, 10)
+          .setTranslation(0, -0.1, 0)
+          .setFriction(Math.sqrt(0.85))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05),
+        ground,
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(2, 0.5, 0.1)
+          .setTranslation(0, 0.5, -0.45)
+          .setFriction(Math.sqrt(0.85))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05),
+        ground,
+      );
+
+      const chassis = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setCanSleep(false)
+          .setTranslation(0, wheelRadius + 0.001, 0)
+          .lockRotations()
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setAdditionalMassProperties(
+            chassisMass,
+            { x: 0, y: 0, z: 0 },
+            { x: 0.2, y: 0.2, z: 0.2 },
+            { x: 0, y: 0, z: 0, w: 1 },
+          ),
+      );
+      const wheel = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setCanSleep(false)
+          .setTranslation(0, wheelRadius + 0.001, 0)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setAdditionalMassProperties(
+            wheelMass,
+            { x: 0, y: 0, z: 0 },
+            { x: iWheelX, y: iWheelX, z: iWheelX },
+            { x: 0, y: 0, z: 0, w: 1 },
+          ),
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.cylinder(0.04, wheelRadius)
+          .setRotation(qYtoX)
+          .setDensity(0)
+          .setFriction(Math.sqrt(0.95))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05),
+        wheel,
+      );
+      const joint = world.createImpulseJoint(
+        RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }),
+        chassis,
+        wheel,
+        true,
+      ) as RAPIER.RevoluteImpulseJoint;
+      joint.setContactsEnabled(false);
+      joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
+      joint.configureMotorVelocity(0, 1e6);
+      joint.setMotorMaxForce(0.01);
+
+      const chHandle = chassis.handle;
+      const whHandle = wheel.handle;
+      for (let i = 0; i < 10; i++) world.step();
+
+      let zPrev = 0;
+      for (let s = 0; s < 80; s++) {
+        clearDynamicForcesAndTorques(world);
+        const qA0 = { ...world.getRigidBody(chHandle)!.rotation() };
+        const qB0 = { ...world.getRigidBody(whHandle)!.rotation() };
+        const res = solveCoupledImplicitStep(
+          world,
+          (trialWorld, torques) => {
+            const ch = trialWorld.getRigidBody(chHandle)!;
+            const wh = trialWorld.getRigidBody(whHandle)!;
+            wh.addTorque({ x: torques[0]!, y: 0, z: 0 }, true);
+            ch.addTorque({ x: -torques[0]!, y: 0, z: 0 }, true);
+            trialWorld.step();
+            return {
+              deltaThetas: [
+                computeRelativeHingeDeltaTheta(qA0, qB0, ch.rotation(), wh.rotation(), { x: 1, y: 0, z: 0 }),
+              ],
+            };
+          },
+          {
+            dt,
+            pCap,
+            motors: [{ id: 'wheel0', motor, ratio, eta, u: -0.6, initialMotorSpeedRadS: zPrev }],
+          },
+        );
+        expect(res.accepted, `Wall-stall step ${s} failed: ${res.failureReason}`).toBe(true);
+        if (s >= 50) wallStallCuEnergyJ += res.totalCopperLossJ;
+        zPrev = res.F[0]!;
+        world.free();
+        world = res.world!;
+      }
+      wallStallFinalSpeedMps = Math.abs(world.getRigidBody(chHandle)!.linvel().z);
+      world.free();
+    }
+
+    expect(wallStallCuEnergyJ).toBeGreaterThan(0.1);
+    expect(wallStallFinalSpeedMps).toBeLessThan(0.1);
+
+    // (b) 18.435 deg slope rollback -> reverse drive to climb (PH19)
+    let slopeStartedRollingBack = false;
+    let slopeRecoveredForwardClimb = false;
+    {
+      let world = new RAPIER.World({ x: 0, y: -gravity, z: 0 });
+      world.timestep = dt;
+      world.numSolverIterations = 8;
+
+      const qSlope = { x: Math.sin(slopeRad / 2), y: 0, z: 0, w: Math.cos(slopeRad / 2) };
+      const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setRotation(qSlope));
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(2, 0.1, 8)
+          .setTranslation(0, -0.1, 0)
+          .setFriction(Math.sqrt(0.85))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05),
+        ground,
+      );
+
+      const spawnY = wheelRadius * Math.cos(slopeRad) + 0.001;
+      const spawnZ = wheelRadius * Math.sin(slopeRad);
+      const chassis = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setCanSleep(false)
+          .setTranslation(0, spawnY, spawnZ)
+          .lockRotations()
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setAdditionalMassProperties(
+            chassisMass,
+            { x: 0, y: 0, z: 0 },
+            { x: 0.2, y: 0.2, z: 0.2 },
+            { x: 0, y: 0, z: 0, w: 1 },
+          ),
+      );
+      const wheel = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setCanSleep(false)
+          .setTranslation(0, spawnY, spawnZ)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setAdditionalMassProperties(
+            wheelMass,
+            { x: 0, y: 0, z: 0 },
+            { x: iWheelX, y: iWheelX, z: iWheelX },
+            { x: 0, y: 0, z: 0, w: 1 },
+          ),
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.cylinder(0.04, wheelRadius)
+          .setRotation(qYtoX)
+          .setDensity(0)
+          .setFriction(Math.sqrt(0.95))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05),
+        wheel,
+      );
+      const joint = world.createImpulseJoint(
+        RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }),
+        chassis,
+        wheel,
+        true,
+      ) as RAPIER.RevoluteImpulseJoint;
+      joint.setContactsEnabled(false);
+      joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
+      joint.configureMotorVelocity(0, 1e6);
+      joint.setMotorMaxForce(0.01);
+
+      const chHandle = chassis.handle;
+      const whHandle = wheel.handle;
+      let zPrev = 0;
+
+      // Coast downhill (+Z) for 30 substeps with u = 0
+      for (let s = 0; s < 30; s++) {
+        clearDynamicForcesAndTorques(world);
+        const qA0 = { ...world.getRigidBody(chHandle)!.rotation() };
+        const qB0 = { ...world.getRigidBody(whHandle)!.rotation() };
+        const res = solveCoupledImplicitStep(
+          world,
+          (trialWorld) => {
+            trialWorld.step();
+            return {
+              deltaThetas: [
+                computeRelativeHingeDeltaTheta(
+                  qA0,
+                  qB0,
+                  trialWorld.getRigidBody(chHandle)!.rotation(),
+                  trialWorld.getRigidBody(whHandle)!.rotation(),
+                  { x: 1, y: 0, z: 0 },
+                ),
+              ],
+            };
+          },
+          {
+            dt,
+            pCap,
+            motors: [{ id: 'slopeWheel', motor, ratio, eta, u: 0, initialMotorSpeedRadS: zPrev }],
+          },
+        );
+        expect(res.accepted).toBe(true);
+        zPrev = res.F[0]!;
+        world.free();
+        world = res.world!;
+      }
+      slopeStartedRollingBack = world.getRigidBody(chHandle)!.linvel().z > 0.1;
+
+      // Apply forward climb command (-0.8) for 70 substeps -> must arrest rollback and climb (-Z)
+      for (let s = 0; s < 70; s++) {
+        clearDynamicForcesAndTorques(world);
+        const qA0 = { ...world.getRigidBody(chHandle)!.rotation() };
+        const qB0 = { ...world.getRigidBody(whHandle)!.rotation() };
+        const res = solveCoupledImplicitStep(
+          world,
+          (trialWorld, torques) => {
+            const ch = trialWorld.getRigidBody(chHandle)!;
+            const wh = trialWorld.getRigidBody(whHandle)!;
+            wh.addTorque({ x: torques[0]!, y: 0, z: 0 }, true);
+            ch.addTorque({ x: -torques[0]!, y: 0, z: 0 }, true);
+            trialWorld.step();
+            return {
+              deltaThetas: [
+                computeRelativeHingeDeltaTheta(qA0, qB0, ch.rotation(), wh.rotation(), { x: 1, y: 0, z: 0 }),
+              ],
+            };
+          },
+          {
+            dt,
+            pCap,
+            motors: [{ id: 'slopeWheel', motor, ratio, eta, u: -0.8, initialMotorSpeedRadS: zPrev }],
+          },
+        );
+        expect(res.accepted, `Slope climb step ${s} failed: ${res.failureReason}`).toBe(true);
+        zPrev = res.F[0]!;
+        world.free();
+        world = res.world!;
+      }
+      slopeRecoveredForwardClimb = world.getRigidBody(chHandle)!.linvel().z < -0.1;
+      world.free();
+    }
+
+    expect(slopeStartedRollingBack).toBe(true);
+    expect(slopeRecoveredForwardClimb).toBe(true);
+    console.log(
+      `[PROBE implicit-drive] Wall-stall: Cu=${wallStallCuEnergyJ.toFixed(3)}J, finalSpeed=${wallStallFinalSpeedMps.toFixed(4)}m/s | Slope 18.435deg rollback=${slopeStartedRollingBack}, climb=${slopeRecoveredForwardClimb}`,
+    );
+  });
+
+  it('verifies zero WASM memory leak across 500 consecutive snapshot restores with reusable SerializationPipeline', () => {
     const dt = 1 / 240;
     const motor = CATALOG_MOTORS.M400;
     const ratio = 10 as const;
     const eta = GEAR_EFFICIENCY[ratio];
     const wheel = CATALOG_WHEELS.W210;
 
-    // Build a realistic grounded 4-wheel rover world
     const world = new RAPIER.World({ x: 0, y: -9.80665, z: 0 });
     world.timestep = dt;
     world.numSolverIterations = 8;
@@ -682,9 +1190,7 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
     for (let s = 0; s < 10; s++) world.step();
 
     const snap = world.takeSnapshot();
-    const iterations = 200;
 
-    // Warmup 100 restores so V8 JIT & WASM allocator reach steady state
     const warmupPipe = new RAPIER.SerializationPipeline();
     for (let i = 0; i < 100; i++) {
       const w = restoreWorldFromSnapshot(warmupPipe, snap);
@@ -693,7 +1199,6 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
     }
     warmupPipe.free();
 
-    // Measure 500x restoreWorldFromSnapshot (reusable pipeline + raw.free)
     const nRestore = 500;
     const nodeProc = (
       globalThis as { process?: { memoryUsage?: () => { external: number; rss: number; heapUsed: number } } }
@@ -719,7 +1224,6 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
     const extAfterNew = nodeProc.memoryUsage().external;
     const extDeltaNewKB = (extAfterNew - extBeforeNew) / 1024;
 
-    // A/B comparison: 500x legacy RAPIER.World.restoreSnapshot (leaks SerializationPipeline + RawDeserializedWorld)
     const extBeforeLegacy = nodeProc.memoryUsage().external;
     const restoreTimesLegacy: number[] = [];
     for (let i = 0; i < nRestore; i++) {
@@ -738,10 +1242,9 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
         `LEGACY(World.restoreSnapshot) extDelta=${extDeltaLegacyKB.toFixed(1)}KB p50/p95=${percentile(restoreTimesLegacy, 50).toFixed(3)}/${percentile(restoreTimesLegacy, 95).toFixed(3)}ms`,
     );
 
-    // Reusable pipeline + raw.free must have negligible external/WASM memory growth (< 128 KB over 500 restores)
     expect(extDeltaNewKB).toBeLessThan(128);
 
-    // Also verify solveCoupledImplicitStep frees pipeline and all rejected trial worlds cleanly
+    clearDynamicForcesAndTorques(world);
     const cfg: CoupledMotorConfig[] = [
       { id: 'driveR', motor, ratio, eta, u: -0.75, initialMotorSpeedRadS: 0 },
     ];
@@ -762,7 +1265,7 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
     world.free();
   });
 
-  it('verifies computeRelativeHingeDeltaTheta under non-trivial parent/child orientations and fast-path (u=0) without snapshot', () => {
+  it('verifies computeRelativeHingeDeltaTheta quaternion double-cover sign canonicalization (Red-Team PR7-02) and wrap rejection', () => {
     const quatFromAxisAngle = (ax: { x: number; y: number; z: number }, angle: number) => {
       const s = Math.sin(angle / 2);
       return { x: ax.x * s, y: ax.y * s, z: ax.z * s, w: Math.cos(angle / 2) };
@@ -776,65 +1279,154 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
       z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
       w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
     });
+    const qNeg = (q: { x: number; y: number; z: number; w: number }) => ({
+      x: -q.x,
+      y: -q.y,
+      z: -q.z,
+      w: -q.w,
+    });
 
-    // Non-trivial parent rotation + non-trivial child relative bind rotation (180 deg around Y, as left wheel)
+    const axisA = { x: 1, y: 0, z: 0 };
+    const id = { x: 0, y: 0, z: 0, w: 1 };
+
+    // Red-Team PR7-02 regression: negated qB1 (qDelta.w < 0) MUST return +0.01 rad, NOT -6.273 rad!
+    const qB1Pos = quatFromAxisAngle(axisA, 0.01);
+    const qB1Neg = qNeg(qB1Pos);
+    expect(computeRelativeHingeDeltaTheta(id, id, id, qB1Pos, axisA)).toBeCloseTo(0.01, 12);
+    expect(computeRelativeHingeDeltaTheta(id, id, id, qB1Neg, axisA)).toBeCloseTo(0.01, 12);
+
+    // Non-trivial parent rotation + 180 deg bind rotation + negated qB1
     const qA0 = quatFromAxisAngle({ x: 0, y: 1, z: 0 }, 0.7);
     const qBind = quatFromAxisAngle({ x: 0, y: 1, z: 0 }, Math.PI);
-    const axisA = { x: 1, y: 0, z: 0 };
     const qB0 = qMul(qA0, qMul(quatFromAxisAngle(axisA, 0.35), qBind));
-
-    // Step: parent rotates around Z while hinge advances by +0.12 rad around A's local +X axis
     const qA1 = qMul(qA0, quatFromAxisAngle({ x: 0, y: 0, z: 1 }, -0.2));
     const qB1 = qMul(qA1, qMul(quatFromAxisAngle(axisA, 0.35 + 0.12), qBind));
-    const dTheta = computeRelativeHingeDeltaTheta(qA0, qB0, qA1, qB1, axisA);
-    expect(dTheta).toBeCloseTo(0.12, 12);
+    expect(computeRelativeHingeDeltaTheta(qA0, qB0, qA1, qB1, axisA)).toBeCloseTo(0.12, 12);
+    expect(computeRelativeHingeDeltaTheta(qA0, qB0, qA1, qNeg(qB1), axisA)).toBeCloseTo(0.12, 12);
 
-    // Zero-drive fast-path: must NOT call takeSnapshot and must execute stepFn exactly once in-place
+    // Wrap-exceeded guard (|Δθ| >= π - 1e-3) must be rejected by solveCoupledImplicitStep
     const dt = 1 / 240;
-    const { world, baseHandle, rotorHandle } = createIsolatedRotorWorld(dt, 0.01, 5.0);
-    let snapCalls = 0;
-    const origTakeSnap = world.takeSnapshot.bind(world);
-    world.takeSnapshot = () => {
-      snapCalls++;
-      return origTakeSnap();
-    };
-    const q0A = { ...world.getRigidBody(baseHandle)!.rotation() };
-    const q0B = { ...world.getRigidBody(rotorHandle)!.rotation() };
-    const res = solveCoupledImplicitStep(
+    const { world } = createIsolatedRotorWorld(dt, 0.01, 0);
+    const wrapRes = solveCoupledImplicitStep(
       world,
       (trialWorld) => {
         trialWorld.step();
-        return {
-          deltaThetas: [
-            computeRelativeHingeDeltaTheta(
-              q0A,
-              q0B,
-              trialWorld.getRigidBody(baseHandle)!.rotation(),
-              trialWorld.getRigidBody(rotorHandle)!.rotation(),
-              { x: 1, y: 0, z: 0 },
-            ),
-          ],
-        };
+        return { deltaThetas: [Math.PI] };
       },
       {
         dt,
         pCap: 1998,
         motors: [
           {
-            id: 'idle',
+            id: 'wrap',
             motor: CATALOG_MOTORS.M400,
             ratio: 10,
             eta: 0.87,
             u: 0,
-            initialMotorSpeedRadS: 50,
+            initialMotorSpeedRadS: 0,
           },
         ],
       },
     );
-    expect(snapCalls).toBe(0);
-    expect(res.accepted).toBe(true);
-    expect(res.evalCount).toBe(1);
-    expect(res.world).toBe(world);
+    expect(wrapRes.accepted).toBe(false);
+    expect(wrapRes.world).toBeNull();
+    expect(wrapRes.failureReason).toBe('DELTA_THETA_WRAP_EXCEEDED');
     world.free();
+  });
+
+  it('verifies zero-drive fast-path single-eval execution and rollback safety on failure (RL-024)', () => {
+    const dt = 1 / 240;
+
+    // 1) Healthy zero-drive step: single eval, zero nonlinear iterations, returns newly stepped world
+    {
+      const { world, baseHandle, rotorHandle } = createIsolatedRotorWorld(dt, 0.01, 5.0);
+      const q0A = { ...world.getRigidBody(baseHandle)!.rotation() };
+      const q0B = { ...world.getRigidBody(rotorHandle)!.rotation() };
+      const res = solveCoupledImplicitStep(
+        world,
+        (trialWorld) => {
+          trialWorld.step();
+          return {
+            deltaThetas: [
+              computeRelativeHingeDeltaTheta(
+                q0A,
+                q0B,
+                trialWorld.getRigidBody(baseHandle)!.rotation(),
+                trialWorld.getRigidBody(rotorHandle)!.rotation(),
+                { x: 1, y: 0, z: 0 },
+              ),
+            ],
+          };
+        },
+        {
+          dt,
+          pCap: 1998,
+          motors: [
+            {
+              id: 'idle',
+              motor: CATALOG_MOTORS.M400,
+              ratio: 10,
+              eta: 0.87,
+              u: 0,
+              initialMotorSpeedRadS: 50,
+            },
+          ],
+        },
+      );
+      expect(res.accepted).toBe(true);
+      expect(res.evalCount).toBe(1);
+      expect(res.relaxationUpdates).toBe(0);
+      expect(res.newtonUpdates).toBe(0);
+      expect(res.world).not.toBeNull();
+      expect(res.world).not.toBe(world);
+      res.world!.free();
+      world.free();
+    }
+
+    // 2) Failed zero-drive step (RL-024): non-finite deltaTheta MUST NOT leave caller's `world` mutated!
+    {
+      const { world, rotorHandle } = createIsolatedRotorWorld(dt, 0.01, 5.0);
+      const rBefore = world.getRigidBody(rotorHandle)!;
+      const rotBefore = { ...rBefore.rotation() };
+      const angvelBefore = { ...rBefore.angvel() };
+
+      const res = solveCoupledImplicitStep(
+        world,
+        (trialWorld) => {
+          // Mutates trialWorld by stepping it, then reports a non-finite deltaTheta
+          trialWorld.step();
+          return { deltaThetas: [Number.NaN] };
+        },
+        {
+          dt,
+          pCap: 1998,
+          motors: [
+            {
+              id: 'idleFail',
+              motor: CATALOG_MOTORS.M400,
+              ratio: 10,
+              eta: 0.87,
+              u: 0,
+              initialMotorSpeedRadS: 50,
+            },
+          ],
+        },
+      );
+
+      expect(res.accepted).toBe(false);
+      expect(res.world).toBeNull();
+      expect(res.failureReason).toBe('NON_FINITE_STATE');
+
+      // Caller's `world` MUST be bit-for-bit untouched
+      const rAfter = world.getRigidBody(rotorHandle)!;
+      expect(rAfter.rotation().x).toBe(rotBefore.x);
+      expect(rAfter.rotation().y).toBe(rotBefore.y);
+      expect(rAfter.rotation().z).toBe(rotBefore.z);
+      expect(rAfter.rotation().w).toBe(rotBefore.w);
+      expect(rAfter.angvel().x).toBe(angvelBefore.x);
+      expect(rAfter.angvel().y).toBe(angvelBefore.y);
+      expect(rAfter.angvel().z).toBe(angvelBefore.z);
+      world.free();
+    }
   });
 });

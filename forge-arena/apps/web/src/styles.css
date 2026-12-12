@@ -467,7 +467,15 @@ body {
 /* Mobile stacked card table layout to eliminate horizontal scrolling below 640px */
 @media (max-width: 639px) {
   .gates-table thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   .gates-table,

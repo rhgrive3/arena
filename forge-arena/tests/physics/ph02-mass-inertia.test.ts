@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 import {
   boxInertia,
   canonicalizeQuat,
@@ -369,5 +370,150 @@ describe('PH02: Mass, COM, Full Inertia Tensor, Jacobi Eigendecomposition & Torq
     expect(() => decomposeInertiaTensor([0.2, 0, 0, 0, 0.2, 0, 0, 0, 1.0])).toThrow(
       InertiaNumericalError,
     );
+  });
+});
+
+describe('PH02: RapierPhysicsAdapter-backed W140 rotated cylinderX & vector L conservation (PR7-01, RL-041)', () => {
+  it('preserves W140 flat-wheel inertia (Ix > Iy = Iz) with rotated density=0 cylinderX collider (relFrob <= 1e-5) and torque response', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      const m = 0.85;
+      const r = 0.14;
+      const w = 0.08;
+      const expectedI = cylinderXInertia(m, w, r);
+      const Ix = expectedI[0]; // 0.00833
+      const Iy = expectedI[4]; // 0.0046183333...
+      const Iz = expectedI[8]; // 0.0046183333...
+      expect(Ix).toBeCloseTo(0.00833, 8);
+      expect(Iy).toBeCloseTo(0.004618333333333333, 8);
+      expect(Ix).toBeGreaterThan(Iy);
+
+      adapter.createBody({
+        id: 'w140',
+        type: 'dynamic',
+        translation: [0, 1, 0],
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: m,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [Ix, Iy, Iz],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+
+      // Attach rotated density=0 cylinderX collider (30 deg around Z)
+      const halfAngle = Math.PI / 12;
+      adapter.createCollider({
+        id: 'w140_col',
+        bodyId: 'w140',
+        shape: { kind: 'cylinderX', halfLength: w / 2, radius: r },
+        localRotation: [0, 0, Math.sin(halfAngle), Math.cos(halfAngle)],
+        frictionMu: 0.95,
+        density: 0,
+      });
+
+      const st0 = adapter.getBodyState('w140');
+      expect(Math.abs(st0.mass - m)).toBeLessThan(1e-6);
+
+      const readbackI = reconstructInertiaTensor(st0.principalInertia, st0.inertiaFrame);
+      const relFrob = mat3FrobeniusDiff(readbackI, expectedI) / mat3FrobeniusNorm(expectedI);
+      expect(relFrob).toBeLessThanOrEqual(1e-5);
+
+      // Torque response along principal axes (small torque over 0.1 s = 24 substeps so gyroscopic coupling is tiny)
+      const tau: [number, number, number] = [0.005, 0.003, -0.002];
+      const steps = 24;
+      const t = steps / 240;
+      for (let i = 0; i < steps; i++) {
+        adapter.clearForcesAndTorques();
+        adapter.addTorque('w140', tau);
+        adapter.stepSubstep();
+      }
+      const st1 = adapter.getBodyState('w140');
+      const expectedOmegaX = (tau[0] / Ix) * t;
+      const expectedOmegaY = (tau[1] / Iy) * t;
+      const expectedOmegaZ = (tau[2] / Iz) * t;
+      expect(Math.abs(st1.angvel[0] - expectedOmegaX) / Math.abs(expectedOmegaX)).toBeLessThan(0.01);
+      expect(Math.abs(st1.angvel[1] - expectedOmegaY) / Math.abs(expectedOmegaY)).toBeLessThan(0.01);
+      expect(Math.abs(st1.angvel[2] - expectedOmegaZ) / Math.abs(expectedOmegaZ)).toBeLessThan(0.01);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('conserves world-frame VECTOR angular momentum ||L_end - L_0|| / ||L_0|| during torque-free precession (RL-041)', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      const I: [number, number, number] = [0.04, 0.07, 0.11];
+      const omega0: [number, number, number] = [3.0, 2.0, 1.5];
+
+      adapter.createBody({
+        id: 'gyro',
+        type: 'dynamic',
+        translation: [0, 2, 0],
+        rotation: [0, 0, 0, 1],
+        angvel: omega0,
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: 2.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: I,
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'gyro_col',
+        bodyId: 'gyro',
+        shape: { kind: 'box', halfExtents: [0.2, 0.15, 0.1] },
+        frictionMu: 0.5,
+        density: 0,
+      });
+
+      const computeWorldL = (q: readonly [number, number, number, number], wWorld: readonly [number, number, number]): [number, number, number] => {
+        const R = quatToMat3(q); // row-major 9-element
+        // wBody = R^T * wWorld
+        const wb0 = R[0] * wWorld[0] + R[3] * wWorld[1] + R[6] * wWorld[2];
+        const wb1 = R[1] * wWorld[0] + R[4] * wWorld[1] + R[7] * wWorld[2];
+        const wb2 = R[2] * wWorld[0] + R[5] * wWorld[1] + R[8] * wWorld[2];
+        // Lb = I * wBody
+        const lb0 = I[0] * wb0;
+        const lb1 = I[1] * wb1;
+        const lb2 = I[2] * wb2;
+        // Lworld = R * Lb
+        return [
+          R[0] * lb0 + R[1] * lb1 + R[2] * lb2,
+          R[3] * lb0 + R[4] * lb1 + R[5] * lb2,
+          R[6] * lb0 + R[7] * lb1 + R[8] * lb2,
+        ];
+      };
+
+      const st0 = adapter.getBodyState('gyro');
+      const L0 = computeWorldL(st0.rotation, st0.angvel);
+      const L0Norm = Math.hypot(L0[0], L0[1], L0[2]);
+
+      for (let i = 0; i < 240; i++) {
+        adapter.stepSubstep();
+      }
+
+      const stEnd = adapter.getBodyState('gyro');
+      const LEnd = computeWorldL(stEnd.rotation, stEnd.angvel);
+      const vecDiff = Math.hypot(LEnd[0] - L0[0], LEnd[1] - L0[1], LEnd[2] - L0[2]);
+      const vecRelErr = vecDiff / L0Norm;
+
+      // Verify non-trivial precession occurred (omega actually changed direction)
+      const omegaDiff = Math.hypot(
+        stEnd.angvel[0] - omega0[0],
+        stEnd.angvel[1] - omega0[1],
+        stEnd.angvel[2] - omega0[2],
+      );
+      expect(omegaDiff).toBeGreaterThan(0.1);
+      // Vector L conservation
+      expect(vecRelErr).toBeLessThan(0.02);
+    } finally {
+      adapter.dispose();
+    }
   });
 });

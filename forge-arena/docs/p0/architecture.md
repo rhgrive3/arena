@@ -22,30 +22,37 @@
 ```text
 forge-arena/
   apps/
-    web/                    # Vite + TypeScript UI / P0 ブラウザ評価ハーネス（描画・操作・結果export）
-    web-worker/             # ブラウザ内 Web Worker（物理ステップ・P0 probe 実行・スナップショット生成）
+    web/                    # Vite + TypeScript UI / P0 ブラウザ評価ハーネス（描画・操作・結果JSON export）
+    web-worker/             # ブラウザ内 Web Worker（物理ステップ・P0 15ゲート実行・P0SuiteReport JSON出力・PROBE_WORKER_POOL による TransferableBufferPool 実転送検証）
   packages/
-    math/                   # 単位・姿勢・四元数正準化・決定論的算術・PRNG・固定丸め
+    math/                   # 単位・姿勢・四元数正準化・決定論的算術・慣性合成/分解
     physics-rapier/         # PhysicsAdapter 契約および Rapier 0.21.0 決定論実装
-    physics-probes/         # P0 独立物理ゲート / API probe / 必要時のみ比較用 MuJoCo・Jolt（本番 bundle 除外）
-  fixtures/                 # 参照機体・失敗機体・物理解析用 fixtures / 公開テストコース
+    physics-probes/         # P0 独立物理ゲート / API probe / 必要時のみ比較用 MuJoCo・Jolt（P1+ 本番競技 bundle 除外）
   rulesets/
-    p0-physics-config.json  # P0 固定物理エンジン設定・WASM SHA-256・材質摩擦表
+    p0-physics-config.json  # P0 固定物理エンジン設定・WASM SHA-256・材質摩擦表（実行時デフォルト・rulesetHash 単一真実源）
+  scripts/
+    audit-wasm-determinism.py  # WASM 全関数 LEB128 命令デコード監査（SIMD/Relaxed SIMD/Atomics/許可外インポート検査）
   tests/
-    unit/                   # 単体テスト・アーキテクチャ依存検査・ハッシュ整合検証
-    physics/                # PH01–PH28 物理適合テスト（P0は独立ゲートから段階導入）
-    conformance/            # CF01–CF14 再現性・競技整合テスト
-    property/               # プロパティテスト
-    e2e/                    # Playwright ブラウザ起動・P0 評価実行
-    perf/                   # 10.3 性能予算・snapshot/restore レイテンシ計測
+    unit/                   # 単体テスト・アーキテクチャ DAG/依存/semver 検査・config 同期検証
+    physics/                # PH01–PH14 物理適合テスト・API probe・tests/physics/oracle/verify_p0_oracle.py
+    python/                 # verify_p0_physics.py（Python/NumPy 独立参照値生成・クロス検証）
+    conformance/            # CF01 決定性・checkpoint・stateDigest 整合テスト
+    property/               # プロパティテスト・Python 参照値クロスチェック
+    e2e/                    # Playwright 実ブラウザ（Chromium）P0 15ゲート評価実行
+    perf/                   # 10.3 性能予算・14,400 tick 長時間安定性・snapshot/restore レイテンシ計測
   docs/
     p0/
       architecture.md       # 本書
       deps.lock.json        # 実測依存関係ロック・WASM SHA-256・SIMD 検査結果
       sbom.json             # CycloneDX 1.5 SBOM
+      browser-p0-report.json # Chromium 156 Web Worker 15/15 ゲート実測レポート
+      perf-baseline.json    # Node x64 性能・長時間安定性・A/B 実測ベースライン
+      state-layout-p0.json  # P0 状態ダイジェストバイナリレイアウト仕様
     adr/
       0001-physics-engine-p0.md  # 物理エンジン選定 ADR
 ```
+
+> **P0 Worker 出力範囲の明示（RL-006）:** P0 時点の `apps/web-worker` は、15 件の P0 必須ゲートを実行して構造化レポート `P0SuiteReport` JSON を返却し、`PROBE_WORKER_POOL` ゲートにて 4 バッファ `TransferableBufferPool` の実転送・デタッチ・回収プロトコルを検証する。30Hz の毎フレーム可視化スナップショット連続ストリーム（観戦レンダリング用）は **P1/P2〜P4 以降のスコープ**であり、P0 では未実装として分離している。
 
 ### 2.2 V1 全体構成（P1–P5 で順次追加されるパッケージ）
 
@@ -62,15 +69,19 @@ forge-arena/
 
 ### 3.1 許可される依存方向（DAG・循環参照禁止）
 
-**P0 レイヤー依存方向:**
+**P0 レイヤー依存方向（RL-007 — 実依存エッジ準拠）:**
 
 ```text
 packages/math
-  └──▶ packages/physics-rapier
-         ├──▶ packages/physics-probes   (開発・評価専用。本番 web bundle へ含めない)
-         └──▶ apps/web-worker
-                └──▶ apps/web           (Worker メッセージ経由のみ。物理ワールドへ直接アクセスしない)
+  ├──▶ packages/physics-rapier
+  │      ├──▶ packages/physics-probes   (P0 評価・比較専用)
+  │      └──▶ apps/web-worker ◀──────── packages/physics-probes  (P0 ブラウザ検証ハーネスのみ; P1+ 本番競技バンドルからは分離・除外)
+  │             └──▶ apps/web           (Worker メッセージ経由のみ。物理ワールド・Rapier へ直接アクセスしない)
+  ├──▶ packages/physics-probes
+  └──▶ apps/web-worker
 ```
+
+- **P1+ 本番バンドル分離ルール（1.1節）:** P0 では `apps/web` / `apps/web-worker` が P0 ブラウザ検証ハーネスとして機能するため `apps/web-worker -> packages/physics-probes` の依存を持つ。P1 以降で本番競技アプリを導入する際は、P0 検証ワーカーと本番シミュレーションワーカーのエントリポイントを分離し、`packages/physics-probes` が本番 Web バンドルへ混入しないこと（および比較エンジン MuJoCo/Jolt を Rapier と同時ロードしないこと）をビルド・CI で強制する。
 
 **V1 全体レイヤー依存方向（1.1節）:**
 
@@ -83,7 +94,7 @@ packages/protocol, packages/math, packages/catalog
 ```
 
 - 上流パッケージから下流パッケージへの import は禁止（例: `packages/math` が `packages/physics-rapier` や `apps/web` を参照してはならない）。
-- `packages/physics-probes` は本番 Web アプリケーション（`apps/web` の通常競技バンドル）から import してはならず、比較エンジン（MuJoCo / Jolt）を Rapier と同時ロードしてはならない（2節）。
+- `apps/web` および `packages/math` は `@dimforge/rapier3d-deterministic` を直接 import してはならない。
 
 ### 3.2 コアモジュールにおける禁止依存
 
@@ -99,26 +110,26 @@ packages/protocol, packages/math, packages/catalog
   6. **ネットワーク I/O:** `fetch`, `XMLHttpRequest`, `WebSocket`（WASM 初期化バイナリ受渡しは Worker / ホスト層の責務とし、物理ステップ中にネットワーク参照しない）
 - **`packages/physics-probes` の扱い:** ブラウザ Web Worker と共有される評価・ベンチマーク用パッケージであるため、DOM（`window`, `document`）・Three.js（`three`）・`node:*`・`Date.now`・`Math.random` を禁止する。ただし 6.1 節「壁時計は観戦のペーシングと性能測定だけに使用」に基づき、ステップ時間や snapshot/restore レイテンシ計測用途に限り `performance.now` の使用を許可する（物理状態・決定性ハッシュへの入力は禁止）。
 
-これらの禁止ルールは `tests/unit/architecture-deps.test.ts` により CI / ローカルテストで自動検証される。
+これらの禁止ルール、全ワークスペース間の非巡回 DAG 検証、および厳格な完全一致 semver ピン留め検査は `tests/unit/architecture-deps.test.ts` により CI / ローカルテストで自動検証される。
 
 ---
 
-## 4. `PhysicsAdapter` 契約（2.1節・6.1節）
+## 4. `PhysicsAdapter` 契約（2.1節・6.1節・RL-012 実装同期済み）
 
-各物理エンジン候補の内部物理モデルは完全に同一ではないため、`PhysicsAdapter` は API 名の差異だけを無理に隠蔽するのではなく、**意味の共通部分のみ**を厳密に契約する。
+各物理エンジン候補の内部物理モデルは完全に同一ではないため、`PhysicsAdapter`（`packages/physics-rapier/src/types.ts`）は API 名の差異だけを無理に隠蔽するのではなく、**意味の共通部分のみ**を厳密に契約する。`RapierPhysicsAdapter` はコンストラクタで同期的にワールドを初期化する（`init()` や `createWorld()` メソッドは存在しない）。
 
-### 4.1 必須機能面
+### 4.1 実装済み `PhysicsAdapter` / `RapierPhysicsAdapter` API 面
 
-| 責務領域 | 契約内容 | 備考・不変条件 |
+| 責務領域 | 実装済みメソッド | 備考・不変条件 |
 |---|---|---|
-| ライフサイクル | `init`, `createWorld(config)`, `dispose` | 外部 `p0-physics-config.json` から重力・timestep・solver 設定を注入。WASM メモリを確実に解放する |
-| 剛体管理 | `createRigidBody`, `removeRigidBody`, `getBodyPose`, `getBodyVelocity`, `getBodyMassProperties` | 右手座標 (+X右, +Y上, -Z前)、四元数 `[x,y,z,w]`、部品原点と COM の差は adapter 内で吸収。明示質量設定時は collider 密度 `0` で二重計上防止（5節#6） |
-| Collider 管理 | `addBoxCollider`, `addCylinderCollider`, `addConvexCollider`, `addTriMeshCollider`, `setCollisionFilter` | wheel/cylinder のローカル軸は +X に統一（エンジン内部軸が異なる場合は adapter で変換）。摩擦は `sqrt(μ)` + `Multiply`、反発は `0.05` + `Average`、tri-mesh は `FIX_INTERNAL_EDGES` |
-| 関節管理 | `createFixedJoint`, `createHingeJoint`, `createSliderJoint`, `getJointState`, `setJointLimit` | 連続回転角・直動変位・相対速度を安定 ID 順で取得。S1 のオフセット 0.30m は adapter で吸収し初期位置 0 とする |
-| 駆動・受動制動 | `applyEqualOppositeTorquePair`, `setPassiveBrake`, `applySpringDamper` | 能動駆動は 6.2 節の陰的結合から計算された等大反対トルクを固定順で一括適用（標準 PD 能動 motor を重ねない）。受動ブレーキはゼロ目標速度の制約内摩擦として外力に対し正の仕事をしないこと |
-| 接触イベント | `getSubstepContacts` | 非 sensor collider で solver が有効採用した接触を部品 collider 単位で取得（固定統合した別部品へ伝播しない） |
-| ステップ進行 | `step(substepDt)` | 外部 1 tick = 内部 2 substep（`δ = 1/240 s`）。受理された substep ごとに `world.step()` を 1 回のみ呼ぶ |
-| チェックポイント | `takeCheckpoint()`, `restoreCheckpoint(snapshot)` | 復元後のハンドル再取得、接触イベント・warm-start・CCD 状態の完全同一性を保証。未受理試行の副作用を一切漏らさない |
+| ライフサイクル・メタデータ | `new RapierPhysicsAdapter(config?)`, `getEngineMetadata()`, `dispose()` | 既定設定 `DEFAULT_P0_ENGINE_CONFIG` は `rulesets/p0-physics-config.json` から同期生成。`dispose()` は冪等で WASM リソースを完全解放する |
+| 剛体管理 | `createBody(spec)`, `removeBody(bodyId)`, `setBodyPose(...)`, `setBodyVelocity(...)`, `getBodyState(bodyId, out?)`, `getBodyIds()` | 右手座標 (+X右, +Y上, -Z前)、四元数 `[x,y,z,w]`。`explicitMassProperties` 指定時は全 collider の密度を `0` に強制し `recomputeMassPropertiesFromColliders()` を即時実行。二重縮退慣性での Rapier 90° 軸入れ替えバグを回避。`out?` によりゼロアロケーション読出し対応 |
+| Collider 管理 | `createCollider(spec)`, `removeCollider(colliderId, wakeUp?)`, `setExcludedColliderPair(colliderIdA, colliderIdB, excluded?)`, `getColliderIds()` | `cylinderX`（+X軸統一）を内部 `+Y` 軸へ一箇所変換。摩擦は `sqrt(μ)` + `Multiply`、反発は `0.05` + `Average`、tri-mesh は `FIX_INTERNAL_EDGES`（144）。ペア単位の接触除外は `PhysicsHooks` 経由で制御 |
+| 関節管理 | `createJoint(spec)`, `removeJoint(jointId, wakeUp?)`, `getJointState(jointId, out?)`, `getJointIds()` | `revolute` / `prismatic` / `fixed` を提供。`revolute` 制限は生成後に `joint.setLimits(min, max)` を明示適用（Rapier 0.21 対策）。連続角度アンラップとエイリアシング警告（`unwrapAliasRisk`）を保持 |
+| 駆動・外力・受動制動 | `applyEqualOppositeTorquePair(req)`, `applyEqualOppositeTorquePairs(reqs)`, `addForceAtPoint(...)`, `addForce(...)`, `addTorque(...)`, `setPassiveBrake(jointId, maxTorque, dampingFactor)`, `clearPassiveBrake(jointId)`, `clearForcesAndTorques()` | 能動駆動は等大反対トルクを正準ボディ ID 順で集計・一括適用（標準 PD 能動 motor を重ねない）。受動ブレーキは `ForceBased` ゼロ目標速度拘束で散逸性を維持。毎試行前に `clearForcesAndTorques()` で累積力/トルクを消去 |
+| 接触イベント・診断 | `drainContactEvents()`, `getActiveContacts()` | `drainContactEvents()` は `'collision' | 'contactForce'` の判別共用体配列を返却。`getActiveContacts()` は正準順のアクティブ非センサー接触診断（TriMesh フォールバック付き）を提供 |
+| ステップ進行 | `stepSubstep()`, `stepOuterTick()` | 外部 1 tick = 内部 2 substep（`δ = 1/240 s`）。`stepSubstep()` ごとに `world.step()` を 1 回のみ実行し、事前 `NaN`/`Infinity` ガードを適用 |
+| チェックポイント | `takeCheckpoint()`, `restoreCheckpoint(checkpoint)` | 単一 `SerializationPipeline` 再利用 + `World.fromRaw(raw)` + `raw.free()` + `oldWorld.free()` により WASM リーク `0 B`。復元前に `IntegrationParameters`・`gravity`・カウント・ハンドルを原子的に事前検証し、接触イベント・warm-start・CCD・アンラップ状態・除外ペアを完全復元 |
 
 ### 4.2 契約に含めないもの
 
@@ -131,7 +142,7 @@ packages/protocol, packages/math, packages/catalog
 ## 5. Worker プロトコルと転送境界（10.4節）
 
 - 物理シミュレーションは単一の Web Worker（`apps/web-worker`）で実行し、UI スレッド（`apps/web`）と完全に分離する。
-- `SharedArrayBuffer` は Cross-Origin Isolation が必要なため必須とせず、**transferable `ArrayBuffer` 4 バッファプール**と返却プロトコル（`FREE → WORKER_FILL → MAIN_OWNED → FREE`）を標準とする。
+- `SharedArrayBuffer` は Cross-Origin Isolation が必要なため必須とせず、**transferable `ArrayBuffer` 4 バッファプール**（`TransferableBufferPool`: `FREE → WORKER_FILL → MAIN_OWNED → FREE`）を `apps/web-worker/src/protocol.ts` に実装し、P0 では `PROBE_WORKER_POOL` ゲートにて実デタッチ・返却・枯渇時スキップ・旧 epoch/runId/generation 拒否を検証済み。
 - 全メッセージは `{ protocolVersion, workerEpoch, runId, requestId?, type, ... }` を保持し、古い `runId` / `workerEpoch` の応答は UI 側で破棄する。
 - スナップショットバッファのバイトレイアウトは `align8(bodyCount * 28) + continuousJointCount * 8`（姿勢 `float32×7`、8 バイト境界ゼロパディング、連続 hinge 累積角 `float64×1`）に固定する。
 
@@ -141,7 +152,7 @@ packages/protocol, packages/math, packages/catalog
 
 | フェーズ | 主対象パッケージ | スコープと境界 | 次フェーズへの出口条件（14.1節） |
 |---|---|---|---|
-| **P0** | `math`, `physics-rapier`, `physics-probes`, `apps/web-worker`, `apps/web` (最小), `rulesets/p0-physics-config.json` | Rapier 0.21.0 固定候補と独立 adapter fixture のみ。機体 JSON・assembly・VM・コース・採点には依存しない | 2.1 節の独立物理ゲート（PH01/02/04/05/06/14）・tri-mesh/受動ブレーキ/checkpoint probe・性能計測・暫定選定 ADR・対象ブラウザ起動 |
-| **P1** | `protocol`, `catalog`, `assembly`, `controller-vm` | 厳格パーサー（重複キー・深さ・ノード数制限）、カタログ固定、質量/慣性/侵入検査・固定統合、固定小数点整数 VM | 正常・不正 fixture、質量・慣性、接続、予算、VM 単体テスト全通過 |
-| **P2** | `sim-core`, `physics-rapier` 拡張 | 固定 tick ループ、6.2 節モーター・電池・陰的結合ソルバー、センサー量子化、rollback 会計 | P2 範囲の解析解・エネルギー監査・収束・決定性ゲート全通過（PH07–11, PH19–22, PH25–26 含む） |
-| **P3+** | `tracks`, `replay`, `telemetry`, `render`, `apps/web` (全画面) | 公開練習・本番コース生成、採点校正、v2 リプレイ、GARAGE/ARENA/SPEC/LAB/ANALYSIS/RANKING UI、実機性能試験 | Reference Rover 実走、採点・部門資産固定、PH01–28 & CF01–14 全通過、スマホ実機性能ゲート合格 |
+| **P0** | `math`, `physics-rapier`, `physics-probes`, `apps/web-worker`, `apps/web` (最小), `rulesets/p0-physics-config.json` | Rapier 0.21.0 固定候補と独立 adapter fixture のみ。機体 JSON・assembly・VM・コース・採点には依存しない | 2.1 節の独立物理ゲート（PH01/02/04/05/06/14）・tri-mesh/受動ブレーキ/checkpoint/角速度クランプ/Worker プール probe・性能計測・暫定選定 ADR・対象ブラウザ起動 |
+| **P1** | `protocol`, `catalog`, `assembly`, `controller-vm` | 厳格パーサー（重複キー・深さ・ノード数制限）、カタログ固定、質量/慣性/侵入検査・固定統合、固定小数点整数 VM、本番 Worker と `physics-probes` のバンドル分離 | 正常・不正 fixture、質量・慣性、接続、予算、VM 単体テスト全通過 |
+| **P2** | `sim-core`, `physics-rapier` 拡張 | 固定 tick ループ、6.2 節モーター・電池・陰的結合ソルバー、センサー量子化、rollback 会計、角速度クランプ `188.5 rad/s` 解消（カスタム決定論 WASM） | P2 範囲の解析解・エネルギー監査・収束・決定性ゲート全通過（PH07–11, PH19–22, PH25–26 含む） |
+| **P3+** | `tracks`, `replay`, `telemetry`, `render`, `apps/web` (全画面) | 公開練習・本番コース生成、採点校正、v2 リプレイ、30Hz 可視化スナップショットストリーム、GARAGE/ARENA/SPEC/LAB/ANALYSIS/RANKING UI、実機性能試験 | Reference Rover 実走、採点・部門資産固定、PH01–28 & CF01–14 全通過、スマホ実機性能ゲート合格 |

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 
 const DT = 1 / 240;
 const SOLVER_ITERATIONS = 8;
@@ -292,5 +293,71 @@ describe('PH05: Isolated head-on collision in zero-gravity, zero-friction space'
       expect(Math.abs((res.eMeasured ?? 0) - tc.expected)).toBeLessThan(0.02);
     }
     console.log(`[PH05-f restitutionCombineRule]\n  ${summary.join('\n  ')}`);
+  });
+});
+
+describe('PH05: RapierPhysicsAdapter-backed isolated collision & resting contact manifold (PR7-01, RL-064)', () => {
+  it('emits collision events and maintains an active resting contact manifold at settle', () => {
+    const adapter = new RapierPhysicsAdapter();
+    try {
+      adapter.createBody({ id: 'ground', type: 'fixed', translation: [0, -0.5, 0] });
+      adapter.createCollider({
+        id: 'ground_col',
+        bodyId: 'ground',
+        shape: { kind: 'box', halfExtents: [5, 0.5, 5] },
+        frictionMu: 0.85,
+        restitution: 0.05,
+        activeEvents: 'all',
+      });
+
+      adapter.createBody({
+        id: 'box',
+        type: 'dynamic',
+        translation: [0, 0.6, 0],
+        canSleep: false,
+        explicitMassProperties: {
+          mass: 2.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [0.02, 0.02, 0.02],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'box_col',
+        bodyId: 'box',
+        shape: { kind: 'box', halfExtents: [0.15, 0.15, 0.15] },
+        frictionMu: 0.95,
+        restitution: 0.05,
+        density: 0,
+        activeEvents: 'all',
+      });
+
+      let eventCount = 0;
+      for (let i = 0; i < 240; i++) {
+        adapter.stepSubstep();
+        eventCount += adapter.drainContactEvents().length;
+      }
+
+      const st = adapter.getBodyState('box');
+      expect(eventCount).toBeGreaterThan(0);
+      expect(st.translation[1]).toBeGreaterThan(0.13);
+      expect(st.translation[1]).toBeLessThan(0.17);
+      expect(Math.abs(st.linvel[1])).toBeLessThan(0.02);
+
+      // RL-064: verify resting contact manifold is actively present with >= 1 contact point
+      let manifoldCount = 0;
+      let totalContactPoints = 0;
+      const world = adapter.getRapierWorld();
+      const boxCol = adapter.getRapierCollider('box_col');
+      const groundCol = adapter.getRapierCollider('ground_col');
+      world.contactPair(boxCol, groundCol, (manifold) => {
+        manifoldCount += 1;
+        totalContactPoints += manifold.numContacts();
+      });
+      expect(manifoldCount).toBeGreaterThan(0);
+      expect(totalContactPoints).toBeGreaterThan(0);
+    } finally {
+      adapter.dispose();
+    }
   });
 });

@@ -6,6 +6,8 @@
 
 import {
   PROTOCOL_VERSION,
+  computeSnapshotByteLength,
+  isValidProtocolVersion,
   type GateResult,
   type GateStatus,
   type MainToWorkerMessage,
@@ -21,6 +23,8 @@ interface ForgeP0WindowState {
   runId: string | null;
   rapierVersion: string | null;
   lastError: string | null;
+  snapshotsReceived: number;
+  snapshotsRecycled: number;
 }
 
 declare global {
@@ -69,6 +73,8 @@ const state: ForgeP0WindowState = {
   runId: null,
   rapierVersion: null,
   lastError: null,
+  snapshotsReceived: 0,
+  snapshotsRecycled: 0,
 };
 
 window.__FORGE_P0_REPORT__ = null;
@@ -172,7 +178,10 @@ function renderReport(report: P0BrowserBenchReport): void {
 }
 
 function handleWorkerMessage(msg: WorkerToMainMessage): void {
-  // Discard stale messages from previous worker epochs (Section 10.4)
+  // Validate protocolVersion and discard stale messages from previous worker epochs (Section 10.4)
+  if (!msg || !isValidProtocolVersion(msg.protocolVersion)) {
+    return;
+  }
   if (msg.workerEpoch !== workerEpoch) {
     return;
   }
@@ -234,7 +243,9 @@ function handleWorkerMessage(msg: WorkerToMainMessage): void {
       if (msg.runId !== null && msg.runId !== activeRunId) return;
       state.running = false;
       state.status = msg.status;
-      setBadge(elStatusBadge, msg.status, 'fail');
+      const badgeKind = msg.status === 'HOST_ABORT' ? 'neutral' : 'fail';
+      setBadge(elStatusBadge, msg.status, badgeKind);
+      setBadge(elOverallBadge, msg.status, badgeKind);
       showError(`[${msg.code}] ${msg.message}`);
       updateButtons();
       break;
@@ -250,8 +261,27 @@ function handleWorkerMessage(msg: WorkerToMainMessage): void {
     }
 
     case 'snapshot': {
-      // Section 10.4: Always recycle unused snapshot buffers back to worker with zero-copy transfer
+      // Section 10.4 & R1-07: Validate snapshot bodyCount/byteLength and recycle back to worker with zero-copy transfer
+      if (msg.runId !== activeRunId) {
+        break;
+      }
       const buf = msg.buffer;
+      if (
+        !(buf instanceof ArrayBuffer) ||
+        buf.byteLength === 0 ||
+        !Number.isInteger(msg.bodyCount) ||
+        msg.bodyCount < 0 ||
+        !Number.isInteger(msg.continuousJointCount) ||
+        msg.continuousJointCount < 0
+      ) {
+        break;
+      }
+      const expectedByteLength = computeSnapshotByteLength(msg.bodyCount, msg.continuousJointCount);
+      if (buf.byteLength !== expectedByteLength) {
+        break;
+      }
+      state.snapshotsReceived += 1;
+      const byteLength = buf.byteLength;
       postToWorker(
         {
           type: 'recycleBuffer',
@@ -260,11 +290,14 @@ function handleWorkerMessage(msg: WorkerToMainMessage): void {
           runId: msg.runId,
           poolGeneration: msg.poolGeneration,
           bufferId: msg.bufferId,
-          byteLength: buf.byteLength,
+          byteLength,
           buffer: buf,
         },
         [buf],
       );
+      if (buf.byteLength === 0) {
+        state.snapshotsRecycled += 1;
+      }
       break;
     }
   }
@@ -289,7 +322,12 @@ function spawnWorker(): void {
   state.status = 'INIT';
   state.workerEpoch = workerEpoch;
   state.runId = null;
+  state.snapshotsReceived = 0;
+  state.snapshotsRecycled = 0;
   setBadge(elStatusBadge, 'INIT', 'running');
+  if (latestReport === null) {
+    setBadge(elOverallBadge, 'NOT_RUN', 'neutral');
+  }
   elProgressLabel.textContent = 'Web Worker / Rapier WASM 起動中…';
   elProgressFill.style.width = '0%';
   elEnvEpoch.textContent = String(workerEpoch);
@@ -302,14 +340,17 @@ function spawnWorker(): void {
   worker = nextWorker;
 
   nextWorker.addEventListener('message', (ev: MessageEvent<WorkerToMainMessage>) => {
+    if (nextWorker !== worker) return;
     handleWorkerMessage(ev.data);
   });
 
   nextWorker.addEventListener('error', (ev: ErrorEvent) => {
+    if (nextWorker !== worker) return;
     state.ready = false;
     state.running = false;
     state.status = 'NUMERICAL_FAILURE';
     setBadge(elStatusBadge, 'ERROR', 'fail');
+    setBadge(elOverallBadge, 'NUMERICAL_FAILURE', 'fail');
     showError(`Worker runtime error: ${ev.message}`);
     updateButtons();
   });
@@ -332,11 +373,13 @@ function startBenchRun(): void {
   state.running = true;
   state.status = 'RUNNING';
   state.runId = runId;
+  state.snapshotsReceived = 0;
+  state.snapshotsRecycled = 0;
   elRunIdLabel.textContent = `runId: ${runId}`;
   setBadge(elStatusBadge, 'RUNNING', 'running');
   setBadge(elOverallBadge, 'RUNNING', 'running');
   elProgressLabel.textContent = 'P0 試験スイート実行中…';
-  elProgressCounter.textContent = '0 / 13';
+  elProgressCounter.textContent = '0 / 15';
   elProgressFill.style.width = '0%';
   showError(null);
   updateButtons();

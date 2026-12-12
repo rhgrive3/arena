@@ -14,9 +14,14 @@
     "test:unit": "vitest run tests/unit",
     "test:conformance": "vitest run tests/conformance",
     "test:perf": "vitest run tests/perf",
+    "build": "npm --workspace=apps/web run build",
+    "dev": "npm --workspace=apps/web run dev",
+    "preview": "npm --workspace=apps/web run preview",
     "build:web": "npm --workspace=apps/web run build",
     "dev:web": "npm --workspace=apps/web run dev",
-    "e2e": "node tests/e2e/run-browser-p0.mjs"
+    "e2e": "node tests/e2e/run-browser-p0.mjs",
+    "audit:wasm": "python3 scripts/audit-wasm-determinism.py",
+    "verify:oracle": "python3 tests/physics/oracle/verify_p0_oracle.py --self-test"
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic": "0.21.0"

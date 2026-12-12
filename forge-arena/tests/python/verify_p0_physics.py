@@ -900,8 +900,10 @@ def verify_external_json(result_path: Path, ref: dict[str, Any]) -> tuple[bool, 
         if not passed:
             all_pass = False
 
-    # Support either top-level or nested under "gates" / "results"
+    # Support either top-level or nested under "gates" / "results" (dict or list of gate objects)
     root = data.get("gates", data.get("results", data))
+    if isinstance(root, list):
+        root = {g["id"]: g for g in root if isinstance(g, dict) and "id" in g}
 
     # --- PH01 verification ---
     ph01_in = root.get("PH01") or root.get("ph01")

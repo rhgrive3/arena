@@ -8,6 +8,14 @@
 
 import { describe, it, expect } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import {
+  MAT3_IDENTITY,
+  QUAT_IDENTITY,
+  assertValidRotationMat3,
+  decomposeInertiaTensor,
+  validateQuatInput,
+} from '@forge-arena/math';
+import { runP0BrowserSuite, type RapierApi } from '@forge-arena/web-worker';
 
 const G_STD = 9.80665;
 const G_WRONG = 9.5;
@@ -871,5 +879,71 @@ describe('P0 Independent Boundary Value Tests (Rapier3D Deterministic)', () => {
       }
       expect(matFrobNorm(matSub(resA.R, resB.R))).toBeLessThan(1e-5);
     }
+  });
+});
+
+// ===========================================================================
+// Mandatory Negative Controls: NEG-03, NEG-07, NEG-08
+// ===========================================================================
+describe('Mandatory Negative Controls (NEG-03, NEG-07, NEG-08)', () => {
+  it('NEG-07: rejects NaN, negative, and non-finite tolerance arguments in validateQuatInput and assertValidRotationMat3', () => {
+    const badTols = [Number.NaN, -1e-6, -1, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+    for (const tol of badTols) {
+      expect(() => validateQuatInput(QUAT_IDENTITY, tol)).toThrow();
+      expect(() => assertValidRotationMat3(MAT3_IDENTITY, tol)).toThrow();
+    }
+  });
+
+  it('NEG-03: rejects triangle-inequality inertia violation and improper/double-rotation (det=-1 or scaled) matrices', () => {
+    // Triangle inequality violation: I_x + I_y = 0.02 < I_z = 0.05
+    const badTriangle: [number, number, number, number, number, number, number, number, number] = [
+      0.01, 0, 0,
+      0, 0.01, 0,
+      0, 0, 0.05,
+    ];
+    expect(() => decomposeInertiaTensor(badTriangle)).toThrow();
+
+    // Non-positive-definite inertia tensor
+    const badNpd: [number, number, number, number, number, number, number, number, number] = [
+      -0.01, 0, 0,
+      0, 0.02, 0,
+      0, 0, 0.03,
+    ];
+    expect(() => decomposeInertiaTensor(badNpd)).toThrow();
+
+    // Improper reflection (det = -1)
+    const reflection: [number, number, number, number, number, number, number, number, number] = [
+      -1, 0, 0,
+      0, 1, 0,
+      0, 0, 1,
+    ];
+    expect(() => assertValidRotationMat3(reflection)).toThrow();
+
+    // Double-scaled rotation (not orthonormal, M^T M = 4*I)
+    const doubleScaled: [number, number, number, number, number, number, number, number, number] = [
+      2, 0, 0,
+      0, 2, 0,
+      0, 0, 2,
+    ];
+    expect(() => assertValidRotationMat3(doubleScaled)).toThrow();
+  });
+
+  it('NEG-08: unexecuted / skipped / aborted P0 suite gates NEVER report PASS', async () => {
+    const report = await runP0BrowserSuite({
+      rapier: RAPIER as unknown as RapierApi,
+      runId: 'neg-08-aborted-run',
+      workerEpoch: 1,
+      wasmInitMs: 0,
+      isAborted: () => true,
+    });
+
+    expect(report.gates.length).toBeGreaterThan(0);
+    // When aborted immediately, NO gate may report PASS, and summary must reflect non-passing/unexecuted status
+    const passingGates = report.gates.filter((g) => g.status === 'PASS');
+    expect(passingGates.length).toBe(0);
+    const notRunOrFail = report.gates.filter((g) => g.status === 'NOT_RUN' || g.status === 'FAIL');
+    expect(notRunOrFail.length).toBe(report.gates.length);
+    expect(report.summary.passed).toBe(0);
+    expect(report.summary.notRun + report.summary.failed).toBe(report.gates.length);
   });
 });

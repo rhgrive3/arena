@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 
 const G = 9.80665;
 const DT = 1 / 240;
@@ -226,5 +227,77 @@ describe('PH04: Friction slope static/sliding boundary and kinetic acceleration'
 
     expect(Math.abs(multiplyRes.measuredAccel - averageRes.measuredAccel)).toBeLessThan(1e-4);
     expect(Math.abs(multiplyRes.totalDisplacement - averageRes.totalDisplacement)).toBeLessThan(1e-4);
+  });
+});
+
+describe('PH04: RapierPhysicsAdapter-backed friction slope & full state finiteness (PR7-01, RL-061)', () => {
+  const runAdapterSlope = (angleDeg: number) => {
+    const adapter = new RapierPhysicsAdapter();
+    try {
+      const rad = (angleDeg * Math.PI) / 180;
+      const qRamp: [number, number, number, number] = [0, 0, Math.sin(-rad / 2), Math.cos(-rad / 2)];
+      adapter.createBody({ id: 'ramp', type: 'fixed', translation: [0, 0, 0], rotation: qRamp });
+      adapter.createCollider({
+        id: 'ramp_col',
+        bodyId: 'ramp',
+        shape: { kind: 'box', halfExtents: [6.0, 0.25, 2.0] },
+        frictionMu: 0.85, // asphalt
+        restitution: 0.0,
+      });
+
+      const nX = Math.sin(rad);
+      const nY = Math.cos(rad);
+      const offset = 0.25 + 0.1 + 0.002;
+      const startPos: [number, number, number] = [nX * offset, nY * offset, 0];
+
+      adapter.createBody({
+        id: 'block',
+        type: 'dynamic',
+        translation: startPos,
+        rotation: qRamp,
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: 2.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [0.02, 0.02, 0.02],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'block_col',
+        bodyId: 'block',
+        shape: { kind: 'box', halfExtents: [0.2, 0.1, 0.2] },
+        frictionMu: 0.95, // rubber -> mu_eff = sqrt(0.95*0.85) = 0.8986 (theta_c = 41.94 deg)
+        restitution: 0.0,
+        density: 0,
+      });
+
+      let allFinite = true;
+      for (let i = 0; i < 240; i++) {
+        adapter.stepSubstep();
+        const st = adapter.getBodyState('block');
+        const vals = [...st.translation, ...st.rotation, ...st.linvel, ...st.angvel];
+        if (!vals.every((v) => Number.isFinite(v))) {
+          allFinite = false;
+        }
+      }
+
+      const endPos = adapter.getBodyState('block').translation;
+      const disp = Math.hypot(endPos[0] - startPos[0], endPos[1] - startPos[1], endPos[2] - startPos[2]);
+      return { disp, allFinite };
+    } finally {
+      adapter.dispose();
+    }
+  };
+
+  it('holds below critical angle (25 deg) and slides above critical angle (50 deg) with finite pose, linvel, and angvel', () => {
+    const hold = runAdapterSlope(25);
+    const slide = runAdapterSlope(50);
+    expect(hold.allFinite).toBe(true);
+    expect(slide.allFinite).toBe(true);
+    expect(hold.disp).toBeLessThan(0.05);
+    expect(slide.disp).toBeGreaterThan(0.3);
   });
 });

@@ -1113,3 +1113,332 @@ describe('RapierPhysicsAdapter', () => {
       }
     });
 });
+
+describe('Specialist #9 Integration Controls (RL-004, RL-005, RL-020, RL-056, RL-057, PR7-04)', () => {
+  it('RL-004: restoreCheckpoint rejects a checkpoint with mismatched gravity', () => {
+    const a1 = new RapierPhysicsAdapter({ gravity: [0, -9.80665, 0] });
+    const a2 = new RapierPhysicsAdapter({ gravity: [0, -9.5, 0] });
+    try {
+      a1.createBody({ id: 'b', type: 'dynamic', translation: [0, 2, 0] });
+      a1.createCollider({ id: 'c', bodyId: 'b', shape: { kind: 'box', halfExtents: [0.1, 0.1, 0.1] }, frictionMu: 0.5 });
+      const cp = a1.takeCheckpoint();
+
+      expect(() => a2.restoreCheckpoint(cp)).toThrow();
+    } finally {
+      a1.dispose();
+      a2.dispose();
+    }
+  });
+
+  it('RL-005: createJoint limited revolute joint enforces limits (<= 0.02 rad past stop)', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      adapter.createBody({ id: 'base', type: 'fixed', translation: [0, 0, 0] });
+      adapter.createBody({
+        id: 'rotor',
+        type: 'dynamic',
+        translation: [0.2, 0, 0],
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: 1.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [0.01, 0.02, 0.02],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'rotor_col',
+        bodyId: 'rotor',
+        shape: { kind: 'box', halfExtents: [0.2, 0.05, 0.05] },
+        frictionMu: 0.5,
+        density: 0,
+      });
+
+      const maxRad = 0.4;
+      adapter.createJoint({
+        id: 'rev',
+        kind: 'revolute',
+        bodyA: 'base',
+        bodyB: 'rotor',
+        anchorA: [0, 0, 0],
+        anchorB: [-0.2, 0, 0],
+        axisA: [0, 0, 1],
+        limits: [-maxRad, maxRad],
+        contactsEnabled: false,
+      });
+
+      const raw = adapter.getRapierJoint('rev') as RAPIER.RevoluteImpulseJoint;
+      expect(raw.limitsEnabled()).toBe(true);
+
+      for (let i = 0; i < 240; i++) {
+        adapter.clearForcesAndTorques();
+        adapter.addTorque('rotor', [0, 0, 1.5]);
+        adapter.stepSubstep();
+      }
+      const js = adapter.getJointState('rev');
+      expect(js.position).toBeLessThanOrEqual(maxRad + 0.02);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('RL-056: mutating checkpoint.worldBytes externally does NOT corrupt restoreCheckpoint', () => {
+    const adapter = new RapierPhysicsAdapter();
+    try {
+      adapter.createBody({ id: 'b', type: 'dynamic', translation: [0, 5, 0], canSleep: false });
+      adapter.createCollider({ id: 'c', bodyId: 'b', shape: { kind: 'box', halfExtents: [0.1, 0.1, 0.1] }, frictionMu: 0.5 });
+
+      const cp = adapter.takeCheckpoint();
+      const yAtCheckpoint = adapter.getBodyState('b').translation[1];
+
+      // Step forward so state diverges
+      for (let i = 0; i < 20; i++) {
+        adapter.stepSubstep();
+      }
+      expect(adapter.getBodyState('b').translation[1]).not.toBeCloseTo(yAtCheckpoint, 3);
+
+      // Zero-fill exposed worldBytes buffer (must not corrupt restoreCheckpoint)
+      cp.worldBytes.fill(0);
+
+      // Restore must still succeed cleanly with the original uncorrupted snapshot
+      adapter.restoreCheckpoint(cp);
+      expect(adapter.getBodyState('b').translation[1]).toBeCloseTo(yAtCheckpoint, 6);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('RL-057: foreign adapter checkpoint is rejected by restoreCheckpoint', () => {
+    const a1 = new RapierPhysicsAdapter();
+    const a2 = new RapierPhysicsAdapter();
+    try {
+      a1.createBody({ id: 'b', type: 'dynamic', translation: [0, 2, 0] });
+      a1.createCollider({ id: 'c', bodyId: 'b', shape: { kind: 'box', halfExtents: [0.1, 0.1, 0.1] }, frictionMu: 0.5 });
+      const foreignCp = a1.takeCheckpoint();
+
+      expect(() => a2.restoreCheckpoint(foreignCp)).toThrow();
+    } finally {
+      a1.dispose();
+      a2.dispose();
+    }
+  });
+
+  it('RL-020: setBodyPose updates kinematic body translation and rotation', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      adapter.createBody({ id: 'kin', type: 'kinematic', translation: [0, 0, 0] });
+      adapter.createCollider({ id: 'kin_col', bodyId: 'kin', shape: { kind: 'box', halfExtents: [0.2, 0.2, 0.2] }, frictionMu: 0.5 });
+
+      const adapterWithSetPose = adapter as RapierPhysicsAdapter & {
+        setBodyPose?: (
+          bodyId: string,
+          translation: [number, number, number],
+          rotation?: [number, number, number, number],
+        ) => void;
+      };
+      expect(typeof adapterWithSetPose.setBodyPose).toBe('function');
+
+      const halfAng = Math.PI / 4;
+      const targetRot: [number, number, number, number] = [0, Math.sin(halfAng), 0, Math.cos(halfAng)];
+      adapterWithSetPose.setBodyPose!('kin', [1.5, 2.0, -0.5], targetRot);
+      adapter.stepSubstep();
+
+      const st = adapter.getBodyState('kin');
+      expect(st.translation[0]).toBeCloseTo(1.5, 5);
+      expect(st.translation[1]).toBeCloseTo(2.0, 5);
+      expect(st.translation[2]).toBeCloseTo(-0.5, 5);
+      expect(Math.abs(st.rotation[1] - targetRot[1])).toBeLessThan(1e-5);
+      expect(Math.abs(st.rotation[3] - targetRot[3])).toBeLessThan(1e-5);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('Red-Team PR7-04: getJointState().position is strictly in [-pi, pi) (never +pi)', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      adapter.createBody({ id: 'base', type: 'fixed', translation: [0, 0, 0], rotation: [0, 0, 0, 1] });
+      // Exact 180-degree rotation around Z: q = [0, 0, 1, 0]
+      adapter.createBody({
+        id: 'arm_pi',
+        type: 'dynamic',
+        translation: [0, 0, 0],
+        rotation: [0, 0, 1, 0],
+        canSleep: false,
+      });
+      adapter.createJoint({
+        id: 'rev_pi',
+        kind: 'revolute',
+        bodyA: 'base',
+        bodyB: 'arm_pi',
+        anchorA: [0, 0, 0],
+        anchorB: [0, 0, 0],
+        axisA: [0, 0, 1],
+      });
+
+      const js = adapter.getJointState('rev_pi');
+      expect(Number.isFinite(js.position)).toBe(true);
+      expect(js.position).toBeGreaterThanOrEqual(-Math.PI);
+      expect(js.position).toBeLessThan(Math.PI);
+    } finally {
+      adapter.dispose();
+    }
+  });
+});
+
+describe('Phase 3 Round-1 Regression Controls (R1-01, R1-02, R1-03)', () => {
+  it('R1-01: setBodyPose propagates dynamic/fixed body pose to colliders immediately without stepping', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      adapter.createBody({ id: 'dyn', type: 'dynamic', translation: [0, 0, 0] });
+      adapter.createCollider({
+        id: 'dyn_col',
+        bodyId: 'dyn',
+        shape: { kind: 'box', halfExtents: [0.1, 0.1, 0.1] },
+        localTranslation: [0.25, 0, 0],
+        frictionMu: 0.5,
+      });
+
+      const colBefore = adapter.getRapierCollider('dyn_col').translation();
+      expect(colBefore.x).toBeCloseTo(0.25, 6);
+      expect(colBefore.y).toBeCloseTo(0, 6);
+      expect(colBefore.z).toBeCloseTo(0, 6);
+
+      // Update dynamic body pose WITHOUT calling stepSubstep()
+      adapter.setBodyPose('dyn', { translation: [3.0, -1.5, 2.25] });
+
+      const colAfter = adapter.getRapierCollider('dyn_col').translation();
+      expect(colAfter.x).toBeCloseTo(3.25, 5);
+      expect(colAfter.y).toBeCloseTo(-1.5, 5);
+      expect(colAfter.z).toBeCloseTo(2.25, 5);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('R1-02: breakDoubleDegenerateInertia separates chained-pair inertia [1, 1-4e-6, 1-8e-6] while preserving trace and preventing axis swap', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      const iExp: [number, number, number] = [1.0, 1.0 - 4e-6, 1.0 - 8e-6];
+      const expectedTrace = iExp[0] + iExp[1] + iExp[2];
+
+      adapter.createBody({
+        id: 'chained_wheel',
+        type: 'dynamic',
+        explicitMassProperties: {
+          mass: 1.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: iExp,
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'chained_col',
+        bodyId: 'chained_wheel',
+        shape: { kind: 'cylinderX', halfLength: 0.05, radius: 0.15 },
+        frictionMu: 0.95,
+      });
+
+      const st = adapter.getBodyState('chained_wheel');
+      const p = [...st.principalInertia].sort((a, b) => a - b);
+      const maxComp = p[2]!;
+      // Minimum pairwise spacing >= 6.5e-6 * maxComp (7e-6 target in f32)
+      expect(p[1]! - p[0]!).toBeGreaterThanOrEqual(6.5e-6 * maxComp);
+      expect(p[2]! - p[1]!).toBeGreaterThanOrEqual(6.5e-6 * maxComp);
+      // Trace preserved within f32 precision
+      const actualTrace = st.principalInertia[0] + st.principalInertia[1] + st.principalInertia[2];
+      expect(Math.abs(actualTrace - expectedTrace)).toBeLessThan(1e-5);
+
+      // Reconstruct 3x3 inertia tensor and verify relFrob <= 1e-5 (no 90-deg axis swap)
+      const [qx, qy, qz, qw] = st.inertiaFrame;
+      const xx = qx * qx, yy = qy * qy, zz = qz * qz;
+      const xy = qx * qy, xz = qx * qz, yz = qy * qz;
+      const wx = qw * qx, wy = qw * qy, wz = qw * qz;
+      const R = [
+        [1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy)],
+        [2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx)],
+        [2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy)],
+      ];
+      const diag = st.principalInertia;
+      let diff2 = 0;
+      let norm2 = 0;
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          const actual =
+            R[i]![0]! * diag[0] * R[j]![0]! +
+            R[i]![1]! * diag[1] * R[j]![1]! +
+            R[i]![2]! * diag[2] * R[j]![2]!;
+          const target = i === j ? iExp[i]! : 0;
+          diff2 += (actual - target) ** 2;
+          norm2 += target * target;
+        }
+      }
+      const relFrob = Math.sqrt(diff2) / Math.sqrt(norm2);
+      expect(relFrob).toBeLessThanOrEqual(1e-5);
+    } finally {
+      adapter.dispose();
+    }
+  });
+
+  it('R1-03: restoreCheckpoint rejects duplicate or unknown IDs in bodyOrder/colliderOrder/jointOrder', () => {
+    const adapter = new RapierPhysicsAdapter();
+    try {
+      adapter.createBody({ id: 'b1', type: 'dynamic', translation: [0, 2, 0] });
+      adapter.createBody({ id: 'b2', type: 'dynamic', translation: [1, 2, 0] });
+      adapter.createCollider({
+        id: 'c1',
+        bodyId: 'b1',
+        shape: { kind: 'sphere', radius: 0.1 },
+        frictionMu: 0.5,
+      });
+      adapter.createCollider({
+        id: 'c2',
+        bodyId: 'b2',
+        shape: { kind: 'sphere', radius: 0.1 },
+        frictionMu: 0.5,
+      });
+      adapter.createJoint({
+        id: 'j1',
+        kind: 'revolute',
+        bodyA: 'b1',
+        bodyB: 'b2',
+        anchorA: [0.5, 0, 0],
+        anchorB: [-0.5, 0, 0],
+        axisA: [1, 0, 0],
+      });
+
+      const cp = adapter.takeCheckpoint();
+      const meta = cp.metadata as Record<string, unknown>;
+
+      // Duplicate ID in bodyOrder (same length as bodyRecords)
+      const dupBodyCp = {
+        ...cp,
+        metadata: { ...meta, bodyOrder: ['b1', 'b1'] },
+      };
+      expect(() => adapter.restoreCheckpoint(dupBodyCp)).toThrow(/body bijection violation/i);
+
+      // Duplicate ID in colliderOrder
+      const dupColliderCp = {
+        ...cp,
+        metadata: { ...meta, colliderOrder: ['c1', 'c1'] },
+      };
+      expect(() => adapter.restoreCheckpoint(dupColliderCp)).toThrow(/collider bijection violation/i);
+
+      // Unknown ID in jointOrder (same length as jointRecords)
+      const unknownJointCp = {
+        ...cp,
+        metadata: { ...meta, jointOrder: ['ghost_joint'] },
+      };
+      expect(() => adapter.restoreCheckpoint(unknownJointCp)).toThrow(/joint bijection violation/i);
+
+      // Live world must remain completely intact
+      expect(adapter.getBodyIds()).toEqual(['b1', 'b2']);
+      expect(adapter.getColliderIds()).toEqual(['c1', 'c2']);
+      expect(adapter.getJointIds()).toEqual(['j1']);
+    } finally {
+      adapter.dispose();
+    }
+  });
+});

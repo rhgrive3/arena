@@ -24,18 +24,20 @@ export default defineConfig({
     exclude: ['@dimforge/rapier3d-deterministic'],
   },
   build: {
-    target: 'esnext',
+    target: 'es2022',
     sourcemap: false,
   },
   server: {
-    allowedHosts: true,
+    host: '127.0.0.1',
+    allowedHosts: ['127.0.0.1', 'localhost'],
     fs: {
       allow: [repoRoot],
     },
   },
   preview: {
+    host: '127.0.0.1',
     port: 4173,
     strictPort: true,
-    allowedHosts: true,
+    allowedHosts: ['127.0.0.1', 'localhost', 'forge-arena.local'],
   },
 });

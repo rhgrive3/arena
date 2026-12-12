@@ -1,5 +1,7 @@
 export type {
+  ActiveContactInfo,
   ActiveEventsMode,
+  BodyPoseSpec,
   BodyState,
   BoxShapeSpec,
   ColliderShapeSpec,
@@ -35,6 +37,8 @@ export type {
 export {
   CYLINDER_X_TO_Y_QUAT,
   DEFAULT_P0_ENGINE_CONFIG,
+  P0_PHYSICS_CONFIG,
+  P0_WASM_SHA256,
   RapierPhysicsAdapter,
   createEmptyBodyState,
   createEmptyJointState,
