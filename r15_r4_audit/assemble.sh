@@ -176,7 +176,8 @@ git tag before-safe-mesh
 git worktree add --detach "$work/previous" before-safe-mesh
 git worktree add --detach "$work/baseline" baseline-v7
 python3 "$repo/r15_r4_audit/prepare-safe-mesh.py" "$work/baseline" "$work/source"
-git add src/world/mesher.ts src/game/engine.ts
+python3 "$repo/r15_r4_audit/prepare-arena-safety.py" "$work/source"
+git add src/world/mesher.ts src/game/engine.ts src/render/regionArena.ts scripts/test-region-arena.ts
 git commit -qm 'Restore scalar mask and quarantine unproven partial mount from default path'
 git diff --check baseline-v7 HEAD
 git diff --stat before-safe-mesh HEAD
