@@ -1,0 +1,82 @@
+name: R15 final integration performance and visual evidence
+on:
+  push:
+    branches: [opt/r15-v7-r4-audit-candidate]
+    paths: ['.github/workflows/r15-integration-performance.yml']
+permissions:
+  contents: read
+jobs:
+  evidence:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [mobs, chunk, gl, extra-regression]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reconstruct exact final candidate
+        run: bash r15_r4_audit/assemble.sh
+      - name: Install identical dependencies
+        run: |
+          cd "$RUNNER_TEMP/r15-assembly/source"
+          npm ci --no-audit --no-fund
+          ln -s "$PWD/node_modules" ../baseline/node_modules
+      - name: Measure paired processes or validate real WebGL2
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/r15-assembly"
+          out="$GITHUB_WORKSPACE/r15-output"
+          cd "$work/source"
+          if [[ "$SUITE" == mobs || "$SUITE" == chunk ]]; then
+            python3 "$GITHUB_WORKSPACE/r15_r4_audit/verify-perf.py" "$work" "$out/$SUITE" "$SUITE" | tee "$out/$SUITE.log"
+          elif [[ "$SUITE" == gl ]]; then
+            chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+            "$chrome" --version
+            node build-lowmem.mjs "$work/opt-dist"
+            (cd "$work/baseline"; node build-lowmem.mjs "$work/base-dist")
+            export CHROME="$chrome" WORK="$work"
+            python3 - <<'PY'
+          import os,pathlib
+          for name in ['verify_gl_region_arena.mjs','verify_gl_fixed_camera_ab.mjs']:
+              p=pathlib.Path('verification/r15-v7')/name
+              s=p.read_text()
+              for a,b in [
+                  ('/working_dir/c_c4eb16e9563bcf0e/work_v7/source',os.environ['WORK']+'/source'),
+                  ('/working_dir/c_c4eb16e9563bcf0e/tmp_base_dist',os.environ['WORK']+'/base-dist'),
+                  ('/working_dir/c_c4eb16e9563bcf0e/tmp_opt_dist',os.environ['WORK']+'/opt-dist'),
+                  ('/usr/bin/chromium',os.environ['CHROME'])
+              ]:s=s.replace(a,b)
+              p.write_text(s)
+          PY
+            failed=0
+            timeout 720 node verification/r15-v7/verify_gl_region_arena.mjs --only=all > "$out/webgl-region.log" 2>&1 || failed=1
+            tail -30 "$out/webgl-region.log"
+            cp verification/r15-v7/verify_gl_region_arena.log.json "$out/" || true
+            timeout 720 node verification/r15-v7/verify_gl_fixed_camera_ab.mjs --only=all --out-dir="$out/frames" > "$out/webgl-fixed.log" 2>&1 || failed=1
+            tail -25 "$out/webgl-fixed.log"
+            exit "$failed"
+          else
+            failed=0
+            for s in test-wasm-rtree test-wasm-rtree-unique test-advancements-audit test-sound-audit test-recipe-audit test-mob-audit test-player-physics test-farming test-gameplay test-world-ticks test-behaviors; do
+              for v in baseline source; do
+                (cd "$work/$v"; timeout 120 ./node_modules/.bin/tsx "scripts/$s.ts") > "$out/$s-$v.log" 2>&1 && echo "$s $v PASS" || { echo "$s $v FAIL"; tail -12 "$out/$s-$v.log"; failed=1; }
+              done
+            done
+            exit "$failed"
+          fi
+      - name: Save raw results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r15-final-${{ matrix.suite }}-evidence
+          path: r15-output/
+          retention-days: 30
