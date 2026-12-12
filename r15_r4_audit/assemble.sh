@@ -117,6 +117,37 @@ p.write_text(s.replace(old,new))
 PY
 git add src/game/survival.ts
 git commit -qm 'Complete A276 wind charge shield classification'
+# Update the exact outdated assertions, keeping full recipe and advancement
+# regression coverage. 1.21.1-data: adventure/brush_armadillo.json, recipe/charcoal.json,
+# tags/item/logs_that_burn.json. Assert individual newly supported recipes as well.
+python3 - <<'PY'
+from pathlib import Path
+p=Path('scripts/test-advancements-audit.ts')
+s=p.read_text()
+for a,b in [('assert.equal(byTab.adventure, 43);','assert.equal(byTab.adventure, 44);'),('assert.equal(byTab.husbandry, 30);','assert.equal(byTab.husbandry, 29);')]:
+    assert s.count(a)==1
+    s=s.replace(a,b)
+needle='assert.equal(ADVANCEMENT_BY_ID.mine, undefined);'
+assert s.count(needle)==1
+s=s.replace(needle,"assert.equal(ADVANCEMENT_BY_ID.brush_armadillo.tab, 'adventure');\n  assert.equal(ADVANCEMENT_BY_ID.brush_armadillo.parent, 'adventure_root');\n  "+needle)
+p.write_text(s)
+p=Path('scripts/test-recipe-audit.ts')
+s=p.read_text()
+needle='assert.equal(smeltKeys.length, 100);'
+assert s.count(needle)==1
+s=s.replace(needle,"""assert.equal(smeltKeys.length, 124);
+  for (const w of ['oak','birch','spruce','jungle','acacia','dark_oak','cherry','mangrove']) {
+    for (const id of [w+'_log',w+'_wood','stripped_'+w+'_log','stripped_'+w+'_wood']) {
+      assert.equal(SMELTING[id]?.result,'charcoal', id);
+      assert.equal(SMELTING[id]?.xp,0.15, id);
+      assert.equal(canSmeltInStation(id,'blast_furnace'),false,id);
+      assert.equal(canSmeltInStation(id,'smoker'),false,id);
+    }
+  }""")
+p.write_text(s)
+PY
+git add scripts/test-advancements-audit.ts scripts/test-recipe-audit.ts
+git commit -qm 'Align regression expectations with authoritative JE 1.21.1 data; retain individual charcoal checks'
 git diff --check baseline-v7 HEAD
 git diff --stat baseline-v7 HEAD
 # Ensure GPU-owned production files remain unmodified by audit.
