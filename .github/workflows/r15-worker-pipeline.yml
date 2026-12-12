@@ -1,0 +1,30 @@
+name: R15 packed worker path independent benchmark
+on:
+  push:
+    branches: [opt/r15-v7-r4-audit-candidate]
+    paths: ['.github/workflows/r15-worker-pipeline.yml']
+permissions:
+  contents: read
+jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bash r15_r4_audit/assemble.sh
+      - run: |
+          cd "$RUNNER_TEMP/r15-assembly/source"
+          npm ci --no-audit --no-fund
+          ln -s "$PWD/node_modules" ../baseline/node_modules
+      - run: python3 r15_r4_audit/verify-worker-pipeline.py "$RUNNER_TEMP/r15-assembly" "$GITHUB_WORKSPACE/r15-output/packed-worker"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r15-packed-worker-evidence
+          path: r15-output/
+          retention-days: 30
