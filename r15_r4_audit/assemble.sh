@@ -172,9 +172,16 @@ while IFS= read -r p; do
   case "$p" in .gitignore|src/game/engine.ts) continue;; esac
   git diff --exit-code gpu-final-source HEAD -- "$p"
 done < <(git diff --name-only baseline-v7 gpu-final-source)
-git log -6 --oneline > "$out/source-history.txt"
+git tag before-safe-mesh
+git worktree add --detach "$work/previous" before-safe-mesh
+git worktree add --detach "$work/baseline" baseline-v7
+python3 "$repo/r15_r4_audit/prepare-safe-mesh.py" "$work/baseline" "$work/source"
+git add src/world/mesher.ts src/game/engine.ts
+git commit -qm 'Restore scalar mask and quarantine unproven partial mount from default path'
+git diff --check baseline-v7 HEAD
+git diff --stat before-safe-mesh HEAD
+git log -8 --oneline > "$out/source-history.txt"
 git diff --binary baseline-v7 HEAD > "$out/integrated-r4-audit.patch"
 git archive --format=zip --prefix=source/ -o "$out/minecraft-r15-r4-audit-candidate-source.zip" HEAD
 (cd "$out"; sha256sum integrated-r4-audit.patch minecraft-r15-r4-audit-candidate-source.zip > SHA256SUMS.txt)
-git worktree add --detach "$work/baseline" baseline-v7
 echo 'ASSEMBLY PASS; runtime/performance tests still required'
