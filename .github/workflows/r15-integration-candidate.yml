@@ -1,4 +1,4 @@
-name: R15 pinned integration candidate (combat adapter)
+name: R15 pinned integration candidate (audit closure)
 on:
   push:
     branches: [opt/r15-v7-r4-audit-candidate]
@@ -48,6 +48,7 @@ jobs:
             run_check "$s" ./node_modules/.bin/tsx "scripts/$s.ts"
           done
           cp "$repo/r15_r4_audit/run-combat.mjs" scripts/run-r15-combat.mjs
+          cat "$repo/r15_r4_audit/combat-audit-extra.ts" >> scripts/test-combat.ts
           run_check combat node scripts/run-r15-combat.mjs
           cp "$repo/r15_r4_audit/run-combat.mjs" "$work/baseline/scripts/run-r15-combat.mjs"
           (cd "$work/baseline"; node scripts/run-r15-combat.mjs) > "$out/combat-baseline.log" 2>&1 || echo "Baseline combat test failed; inspect baseline log"
