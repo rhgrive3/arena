@@ -1,4 +1,4 @@
-name: R15 pinned integration candidate (binary recovery)
+name: R15 pinned integration candidate (combat adapter)
 on:
   push:
     branches: [opt/r15-v7-r4-audit-candidate]
@@ -44,9 +44,13 @@ jobs:
           run_check tsc ./node_modules/.bin/tsc --noEmit
           run_check audit ./node_modules/.bin/tsx scripts/test-r15-audit-candidate.ts
           run_check v7 ./node_modules/.bin/tsx verification/r15-v7/verify.mts "$work/baseline"
-          for s in test-mobs test-redstone test-redstone2 test-redstone-audit test-redstone-100-wiki test-region-arena test-packed-quad test-render-batching test-optimization test-combat test-item-specs; do
+          for s in test-mobs test-redstone test-redstone2 test-redstone-audit test-redstone-100-wiki test-region-arena test-packed-quad test-render-batching test-optimization test-item-specs; do
             run_check "$s" ./node_modules/.bin/tsx "scripts/$s.ts"
           done
+          cp "$repo/r15_r4_audit/run-combat.mjs" scripts/run-r15-combat.mjs
+          run_check combat node scripts/run-r15-combat.mjs
+          cp "$repo/r15_r4_audit/run-combat.mjs" "$work/baseline/scripts/run-r15-combat.mjs"
+          (cd "$work/baseline"; node scripts/run-r15-combat.mjs) > "$out/combat-baseline.log" 2>&1 || echo "Baseline combat test failed; inspect baseline log"
           run_check sections ./node_modules/.bin/tsx verification/r15-v7/verify_a5_sections.mts
           run_check section-deep ./node_modules/.bin/tsx verification/r15-v7/verify_a5_deep.mts
           run_check build node build-lowmem.mjs
