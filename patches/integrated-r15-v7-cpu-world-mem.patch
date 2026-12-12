@@ -21,7 +21,7 @@ index 585d55a..6868340 100644
  export const SADDLEABLE = new Set(['horse', 'donkey', 'mule', 'skeleton_horse', 'zombie_horse', 'pig', 'strider', 'camel']); // [250-14]
  export const LEASHABLE = new Set([
 diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
-index 97cf5e3..0d8f8bd 100644
+index 97cf5e3..5c9fda4 100644
 --- a/src/entities/mobs.ts
 +++ b/src/entities/mobs.ts
 @@ -86,7 +86,7 @@ function setRotXYZ(n: THREE.Object3D, x: number, y: number, z: number, order?: T
@@ -58,44 +58,26 @@ index 97cf5e3..0d8f8bd 100644
    const def = blockById(id);
    if (!def) return 3;
    if (def.name === 'lily_pad' || def.name === 'sea_pickle' || def.name.endsWith('_wall_hanging_sign')) { FULL_CUBE_COLLISION_LUT[id] = 2; return 2; }
-@@ -166,6 +176,12 @@ function classifyBlockCollisionLut(id: number): number {
+@@ -166,6 +176,13 @@ function classifyBlockCollisionLut(id: number): number {
    FULL_CUBE_COLLISION_LUT[id] = 1;
    return 1;
  }
-+function getBlockCollisionLutKind(id: number): number {
-+  if ((id >>> 0) >= 4096) return 3;
-+  ensureFullCubeCollisionLut();
-+  const cached = FULL_CUBE_COLLISION_LUT[id];
-+  return cached !== 0 ? cached : classifyBlockCollisionLut(id);
++// [A1-SMI] 30-bit unsigned Smi key for cx,cz in [-16384..16383] (±262,144 blocks), disjoint >=2^30 fallback beyond
++function spCellKey(cx: number, cz: number): number {
++  if (cx >= -16384 && cx <= 16383 && cz >= -16384 && cz <= 16383) {
++    return ((cx + 16384) << 15) | (cz + 16384);
++  }
++  return 1073741824 + (cx + 2097152) * 4194304 + (cz + 2097152);
 +}
  function canSpeciesMate(a: Species, b: Species): boolean {
    return a === b || (a === 'horse' && b === 'donkey') || (a === 'donkey' && b === 'horse') || (a === 'llama' && b === 'trader_llama') || (a === 'trader_llama' && b === 'llama');
  }
-@@ -701,6 +717,9 @@ export interface Mob {
-   noAI?: boolean;
-   _nametagObj?: THREE.Object3D | null;
-   _despawnLight?: { mx: number; my: number; mz: number; need: number; epoch: number; bright: boolean };
-+  _spKey?: number;
-+  _spSlot?: number;
-+  _mobIdx?: number;
-   spawnReason?: string; // [A-12][181-1]
-   /** EnderDragon.dragonDeathTime (ticks) and its 20 Hz accumulator while the death sequence runs; done = removed. */
-   dragonDeath?: { ticks: number; acc: number; done?: boolean };
-@@ -4307,6 +4326,7 @@ export class MobManager {
-       info ? info.hp : 10;
- 
-     const m: Mob = {
-+      _spKey: NaN, _spSlot: -1, _mobIdx: -1,
-       id: this.nextId++,
-       species,
-       dimension: this.host.dimension, // [148-11][149-10]
-@@ -4665,9 +4685,12 @@ export class MobManager {
-         this.beh.equip(m, Math.floor(this.rnd() * 3) === 0 ? 'iron_sword' : 'iron_shovel', undefined, true); // [S123-145]
+@@ -4666,8 +4683,11 @@ export class MobManager {
        }
      }
-+    const newIdx = this.mobs.length;
      this.mobs.push(m);
-+    this._spInsert(m, newIdx);
++    this._mobById.set(m.id, m);
++    this._spDirty = true;
 +    this._goalBucketsDirty = true;
      this._catCountCache = null;
 -    this._offloadBuckets = null;
@@ -103,7 +85,7 @@ index 97cf5e3..0d8f8bd 100644
      if (m.species === 'shulker') this.shulkerCount++;
      this._shulkerTrackLen = this.mobs.length;
      return m;
-@@ -4954,7 +4977,7 @@ export class MobManager {
+@@ -4954,7 +4974,7 @@ export class MobManager {
    /** Java Slime.setSize: health = size², hitbox 0.52 × size (the model is built for size 4), magma cube armor 3 × size. */
    setSlimeSize(m: Mob, size: number) {
      const was = m.size ?? (m.baby ? 2 : 4);
@@ -112,19 +94,23 @@ index 97cf5e3..0d8f8bd 100644
      m.hp = m.maxHp = size * size;
      m.speed = +(0.8 + 0.4 * size).toFixed(3); // [151-10] Vanilla 1.21.1 Slime.setSize: speed = 0.2 + 0.1 * size (4x engine scale -> 1.2 / 1.6 / 2.4)
      m.group.scale.multiplyScalar(size / was);
-@@ -5049,6 +5072,193 @@ export class MobManager {
+@@ -5049,6 +5069,147 @@ export class MobManager {
    private _soulRepelIds?: number[];
    private _goalBucketsMobs: Mob[] | null = null;
    private _goalBucketsLen = -1;
 +  private _goalBucketsDirty = true;
 +  // [A1-SPATIAL] Differential 16x16 chunk-aligned spatial index + O(1) id lookup
-+  private _spCells = new Map<number, Mob[]>();
++  private _spCells = new Map<number, number[]>();
++  private _spUsedKeys: number[] = [];
++  private _spIdxBuf: number[] = [];
++  private _spOffloadIdxBuf: number[] = [];
++  private _spDirty = true;
++  private _spSyncTick = -1;
++  private _spSyncLen = -1;
 +  private _mobById = new Map<number, Mob>();
 +  private _spTrackedMobs: Mob[] | null = null;
-+  private _spIdxDirty = false;
 +  private _spQueryBuf: Mob[] = [];
 +  private _spProjBuf: Mob[] = [];
-+  private _spOffloadBuf: Mob[] = [];
 +  private _offloadProtMobs = new Set<unknown>();
 +  private _offloadProtIds = new Set<number>();
 +  private _offloadProtTick = -1;
@@ -133,131 +119,83 @@ index 97cf5e3..0d8f8bd 100644
 +  private _leashPosAttr: THREE.BufferAttribute | null = null;
 +  private _leashColAttr: THREE.BufferAttribute | null = null;
 +
-+  private _spInsert(m: Mob, idx: number): void {
-+    const p = m.group.position;
-+    const key = (Math.floor(p.x / 16) + 65536) * 131072 + (Math.floor(p.z / 16) + 65536);
-+    let cell = this._spCells.get(key);
-+    if (!cell) { cell = []; this._spCells.set(key, cell); }
-+    m._spKey = key;
-+    m._spSlot = cell.length;
-+    m._mobIdx = idx;
-+    cell.push(m);
-+    this._mobById.set(m.id, m);
-+  }
-+
-+  private _spRemove(m: Mob): void {
-+    const key = m._spKey;
-+    if (key !== undefined && key === key) {
-+      const cell = this._spCells.get(key);
-+      const slot = m._spSlot ?? -1;
-+      if (cell && slot >= 0 && slot < cell.length && cell[slot] === m) {
-+        const last = cell.pop()!;
-+        if (slot < cell.length) {
-+          cell[slot] = last;
-+          last._spSlot = slot;
-+        } else if (cell.length === 0) {
-+          this._spCells.delete(key);
-+        }
-+      }
-+    }
-+    m._spKey = NaN;
-+    m._spSlot = -1;
-+    m._mobIdx = -1;
-+    if (this._mobById.get(m.id) === m) this._mobById.delete(m.id);
-+  }
-+
-+  private _spSyncMob(m: Mob, idx: number): void {
-+    m._mobIdx = idx;
-+    const p = m.group.position;
-+    const key = (Math.floor(p.x / 16) + 65536) * 131072 + (Math.floor(p.z / 16) + 65536);
-+    if (m._spKey === key) return;
-+    const oldKey = m._spKey;
-+    if (oldKey !== undefined && oldKey === oldKey) {
-+      const oldCell = this._spCells.get(oldKey);
-+      const slot = m._spSlot ?? -1;
-+      if (oldCell && slot >= 0 && slot < oldCell.length && oldCell[slot] === m) {
-+        const last = oldCell.pop()!;
-+        if (slot < oldCell.length) {
-+          oldCell[slot] = last;
-+          last._spSlot = slot;
-+        } else if (oldCell.length === 0) {
-+          this._spCells.delete(oldKey);
-+        }
-+      }
-+    }
-+    let cell = this._spCells.get(key);
-+    if (!cell) { cell = []; this._spCells.set(key, cell); }
-+    m._spKey = key;
-+    m._spSlot = cell.length;
-+    cell.push(m);
-+    this._mobById.set(m.id, m);
-+  }
-+
-+  private _spSyncAll(): void {
++  private _ensureMobById(): void {
 +    const mobs = this.mobs;
 +    const n = mobs.length;
-+    if (this._mobById.size !== n || this._spTrackedMobs !== mobs) {
-+      this._spCells.clear();
-+      this._mobById.clear();
-+      this._spTrackedMobs = mobs;
-+      let sc = 0;
-+      for (let i = 0; i < n; i++) {
-+        const m = mobs[i];
-+        if (m.species === 'shulker') sc++;
-+        m._spKey = NaN;
-+        m._spSlot = -1;
-+        this._spInsert(m, i);
-+      }
-+      this.shulkerCount = sc;
-+      this._spIdxDirty = false;
-+      this._goalBucketsDirty = true;
-+      return;
-+    }
++    if (this._spTrackedMobs === mobs && this._mobById.size === n) return;
++    this._mobById.clear();
++    this._spTrackedMobs = mobs;
++    let sc = 0;
 +    for (let i = 0; i < n; i++) {
 +      const m = mobs[i];
-+      m._mobIdx = i;
-+      const p = m.group.position;
-+      const key = (Math.floor(p.x * 0.0625) + 65536) * 131072 + (Math.floor(p.z * 0.0625) + 65536);
-+      if (m._spKey !== key) this._spSyncMob(m, i);
++      if (m.species === 'shulker') sc++;
++      this._mobById.set(m.id, m);
 +    }
-+    this._spIdxDirty = false;
++    this.shulkerCount = sc;
++    this._goalBucketsDirty = true;
++    this._spDirty = true;
 +  }
 +
-+  private _spEnsureIdx(): void {
-+    if (!this._spIdxDirty) return;
++  private _spEnsureCells(): void {
 +    const mobs = this.mobs;
-+    for (let i = 0, n = mobs.length; i < n; i++) mobs[i]._mobIdx = i;
-+    this._spIdxDirty = false;
++    const n = mobs.length;
++    if (!this._spDirty && this._spSyncTick === this._tickSeq && this._spTrackedMobs === mobs && this._spSyncLen === n) return;
++    const cells = this._spCells;
++    const used = this._spUsedKeys;
++    for (let i = 0, ul = used.length; i < ul; i++) {
++      const c = cells.get(used[i]);
++      if (c) c.length = 0;
++    }
++    used.length = 0;
++    if (cells.size > 512) cells.clear();
++    for (let i = 0; i < n; i++) {
++      const p = mobs[i].group.position;
++      const key = spCellKey(Math.floor(p.x * 0.0625), Math.floor(p.z * 0.0625));
++      let cell = cells.get(key);
++      if (!cell) {
++        cell = [];
++        cells.set(key, cell);
++      }
++      if (cell.length === 0) used.push(key);
++      cell.push(i);
++    }
++    this._spDirty = false;
++    this._spSyncTick = this._tickSeq;
++    this._spSyncLen = n;
++    if (this._spTrackedMobs !== mobs || this._mobById.size !== n) this._ensureMobById();
 +  }
 +
 +  private _spQueryAABB(minX: number, maxX: number, minZ: number, maxZ: number, out: Mob[]): number {
++    this._spEnsureCells();
 +    const cx0 = Math.floor(minX * 0.0625), cx1 = Math.floor(maxX * 0.0625);
-+    const cz0 = Math.floor(minZ / 16), cz1 = Math.floor(maxZ / 16);
++    const cz0 = Math.floor(minZ * 0.0625), cz1 = Math.floor(maxZ * 0.0625);
 +    const cells = this._spCells;
++    const idxBuf = this._spIdxBuf;
 +    let cnt = 0;
++    let cellsHit = 0;
 +    for (let cx = cx0; cx <= cx1; cx++) {
-+      const base = (cx + 65536) * 131072;
 +      for (let cz = cz0; cz <= cz1; cz++) {
-+        const cell = cells.get(base + (cz + 65536));
-+        if (!cell) continue;
++        const cell = cells.get(spCellKey(cx, cz));
++        if (!cell || cell.length === 0) continue;
++        cellsHit++;
 +        for (let i = 0, len = cell.length; i < len; i++) {
-+          out[cnt++] = cell[i];
++          idxBuf[cnt++] = cell[i];
 +        }
 +      }
 +    }
-+    if (cnt > 1) {
-+      if (this._spIdxDirty) this._spEnsureIdx();
++    if (cellsHit > 1 && cnt > 1) {
 +      for (let i = 1; i < cnt; i++) {
-+        const key = out[i];
-+        const kIdx = key._mobIdx ?? 0;
++        const kIdx = idxBuf[i];
 +        let j = i - 1;
-+        while (j >= 0 && (out[j]._mobIdx ?? 0) > kIdx) {
-+          out[j + 1] = out[j];
++        while (j >= 0 && idxBuf[j] > kIdx) {
++          idxBuf[j + 1] = idxBuf[j];
 +          j--;
 +        }
-+        out[j + 1] = key;
++        idxBuf[j + 1] = kIdx;
 +      }
 +    }
++    const mobs = this.mobs;
++    for (let i = 0; i < cnt; i++) out[i] = mobs[idxBuf[i]];
 +    return cnt;
 +  }
 +
@@ -266,12 +204,12 @@ index 97cf5e3..0d8f8bd 100644
 +  }
 +
 +  hasMob(m: Mob): boolean {
-+    if (this._spTrackedMobs !== this.mobs || this._mobById.size !== this.mobs.length) this._spSyncAll();
++    if (this._spTrackedMobs !== this.mobs || this._mobById.size !== this.mobs.length) this._ensureMobById();
 +    return this._mobById.get(m.id) === m;
 +  }
 +
 +  getMobById(id: number): Mob | undefined {
-+    if (this._spTrackedMobs !== this.mobs || this._mobById.size !== this.mobs.length) this._spSyncAll();
++    if (this._spTrackedMobs !== this.mobs || this._mobById.size !== this.mobs.length) this._ensureMobById();
 +    return this._mobById.get(id);
 +  }
 +
@@ -280,8 +218,8 @@ index 97cf5e3..0d8f8bd 100644
 +    if (idx < 0 || idx >= mobs.length) return null;
 +    const m = mobs[idx];
 +    mobs.splice(idx, 1);
-+    if (idx < mobs.length) this._spIdxDirty = true;
-+    this._spRemove(m);
++    if (this._mobById.get(m.id) === m) this._mobById.delete(m.id);
++    this._spDirty = true;
 +    this._feetCellById.delete(m.id);
 +    if (m.species === 'shulker' && this.shulkerCount > 0) this.shulkerCount--;
 +    this._shulkerTrackLen = mobs.length;
@@ -297,16 +235,14 @@ index 97cf5e3..0d8f8bd 100644
 +    }
 +  }
 +  removeMob(m: Mob): boolean {
-+    const idx = (m._mobIdx !== undefined && m._mobIdx >= 0 && this.mobs[m._mobIdx] === m)
-+      ? m._mobIdx
-+      : this.mobs.indexOf(m);
++    const idx = this.mobs.indexOf(m);
 +    if (idx < 0) return false;
 +    return this.removeMobAt(idx) !== null;
 +  }
    private _bktCatOcelot: Mob[] = [];
    private _bktWolf: Mob[] = [];
    private _bktWolfFox: Mob[] = [];
-@@ -5157,10 +5367,11 @@ export class MobManager {
+@@ -5157,10 +5318,11 @@ export class MobManager {
      }
      this._goalBucketsMobs = mobs;
      this._goalBucketsLen = mobs.length;
@@ -319,20 +255,28 @@ index 97cf5e3..0d8f8bd 100644
        this._rebuildGoalBuckets();
      }
    }
-@@ -5195,10 +5406,10 @@ export class MobManager {
+@@ -5174,6 +5336,7 @@ export class MobManager {
+   }
+ 
+   private hitsBoxRange(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, ignoreUnloaded = false, forProjectile = false, ignoreGlass = false): boolean { // [371-13][206-06]
++    if (fullCubeCollisionLutCount !== BLOCKS.length) ensureFullCubeCollisionLut();
+     const x0 = Math.floor(minX), x1 = Math.floor(maxX);
+     const y0 = Math.floor(minY) - 1, y1 = Math.floor(maxY); // [248-S2] Scan y-1 for 1.5m-tall fences, walls, and closed fence gates
+     const z0 = Math.floor(minZ), z1 = Math.floor(maxZ);
+@@ -5195,10 +5358,11 @@ export class MobManager {
              if (intersectsBox(bx, by, bz, minX, minY, minZ, maxX, maxY, maxZ, bambooCollisionBoxAt(bx, bz))) return true; // [364-18]
              continue;
            }
 -          let cls = FULL_CUBE_COLLISION_LUT[id];
--          if (cls === 0) cls = classifyBlockCollisionLut(id);
-+          const cls = getBlockCollisionLutKind(id);
++          let cls = (id >>> 0) < 4096 ? FULL_CUBE_COLLISION_LUT[id] : 3;
+           if (cls === 0) cls = classifyBlockCollisionLut(id);
            if (cls === 3) continue;
            if (cls === 1) {
 +            if (by === y0) continue;
              if (maxX > bx && minX < bx + 1 && maxY > by && minY < by + 1 && maxZ > bz && minZ < bz + 1) return true;
              continue;
            }
-@@ -5218,8 +5429,8 @@ export class MobManager {
+@@ -5218,8 +5382,8 @@ export class MobManager {
            if (ignoreGlass && (def.name === 'glass' || def.name.endsWith('_stained_glass') || def.name === 'glass_pane' || def.name.endsWith('_stained_glass_pane'))) continue; // [206-06]
            const state = (cell >>> 12) & 15;
            if (!forProjectile && def.shape === 'door' && (state & 8) !== 0) continue; // [470-17] Open doors are passable for mob movement & LOS
@@ -343,7 +287,7 @@ index 97cf5e3..0d8f8bd 100644
            for (const box of boxes) {
              if (intersectsBox(bx, by, bz, minX, minY, minZ, maxX, maxY, maxZ, box)) return true;
            }
-@@ -5373,12 +5584,35 @@ export class MobManager {
+@@ -5373,12 +5537,35 @@ export class MobManager {
  
    private offloaded = new Map<string, MobSave[]>();
    offloadedCount(): number { let n = 0; for (const v of this.offloaded.values()) n += v.length; return n; }
@@ -379,7 +323,7 @@ index 97cf5e3..0d8f8bd 100644
      for (let i = 0; i < mobs.length; i++) {
        const o = mobs[i];
        if (o === m) continue;
-@@ -5394,9 +5628,6 @@ export class MobManager {
+@@ -5394,9 +5581,6 @@ export class MobManager {
      }
      return true;
    }
@@ -389,7 +333,7 @@ index 97cf5e3..0d8f8bd 100644
    private offloadAt(idx: number): boolean {
      const m = this.mobs[idx];
      if (!m || !this.canOffload(m)) return false;
-@@ -5412,57 +5643,41 @@ export class MobManager {
+@@ -5412,57 +5596,28 @@ export class MobManager {
      delete m.group.userData._mirrorClones;
      for (const clone of clones ?? []) { MobManager.disposeClonedSkeletons(clone); clone.parent?.remove(clone); }
      m.group.removeFromParent();
@@ -401,8 +345,8 @@ index 97cf5e3..0d8f8bd 100644
    offloadChunk(cx: number, cz: number): number {
 +    this._offloadProtTick = -1;
      const mobs = this.mobs;
-     const len = mobs.length;
-     if (len === 0) return 0;
+-    const len = mobs.length;
+-    if (len === 0) return 0;
 -    const x0 = cx * 16, x1 = x0 + 16, z0 = cz * 16, z1 = z0 + 16;
 -    if (++this._offloadCallsSinceUpdate < 3) {
 -      let n = 0;
@@ -423,31 +367,21 @@ index 97cf5e3..0d8f8bd 100644
 -        let b = buckets.get(ck);
 -        if (!b) { b = []; buckets.set(ck, b); }
 -        b.push(m);
-+    if (this._mobById.size !== len || this._spTrackedMobs !== mobs) this._spSyncAll();
-+    const ck = (cx + 65536) * 131072 + (cz + 65536);
-+    const cell = this._spCells.get(ck);
-+    if (!cell || cell.length === 0) return 0;
-+    const buf = this._spOffloadBuf;
-+    const cnt = cell.length;
-+    for (let i = 0; i < cnt; i++) buf[i] = cell[i];
-+    if (cnt > 1) {
-+      if (this._spIdxDirty) this._spEnsureIdx();
-+      for (let i = 1; i < cnt; i++) {
-+        const km = buf[i];
-+        const kIdx = km._mobIdx ?? 0;
-+        let j = i - 1;
-+        while (j >= 0 && (buf[j]._mobIdx ?? 0) < kIdx) {
-+          buf[j + 1] = buf[j];
-+          j--;
-+        }
-+        buf[j + 1] = km;
-       }
+-      }
 -      this._offloadBuckets = buckets;
 -      this._offloadBucketsLen = len;
-     }
+-    }
 -    const ck = (cx + 65536) * 131072 + (cz + 65536);
 -    const list = buckets.get(ck);
 -    if (!list || list.length === 0) return 0;
++    if (mobs.length === 0) return 0;
++    this._spDirty = true;
++    this._spEnsureCells();
++    const cell = this._spCells.get(spCellKey(cx, cz));
++    if (!cell || cell.length === 0) return 0;
++    const buf = this._spOffloadIdxBuf;
++    const cnt = cell.length;
++    for (let i = 0; i < cnt; i++) buf[i] = cell[i];
      let n = 0;
 -    let kept: Mob[] | null = null;
 -    for (let bi = 0; bi < list.length; bi++) {
@@ -461,18 +395,19 @@ index 97cf5e3..0d8f8bd 100644
 -        if (!kept) kept = [];
 -        kept.push(m);
 -      }
-+    for (let i = 0; i < cnt; i++) {
-+      const m = buf[i];
-+      buf[i] = undefined as unknown as Mob;
-+      const idx = (m._mobIdx !== undefined && m._mobIdx >= 0 && mobs[m._mobIdx] === m) ? m._mobIdx : mobs.indexOf(m);
-+      if (idx >= 0 && this.offloadAt(idx)) n++;
++    for (let i = cnt - 1; i >= 0; i--) {
++      const idx = buf[i];
++      if (idx < 0 || idx >= mobs.length) continue;
++      const mp = mobs[idx].group.position;
++      if (Math.floor(mp.x / 16) !== cx || Math.floor(mp.z / 16) !== cz) continue;
++      if (this.offloadAt(idx)) n++;
      }
 -    if (kept) buckets.set(ck, kept); else buckets.delete(ck);
 -    this._offloadBucketsLen = mobs.length;
      return n;
    }
    restoreChunk(cx: number, cz: number): void {
-@@ -5470,8 +5685,7 @@ export class MobManager {
+@@ -5470,8 +5625,7 @@ export class MobManager {
      const list = this.offloaded.get(key);
      if (!list) return;
      this.offloaded.delete(key);
@@ -482,16 +417,21 @@ index 97cf5e3..0d8f8bd 100644
      this._catCountCache = null;
      this.appendSaves(list);
    }
-@@ -6475,8 +6689,19 @@ export class MobManager {
+@@ -6475,8 +6629,24 @@ export class MobManager {
      for (const c of this.crystals) { this.scene.remove(c.group); if (c.beamMesh) { this.disposeCrystalBeam(c.beamMesh); c.beamMesh = null; } } // [435-19]
      for (const p of this.projectiles) this.scene.remove(p.mesh);
      this.mobs = [];
 +    this._spCells.clear();
++    this._spUsedKeys.length = 0;
++    this._spIdxBuf.length = 0;
++    this._spOffloadIdxBuf.length = 0;
++    this._spDirty = true;
++    this._spSyncTick = -1;
++    this._spSyncLen = -1;
 +    this._mobById.clear();
 +    this._spTrackedMobs = this.mobs;
 +    this._spQueryBuf.length = 0;
 +    this._spProjBuf.length = 0;
-+    this._spOffloadBuf.length = 0;
 +    this._offloadProtMobs.clear();
 +    this._offloadProtIds.clear();
 +    this._offloadProtTick = -1;
@@ -503,7 +443,7 @@ index 97cf5e3..0d8f8bd 100644
      this.shulkerCount = 0;
      this._shulkerTrackLen = 0;
      this.crystals = [];
-@@ -7752,7 +7977,7 @@ export class MobManager {
+@@ -7752,7 +7922,7 @@ export class MobManager {
          ); // [537-11]
        } // [537-11]
        m.group.removeFromParent(); // [537-04]
@@ -512,7 +452,7 @@ index 97cf5e3..0d8f8bd 100644
      } else { // [537-04]
        m.hp = 0; // [537-04]
        m.dying = true; // [537-04]
-@@ -8115,7 +8340,7 @@ export class MobManager {
+@@ -8115,7 +8285,7 @@ export class MobManager {
          m.hp = 0;
          m.group.removeFromParent();
          const idx = this.mobs.indexOf(m);
@@ -521,29 +461,7 @@ index 97cf5e3..0d8f8bd 100644
          return true;
        }
      }
-@@ -8286,12 +8511,20 @@ export class MobManager {
-     const pX = this._pushX, pY = this._pushY, pZ = this._pushZ, pBx = this._pushBx, pBz = this._pushBz;
-     let playerPushX = 0, playerPushZ = 0; // [467-04]
-     const pOrder = this._pushOrder, pRank = this._pushRank, pNb = this._pushNb;
-+    const fcMap = this._feetCellById;
-+    const curTick = this._tickSeq;
-+    const curEp = this.host.blockEditEpoch;
-     let cnt = 0;
-     for (let i = 0; i < n; i++) {
-       const m = mobs[i];
-       if (!m || m.hp <= 0 || m.vehicleId != null || m.species === 'dragon' || m.species === 'ender_dragon' || m.species === 'bat') continue; // [152-14][S121-126]
-       const mp = m.group.position;
--      if (isOnClimbableAt(mp.x, mp.y, mp.z)) { m.cramAcc = 0; continue; } // [467-12]
-+      const fx = Math.floor(mp.x), fy = Math.floor(mp.y + 0.1), fz = Math.floor(mp.z);
-+      const fc = fcMap.get(m.id);
-+      const feetBid = (fc && fc.tick === curTick && typeof curEp === 'number' && fc.ep === curEp && fc.fx === fx && fc.fy === fy && fc.fz === fz && fc.feet >= 0)
-+        ? (fc.feet & 4095)
-+        : this._getBlockInt(fx, fy, fz);
-+      if (isClimbable(feetBid)) { m.cramAcc = 0; continue; } // [467-12][A1-DEDUP]
-       pIdx[cnt] = i;
-       pAlive[cnt] = 1;
-       pShulker[cnt] = m.species === 'shulker' ? 1 : 0;
-@@ -8761,7 +8994,7 @@ export class MobManager {
+@@ -8761,7 +8931,7 @@ export class MobManager {
          m.maxHp = 20; m.hp = 20;
          m.profession = keptProf; m.level = keptLevel; m.xp = keptXp;
          if (keptVillager) m.villager = keptVillager;
@@ -552,7 +470,7 @@ index 97cf5e3..0d8f8bd 100644
          this.syncVillagerOutfit(m);
          this.host.sound('entity.zombie.infect', m.group.position);
          return finalDamage;
-@@ -9395,7 +9628,7 @@ export class MobManager {
+@@ -9395,7 +9565,7 @@ export class MobManager {
            m.grow = Math.max(0, m.grow - eq.grow);
            if (m.age !== undefined) m.age = Math.min(0, m.age + eq.grow);
            if (m.grow <= 0) {
@@ -561,7 +479,7 @@ index 97cf5e3..0d8f8bd 100644
              m.age = 0;
              m.group.scale.multiplyScalar(2);
              setVanillaAgeModel(m.group, false);
-@@ -9438,7 +9671,7 @@ export class MobManager {
+@@ -9438,7 +9608,7 @@ export class MobManager {
          m.grow = Math.max(0, m.grow - growAmt);
          if (m.age !== undefined) m.age = Math.min(0, m.age + growAmt);
          if (m.grow <= 0) {
@@ -570,7 +488,7 @@ index 97cf5e3..0d8f8bd 100644
          }
          used = true;
          grewBaby = true;
-@@ -9599,7 +9832,7 @@ export class MobManager {
+@@ -9599,7 +9769,7 @@ export class MobManager {
          this.host.addItem(bucketName, 1);
        }
        m.group.removeFromParent();
@@ -579,7 +497,7 @@ index 97cf5e3..0d8f8bd 100644
        this.host.sound(sp === 'axolotl' ? 'item.bucket.fill_axolotl' : sp === 'tadpole' ? 'item.bucket.fill_tadpole' : 'item.bucket.fill_fish', pos); // [97-18]
        if (sp === 'tadpole') this.host.achievement?.('tadpole_in_a_bucket');
        else if (sp === 'axolotl') this.host.achievement?.('the_cutest_predator');
-@@ -10200,7 +10433,7 @@ export class MobManager {
+@@ -10200,7 +10370,7 @@ export class MobManager {
        return null;
      }
      if (m.species === 'camel' && m.passenger2) {
@@ -588,7 +506,7 @@ index 97cf5e3..0d8f8bd 100644
        else m.passenger2.group.position.set(m.group.position.x + Math.sin(m.dir) * 0.6, m.group.position.y + 1.9, m.group.position.z + Math.cos(m.dir) * 0.6);
      }
      if (m.species === 'strider' && holdingCarrot) { // [212-S5] ride_strider awarded on boost, not passive hold
-@@ -10906,7 +11139,7 @@ export class MobManager {
+@@ -10906,7 +11076,7 @@ export class MobManager {
    private tickMobJockeys() {
      for (const m of this.mobs) {
        if (m.ridingMob == null) continue;
@@ -597,17 +515,17 @@ index 97cf5e3..0d8f8bd 100644
        if (!mount || mount.hp <= 0) { m.ridingMob = null; continue; }
        m.group.position.set(mount.group.position.x, mount.group.position.y + 1.7 * mount.group.scale.y, mount.group.position.z);
      }
-@@ -11020,8 +11253,7 @@ export class MobManager {
+@@ -11020,7 +11190,8 @@ export class MobManager {
      if (cell < 0) return -2;
      const id = cell & 4095;
      if (id <= 0) return -1;
 -    let kind = FULL_CUBE_COLLISION_LUT[id];
--    if (kind === 0) kind = classifyBlockCollisionLut(id);
-+    const kind = getBlockCollisionLutKind(id);
++    if (fullCubeCollisionLutCount !== BLOCKS.length) ensureFullCubeCollisionLut();
++    let kind = (id >>> 0) < 4096 ? FULL_CUBE_COLLISION_LUT[id] : 3;
+     if (kind === 0) kind = classifyBlockCollisionLut(id);
      if (kind === 1) {
        const lx = wx - bx, lz = wz - bz;
-       return (lx + footR > 0 && lx - footR < 1 && lz + footR > 0 && lz - footR < 1) ? 1 : -1;
-@@ -11044,9 +11276,9 @@ export class MobManager {
+@@ -11044,9 +11215,9 @@ export class MobManager {
      if (!def.solid) return -1;
      const st = (cell >>> 12) & 15;
      const boxes = def.name === 'honey_block'
@@ -619,7 +537,7 @@ index 97cf5e3..0d8f8bd 100644
          : (def.name === 'snow_layer' || def.name === 'snow')
            ? snowLayerCollisionBoxes(st)
            : def.name === 'turtle_egg'
-@@ -12290,7 +12522,6 @@ export class MobManager {
+@@ -12290,7 +12461,6 @@ export class MobManager {
    update(dt: number, daylight: number, peaceful = false, perf?: { spanStart(): number; spanEnd(name: string, start: number): void }) {
      this._mobPerf = perf;
      this.lastDaylight = daylight; // [S123-120]
@@ -627,7 +545,7 @@ index 97cf5e3..0d8f8bd 100644
      this._catCountCache = null;
      this._catCountWindow = false;
      this._beginTickBlockCache();
-@@ -12331,6 +12562,16 @@ export class MobManager {
+@@ -12331,6 +12501,16 @@ export class MobManager {
        const m = this.mobs[idx];
        if (!m) continue;
        idx = this._updateMobTick(m, idx, dt, daylight, peaceful);
@@ -644,18 +562,18 @@ index 97cf5e3..0d8f8bd 100644
      }
      if (aiStart) this._mobPerf?.spanEnd('mob-ai-physics', aiStart);
      const postStart = this._mobPerf?.spanStart() ?? 0;
-@@ -12690,7 +12931,9 @@ export class MobManager {
+@@ -12690,7 +12870,9 @@ export class MobManager {
      this._updNoTarget = noTarget;
      this._updCaravanMap = caravanTargetMap;
      this._updEntityTicking = entityTicking;
 -    this._rebuildGoalBuckets();
 +    this._offloadProtTick = -1;
-+    this._spSyncAll();
++    this._spDirty = true;
 +    this._ensureGoalBuckets();
      return now;
    }
  
-@@ -12713,7 +12956,7 @@ export class MobManager {
+@@ -12713,7 +12895,7 @@ export class MobManager {
          m.group.rotation.y = m.dir;
          const preCat = categoryOf(m.species);
          const preFar = DESPAWN_DISTANCE[preCat];
@@ -664,15 +582,15 @@ index 97cf5e3..0d8f8bd 100644
        } else idx = Math.min(idx, this.mobs.length);
        return idx;
      }
-@@ -12738,6 +12981,7 @@ export class MobManager {
+@@ -12738,6 +12920,7 @@ export class MobManager {
      if (pg === -2) return idx;
      move = pg;
      this._updateMobBreedAndWalk(m, idx, dt, dist, move);
-+    if (this.mobs[idx] === m) { const p = m.group.position; const k = (Math.floor(p.x * 0.0625) + 65536) * 131072 + (Math.floor(p.z * 0.0625) + 65536); if (m._spKey !== k) this._spSyncMob(m, idx); }
++    if (this._spSyncTick === this._tickSeq) this._spDirty = true;
      return idx;
    }
  
-@@ -12768,7 +13012,7 @@ export class MobManager {
+@@ -12768,7 +12951,7 @@ export class MobManager {
            ); // [537-11]
          } // [537-11]
          m.group.removeFromParent(); // [537-04]
@@ -681,7 +599,7 @@ index 97cf5e3..0d8f8bd 100644
        } // [537-04]
        return true; // [537-04]
      } // [537-04]
-@@ -12778,7 +13022,7 @@ export class MobManager {
+@@ -12778,7 +12961,7 @@ export class MobManager {
          m.vehicleId = null;
        }
        m.group.removeFromParent();
@@ -690,7 +608,7 @@ index 97cf5e3..0d8f8bd 100644
        return true;
      }
      if (entityTicking && m !== this.riding && m.species !== 'dragon' && m.species !== 'ender_dragon' && m.species !== 'wither'
-@@ -12789,7 +13033,7 @@ export class MobManager {
+@@ -12789,7 +12972,7 @@ export class MobManager {
        const cat = categoryOf(m.species), far = DESPAWN_DISTANCE[cat];
        if (m.group.position.distanceToSquared(this.host.position) > far * far && removesWhenFar(cat, m.species, m.tamed) && !this.isPersistent(m)) { // [246-S2] Pass species & tamed for tadpole/stray cat far-despawn
          m.group.removeFromParent();
@@ -699,7 +617,7 @@ index 97cf5e3..0d8f8bd 100644
        } else if (this.host.isEntityLoaded && !this.host.isEntityLoaded(m.group.position.x, m.group.position.z)) {
          this.offloadAt(idx);
        }
-@@ -12808,7 +13052,7 @@ export class MobManager {
+@@ -12808,7 +12991,7 @@ export class MobManager {
          m.leashed = false; m.leashMob = null;
          for (const o of this.mobs) { if (o.leashMob === m) { o.leashed = false; o.leashMob = null; } }
          m.group.removeFromParent();
@@ -708,7 +626,7 @@ index 97cf5e3..0d8f8bd 100644
          return true;
        }
        m.noActionTime = 0; return true;
-@@ -12860,7 +13104,7 @@ export class MobManager {
+@@ -12860,7 +13043,7 @@ export class MobManager {
          m.age = Math.min(0, m.age + dt);
          if (m.age >= -1e-6) { // [238-S3] Absorb IEEE-754 dt accumulation drift at exact 24000gt
            m.age = 0;
@@ -717,7 +635,7 @@ index 97cf5e3..0d8f8bd 100644
            m.grow = 0;
            if (m.species === 'goat' && (m.horns ?? 0) === 0) m.horns = 2; // [138-4]
            m.group.scale.setScalar(baseScale);
-@@ -12876,7 +13120,7 @@ export class MobManager {
+@@ -12876,7 +13059,7 @@ export class MobManager {
          m.group.scale.setScalar(sc * baseScale);
          if (m.grow <= 1e-6) { // [238-S3] Absorb IEEE-754 dt accumulation drift at exact 24000gt
            m.grow = 0;
@@ -726,7 +644,7 @@ index 97cf5e3..0d8f8bd 100644
            if (m.species === 'goat' && (m.horns ?? 0) === 0) m.horns = 2;
            m.group.scale.setScalar(baseScale);
            setVanillaAgeModel(m.group, false);
-@@ -13123,7 +13367,7 @@ export class MobManager {
+@@ -13123,7 +13306,7 @@ export class MobManager {
        const noAiDist = m.group.position.distanceTo(this.host.position); // [307-19]
        if (this.despawnCheck(m, noAiDist, dt)) { // [307-19]
          m.group.removeFromParent(); // [307-19]
@@ -735,7 +653,7 @@ index 97cf5e3..0d8f8bd 100644
          return true; // [307-19]
        } // [307-19]
        const noAiBurns = m.species === 'zombie' || m.species === 'skeleton' || NEW_SPECIES[m.species]?.burnsInSun; // [307-19]
-@@ -13740,7 +13984,7 @@ export class MobManager {
+@@ -13740,7 +13923,7 @@ export class MobManager {
          if (m.skeletonTrapTicks >= 18000) { // [168-18] Vanilla SkeletonHorse.aiStep: despawn trap after 18000gt (900s / 15 min)
            m.group.removeFromParent();
            const idx = this.mobs.indexOf(m);
@@ -744,7 +662,7 @@ index 97cf5e3..0d8f8bd 100644
            return true;
          }
        }
-@@ -15256,7 +15500,7 @@ export class MobManager {
+@@ -15256,7 +15439,7 @@ export class MobManager {
          if (m.fuse >= 1.5 - 1e-6) {
            this.behaviors.creeperExplode(m);
            m.group.removeFromParent();
@@ -753,7 +671,7 @@ index 97cf5e3..0d8f8bd 100644
            this._updLoopIdx = Math.min(this._updLoopIdx, this.mobs.length);
            return -2;
          }
-@@ -15294,7 +15538,7 @@ export class MobManager {
+@@ -15294,7 +15477,7 @@ export class MobManager {
            if (m.fuse >= 1.5 - 1e-6) { // [S123-99] Vanilla Creeper.tick: explode at exactly 30gt (1.5s) maxSwell
              this.behaviors.creeperExplode(m);
              m.group.removeFromParent();
@@ -762,7 +680,7 @@ index 97cf5e3..0d8f8bd 100644
              this._updLoopIdx = Math.min(this._updLoopIdx, this.mobs.length);
              return -2;
            }
-@@ -15718,12 +15962,12 @@ export class MobManager {
+@@ -15718,12 +15901,12 @@ export class MobManager {
        }
      }
      // Mob.tickLeash: a holder that died or left drops the lead (dropLeash(true, true)).
@@ -777,7 +695,7 @@ index 97cf5e3..0d8f8bd 100644
      if (m.species === 'wolf' && m.tamed && !m.sitting) {
        const foe = this._validWolfFoe(m, this.lastOwnerAttacker) ?? this._validWolfFoe(m, this.lastHit);
        if (foe) {
-@@ -15922,7 +16166,7 @@ export class MobManager {
+@@ -15922,7 +16105,7 @@ export class MobManager {
          }
        }
        const canTempt = m.species !== 'wolf' && m.species !== 'fox'; // [541-19] Vanilla JE 1.21.1: untamed wolves and foxes do not have TemptGoal
@@ -786,7 +704,7 @@ index 97cf5e3..0d8f8bd 100644
        let parentTarget: Mob | null = null; // [377-19]
        if (m.baby && !m.sitting && !m.leashed && !tempting && !caravanTarget && !(m.tamed && pet) && (BREED_FOOD[m.species] !== undefined || m.species === 'mule')) { // [377-19]
          let bestPD = 8; // [377-19]
-@@ -16025,7 +16269,19 @@ export class MobManager {
+@@ -16025,7 +16208,19 @@ export class MobManager {
      const noTarget = this._updNoTarget; // [D825-05]
      // Animals in love walk towards a nearby mate and breed when close
      if (m.love > 0 && !m.baby && m.species !== 'mule') {
@@ -807,7 +725,7 @@ index 97cf5e3..0d8f8bd 100644
        if (mate) {
          const md = mate.group.position.distanceTo(m.group.position);
          if (md < 3 && m.species === 'villager' && !this.beh.hasFreeBed(m.group.position)) { // [185-20]
-@@ -16193,7 +16449,7 @@ export class MobManager {
+@@ -16193,7 +16388,7 @@ export class MobManager {
      }
      this.walk(m, walkSpeed, dt, false);
      if (m.ridingMob != null) {
@@ -816,7 +734,7 @@ index 97cf5e3..0d8f8bd 100644
        if (!mount || mount.hp <= 0) {
          m.ridingMob = null;
        } else {
-@@ -16203,7 +16459,7 @@ export class MobManager {
+@@ -16203,7 +16398,7 @@ export class MobManager {
        }
      }
      if (m.species === 'camel' && m.passenger2) {
@@ -825,7 +743,7 @@ index 97cf5e3..0d8f8bd 100644
        else m.passenger2.group.position.set(m.group.position.x + Math.sin(m.dir) * 0.6, m.group.position.y + 1.9, m.group.position.z + Math.cos(m.dir) * 0.6);
      }
  
-@@ -16225,7 +16481,7 @@ export class MobManager {
+@@ -16225,7 +16420,7 @@ export class MobManager {
        m.leashed = false; m.leashMob = null;
        for (const o of this.mobs) { if (o.leashMob === m) { o.leashed = false; o.leashMob = null; } } // [S134-8] Unleash self & followers on despawn without dropping leads
        m.group.removeFromParent();
@@ -834,7 +752,7 @@ index 97cf5e3..0d8f8bd 100644
      }
    }
  
-@@ -16438,40 +16694,88 @@ export class MobManager {
+@@ -16438,40 +16633,88 @@ export class MobManager {
      }
      if (hasLeashed) {
        const SEGS = 24;
@@ -950,7 +868,7 @@ index 97cf5e3..0d8f8bd 100644
        if (!this.leashRibbon) {
          this.leashRibbon = new THREE.Mesh(this.leashRibbonGeo, this.leashRibbonMat);
          this.leashRibbon.name = 'leash_ribbon';
-@@ -16567,6 +16871,9 @@ export class MobManager {
+@@ -16567,6 +16810,9 @@ export class MobManager {
      }
    }
  
@@ -960,7 +878,7 @@ index 97cf5e3..0d8f8bd 100644
    private _getBlockPlain = (x: number, y: number, z: number) => {
      const cell = this.host.getCell ? this._getCellInt(x, y, z) : this._getBlockInt(x, y, z); // [371-17][P56-01]
      if (cell < 0) return cell;
-@@ -16619,8 +16926,12 @@ export class MobManager {
+@@ -16619,8 +16865,12 @@ export class MobManager {
        const blocked = Number.isNaN(gy) || gy - p.y > 1.2 || rayBlocked || Math.abs(goal.y - p.y) > 1.5 || avoidWater || preferWater; // [510-13][470-05]
        const canOpenDoors = m.species === 'villager' || m.species === 'piglin' || (m.species === 'vindicator' && (m.raid || m.raidMember || (m.raidWave ?? 0) > 0)); // [S122-61][510-12][510-15]
        const waterBound = preferWater && get(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) === ID.water; // [510-11]
@@ -974,7 +892,7 @@ index 97cf5e3..0d8f8bd 100644
          const start = this._mobPerf?.spanStart() ?? 0;
          m.path = findPath(get, p.x, p.y, p.z, goal.x, goal.y, goal.z, 550, pathOpts);
          if (start) this._mobPerf?.spanEnd('mob-path-search', start);
-@@ -16673,7 +16984,9 @@ export class MobManager {
+@@ -16673,7 +16923,9 @@ export class MobManager {
          const fTall = Math.max(1, Math.ceil(fh)); // [510-19]
          const fSpan = Math.min(2, Math.max(1, Math.floor(fw))); // [510-19]
          const start = this._mobPerf?.spanStart() ?? 0;
@@ -985,7 +903,7 @@ index 97cf5e3..0d8f8bd 100644
          if (start) this._mobPerf?.spanEnd('mob-path-search', start);
        } else { // [510-19]
          m.path = null; // [510-19]
-@@ -17194,7 +17507,7 @@ export class MobManager {
+@@ -17194,7 +17446,7 @@ export class MobManager {
        const st = this.host.getState ? this.host.getState(nBx, by, nBz) : 0;
        const bdef = blockById(bid);
        if (!bdef) continue;
@@ -994,7 +912,7 @@ index 97cf5e3..0d8f8bd 100644
   (bdef.name === 'snow_layer' || bdef.name === 'snow') ? snowLayerCollisionBoxes(st) : bdef.name === 'turtle_egg' ? turtleEggCollisionBoxes(st) : bdef.name === 'chain' ? chainBoxes(st) : bdef.name === 'bell' ? bellCollisionBoxes(st) /* [415-14] */ : bdef.name === 'pointed_dripstone' ? pointedDripstoneCollisionBoxes(st) : isWallBlock(bdef) ? wallCollisionBoxesAt(get, nBx, by, nBz) : isFenceBlock(bdef) ? fenceCollisionBoxesAt(bdef, get, nBx, by, nBz) : collisionBoxesAt(bdef, st, get, nBx, by, nBz)); // [117-11][141-7][D290][374-13]
        for (const bxBox of boxes) {
          const top = by + bxBox[4];
-@@ -17848,7 +18161,7 @@ export class MobManager {
+@@ -17848,7 +18100,7 @@ export class MobManager {
      // [S123-69] Vanilla HurtByTargetGoal: basic hostile mobs retaliate against another mob attacker
      if (m.lastAttackerMob && HOSTILE_RETALIATE_SPECIES.has(sp) && !(sp === 'witch' && ((m.drinkTimer ?? 0) > 0 || m.hp < m.maxHp || (m.fireT ?? 0) > 0))) {
        const atk = m.lastAttackerMob;
@@ -1003,7 +921,7 @@ index 97cf5e3..0d8f8bd 100644
        const sameIllager = (ILLAGERS.has(sp) && ILLAGERS.has(atk.species) && !(sp === 'vindicator' && m.customName === 'Johnny')) || (sp === 'witch' && isVanillaRaider(atk.species)); // [S122-148] Vanilla Witch HurtByTargetGoal(this, Raider.class) excludes raiders
        const dAtk = atkAlive ? p.distanceTo(atk.group.position) : Infinity;
        const unarmedPillager = sp === 'pillager' && ((m as MobX).gear?.weapon !== 'crossbow' || (m.crossbowDurability ?? 0) <= 0); // [S122-109] Vanilla Pillager: unarmed pillager cannot retaliate or attack
-@@ -18010,7 +18323,7 @@ export class MobManager {
+@@ -18010,7 +18262,7 @@ export class MobManager {
              if (m.fuse === 0) host.sound('entity.creeper.primed', p);
              m.fuse += dt;
              this.syncCreeperVisual(m);
@@ -1012,7 +930,7 @@ index 97cf5e3..0d8f8bd 100644
              return 0;
            }
            m.fuse = Math.max(0, m.fuse - dt);
-@@ -18089,7 +18402,7 @@ export class MobManager {
+@@ -18089,7 +18341,7 @@ export class MobManager {
          for (let pi = 0, pn = pb.length; pi < pn; pi++) {
            const x = pb[pi];
            if (x.hp <= 0 || x.group.position.distanceToSquared(p) >= 256) continue;
@@ -1021,7 +939,7 @@ index 97cf5e3..0d8f8bd 100644
            prey = x;
            break;
          }
-@@ -18114,6 +18427,7 @@ export class MobManager {
+@@ -18114,6 +18366,7 @@ export class MobManager {
            const x = sb[si];
            if (x.hp <= 0) continue;
            const isIronGolem = x.species === 'iron_golem';
@@ -1029,7 +947,7 @@ index 97cf5e3..0d8f8bd 100644
            const isBabyTurtle = !isIronGolem;
            const d2 = x.group.position.distanceToSquared(p);
            if (d2 >= bestD2) continue;
-@@ -18352,7 +18666,7 @@ export class MobManager {
+@@ -18352,7 +18605,7 @@ export class MobManager {
          }
          let babyTurtle: Mob | undefined;
          const btb = this._bktBabyTurtle;
@@ -1038,7 +956,7 @@ index 97cf5e3..0d8f8bd 100644
          if (babyTurtle) return this._chaseMob(m, babyTurtle, 1.6, 3, 1.6); // [141-12]
        }
      } else if (sp === 'wandering_trader') { // [134-16] Flee from zombies, illagers, and vexes within 8m
-@@ -18424,7 +18738,7 @@ export class MobManager {
+@@ -18424,7 +18677,7 @@ export class MobManager {
        }
        if (m.tamed && this.lastOwnerAttacker) { // [658-20] Vanilla JE 1.21.1 Fox.DefendTrustedTargetGoal
          const foe = this.lastOwnerAttacker; // [658-20]
@@ -1047,7 +965,7 @@ index 97cf5e3..0d8f8bd 100644
            fx.sleeping = false; // [658-20]
            const foxWeaponBonus = m.heldItem ? (weaponInfo(m.heldItem)?.bonus ?? 0) : 0; // [658-20]
            return this._chaseMob(m, foe, 2.3, 2 + foxWeaponBonus); // [658-20]
-@@ -18454,7 +18768,7 @@ export class MobManager {
+@@ -18454,7 +18707,7 @@ export class MobManager {
        }
        let prey: Mob | undefined;
        const fpb = this._bktFoxPrey;
@@ -1056,7 +974,7 @@ index 97cf5e3..0d8f8bd 100644
        if (prey) {
          fx.sleeping = false;
          const pd = p.distanceTo(prey.group.position);
-@@ -18507,14 +18821,14 @@ export class MobManager {
+@@ -18507,14 +18760,14 @@ export class MobManager {
        fx.sleeping = false;
      // [148-17][148-18] Duplicate wild-wolf branch consolidated into the unified wolf handler above
      } else if (sp === 'cat' || sp === 'ocelot') {
@@ -1073,7 +991,7 @@ index 97cf5e3..0d8f8bd 100644
          if (catPrey) return this._chaseMob(m, catPrey, 2.0, 3);
        }
        if (sp === 'cat' && m.tamed && !m.sitting) {
-@@ -18757,7 +19071,7 @@ export class MobManager {
+@@ -18757,7 +19010,7 @@ export class MobManager {
            // [63-5] Vanilla Frog.tryEat: 1.75m tongue reach, discard eaten small slime/magma_cube without normal death loot, drop 1 slime_ball or froglight.
            prey.hp = 0;
            prey.group.removeFromParent();
@@ -1082,7 +1000,7 @@ index 97cf5e3..0d8f8bd 100644
            const froglight = m.variant === 'cold' ? 'verdant_froglight' : m.variant === 'warm' ? 'pearlescent_froglight' : 'ochre_froglight';
            host.particles.drop(p.clone(), prey.species === 'magma_cube' ? froglight : 'slime_ball', 1, '#88d870');
            host.sound('entity.frog.tongue', p); // [118-S6]
-@@ -18894,7 +19208,7 @@ export class MobManager {
+@@ -18894,7 +19147,7 @@ export class MobManager {
        }
        if (m.lastAttackerMob) { // [S122-152] Vanilla Illusioner HurtByTargetGoal(this, Raider.class): retaliate against non-raider mob attackers
          const atk = m.lastAttackerMob;
@@ -1091,7 +1009,7 @@ index 97cf5e3..0d8f8bd 100644
          const atkDist = atkValid ? atk.group.position.distanceTo(p) : Infinity;
          if (!atkValid || atkDist > 18) { // [S122-164] Vanilla Illusioner.createAttributes: Attributes.FOLLOW_RANGE = 18.0
            m.lastAttackerMob = undefined;
-@@ -19066,7 +19380,7 @@ export class MobManager {
+@@ -19066,7 +19319,7 @@ export class MobManager {
          return this._specialMelee(m, sp, tx, tz, noTarget, dist, vis, mobEye, playerEye, m.captain ? Math.max(44, m.attrFollowRange ?? mobFollowRange('drowned')) : (m.attrFollowRange ?? mobFollowRange('drowned')), 3, (this.isWaterBlockAt(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) ? 2.4 : 1.65) * (m.baby ? 1.5 : 1), 1.1, (res) => this.tryZombieBurnIgnite(m, res)); // [S123-48][S123-80][S123-112][503-18] Vanilla Drowned isInWater swim speed
        }
        case 'wither_skeleton': {
@@ -1100,7 +1018,7 @@ index 97cf5e3..0d8f8bd 100644
          // [84-8] Vanilla Wither Skeleton equipped with a bow shoots flaming arrows
          const hasBow = (m as MobX).gear?.weapon === 'bow' || m.heldItem === 'bow';
          const wsRange = m.attrFollowRange ?? mobFollowRange('wither_skeleton'); // [503-18]
-@@ -19181,7 +19495,7 @@ export class MobManager {
+@@ -19181,7 +19434,7 @@ export class MobManager {
            }
            // Vanilla 1.21.1 PiglinAi: baby piglins ride nearby baby hoglins (stacking up to 3 baby piglins high)
            if (m.ridingMob != null) {
@@ -1109,7 +1027,7 @@ index 97cf5e3..0d8f8bd 100644
              if (!curMount || curMount.hp <= 0 || (curMount.species === 'hoglin' && !curMount.baby)) {
                m.ridingMob = null;
              } else {
-@@ -19513,7 +19827,7 @@ export class MobManager {
+@@ -19513,7 +19766,7 @@ export class MobManager {
          return this._specialMelee(m, sp, tx, tz, noTarget, dist, vis, mobEye, playerEye, 16, 2, 2.0, 0.8); // [S121-65] Vanilla Java 1.21.1 Endermite Attributes.FOLLOW_RANGE = 16
        }
        case 'cave_spider': {
@@ -1118,7 +1036,7 @@ index 97cf5e3..0d8f8bd 100644
          if (arm) { m.state = 'flee'; m.dir = Math.atan2(-(p.x - arm.group.position.x), -(p.z - arm.group.position.z)); return 2.6; }
          // [123-12] Vanilla 1.21.1 CaveSpider extends Spider: neutral in bright light (>= 12) unless provoked (anger > 0)
          let csBright = daylight >= 0.5;
-@@ -19926,7 +20240,7 @@ export class MobManager {
+@@ -19926,7 +20179,7 @@ export class MobManager {
            }
          }
          if (!m.baby && m.attack <= 0) { // [S134-27]
@@ -1127,7 +1045,7 @@ index 97cf5e3..0d8f8bd 100644
            if (wildWolf) {
              const wp = wildWolf.group.position;
              m.dir = Math.atan2(-(wp.x - p.x), -(wp.z - p.z));
-@@ -19946,7 +20260,7 @@ export class MobManager {
+@@ -19946,7 +20199,7 @@ export class MobManager {
          return null;
        }
        case 'stray': case 'bogged': { // [S123-4][S123-18] Vanilla AbstractSkeleton: RangedBowAttackGoal strafing + Stray/Bogged shot intervals
@@ -1136,7 +1054,7 @@ index 97cf5e3..0d8f8bd 100644
          const hasBow = (m as MobX).gear?.weapon === 'bow' || m.heldItem === 'bow'; // [S123-56] Vanilla AbstractSkeleton.reassessWeaponGoal: melee fallback when not holding a bow
          if (!hasBow) return this._specialMelee(m, sp, tx, tz, noTarget, dist, vis, mobEye, playerEye, 16, 2, 1.65, 1.0); // [S123-56]
          if (noTarget || this.isFriendlyFireBlocked?.(m, 'player') || dist > 16 * vis) { // [S123-146]
-@@ -20204,7 +20518,7 @@ export class MobManager {
+@@ -20204,7 +20457,7 @@ export class MobManager {
          }
          if (m.lastAttackerMob) { // [S122-151] Vanilla Evoker HurtByTargetGoal(this, Raider.class): retaliate against non-raider mob attackers
            const atk = m.lastAttackerMob;
@@ -1145,7 +1063,7 @@ index 97cf5e3..0d8f8bd 100644
            const atkDist = atkValid ? atk.group.position.distanceTo(p) : Infinity;
            if (!atkValid || atkDist > 12) { // [S122-166] Vanilla Evoker.createAttributes: Attributes.FOLLOW_RANGE = 12.0
              m.lastAttackerMob = undefined;
-@@ -20345,7 +20659,7 @@ export class MobManager {
+@@ -20345,7 +20598,7 @@ export class MobManager {
          }
          // [88-16] When idle / no player target, orbit owner evoker or boundOrigin within 15m
          setCharging(false);
@@ -1154,7 +1072,7 @@ index 97cf5e3..0d8f8bd 100644
          const ax = owner ? owner.group.position.x : m.boundOrigin?.[0];
          const ay = owner ? owner.group.position.y : m.boundOrigin?.[1];
          const az = owner ? owner.group.position.z : m.boundOrigin?.[2];
-@@ -20369,7 +20683,7 @@ export class MobManager {
+@@ -20369,7 +20622,7 @@ export class MobManager {
          const cosY = Math.cos(m.dir), sinY = Math.sin(m.dir); // [142-20]
          host.particles.fx?.spawn('mycelium', p.x + cosY * wingSpan, p.y + 0.1, p.z - sinY * wingSpan); // [142-20]
          host.particles.fx?.spawn('mycelium', p.x - cosY * wingSpan, p.y + 0.1, p.z + sinY * wingSpan); // [142-20]
@@ -1163,7 +1081,7 @@ index 97cf5e3..0d8f8bd 100644
          if (nearCat) {
            const catMeta = nearCat as unknown as { _lastHissAt?: number }; // [142-12]
            if (m.state !== 'flee' || catMeta._lastHissAt === undefined || this.timeline - catMeta._lastHissAt >= 2.0) { // [142-12]
-@@ -20556,7 +20870,7 @@ export class MobManager {
+@@ -20556,7 +20809,7 @@ export class MobManager {
            if (m.digTicks <= 0) {
              host.particles.burst(p.clone(), '#0f4a58', 30, 3);
              m.group.removeFromParent();
@@ -1172,7 +1090,7 @@ index 97cf5e3..0d8f8bd 100644
            }
            return 0;
          }
-@@ -20776,7 +21090,7 @@ export class MobManager {
+@@ -20776,7 +21029,7 @@ export class MobManager {
            return 0;
          }
          if (m.anger > 0) {
@@ -1181,7 +1099,7 @@ index 97cf5e3..0d8f8bd 100644
              const tp = bm.angerTarget.group.position, mp = m.group.position;
              const ddx = tp.x - mp.x, ddy = tp.y + 0.5 - mp.y, ddz = tp.z - mp.z;
              const dd = Math.hypot(ddx, ddy, ddz);
-@@ -23915,7 +24229,11 @@ export class MobManager {
+@@ -23915,7 +24168,11 @@ export class MobManager {
              }
            }
          }
@@ -1194,7 +1112,15 @@ index 97cf5e3..0d8f8bd 100644
            const allowSelfShulker = p.kind === 'shulker_bullet' && m.species === 'shulker' && !m.shulkerClosed && p.leftOwner !== false; // [EX-10]
            if ((m === p.shooterMob && !allowSelfShulker) || p.hit?.has(m) || (p.kind !== 'mob_arrow' && p.kind !== 'trident' && p.kind !== 'snowball' && p.kind !== 'egg' && p.kind !== 'wind_charge' && p.kind !== 'breeze_wind_charge' && p.kind !== 'wither_skull' && p.kind !== 'blaze_fireball' && p.kind !== 'ghast_fireball' && p.kind !== 'shulker_bullet' && p.kind !== 'dragon_fireball' && !(p.kind === 'llama_spit' && m.species === 'wolf') && passive.has(m.species))) continue; // [S122-39][S123-65][S121-123] Mob arrows & drowned tridents hit passive mobs (e.g. villagers/traders) like vanilla
            const cyOff = m.species === 'ghast' || m.species === 'dragon' || m.species === 'ender_dragon' ? 1.5 : 0.9; // [S121-172] Vanilla EntityType.ENDER_DRAGON alias projectile hitbox
-@@ -24113,6 +24431,7 @@ export class MobManager {
+@@ -23947,6 +24204,7 @@ export class MobManager {
+           }
+           if (m.species === 'enderman') {
+             this.behaviors.dodgeProjectile(m);
++            this._spDirty = true;
+             done = true; break;
+           }
+           if ((p.kind === 'mob_arrow' || p.kind === 'trident' || p.kind === 'wind_charge' || p.kind === 'breeze_wind_charge') && m.species === 'wither' && m.hp <= m.maxHp * 0.5) {
+@@ -24113,6 +24371,7 @@ export class MobManager {
            }
            if (p.kind === 'mob_arrow' && (p.pierce ?? 0) > 0) { (p.hit ??= new Set()).add(m); const piercedCount = p.hit.size + ((p as unknown as { _hitPlayer?: boolean })._hitPlayer ? 1 : 0); if (piercedCount <= (p.pierce ?? 0)) continue; } // [S122-39] Piercing mob arrow penetrates pierce + 1 entities
            done = true; break;
@@ -1202,7 +1128,25 @@ index 97cf5e3..0d8f8bd 100644
          }
        } else if (p.kind === 'snowball' || p.kind === 'egg' || p.kind === 'firework_rocket' || p.kind === 'ender_pearl' || p.kind === 'player_arrow' || p.kind === 'trident' || p.kind === 'potion') {
          if (!done && p.kind === 'potion' && p.shooterMob && hitPlayer && !this.isFriendlyFireBlocked?.(p.shooterMob, 'player')) { // [W-240]
-@@ -24310,8 +24629,8 @@ export class MobManager {
+@@ -24215,14 +24474,15 @@ export class MobManager {
+           if (isSplashWater && m.species === 'enderman') { p.hitMob = m; done = true; break; }
+           if (p.kind !== 'ender_pearl' && p.kind !== 'firework_rocket' && m.species === 'enderman') { // [S124-31][S135-12]
+             if (p.kind === 'player_arrow' && (p.flame || p.fire)) this.ignite(m, 5); // [S135-12]
+-            if (this.behaviors.dodgeProjectile(m)) { done = true; break; }
++            if (this.behaviors.dodgeProjectile(m)) { this._spDirty = true; done = true; break; }
+           }
+-          if ((p.kind === 'player_arrow' || p.kind === 'trident' || p.kind === 'snowball') && ((!(p.kind === 'snowball' && m.species === 'shulker') && this.behaviors.dodgeProjectile(m)) || (m.species === 'wither' && m.hp <= m.maxHp * 0.5))) { done = true; break; } // [S121-111] Vanilla Shulker.hurt: closed shell deflects only AbstractArrow (arrows/tridents), not snowballs
++          if ((p.kind === 'player_arrow' || p.kind === 'trident' || p.kind === 'snowball') && ((!(p.kind === 'snowball' && m.species === 'shulker') && this.behaviors.dodgeProjectile(m)) || (m.species === 'wither' && m.hp <= m.maxHp * 0.5))) { if (m.species === 'enderman') this._spDirty = true; done = true; break; } // [S121-111] Vanilla Shulker.hurt: closed shell deflects only AbstractArrow (arrows/tridents), not snowballs
+           if (p.kind === 'firework_rocket') {
+             p.hitMob = m; done = true; break;
+           } else if (p.kind === 'ender_pearl') {
+             if (m.species === 'enderman') { // [S121-74] Vanilla EnderMan.hurt: ender_pearl is #is_projectile, so Enderman teleports away unharmed without hurtTimer/knockback
+               this.behaviors.dodgeProjectile(m);
++              this._spDirty = true;
+             } else {
+               // [S121-17] Vanilla ThrownEnderpearl.onHitEntity: hit mob receives 0-damage hurt reaction + knockback before owner teleports
+               m.hurtTimer = 0.24;
+@@ -24310,8 +24570,8 @@ export class MobManager {
                  this.addMobEffect(m, ef[0], ef[1], ef[2] ?? 0, 1);
                }
              }
@@ -1213,7 +1157,7 @@ index 97cf5e3..0d8f8bd 100644
                const kbScale = Math.max(0, 1 - Math.min(1, Math.max(0, m.attrKnockbackResistance ?? m.attributes?.['generic.knockback_resistance'] ?? (KNOCKBACK_RESISTANCE[m.species] ?? 0)))); // [504-16]
                const hl = Math.hypot(p.v.x, p.v.z);
                if (kbScale > 0 && hl > 1e-7) {
-@@ -25227,6 +25546,11 @@ export class MobManager {
+@@ -25227,6 +25487,11 @@ export class MobManager {
      this.rigGlowMat.dispose();
      this.leashRibbonGeo.dispose(); // [P55-11]
      this.leashRibbonMat.dispose(); // [P55-11]
@@ -1226,24 +1170,10 @@ index 97cf5e3..0d8f8bd 100644
      this.arrowMats.forEach(mat => { mat.map?.dispose(); mat.dispose(); }); // [P55-11]
      this.arrowMats.clear(); // [P55-11]
 diff --git a/src/game/blockState.ts b/src/game/blockState.ts
-index cb74a7f..d52421f 100644
+index cb74a7f..74f12e8 100644
 --- a/src/game/blockState.ts
 +++ b/src/game/blockState.ts
-@@ -834,35 +834,38 @@ const PANE_COLLISION_BY_MASK: readonly (readonly PaneBox[])[] = (() => {
-     [0, 0, 7 / 16, 9 / 16, 1, 9 / 16],      // west (x-)
-     [7 / 16, 0, 7 / 16, 1, 1, 9 / 16],      // east (x+)
-   ];
-+  Object.freeze(post);
-+  for (let k = 0; k < arms.length; k++) Object.freeze(arms[k]);
-   const out: (readonly PaneBox[])[] = [];
-   for (let m = 0; m < 16; m++) {
-     const l: PaneBox[] = [post];
-     for (let k = 0; k < 4; k++) if (m & (1 << k)) l.push(arms[k]);
--    out.push(l);
-+    out.push(Object.freeze(l));
-   }
--  return out;
-+  return Object.freeze(out);
+@@ -844,25 +844,26 @@ const PANE_COLLISION_BY_MASK: readonly (readonly PaneBox[])[] = (() => {
  })();
  
  /** [248-S2] Vanilla JE 1.21.1 IronBarsBlock neighbor-aware collision boxes (center 2px post + 2px arms to panes, walls, glass, sturdy cubes). */
@@ -1282,45 +1212,16 @@ index cb74a7f..d52421f 100644
    return PANE_COLLISION_BY_MASK[m];
  }
  
-@@ -947,7 +950,15 @@ export function fenceConnectionMaskAt(
+@@ -947,6 +948,8 @@ export function fenceConnectionMaskAt(
    );
  }
  
--const FENCE_BOXES_BY_MASK_COLLISION: readonly (readonly PaneBox[])[] = (() => {
-+function freezeBoxList(list: readonly (readonly PaneBox[])[]): readonly (readonly PaneBox[])[] {
-+  for (let i = 0; i < list.length; i++) {
-+    const arr = list[i];
-+    for (let j = 0; j < arr.length; j++) Object.freeze(arr[j]);
-+    Object.freeze(arr);
-+  }
-+  return Object.freeze(list);
-+}
-+const FENCE_BOXES_BY_MASK_COLLISION: readonly (readonly PaneBox[])[] = freezeBoxList((() => {
++// Shared read-only constant box tables below; callers MUST NOT mutate returned arrays or tuples.
++// (Runtime Object.freeze is intentionally omitted to preserve V8 PACKED_DOUBLE_ELEMENTS fast paths.)
+ const FENCE_BOXES_BY_MASK_COLLISION: readonly (readonly PaneBox[])[] = (() => {
    const post: PaneBox = [6 / 16, 0, 6 / 16, 10 / 16, 1.5, 10 / 16];
    const arms: readonly PaneBox[] = [
-     [6 / 16, 0, 0, 10 / 16, 1.5, 10 / 16],      // north (z-)
-@@ -962,9 +973,9 @@ const FENCE_BOXES_BY_MASK_COLLISION: readonly (readonly PaneBox[])[] = (() => {
-     out.push(l);
-   }
-   return out;
--})();
-+})());
- 
--const FENCE_BOXES_BY_MASK_SELECTION: readonly (readonly PaneBox[])[] = (() => {
-+const FENCE_BOXES_BY_MASK_SELECTION: readonly (readonly PaneBox[])[] = freezeBoxList((() => {
-   const post: PaneBox = [6 / 16, 0, 6 / 16, 10 / 16, 1, 10 / 16];
-   const arms: readonly PaneBox[] = [
-     [6 / 16, 0, 0, 10 / 16, 1, 10 / 16],
-@@ -979,7 +990,7 @@ const FENCE_BOXES_BY_MASK_SELECTION: readonly (readonly PaneBox[])[] = (() => {
-     out.push(l);
-   }
-   return out;
--})();
-+})());
- 
- /** [D290-1] Vanilla JE 1.21.1 FenceBlock neighbor-aware collision boxes (24/16 tall). */
- export function fenceCollisionBoxesAt(
-@@ -1030,14 +1041,14 @@ export function wallConnectionMaskAt(
+@@ -1030,14 +1033,14 @@ export function wallConnectionMaskAt(
  }
  
  /** [D290-2] Vanilla JE 1.21.1 WallBlock.shouldRaisePost: straight 2-way wall drops its center post (up=false) unless the block above requires center-post support. */
@@ -1337,11 +1238,10 @@ index cb74a7f..d52421f 100644
    const straightZ = m === 3;  // N + S only
    const straightX = m === 12; // W + E only
    if (!straightZ && !straightX) return true;
-@@ -1080,7 +1091,17 @@ export function wallHasCenterPostAt(
+@@ -1080,6 +1083,16 @@ export function wallHasCenterPostAt(
    return aboveDef.solid;
  }
  
--const WALL_BOXES_WITH_POST_COLLISION: readonly (readonly PaneBox[])[] = (() => {
 +export function wallHasCenterPostAt(
 +  cellAt: (x: number, y: number, z: number) => number,
 +  x: number,
@@ -1352,42 +1252,10 @@ index cb74a7f..d52421f 100644
 +  return wallHasCenterPostFromMask(cellAt, x, y, z, wallConnectionMaskAt(cellAt, x, y, z), depth);
 +}
 +
-+const WALL_BOXES_WITH_POST_COLLISION: readonly (readonly PaneBox[])[] = freezeBoxList((() => {
+ const WALL_BOXES_WITH_POST_COLLISION: readonly (readonly PaneBox[])[] = (() => {
    const post: PaneBox = [4 / 16, 0, 4 / 16, 12 / 16, 1.5, 12 / 16];
    const arms: readonly PaneBox[] = [
-     [5 / 16, 0, 0, 11 / 16, 1.5, 11 / 16],
-@@ -1095,12 +1116,12 @@ const WALL_BOXES_WITH_POST_COLLISION: readonly (readonly PaneBox[])[] = (() => {
-     out.push(l);
-   }
-   return out;
--})();
-+})());
- 
--const WALL_STRAIGHT_Z_COLLISION: readonly PaneBox[] = [[5 / 16, 0, 0, 11 / 16, 1.5, 1]];
--const WALL_STRAIGHT_X_COLLISION: readonly PaneBox[] = [[0, 0, 5 / 16, 1, 1.5, 11 / 16]];
-+const WALL_STRAIGHT_Z_COLLISION: readonly PaneBox[] = Object.freeze([Object.freeze([5 / 16, 0, 0, 11 / 16, 1.5, 1] as const)]);
-+const WALL_STRAIGHT_X_COLLISION: readonly PaneBox[] = Object.freeze([Object.freeze([0, 0, 5 / 16, 1, 1.5, 11 / 16] as const)]);
- 
--const WALL_BOXES_WITH_POST_SELECTION: readonly (readonly PaneBox[])[] = (() => {
-+const WALL_BOXES_WITH_POST_SELECTION: readonly (readonly PaneBox[])[] = freezeBoxList((() => {
-   const post: PaneBox = [4 / 16, 0, 4 / 16, 12 / 16, 1, 12 / 16];
-   const arms: readonly PaneBox[] = [
-     [5 / 16, 0, 0, 11 / 16, 14 / 16, 11 / 16],
-@@ -1115,10 +1136,10 @@ const WALL_BOXES_WITH_POST_SELECTION: readonly (readonly PaneBox[])[] = (() => {
-     out.push(l);
-   }
-   return out;
--})();
-+})());
- 
--const WALL_STRAIGHT_Z_SELECTION: readonly PaneBox[] = [[5 / 16, 0, 0, 11 / 16, 14 / 16, 1]];
--const WALL_STRAIGHT_X_SELECTION: readonly PaneBox[] = [[0, 0, 5 / 16, 1, 14 / 16, 11 / 16]];
-+const WALL_STRAIGHT_Z_SELECTION: readonly PaneBox[] = Object.freeze([Object.freeze([5 / 16, 0, 0, 11 / 16, 14 / 16, 1] as const)]);
-+const WALL_STRAIGHT_X_SELECTION: readonly PaneBox[] = Object.freeze([Object.freeze([0, 0, 5 / 16, 1, 14 / 16, 11 / 16] as const)]);
- 
- /** [D290-2] Vanilla JE 1.21.1 WallBlock neighbor-aware collision boxes (drops 8px center post when straight & up=false). */
- export function wallCollisionBoxesAt(
-@@ -1128,7 +1149,7 @@ export function wallCollisionBoxesAt(
+@@ -1128,7 +1141,7 @@ export function wallCollisionBoxesAt(
    z: number,
  ): readonly PaneBox[] {
    const m = wallConnectionMaskAt(cellAt, x, y, z);
@@ -1396,7 +1264,7 @@ index cb74a7f..d52421f 100644
    if (!up) {
      if (m === 3) return WALL_STRAIGHT_Z_COLLISION;
      if (m === 12) return WALL_STRAIGHT_X_COLLISION;
-@@ -1139,28 +1160,39 @@ export function wallCollisionBoxesAt(
+@@ -1139,28 +1152,39 @@ export function wallCollisionBoxesAt(
  export type WallSideHeight = 'none' | 'low' | 'tall'; // [511-09]
  
  /** [511-09] Vanilla JE 1.21.1 WallBlock side height state ('none'|'low'|'tall') reflecting wall or wide block directly above. */
@@ -1451,7 +1319,7 @@ index cb74a7f..d52421f 100644
  }
  
  /** [D290-2][511-09] Vanilla JE 1.21.1 WallBlock neighbor-aware selection boxes (drops center post when straight & up=false; raises covered sides to 16/16 tall). */
-@@ -1171,35 +1203,35 @@ export function wallSelectionBoxesAt(
+@@ -1171,29 +1195,29 @@ export function wallSelectionBoxesAt(
    z: number,
  ): readonly PaneBox[] {
    const m = wallConnectionMaskAt(cellAt, x, y, z);
@@ -1495,16 +1363,8 @@ index cb74a7f..d52421f 100644
    return out.length > 0 ? out : WALL_BOXES_WITH_POST_SELECTION[m];
  }
  
- /** [364-15][364-18] Vanilla JE 1.21.1 BambooStalkBlock collision box: 3/16 (0.1875, 3x3px) stalk column with Mth.getSeed(x, 0, z) horizontal offset (±0.25). */
--export const BAMBOO_COLLISION_BOX: PaneBox = [6.5 / 16, 0, 6.5 / 16, 9.5 / 16, 1, 9.5 / 16]; // [364-18]
--export const BAMBOO_COLLISION_BOXES: readonly PaneBox[] = [BAMBOO_COLLISION_BOX]; // [364-18]
-+export const BAMBOO_COLLISION_BOX: PaneBox = Object.freeze([6.5 / 16, 0, 6.5 / 16, 9.5 / 16, 1, 9.5 / 16] as const); // [364-18]
-+export const BAMBOO_COLLISION_BOXES: readonly PaneBox[] = Object.freeze([BAMBOO_COLLISION_BOX]); // [364-18]
- export function bambooOffsetAt(x: number, z: number): readonly [number, number] { // [364-18]
-   const ix = Math.floor(x) | 0; // [364-18]
-   const iz = Math.floor(z) | 0; // [364-18]
 diff --git a/src/game/engine.ts b/src/game/engine.ts
-index 7990b89..14f5d5a 100644
+index 7990b89..fdefbb0 100644
 --- a/src/game/engine.ts
 +++ b/src/game/engine.ts
 @@ -28,7 +28,7 @@ import { buildFlatLayerColumn, DEFAULT_FLAT_BIOME, DEFAULT_FLAT_LAYERS, flatBloc
@@ -1587,20 +1447,14 @@ index 7990b89..14f5d5a 100644
          ch = cByNum.get(nk) ?? sByNum.get(nk) ?? null;
          if (!ch && fallback) { const k = cx + ',' + cz; ch = this.chunks.get(k) ?? this.sideChunks.get(k) ?? null; }
          if (!ch) return true;
-@@ -1944,21 +1953,62 @@ export class Engine {
-   private _chunkJobPoiEditEpochBase = 0;
-   private _chunkJobPoiEditEpochs = new Map<number, number>();
-   private static readonly EMPTY_JOB_POIS = new Int32Array(0);
--  private static readonly HONEY_COLLISION_BOXES = [[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const;
--  private static readonly MUD_COLLISION_BOXES = [[0, 0, 0, 1, 0.875, 1]] as const;
--  private static readonly HONEY_ADJ_OFFSETS: readonly (readonly [number, number])[] = [[-0.31, 0], [0.31, 0], [0, -0.31], [0, 0.31]];
-+  private static readonly HONEY_COLLISION_BOXES = Object.freeze([Object.freeze([0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375] as const)]);
-+  private static readonly MUD_COLLISION_BOXES = Object.freeze([Object.freeze([0, 0, 0, 1, 0.875, 1] as const)]);
-+  private static readonly HONEY_ADJ_OFFSETS: readonly (readonly [number, number])[] = Object.freeze([Object.freeze([-0.31, 0] as const), Object.freeze([0.31, 0] as const), Object.freeze([0, -0.31] as const), Object.freeze([0, 0.31] as const)]);
-+  private static readonly DRIPLEAF_TILT2_BOX = Object.freeze([0, 0.6875, 0, 1, 0.8125, 1] as const);
-+  private static readonly DRIPLEAF_BOX = Object.freeze([0, 0.6875, 0, 1, 0.9375, 1] as const);
-+  private static readonly FULL_BOXES: readonly BreakBounds[] = Object.freeze([FULL_BOUNDS]);
-+  private static readonly CONDUIT_BOXES: readonly BreakBounds[] = Object.freeze([Object.freeze([5 / 16, 5 / 16, 5 / 16, 11 / 16, 11 / 16, 11 / 16] as const)]);
+@@ -1947,18 +1956,59 @@ export class Engine {
+   private static readonly HONEY_COLLISION_BOXES = [[0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375]] as const;
+   private static readonly MUD_COLLISION_BOXES = [[0, 0, 0, 1, 0.875, 1]] as const;
+   private static readonly HONEY_ADJ_OFFSETS: readonly (readonly [number, number])[] = [[-0.31, 0], [0.31, 0], [0, -0.31], [0, 0.31]];
++  private static readonly DRIPLEAF_TILT2_BOX = [0, 0.6875, 0, 1, 0.8125, 1] as const;
++  private static readonly DRIPLEAF_BOX = [0, 0.6875, 0, 1, 0.9375, 1] as const;
++  private static readonly FULL_BOXES: readonly BreakBounds[] = [FULL_BOUNDS];
++  private static readonly CONDUIT_BOXES: readonly BreakBounds[] = [[5 / 16, 5 / 16, 5 / 16, 11 / 16, 11 / 16, 11 / 16]];
 +  // 4-state collision class LUT: 1=non-solid fast skip, 2=full [0..1]^3 solid, 3=partial/special <=1.0m, 4=tall(>1.0m) or dynamic special
    private static _fullCubeSolidLut: Uint8Array | null = null;
    private static _fullCubeSolidLutLen = 0;
@@ -3474,25 +3328,6 @@ index 7990b89..14f5d5a 100644
      this._chunkListDirty = true;
      return chunk;
    }
-@@ -30109,12 +30370,12 @@ const tdef = blockById(t.id);
-   }
- 
-   /** [290-15] Unified door AABB matching closed/open x left/right hinge x 4 facings for collision, raycast, and selection outline. */
--  private static readonly DOOR_EDGE_BOXES: readonly (readonly (readonly [number, number, number, number, number, number])[])[] = [
--    [[0, 0, 0, 1, 1, 3 / 16]],
--    [[0, 0, 0, 3 / 16, 1, 1]],
--    [[0, 0, 13 / 16, 1, 1, 1]],
--    [[13 / 16, 0, 0, 1, 1, 1]],
--  ];
-+  private static readonly DOOR_EDGE_BOXES: readonly (readonly (readonly [number, number, number, number, number, number])[])[] = Object.freeze([
-+    Object.freeze([Object.freeze([0, 0, 0, 1, 1, 3 / 16] as const)]),
-+    Object.freeze([Object.freeze([0, 0, 0, 3 / 16, 1, 1] as const)]),
-+    Object.freeze([Object.freeze([0, 0, 13 / 16, 1, 1, 1] as const)]),
-+    Object.freeze([Object.freeze([13 / 16, 0, 0, 1, 1, 1] as const)]),
-+  ]);
-   doorBoxesAt(x: number, y: number, z: number, cellSt: number): readonly (readonly [number, number, number, number, number, number])[] {
-     const edge = doorEdge(cellSt, this.getDoorHinge(x, y, z)); // [479-08]
-     return Engine.DOOR_EDGE_BOXES[edge]; // [479-08]
 @@ -30282,7 +30543,7 @@ const tdef = blockById(t.id);
          if (ps) {
            carryShoulder.push(structuredClone(ps));
@@ -6629,10 +6464,10 @@ index b07ef7b..a24904e 100644
      }
  
 diff --git a/src/world/shapes.ts b/src/world/shapes.ts
-index bbfb0b0..a135f28 100644
+index bbfb0b0..1c29e66 100644
 --- a/src/world/shapes.ts
 +++ b/src/world/shapes.ts
-@@ -1,11 +1,19 @@
+@@ -1,11 +1,13 @@
  import { BLOCKS, isFlammable, type BlockDef } from '../game/data';
 -import { doubleChestPartner, isSlabBlock, isFaceSturdyUpCell, isCellWaterlogged, isFenceBlock, isWallBlock, isConnectablePane, fenceCollisionBoxesAt, wallCollisionBoxesAt, paneCollisionBoxesAt } from '../game/blockState'; // [336-02][479-04][479-05][479-07]
 +import { makeCell, doubleChestPartner, isSlabBlock, isFaceSturdyUpCell, isCellWaterlogged, isFenceBlock, isWallBlock, isConnectablePane, fenceCollisionBoxesAt, wallCollisionBoxesAt, paneCollisionBoxesAt } from '../game/blockState'; // [336-02][479-04][479-05][479-07]
@@ -6642,48 +6477,20 @@ index bbfb0b0..a135f28 100644
  export type Bounds = readonly [number, number, number, number, number, number];
  export type StairShape = 'straight' | 'inner_left' | 'inner_right' | 'outer_left' | 'outer_right';
  
-+function freezeBoundsList<T extends readonly Bounds[]>(arr: T): T {
-+  for (let i = 0; i < arr.length; i++) Object.freeze(arr[i]);
-+  return Object.freeze(arr);
-+}
-+function freezeBoundsTable<T extends readonly (readonly Bounds[])[]>(tbl: T): T {
-+  for (let i = 0; i < tbl.length; i++) freezeBoundsList(tbl[i]);
-+  return Object.freeze(tbl);
-+}
++// Shared read-only constant bounds tables below; callers MUST NOT mutate returned arrays or tuples.
++// (Runtime Object.freeze is intentionally omitted: freezing numeric tuples degrades V8 PACKED_DOUBLE_ELEMENTS by +41%.)
  export const CHEST_BOUNDS: Bounds = [1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16];
  const CHEST: readonly Bounds[] = [CHEST_BOUNDS];
  const CHEST_NORTH: readonly Bounds[] = [[1 / 16, 0, 0, 15 / 16, 14 / 16, 15 / 16]]; // [336-02]
-@@ -22,8 +30,8 @@ export function chestBoxesAt(cellAt: (x: number, y: number, z: number) => number
-   if (dx > 0) return CHEST_EAST; // [336-02]
-   return CHEST; // [336-02]
- } // [336-02]
--const FULL: readonly Bounds[] = [[0, 0, 0, 1, 1, 1]];
--export const FULL_BOUNDS: Bounds = FULL[0];
-+export const FULL_BOUNDS: Bounds = Object.freeze([0, 0, 0, 1, 1, 1] as const);
-+const FULL: readonly Bounds[] = Object.freeze([FULL_BOUNDS]);
- const SLAB: readonly Bounds[] = [[0, 0, 0, 1, .5, 1]];
- const TOP_SLAB: readonly Bounds[] = [[0, .5, 0, 1, 1, 1]];
- const STAIRS: readonly (readonly Bounds[])[] = [
-@@ -123,6 +131,18 @@ const COMPOSTER_BOXES_BY_LEVEL: readonly (readonly Bounds[])[] = Array.from({ le
+@@ -123,6 +125,7 @@ const COMPOSTER_BOXES_BY_LEVEL: readonly (readonly Bounds[])[] = Array.from({ le
      [2 / 16, h, 14 / 16, 14 / 16, 1, 1], // [479-15]
    ]; // [479-15]
  }); // [479-15]
 +
-+freezeBoundsList(CHEST); freezeBoundsList(CHEST_NORTH); freezeBoundsList(CHEST_SOUTH); freezeBoundsList(CHEST_WEST); freezeBoundsList(CHEST_EAST);
-+freezeBoundsList(SLAB); freezeBoundsList(TOP_SLAB); freezeBoundsTable(STAIRS); freezeBoundsTable(EDGE);
-+freezeBoundsList(TRAPDOOR); freezeBoundsList(TRAPDOOR_TOP); freezeBoundsList(PANE); freezeBoundsList(PANE_X);
-+freezeBoundsList(PORTAL_X); freezeBoundsList(PORTAL_Z); freezeBoundsList(PANE_POST);
-+freezeBoundsList(SOUL_SAND_COLLISION); freezeBoundsList(HONEY_BLOCK_COLLISION);
-+freezeBoundsList(CHAIN); freezeBoundsList(CHAIN_X); freezeBoundsList(CHAIN_Z);
-+freezeBoundsList(FENCE); freezeBoundsList(WALL); freezeBoundsList(WALL_COLLISION);
-+freezeBoundsList(FENCE_GATE_Z); freezeBoundsList(FENCE_GATE_X);
-+freezeBoundsList(LANTERN); freezeBoundsList(LANTERN_HANGING); freezeBoundsList(BELL); freezeBoundsList(LECTERN);
-+freezeBoundsList(HOPPER_COMMON_BOXES); freezeBoundsList(HOPPER_SPOUT_BY_DIR); freezeBoundsTable(HOPPER_BOXES_BY_DIR);
-+freezeBoundsList(CAULDRON_BOXES); freezeBoundsTable(COMPOSTER_BOXES_BY_LEVEL);
  function composterBoxesForState(state: number): readonly Bounds[] { // [479-15]
    return COMPOSTER_BOXES_BY_LEVEL[Math.min(8, state & 15)]; // [479-15]
  } // [479-15]
-@@ -521,6 +541,19 @@ export function fireSelectionBoxes(north: boolean, east: boolean, south: boolean
+@@ -521,6 +524,19 @@ export function fireSelectionBoxes(north: boolean, east: boolean, south: boolean
  }
  
  /** Vanilla 1.21.1 FireBlock.getShape at world position (x, y, z). */
@@ -6703,7 +6510,7 @@ index bbfb0b0..a135f28 100644
  export function fireSelectionBoxesAt(
    getCell: (x: number, y: number, z: number) => number,
    x: number,
-@@ -528,21 +561,14 @@ export function fireSelectionBoxesAt(
+@@ -528,21 +544,14 @@ export function fireSelectionBoxesAt(
    z: number,
    isWaterlogged?: (x: number, y: number, z: number) => boolean,
  ): readonly Bounds[] {
@@ -6731,7 +6538,7 @@ index bbfb0b0..a135f28 100644
    return FIRE_SEL_BY_MASK[m];
  }
  
-@@ -668,7 +694,7 @@ const FENCE_POST_COLLISION: readonly Bounds[] = [[6 / 16, 0, 6 / 16, 10 / 16, 1.
+@@ -668,7 +677,7 @@ const FENCE_POST_COLLISION: readonly Bounds[] = [[6 / 16, 0, 6 / 16, 10 / 16, 1.
  export function collisionBoxesAt(def: BlockDef, state: number, cellAt: (x: number, y: number, z: number) => number, x: number, y: number, z: number): readonly Bounds[] {
    if (def.shape === 'stairs' && def.solid) {
      // Java StairBlock: the collision follows the corner shape (inner / outer), not just the straight stair.
@@ -6741,10 +6548,10 @@ index bbfb0b0..a135f28 100644
    }
    if (isConnectablePane(def) && def.solid) return paneCollisionBoxesAt(cellAt, x, y, z); // [479-07]
 diff --git a/src/world/wasm/rtree.wasm b/src/world/wasm/rtree.wasm
-index 3120b9e..823f756 100644
+index 3120b9e..ae7788f 100644
 Binary files a/src/world/wasm/rtree.wasm and b/src/world/wasm/rtree.wasm differ
 diff --git a/src/world/wasm/rtree.wat b/src/world/wasm/rtree.wat
-index 2084966..316b112 100644
+index 2084966..ba9b0e2 100644
 --- a/src/world/wasm/rtree.wat
 +++ b/src/world/wasm/rtree.wat
 @@ -1,110 +1,85 @@
@@ -7004,7 +6811,7 @@ index 2084966..316b112 100644
      (global.set $v6 (local.get $p6))
      (local.set $best (i32.const -1))
      (if (i32.ge_s (local.get $hint) (i32.const 0))
-@@ -232,25 +195,13 @@
+@@ -232,18 +195,14 @@
        (then (return (i32.const -1))))
      (local.get $best))
  
@@ -7024,13 +6831,12 @@ index 2084966..316b112 100644
 +    (global.set $v23 (f64x2.replace_lane 1 (f64x2.splat (local.get $p2)) (local.get $p3)))
 +    (global.set $v45 (f64x2.replace_lane 1 (f64x2.splat (local.get $p4)) (local.get $p5)))
      (global.set $v6 (local.get $p6))
--    ;; Fast path: if lastLeafIdx >= 0 and dist_flat(lastLeafIdx) == 0, return immediately
--    (if (i32.ge_s (local.get $lastLeafIdx) (i32.const 0))
--      (then
--        (if (f64.eq
--              (call $dist_flat (i32.add (local.get $base) (i32.shl (local.get $lastLeafIdx) (i32.const 7))))
--              (f64.const 0))
--          (then (return (local.get $lastLeafIdx))))))
+     ;; Fast path: if lastLeafIdx >= 0 and dist_flat(lastLeafIdx) == 0, return immediately
+     (if (i32.ge_s (local.get $lastLeafIdx) (i32.const 0))
+@@ -252,5 +211,4 @@
+               (call $dist_flat (i32.add (local.get $base) (i32.shl (local.get $lastLeafIdx) (i32.const 7))))
+               (f64.const 0))
+           (then (return (local.get $lastLeafIdx))))))
 -    (call $search_node (local.get $base) (i32.const 0) (local.get $lastLeafIdx)))
 -)
 +    (call $search_node (local.get $base) (i32.const 0) (local.get $lastLeafIdx))))
@@ -7060,12 +6866,12 @@ index 1f74efa..a8fa920 100644
        const kernel: RTreeKernel = {
          fn,
 diff --git a/src/world/wasm/rtreeWasmBytes.ts b/src/world/wasm/rtreeWasmBytes.ts
-index e3d3528..cecba07 100644
+index e3d3528..2890e7d 100644
 --- a/src/world/wasm/rtreeWasmBytes.ts
 +++ b/src/world/wasm/rtreeWasmBytes.ts
 @@ -1,2 +1,3 @@
 -// AUTO-GENERATED by scripts/build-wasm.mjs from src/world/wasm/rtree.wat (1168 bytes). Do not edit manually.
 -export const RTREE_WASM_BYTES = new Uint8Array([0,97,115,109,1,0,0,0,1,34,4,96,1,127,1,124,96,3,127,127,127,1,127,96,4,127,127,124,127,1,127,96,9,127,124,124,124,124,124,124,124,127,1,127,3,6,5,0,1,2,3,3,5,5,1,1,32,128,4,6,85,7,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,7,42,3,3,109,101,109,2,0,17,114,116,114,101,101,95,98,101,115,116,95,117,110,105,113,117,101,0,3,12,114,116,114,101,101,95,115,101,97,114,99,104,0,4,10,207,7,5,188,3,1,10,124,35,0,33,10,32,0,43,3,0,33,8,32,0,43,3,8,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,1,35,1,33,10,32,0,43,3,16,33,8,32,0,43,3,24,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,2,35,2,33,10,32,0,43,3,32,33,8,32,0,43,3,40,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,3,35,3,33,10,32,0,43,3,48,33,8,32,0,43,3,56,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,4,35,4,33,10,32,0,43,3,64,33,8,32,0,43,3,72,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,5,35,5,33,10,32,0,43,3,80,33,8,32,0,43,3,88,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,6,35,6,33,10,32,0,43,3,96,33,8,32,0,43,3,104,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,7,32,1,32,1,162,32,2,32,2,162,160,32,3,32,3,162,160,32,4,32,4,162,160,32,5,32,5,162,160,32,6,32,6,162,160,32,7,32,7,162,160,11,209,1,6,4,127,1,124,1,127,1,124,1,127,1,124,32,0,32,1,65,7,116,106,33,3,32,3,40,2,112,33,4,32,4,65,0,72,4,64,32,1,15,11,32,4,32,3,40,2,116,106,33,5,32,2,33,8,32,8,65,0,78,4,124,32,0,32,8,65,7,116,106,16,0,5,68,0,0,0,0,0,0,240,127,11,33,7,32,4,33,6,2,64,3,64,32,6,32,5,78,13,1,32,0,32,6,65,7,116,106,16,0,33,9,32,7,32,9,100,4,64,32,0,32,6,32,8,16,1,33,10,32,10,65,0,78,4,64,32,6,32,10,70,4,124,32,9,5,32,0,32,10,65,7,116,106,16,0,11,33,11,32,11,68,0,0,0,0,0,0,0,0,97,4,64,32,10,15,11,32,7,32,11,100,4,64,32,11,33,7,32,10,33,8,11,11,11,32,6,65,1,106,33,6,12,0,11,11,32,8,11,120,1,4,127,32,0,32,1,65,7,116,106,33,4,32,4,40,2,112,33,5,32,5,65,0,72,4,64,32,4,40,2,124,32,3,71,15,11,32,5,32,4,40,2,116,106,33,6,2,64,3,64,32,5,32,6,78,13,1,32,0,32,5,65,7,116,106,33,7,32,7,40,2,124,32,3,71,4,64,32,7,16,0,32,2,100,69,4,64,32,0,32,5,32,2,32,3,16,2,4,64,65,1,15,11,11,11,32,5,65,1,106,33,5,12,0,11,11,65,0,11,122,1,2,127,32,1,36,0,32,2,36,1,32,3,36,2,32,4,36,3,32,5,36,4,32,6,36,5,32,7,36,6,65,127,33,9,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,33,9,11,11,32,9,65,0,72,4,64,32,0,65,0,32,8,16,1,33,9,11,32,0,32,9,65,7,116,106,33,10,32,0,65,0,32,10,16,0,32,10,40,2,124,16,2,4,64,65,127,15,11,32,9,11,72,0,32,1,36,0,32,2,36,1,32,3,36,2,32,4,36,3,32,5,36,4,32,6,36,5,32,7,36,6,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,15,11,11,32,0,65,0,32,8,16,1,11]);
 +// Auto-generated from src/world/wasm/rtree.wat (SIMD f64x2) + scalar fallback from 8d34406.
-+export const RTREE_WASM_BYTES = new Uint8Array([0,97,115,109,1,0,0,0,1,34,4,96,9,127,124,124,124,124,124,124,124,127,1,127,96,1,127,1,124,96,3,127,127,127,1,127,96,4,127,127,124,127,1,127,3,6,5,1,2,3,0,0,5,5,1,1,32,128,4,6,76,4,123,1,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,123,1,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,123,1,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,7,42,3,3,109,101,109,2,0,17,114,116,114,101,101,95,98,101,115,116,95,117,110,105,113,117,101,0,3,12,114,116,114,101,101,95,115,101,97,114,99,104,0,4,10,187,7,5,189,3,2,9,123,4,124,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,33,9,32,0,253,0,4,0,33,1,32,0,253,0,4,16,33,2,32,1,32,2,253,13,0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23,33,3,32,1,32,2,253,13,8,9,10,11,12,13,14,15,24,25,26,27,28,29,30,31,33,4,35,0,32,4,253,241,1,32,3,35,0,253,241,1,32,9,35,0,32,3,253,73,253,82,35,0,32,4,253,74,253,82,33,5,32,5,32,5,253,242,1,33,6,32,0,253,0,4,32,33,1,32,0,253,0,4,48,33,2,32,1,32,2,253,13,0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23,33,3,32,1,32,2,253,13,8,9,10,11,12,13,14,15,24,25,26,27,28,29,30,31,33,4,35,1,32,4,253,241,1,32,3,35,1,253,241,1,32,9,35,1,32,3,253,73,253,82,35,1,32,4,253,74,253,82,33,5,32,5,32,5,253,242,1,33,7,32,0,253,0,4,64,33,1,32,0,253,0,4,80,33,2,32,1,32,2,253,13,0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23,33,3,32,1,32,2,253,13,8,9,10,11,12,13,14,15,24,25,26,27,28,29,30,31,33,4,35,2,32,4,253,241,1,32,3,35,2,253,241,1,32,9,35,2,32,3,253,73,253,82,35,2,32,4,253,74,253,82,33,5,32,5,32,5,253,242,1,33,8,35,3,33,11,32,0,43,3,96,33,12,32,0,43,3,104,33,13,32,11,32,13,100,4,124,32,11,32,13,161,5,32,11,32,12,99,4,124,32,12,32,11,161,5,68,0,0,0,0,0,0,0,0,11,11,33,10,32,6,253,33,0,32,6,253,33,1,160,32,7,253,33,0,160,32,7,253,33,1,160,32,8,253,33,0,160,32,8,253,33,1,160,32,10,32,10,162,160,11,202,1,2,6,127,3,124,32,0,32,1,65,7,116,106,33,3,32,3,40,2,112,33,4,32,4,65,0,72,4,64,32,1,15,11,32,4,32,3,40,2,116,106,33,5,32,2,33,7,32,7,65,0,78,4,124,32,0,32,7,65,7,116,106,16,0,5,68,0,0,0,0,0,0,240,127,11,33,9,32,4,33,6,2,64,3,64,32,6,32,5,78,13,1,32,0,32,6,65,7,116,106,16,0,33,10,32,9,32,10,100,4,64,32,0,32,6,32,7,16,1,33,8,32,8,65,0,78,4,64,32,6,32,8,70,4,124,32,10,5,32,0,32,8,65,7,116,106,16,0,11,33,11,32,11,68,0,0,0,0,0,0,0,0,97,4,64,32,8,15,11,32,9,32,11,100,4,64,32,11,33,9,32,8,33,7,11,11,11,32,6,65,1,106,33,6,12,0,11,0,11,32,7,11,121,1,4,127,32,0,32,1,65,7,116,106,33,4,32,4,40,2,112,33,5,32,5,65,0,72,4,64,32,4,40,2,124,32,3,71,15,11,32,5,32,4,40,2,116,106,33,6,2,64,3,64,32,5,32,6,78,13,1,32,0,32,5,65,7,116,106,33,7,32,7,40,2,124,32,3,71,4,64,32,7,16,0,32,2,100,69,4,64,32,0,32,5,32,2,32,3,16,2,4,64,65,1,15,11,11,11,32,5,65,1,106,33,5,12,0,11,0,11,65,0,11,131,1,1,2,127,32,1,253,20,32,2,253,34,1,36,0,32,3,253,20,32,4,253,34,1,36,1,32,5,253,20,32,6,253,34,1,36,2,32,7,36,3,65,127,33,9,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,33,9,11,11,32,9,65,0,72,4,64,32,0,65,0,32,8,16,1,33,9,11,32,0,32,9,65,7,116,106,33,10,32,0,65,0,32,10,16,0,32,10,40,2,124,16,2,4,64,65,127,15,11,32,9,11,47,0,32,1,253,20,32,2,253,34,1,36,0,32,3,253,20,32,4,253,34,1,36,1,32,5,253,20,32,6,253,34,1,36,2,32,7,36,3,32,0,65,0,32,8,16,1,11]);
++export const RTREE_WASM_BYTES = new Uint8Array([0,97,115,109,1,0,0,0,1,34,4,96,9,127,124,124,124,124,124,124,124,127,1,127,96,1,127,1,124,96,3,127,127,127,1,127,96,4,127,127,124,127,1,127,3,6,5,1,2,3,0,0,5,5,1,1,32,128,4,6,76,4,123,1,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,123,1,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,123,1,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,7,42,3,3,109,101,109,2,0,17,114,116,114,101,101,95,98,101,115,116,95,117,110,105,113,117,101,0,3,12,114,116,114,101,101,95,115,101,97,114,99,104,0,4,10,221,7,5,189,3,2,9,123,4,124,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,33,9,32,0,253,0,4,0,33,1,32,0,253,0,4,16,33,2,32,1,32,2,253,13,0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23,33,3,32,1,32,2,253,13,8,9,10,11,12,13,14,15,24,25,26,27,28,29,30,31,33,4,35,0,32,4,253,241,1,32,3,35,0,253,241,1,32,9,35,0,32,3,253,73,253,82,35,0,32,4,253,74,253,82,33,5,32,5,32,5,253,242,1,33,6,32,0,253,0,4,32,33,1,32,0,253,0,4,48,33,2,32,1,32,2,253,13,0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23,33,3,32,1,32,2,253,13,8,9,10,11,12,13,14,15,24,25,26,27,28,29,30,31,33,4,35,1,32,4,253,241,1,32,3,35,1,253,241,1,32,9,35,1,32,3,253,73,253,82,35,1,32,4,253,74,253,82,33,5,32,5,32,5,253,242,1,33,7,32,0,253,0,4,64,33,1,32,0,253,0,4,80,33,2,32,1,32,2,253,13,0,1,2,3,4,5,6,7,16,17,18,19,20,21,22,23,33,3,32,1,32,2,253,13,8,9,10,11,12,13,14,15,24,25,26,27,28,29,30,31,33,4,35,2,32,4,253,241,1,32,3,35,2,253,241,1,32,9,35,2,32,3,253,73,253,82,35,2,32,4,253,74,253,82,33,5,32,5,32,5,253,242,1,33,8,35,3,33,11,32,0,43,3,96,33,12,32,0,43,3,104,33,13,32,11,32,13,100,4,124,32,11,32,13,161,5,32,11,32,12,99,4,124,32,12,32,11,161,5,68,0,0,0,0,0,0,0,0,11,11,33,10,32,6,253,33,0,32,6,253,33,1,160,32,7,253,33,0,160,32,7,253,33,1,160,32,8,253,33,0,160,32,8,253,33,1,160,32,10,32,10,162,160,11,202,1,2,6,127,3,124,32,0,32,1,65,7,116,106,33,3,32,3,40,2,112,33,4,32,4,65,0,72,4,64,32,1,15,11,32,4,32,3,40,2,116,106,33,5,32,2,33,7,32,7,65,0,78,4,124,32,0,32,7,65,7,116,106,16,0,5,68,0,0,0,0,0,0,240,127,11,33,9,32,4,33,6,2,64,3,64,32,6,32,5,78,13,1,32,0,32,6,65,7,116,106,16,0,33,10,32,9,32,10,100,4,64,32,0,32,6,32,7,16,1,33,8,32,8,65,0,78,4,64,32,6,32,8,70,4,124,32,10,5,32,0,32,8,65,7,116,106,16,0,11,33,11,32,11,68,0,0,0,0,0,0,0,0,97,4,64,32,8,15,11,32,9,32,11,100,4,64,32,11,33,9,32,8,33,7,11,11,11,32,6,65,1,106,33,6,12,0,11,0,11,32,7,11,121,1,4,127,32,0,32,1,65,7,116,106,33,4,32,4,40,2,112,33,5,32,5,65,0,72,4,64,32,4,40,2,124,32,3,71,15,11,32,5,32,4,40,2,116,106,33,6,2,64,3,64,32,5,32,6,78,13,1,32,0,32,5,65,7,116,106,33,7,32,7,40,2,124,32,3,71,4,64,32,7,16,0,32,2,100,69,4,64,32,0,32,5,32,2,32,3,16,2,4,64,65,1,15,11,11,11,32,5,65,1,106,33,5,12,0,11,0,11,65,0,11,131,1,1,2,127,32,1,253,20,32,2,253,34,1,36,0,32,3,253,20,32,4,253,34,1,36,1,32,5,253,20,32,6,253,34,1,36,2,32,7,36,3,65,127,33,9,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,33,9,11,11,32,9,65,0,72,4,64,32,0,65,0,32,8,16,1,33,9,11,32,0,32,9,65,7,116,106,33,10,32,0,65,0,32,10,16,0,32,10,40,2,124,16,2,4,64,65,127,15,11,32,9,11,81,0,32,1,253,20,32,2,253,34,1,36,0,32,3,253,20,32,4,253,34,1,36,1,32,5,253,20,32,6,253,34,1,36,2,32,7,36,3,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,15,11,11,32,0,65,0,32,8,16,1,11]);
 +export const RTREE_WASM_SCALAR_BYTES = new Uint8Array([0,97,115,109,1,0,0,0,1,34,4,96,1,127,1,124,96,3,127,127,127,1,127,96,4,127,127,124,127,1,127,96,9,127,124,124,124,124,124,124,124,127,1,127,3,6,5,0,1,2,3,3,5,5,1,1,32,128,4,6,85,7,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,124,1,68,0,0,0,0,0,0,0,0,11,7,42,3,3,109,101,109,2,0,17,114,116,114,101,101,95,98,101,115,116,95,117,110,105,113,117,101,0,3,12,114,116,114,101,101,95,115,101,97,114,99,104,0,4,10,207,7,5,188,3,1,10,124,35,0,33,10,32,0,43,3,0,33,8,32,0,43,3,8,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,1,35,1,33,10,32,0,43,3,16,33,8,32,0,43,3,24,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,2,35,2,33,10,32,0,43,3,32,33,8,32,0,43,3,40,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,3,35,3,33,10,32,0,43,3,48,33,8,32,0,43,3,56,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,4,35,4,33,10,32,0,43,3,64,33,8,32,0,43,3,72,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,5,35,5,33,10,32,0,43,3,80,33,8,32,0,43,3,88,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,6,35,6,33,10,32,0,43,3,96,33,8,32,0,43,3,104,33,9,32,10,32,9,100,4,124,32,10,32,9,161,5,32,10,32,8,99,4,124,32,8,32,10,161,5,68,0,0,0,0,0,0,0,0,11,11,33,7,32,1,32,1,162,32,2,32,2,162,160,32,3,32,3,162,160,32,4,32,4,162,160,32,5,32,5,162,160,32,6,32,6,162,160,32,7,32,7,162,160,11,209,1,6,4,127,1,124,1,127,1,124,1,127,1,124,32,0,32,1,65,7,116,106,33,3,32,3,40,2,112,33,4,32,4,65,0,72,4,64,32,1,15,11,32,4,32,3,40,2,116,106,33,5,32,2,33,8,32,8,65,0,78,4,124,32,0,32,8,65,7,116,106,16,0,5,68,0,0,0,0,0,0,240,127,11,33,7,32,4,33,6,2,64,3,64,32,6,32,5,78,13,1,32,0,32,6,65,7,116,106,16,0,33,9,32,7,32,9,100,4,64,32,0,32,6,32,8,16,1,33,10,32,10,65,0,78,4,64,32,6,32,10,70,4,124,32,9,5,32,0,32,10,65,7,116,106,16,0,11,33,11,32,11,68,0,0,0,0,0,0,0,0,97,4,64,32,10,15,11,32,7,32,11,100,4,64,32,11,33,7,32,10,33,8,11,11,11,32,6,65,1,106,33,6,12,0,11,11,32,8,11,120,1,4,127,32,0,32,1,65,7,116,106,33,4,32,4,40,2,112,33,5,32,5,65,0,72,4,64,32,4,40,2,124,32,3,71,15,11,32,5,32,4,40,2,116,106,33,6,2,64,3,64,32,5,32,6,78,13,1,32,0,32,5,65,7,116,106,33,7,32,7,40,2,124,32,3,71,4,64,32,7,16,0,32,2,100,69,4,64,32,0,32,5,32,2,32,3,16,2,4,64,65,1,15,11,11,11,32,5,65,1,106,33,5,12,0,11,11,65,0,11,122,1,2,127,32,1,36,0,32,2,36,1,32,3,36,2,32,4,36,3,32,5,36,4,32,6,36,5,32,7,36,6,65,127,33,9,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,33,9,11,11,32,9,65,0,72,4,64,32,0,65,0,32,8,16,1,33,9,11,32,0,32,9,65,7,116,106,33,10,32,0,65,0,32,10,16,0,32,10,40,2,124,16,2,4,64,65,127,15,11,32,9,11,72,0,32,1,36,0,32,2,36,1,32,3,36,2,32,4,36,3,32,5,36,4,32,6,36,5,32,7,36,6,32,8,65,0,78,4,64,32,0,32,8,65,7,116,106,16,0,68,0,0,0,0,0,0,0,0,97,4,64,32,8,15,11,11,32,0,65,0,32,8,16,1,11]);

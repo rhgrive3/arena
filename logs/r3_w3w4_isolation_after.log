@@ -1,0 +1,126 @@
+=== R3 W3/W4 COMPONENT ISOLATION ABBA BENCHMARK (Base c9463f4 vs Cand 827a88f) ===
+Protocol: 4 interleaved ABBA pairs (8 isolated --expose-gc Node processes: A,B,B,A,...), warmup=300, samples=400
+
+--- rtree_local (checksum base=0x8ad62e95 cand=0x8ad62e95 MATCH) ---
+  Base_c9463f4 : cpuUser=350.3ms  avg=0.8745ms  p50=0.8735ms  p95=0.9066ms  p99=0.9267ms  heapDelta=-1366.6KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=366.9ms  avg=0.9171ms  p50=0.9308ms  p95=0.9878ms  p99=1.1244ms  heapDelta=-1432.3KB  gc=0/0.00ms
+  Delta        : cpuUser=4.74%  avg=4.87%  p50=6.55%  p95=8.95%  p99=21.34%
+    [R1 base] cpuUser=363.5ms avg=0.9059 p50=0.9018 p95=0.9198 p99=0.9448 heapDeltaKB=-1374.8 gc=0/0.00ms ck=0x8ad62e95
+    [R1 cand] cpuUser=275.2ms avg=0.6905 p50=0.7159 p95=0.7649 p99=0.7724 heapDeltaKB=-1375.0 gc=0/0.00ms ck=0x8ad62e95
+    [R2 cand] cpuUser=317.3ms avg=0.7914 p50=0.7909 p95=0.8033 p99=0.8457 heapDeltaKB=-1480.7 gc=0/0.00ms ck=0x8ad62e95
+    [R2 base] cpuUser=357.4ms avg=0.8898 p50=0.8846 p95=0.9092 p99=0.9421 heapDeltaKB=-1374.7 gc=0/0.00ms ck=0x8ad62e95
+    [R3 base] cpuUser=355.0ms avg=0.8882 p50=0.8828 p95=0.9101 p99=0.9223 heapDeltaKB=-1373.4 gc=0/0.00ms ck=0x8ad62e95
+    [R3 cand] cpuUser=288.5ms avg=0.7197 p50=0.7176 p95=0.7808 p99=1.2582 heapDeltaKB=-1497.6 gc=0/0.00ms ck=0x8ad62e95
+    [R4 cand] cpuUser=586.4ms avg=1.4668 p50=1.4987 p95=1.6021 p99=1.6214 heapDeltaKB=-1375.6 gc=0/0.00ms ck=0x8ad62e95
+    [R4 base] cpuUser=325.2ms avg=0.8139 p50=0.8249 p95=0.8874 p99=0.8974 heapDeltaKB=-1343.7 gc=0/0.00ms ck=0x8ad62e95
+
+--- rtree_random (checksum base=0x50b78305 cand=0x50b78305 MATCH) ---
+  Base_c9463f4 : cpuUser=1186.6ms  avg=2.9659ms  p50=2.9854ms  p95=3.1678ms  p99=3.3099ms  heapDelta=180.9KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=365.3ms  avg=0.9115ms  p50=0.9105ms  p95=0.9724ms  p99=0.9914ms  heapDelta=180.9KB  gc=0/0.00ms
+  Delta        : cpuUser=-69.21%  avg=-69.27%  p50=-69.50%  p95=-69.30%  p99=-70.05%
+    [R1 base] cpuUser=1250.1ms avg=3.1266 p50=3.1248 p95=3.2221 p99=3.2551 heapDeltaKB=180.9 gc=0/0.00ms ck=0x50b78305
+    [R1 cand] cpuUser=339.3ms avg=0.8467 p50=0.8274 p95=0.9490 p99=0.9631 heapDeltaKB=180.9 gc=0/0.00ms ck=0x50b78305
+    [R2 cand] cpuUser=384.8ms avg=0.9603 p50=0.9561 p95=0.9841 p99=0.9919 heapDeltaKB=180.9 gc=0/0.00ms ck=0x50b78305
+    [R2 base] cpuUser=1117.1ms avg=2.7921 p50=2.8076 p95=3.1249 p99=3.5664 heapDeltaKB=180.9 gc=0/0.00ms ck=0x50b78305
+    [R3 base] cpuUser=1258.2ms avg=3.1434 p50=3.1579 p95=3.2235 p99=3.2444 heapDeltaKB=180.9 gc=0/0.00ms ck=0x50b78305
+    [R3 cand] cpuUser=384.8ms avg=0.9601 p50=0.9606 p95=0.9955 p99=1.0340 heapDeltaKB=180.9 gc=0/0.00ms ck=0x50b78305
+    [R4 cand] cpuUser=352.3ms avg=0.8787 p50=0.8979 p95=0.9609 p99=0.9764 heapDeltaKB=180.9 gc=0/0.00ms ck=0x50b78305
+    [R4 base] cpuUser=1120.9ms avg=2.8014 p50=2.8514 p95=3.1005 p99=3.1737 heapDeltaKB=180.9 gc=0/0.00ms ck=0x50b78305
+
+--- fluids (checksum base=0x09a4fbb5 cand=0x09a4fbb5 MATCH) ---
+  Base_c9463f4 : cpuUser=49.4ms  avg=0.0986ms  p50=0.0878ms  p95=0.1126ms  p99=0.5258ms  heapDelta=2236.7KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=54.5ms  avg=0.0957ms  p50=0.0887ms  p95=0.1071ms  p99=0.3221ms  heapDelta=1853.4KB  gc=0/0.00ms
+  Delta        : cpuUser=10.21%  avg=-2.94%  p50=0.95%  p95=-4.90%  p99=-38.74%
+    [R1 base] cpuUser=44.4ms avg=0.0976 p50=0.0832 p95=0.1081 p99=0.4203 heapDeltaKB=177.3 gc=0/0.00ms ck=0x09a4fbb5
+    [R1 cand] cpuUser=52.5ms avg=0.0994 p50=0.0956 p95=0.1084 p99=0.3118 heapDeltaKB=-259.5 gc=0/0.00ms ck=0x09a4fbb5
+    [R2 cand] cpuUser=58.5ms avg=0.1035 p50=0.0921 p95=0.1130 p99=0.4185 heapDeltaKB=-23.2 gc=0/0.00ms ck=0x09a4fbb5
+    [R2 base] cpuUser=50.5ms avg=0.0923 p50=0.0838 p95=0.1138 p99=0.2190 heapDeltaKB=151.3 gc=0/0.00ms ck=0x09a4fbb5
+    [R3 base] cpuUser=52.3ms avg=0.0972 p50=0.0961 p95=0.1166 p99=0.1636 heapDeltaKB=179.2 gc=0/0.00ms ck=0x09a4fbb5
+    [R3 cand] cpuUser=49.0ms avg=0.0918 p50=0.0825 p95=0.0989 p99=0.3603 heapDeltaKB=7887.7 gc=0/0.00ms ck=0x09a4fbb5
+    [R4 cand] cpuUser=58.0ms avg=0.0880 p50=0.0845 p95=0.1080 p99=0.1977 heapDeltaKB=-191.5 gc=0/0.00ms ck=0x09a4fbb5
+    [R4 base] cpuUser=50.6ms avg=0.1071 p50=0.0882 p95=0.1119 p99=1.3002 heapDeltaKB=8439.0 gc=0/0.00ms ck=0x09a4fbb5
+
+--- shapes_frozen (checksum base=0xbf1f9105 cand=0xbf1f9105 MATCH) ---
+  Base_c9463f4 : cpuUser=700.6ms  avg=1.8062ms  p50=1.7875ms  p95=2.1703ms  p99=3.0488ms  heapDelta=12760.7KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=567.9ms  avg=1.4129ms  p50=1.4063ms  p95=1.5543ms  p99=2.1182ms  heapDelta=199.5KB  gc=0/0.00ms
+  Delta        : cpuUser=-18.93%  avg=-21.77%  p50=-21.33%  p95=-28.38%  p99=-30.52%
+    [R1 base] cpuUser=688.3ms avg=1.7191 p50=1.7464 p95=1.8705 p99=1.9284 heapDeltaKB=12836.6 gc=0/0.00ms ck=0xbf1f9105
+    [R1 cand] cpuUser=535.0ms avg=1.3301 p50=1.3388 p95=1.5001 p99=1.5256 heapDeltaKB=199.5 gc=0/0.00ms ck=0xbf1f9105
+    [R2 cand] cpuUser=611.4ms avg=1.5174 p50=1.5051 p95=1.5954 p99=1.9973 heapDeltaKB=199.5 gc=0/0.00ms ck=0xbf1f9105
+    [R2 base] cpuUser=697.7ms avg=1.9082 p50=1.8267 p95=2.6975 p99=4.6473 heapDeltaKB=12735.6 gc=0/0.00ms ck=0xbf1f9105
+    [R3 base] cpuUser=693.3ms avg=1.7812 p50=1.7579 p95=2.2035 p99=3.3744 heapDeltaKB=12735.3 gc=0/0.00ms ck=0xbf1f9105
+    [R3 cand] cpuUser=546.2ms avg=1.3661 p50=1.3697 p95=1.5685 p99=2.5117 heapDeltaKB=199.5 gc=0/0.00ms ck=0xbf1f9105
+    [R4 cand] cpuUser=579.1ms avg=1.4380 p50=1.4116 p95=1.5534 p99=2.4382 heapDeltaKB=199.5 gc=0/0.00ms ck=0xbf1f9105
+    [R4 base] cpuUser=722.9ms avg=1.8161 p50=1.8191 p95=1.9096 p99=2.2451 heapDeltaKB=12735.3 gc=0/0.00ms ck=0xbf1f9105
+
+--- shapes_mixed (checksum base=0x696bd015 cand=0x696bd015 MATCH) ---
+  Base_c9463f4 : cpuUser=157.1ms  avg=0.3936ms  p50=0.3843ms  p95=0.4368ms  p99=0.6255ms  heapDelta=127.9KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=55.0ms  avg=0.1366ms  p50=0.1345ms  p95=0.1489ms  p99=0.2280ms  heapDelta=8774.1KB  gc=0/0.00ms
+  Delta        : cpuUser=-64.98%  avg=-65.30%  p50=-64.99%  p95=-65.91%  p99=-63.55%
+    [R1 base] cpuUser=165.9ms avg=0.4128 p50=0.4116 p95=0.4356 p99=0.5911 heapDeltaKB=315.4 gc=0/0.00ms ck=0x696bd015
+    [R1 cand] cpuUser=54.0ms avg=0.1337 p50=0.1327 p95=0.1477 p99=0.1754 heapDeltaKB=11115.1 gc=0/0.00ms ck=0x696bd015
+    [R2 cand] cpuUser=52.4ms avg=0.1300 p50=0.1288 p95=0.1461 p99=0.1522 heapDeltaKB=13364.0 gc=0/0.00ms ck=0x696bd015
+    [R2 base] cpuUser=166.7ms avg=0.4148 p50=0.4106 p95=0.4419 p99=0.6206 heapDeltaKB=315.1 gc=0/0.00ms ck=0x696bd015
+    [R3 base] cpuUser=162.0ms avg=0.4141 p50=0.3956 p95=0.4866 p99=0.8142 heapDeltaKB=-433.9 gc=0/0.00ms ck=0x696bd015
+    [R3 cand] cpuUser=56.9ms avg=0.1410 p50=0.1395 p95=0.1526 p99=0.2903 heapDeltaKB=-2746.2 gc=0/0.00ms ck=0x696bd015
+    [R4 cand] cpuUser=56.7ms avg=0.1415 p50=0.1372 p95=0.1491 p99=0.2942 heapDeltaKB=13363.6 gc=0/0.00ms ck=0x696bd015
+    [R4 base] cpuUser=133.7ms avg=0.3326 p50=0.3193 p95=0.3831 p99=0.4763 heapDeltaKB=314.9 gc=0/0.00ms ck=0x696bd015
+
+--- physics (checksum base=0xd2f90ff5 cand=0xd2f90ff5 MATCH) ---
+  Base_c9463f4 : cpuUser=18.5ms  avg=0.0611ms  p50=0.0650ms  p95=0.0784ms  p99=0.1323ms  heapDelta=6870.3KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=18.9ms  avg=0.0596ms  p50=0.0636ms  p95=0.0757ms  p99=0.1150ms  heapDelta=6888.7KB  gc=0/0.00ms
+  Delta        : cpuUser=2.04%  avg=-2.41%  p50=-2.19%  p95=-3.37%  p99=-13.08%
+    [R1 base] cpuUser=14.9ms avg=0.0561 p50=0.0604 p95=0.0670 p99=0.0708 heapDeltaKB=6811.3 gc=0/0.00ms ck=0xd2f90ff5
+    [R1 cand] cpuUser=19.7ms avg=0.0631 p50=0.0670 p95=0.0770 p99=0.1123 heapDeltaKB=7048.8 gc=0/0.00ms ck=0xd2f90ff5
+    [R2 cand] cpuUser=15.9ms avg=0.0561 p50=0.0604 p95=0.0697 p99=0.0883 heapDeltaKB=6812.9 gc=0/0.00ms ck=0xd2f90ff5
+    [R2 base] cpuUser=20.5ms avg=0.0627 p50=0.0659 p95=0.0738 p99=0.2374 heapDeltaKB=7046.6 gc=0/0.00ms ck=0xd2f90ff5
+    [R3 base] cpuUser=20.3ms avg=0.0667 p50=0.0697 p95=0.0981 p99=0.1263 heapDeltaKB=6811.2 gc=0/0.00ms ck=0xd2f90ff5
+    [R3 cand] cpuUser=21.5ms avg=0.0621 p50=0.0656 p95=0.0751 p99=0.1523 heapDeltaKB=6851.4 gc=0/0.00ms ck=0xd2f90ff5
+    [R4 cand] cpuUser=18.4ms avg=0.0572 p50=0.0615 p95=0.0811 p99=0.1070 heapDeltaKB=6841.6 gc=0/0.00ms ck=0xd2f90ff5
+    [R4 base] cpuUser=18.3ms avg=0.0589 p50=0.0640 p95=0.0746 p99=0.0947 heapDeltaKB=6812.0 gc=0/0.00ms ck=0xd2f90ff5
+
+--- particles_drops (checksum base=0x3a914f39 cand=0x3a914f39 MATCH) ---
+  Base_c9463f4 : cpuUser=139.1ms  avg=0.4608ms  p50=0.3316ms  p95=1.1490ms  p99=2.2972ms  heapDelta=-1825.6KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=100.4ms  avg=0.2411ms  p50=0.1513ms  p95=0.6399ms  p99=2.2468ms  heapDelta=-3219.4KB  gc=0/0.00ms
+  Delta        : cpuUser=-27.83%  avg=-47.69%  p50=-54.36%  p95=-44.30%  p99=-2.19%
+    [R1 base] cpuUser=129.5ms avg=0.3216 p50=0.3063 p95=0.3913 p99=0.7158 heapDeltaKB=1156.1 gc=0/0.00ms ck=0x3a914f39
+    [R1 cand] cpuUser=71.5ms avg=0.1934 p50=0.1562 p95=0.2069 p99=1.7829 heapDeltaKB=-4145.6 gc=0/0.00ms ck=0x3a914f39
+    [R2 cand] cpuUser=120.6ms avg=0.2848 p50=0.1489 p95=0.9720 p99=2.9710 heapDeltaKB=-3375.2 gc=0/0.00ms ck=0x3a914f39
+    [R2 base] cpuUser=139.4ms avg=0.3441 p50=0.3338 p95=0.3999 p99=0.7113 heapDeltaKB=-13527.8 gc=0/0.00ms ck=0x3a914f39
+    [R3 base] cpuUser=149.9ms avg=0.8309 p50=0.3532 p95=3.4168 p99=7.0284 heapDeltaKB=2499.8 gc=0/0.00ms ck=0x3a914f39
+    [R3 cand] cpuUser=121.1ms avg=0.2966 p50=0.1476 p95=1.1222 p99=3.1195 heapDeltaKB=-5135.8 gc=0/0.00ms ck=0x3a914f39
+    [R4 cand] cpuUser=88.5ms avg=0.1894 p50=0.1527 p95=0.2587 p99=1.1137 heapDeltaKB=-221.0 gc=0/0.00ms ck=0x3a914f39
+    [R4 base] cpuUser=137.7ms avg=0.3467 p50=0.3331 p95=0.3877 p99=0.7331 heapDeltaKB=2569.4 gc=0/0.00ms ck=0x3a914f39
+
+=== R3 W3/W4 COMPONENT ISOLATION ABBA BENCHMARK (Base c9463f4 vs Cand 827a88f) ===
+Protocol: 4 interleaved ABBA pairs (8 isolated --expose-gc Node processes: A,B,B,A,...), warmup=300, samples=400
+
+--- rtree_local (checksum base=0x8ad62e95 cand=0x8ad62e95 MATCH) ---
+  Base_c9463f4 : cpuUser=337.3ms  avg=0.8435ms  p50=0.8373ms  p95=0.8924ms  p99=0.9219ms  heapDelta=-1188.6KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=304.4ms  avg=0.7601ms  p50=0.7555ms  p95=0.7919ms  p99=0.8122ms  heapDelta=-1442.2KB  gc=0/0.00ms
+  Delta        : cpuUser=-9.75%  avg=-9.89%  p50=-9.77%  p95=-11.26%  p99=-11.89%
+    [R1 base] cpuUser=352.4ms avg=0.8817 p50=0.8763 p95=0.9072 p99=0.9268 heapDeltaKB=-1374.9 gc=0/0.00ms ck=0x8ad62e95
+    [R1 cand] cpuUser=312.9ms avg=0.7790 p50=0.7689 p95=0.7949 p99=0.8056 heapDeltaKB=-1490.3 gc=0/0.00ms ck=0x8ad62e95
+    [R2 cand] cpuUser=278.1ms avg=0.6942 p50=0.6953 p95=0.7705 p99=0.7928 heapDeltaKB=-1391.4 gc=0/0.00ms ck=0x8ad62e95
+    [R2 base] cpuUser=348.7ms avg=0.8727 p50=0.8675 p95=0.9046 p99=0.9402 heapDeltaKB=-414.3 gc=0/0.00ms ck=0x8ad62e95
+    [R3 base] cpuUser=306.2ms avg=0.7671 p50=0.7334 p95=0.8449 p99=0.8974 heapDeltaKB=-1496.2 gc=0/0.00ms ck=0x8ad62e95
+    [R3 cand] cpuUser=314.3ms avg=0.7846 p50=0.7876 p95=0.8009 p99=0.8130 heapDeltaKB=-1375.6 gc=0/0.00ms ck=0x8ad62e95
+    [R4 cand] cpuUser=312.2ms avg=0.7826 p50=0.7700 p95=0.8014 p99=0.8375 heapDeltaKB=-1511.5 gc=0/0.00ms ck=0x8ad62e95
+    [R4 base] cpuUser=341.7ms avg=0.8526 p50=0.8719 p95=0.9129 p99=0.9232 heapDeltaKB=-1469.3 gc=0/0.00ms ck=0x8ad62e95
+
+=== R3 W3/W4 COMPONENT ISOLATION ABBA BENCHMARK (Base c9463f4 vs Cand 827a88f) ===
+Protocol: 4 interleaved ABBA pairs (8 isolated --expose-gc Node processes: A,B,B,A,...), warmup=300, samples=400
+
+--- W3_integrated (checksum base=0xd3b12805 cand=0xd3b12805 MATCH) ---
+  Base_c9463f4 : cpuUser=2546.3ms  avg=8.2091ms  p50=7.0975ms  p95=15.2644ms  p99=19.0977ms  heapDelta=29.8KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=1377.2ms  avg=3.9705ms  p50=3.4628ms  p95=6.8931ms  p99=8.7725ms  heapDelta=-1300.3KB  gc=0/0.00ms
+  Delta        : cpuUser=-45.91%  avg=-51.63%  p50=-51.21%  p95=-54.84%  p99=-54.07%
+    [R1 base] cpuUser=2582.3ms avg=11.9293 p50=9.1702 p95=25.5104 p99=32.8638 heapDeltaKB=16.9 gc=0/0.00ms ck=0xd3b12805
+    [R1 cand] cpuUser=1418.0ms avg=4.5989 p50=3.5623 p95=7.6842 p99=11.0193 heapDeltaKB=-1295.3 gc=0/0.00ms ck=0xd3b12805
+    [R2 cand] cpuUser=1372.2ms avg=3.7684 p50=3.4509 p95=7.1592 p99=7.8656 heapDeltaKB=-1324.0 gc=0/0.00ms ck=0xd3b12805
+    [R2 base] cpuUser=2495.2ms avg=7.0647 p50=6.2511 p95=12.4489 p99=14.2907 heapDeltaKB=25.7 gc=0/0.00ms ck=0xd3b12805
+    [R3 base] cpuUser=2524.0ms avg=6.8979 p50=6.4237 p95=11.6638 p99=15.0478 heapDeltaKB=57.3 gc=0/0.00ms ck=0xd3b12805
+    [R3 cand] cpuUser=1336.9ms avg=3.5220 p50=3.3172 p95=5.3346 p99=7.5443 heapDeltaKB=-1322.8 gc=0/0.00ms ck=0xd3b12805
+    [R4 cand] cpuUser=1381.8ms avg=3.9929 p50=3.5210 p95=7.3945 p99=8.6608 heapDeltaKB=-1259.0 gc=0/0.00ms ck=0xd3b12805
+    [R4 base] cpuUser=2583.6ms avg=6.9446 p50=6.5452 p95=11.4346 p99=14.1885 heapDeltaKB=19.3 gc=0/0.00ms ck=0xd3b12805
+

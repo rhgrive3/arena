@@ -1,0 +1,37 @@
+=== MANY_MOBS 4-ABBA (AFTER (a)+(b) 2-ABBA check) ===
+Base: /tmp/mc-r15-v7/work/source
+Cand: /tmp/mc-r15-v7/wt-integrated
+Order: A1 -> B1 -> B2 -> A2
+
+A1 [COLD] cpuUser=13923.2ms wall=16424.8ms avg=136.709ms p50=95.056ms p95=276.501ms p99=323.745ms gc=73(358.59ms) heapDelta=28746.3KB lookups=14963.4 ivcs=13405 chk=0x1cabf25f
+A1 [WARM] cpuUser=4821.1ms wall=4653.9ms avg=38.567ms p50=31.449ms p95=84.712ms p99=119.778ms gc=19(65.61ms) heapDelta=-7279.6KB lookups=14707.5 ivcs=3303 chk=0xcd04d4f7
+B1 [COLD] cpuUser=13685.1ms wall=11259.0ms avg=93.658ms p50=60.794ms p95=178.637ms p99=245.831ms gc=76(252.09ms) heapDelta=28617.2KB lookups=14924.0 ivcs=8449 chk=0x1cabf25f
+B1 [WARM] cpuUser=5140.4ms wall=5139.1ms avg=42.526ms p50=38.643ms p95=99.717ms p99=144.199ms gc=17(76.52ms) heapDelta=-7268.6KB lookups=14666.5 ivcs=3424 chk=0xcd04d4f7
+B2 [COLD] cpuUser=14033.5ms wall=12171.2ms avg=101.329ms p50=67.894ms p95=203.250ms p99=291.013ms gc=74(253.38ms) heapDelta=29196.7KB lookups=14924.0 ivcs=8316 chk=0x1cabf25f
+B2 [WARM] cpuUser=5020.3ms wall=4081.0ms avg=33.890ms p50=28.126ms p95=66.957ms p99=83.983ms gc=17(44.18ms) heapDelta=-7486.5KB lookups=14666.5 ivcs=3131 chk=0xcd04d4f7
+A2 [COLD] cpuUser=13700.0ms wall=11214.0ms avg=93.304ms p50=64.023ms p95=189.312ms p99=242.390ms gc=77(245.40ms) heapDelta=28639.6KB lookups=14963.4 ivcs=8354 chk=0x1cabf25f
+A2 [WARM] cpuUser=5104.8ms wall=4263.1ms avg=35.395ms p50=34.343ms p95=63.420ms p99=82.539ms gc=18(60.78ms) heapDelta=-7519.1KB lookups=14707.5 ivcs=3298 chk=0xcd04d4f7
+
+--- SUMMARY [COLD] checksum=0x1cabf25f vs 0x1cabf25f (MATCH) ---
+  cpuUserMs      : A= 13811.609  B= 13859.319  delta=+47.710 (+0.35%)
+  wallMs         : A= 13819.408  B= 11715.087  delta=-2104.321 (-15.23%)
+  avgMs          : A=   115.007  B=    97.494  delta=-17.513 (-15.23%)
+  p50Ms          : A=    79.539  B=    64.344  delta=-15.196 (-19.10%)
+  p95Ms          : A=   232.906  B=   190.943  delta=-41.963 (-18.02%)
+  p99Ms          : A=   283.068  B=   268.422  delta=-14.646 (-5.17%)
+  gcTotalMs      : A=   301.990  B=   252.733  delta=-49.257 (-16.31%)
+  gcCount        : A=    75.000  B=    75.000  delta=+0.000 (+0.00%)
+  heapDeltaKB    : A= 28692.930  B= 28906.969  delta=+214.039 (+0.75%)
+  lookupsPerTick : A= 14963.350  B= 14923.983  delta=-39.367 (-0.26%)
+
+--- SUMMARY [WARM] checksum=0xcd04d4f7 vs 0xcd04d4f7 (MATCH) ---
+  cpuUserMs      : A=  4962.926  B=  5080.385  delta=+117.459 (+2.37%)
+  wallMs         : A=  4458.533  B=  4610.079  delta=+151.546 (+3.40%)
+  avgMs          : A=    36.981  B=    38.208  delta=+1.227 (+3.32%)
+  p50Ms          : A=    32.896  B=    33.385  delta=+0.489 (+1.49%)
+  p95Ms          : A=    74.066  B=    83.337  delta=+9.270 (+12.52%)
+  p99Ms          : A=   101.159  B=   114.091  delta=+12.933 (+12.78%)
+  gcTotalMs      : A=    63.198  B=    60.350  delta=-2.848 (-4.51%)
+  gcCount        : A=    18.500  B=    17.000  delta=-1.500 (-8.11%)
+  heapDeltaKB    : A= -7399.332  B= -7377.578  delta=+21.754 (+0.29%)
+  lookupsPerTick : A= 14707.450  B= 14666.550  delta=-40.900 (-0.28%)

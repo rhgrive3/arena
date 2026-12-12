@@ -1,0 +1,135 @@
+=== R3 FINAL LONG-TERM SOAK MEMORY LEAK & REPRODUCIBILITY VERIFICATION ===
+Base: /tmp/mc-r15-v7/work/source (c9463f4 / ref 8d34406)
+Cand: /tmp/mc-r15-v7/wt-integrated (b33c178)
+Protocol: 20 cycles per independent --expose-gc Node process (2x global.gc() per cycle)
+          Warmup = cycles 0..3; Steady-state OLS slope = cycles 4..19 (16 cycles)
+          Reproducibility = 2 independent runs each (ABAB order: Base1, Cand1, Base2, Cand2)
+Workload/cycle: 3x3 chunk lighting slices + 24 hoppers/chests/furnaces/comparators churn+teardown
+                + 24 mobs spawn/12-tick/offload/4-tick/clear (lazy Smi _spCells)
+                + 150 fx + 60 drops + water/lava fluids + 6D Climate R-tree (256 queries)
+
+--- Base_c9463f4_run1 (rtreeWasmLoaded=true) ---
+  Steady-state cycle 4 -> 19: heapUsed 82760.8KB -> 85271.6KB (net 2510.8KB)
+  Slopes (KB/cycle): heapUsed=87.922, external=0.002, arrayBuffers=0.005, rss=67.288
+  Final (cycle 19):  heapUsed=85271.6KB, external=27620.7KB, arrayBuffers=22875.8KB, rss=243556KB
+  Checksums: combined=25112d30 | light=61d507f5 rs=7ab5d735 mobs=f7ea3503 fxDrops=81fc60c5 fluids=794ca485 rtree=edeb68f3
+    [cycle 00] heapUsed=81407.9KB  external=27804.4KB  arrayBuffers=23059.5KB  rss=236140KB
+    [cycle 01] heapUsed=81263.9KB  external=27621.4KB  arrayBuffers=22876.5KB  rss=237964KB
+    [cycle 02] heapUsed=82874.6KB  external=27620.7KB  arrayBuffers=22875.8KB  rss=237168KB
+    [cycle 03] heapUsed=82228.9KB  external=27620.7KB  arrayBuffers=22875.8KB  rss=239416KB
+    [cycle 04] heapUsed=82760.8KB  external=27620.7KB  arrayBuffers=22875.8KB  rss=244536KB
+    [cycle 05] heapUsed=83399.8KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=245304KB
+    [cycle 06] heapUsed=83096.6KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=245560KB
+    [cycle 07] heapUsed=84103.4KB  external=27621.4KB  arrayBuffers=22876.5KB  rss=244112KB
+    [cycle 08] heapUsed=84108.6KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=244112KB
+    [cycle 09] heapUsed=84426.6KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=240740KB
+    [cycle 10] heapUsed=83938.9KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=245104KB
+    [cycle 11] heapUsed=83663.4KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=245232KB
+    [cycle 12] heapUsed=83582.7KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=245360KB
+    [cycle 13] heapUsed=83743.8KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=249200KB
+    [cycle 14] heapUsed=83705.2KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=244780KB
+    [cycle 15] heapUsed=83826KB  external=27621.4KB  arrayBuffers=22876.5KB  rss=245548KB
+    [cycle 16] heapUsed=84136.6KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=249260KB
+    [cycle 17] heapUsed=84175KB  external=27621.8KB  arrayBuffers=22876.9KB  rss=240904KB
+    [cycle 18] heapUsed=84647.1KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=247048KB
+    [cycle 19] heapUsed=85271.6KB  external=27620.7KB  arrayBuffers=22875.8KB  rss=243556KB
+
+--- Cand_b33c178_run1 (rtreeWasmLoaded=true) ---
+  Steady-state cycle 4 -> 19: heapUsed 83016.1KB -> 85315.1KB (net 2299.0KB)
+  Slopes (KB/cycle): heapUsed=119.075, external=0.002, arrayBuffers=0.005, rss=367.835
+  Final (cycle 19):  heapUsed=85315.1KB, external=26327.1KB, arrayBuffers=21582.2KB, rss=266012KB
+  Checksums: combined=25112d30 | light=61d507f5 rs=7ab5d735 mobs=f7ea3503 fxDrops=81fc60c5 fluids=794ca485 rtree=edeb68f3
+    [cycle 00] heapUsed=81360.5KB  external=26510.8KB  arrayBuffers=21765.9KB  rss=256236KB
+    [cycle 01] heapUsed=81313.4KB  external=26327.8KB  arrayBuffers=21582.9KB  rss=257612KB
+    [cycle 02] heapUsed=82261.9KB  external=26327.1KB  arrayBuffers=21582.2KB  rss=262988KB
+    [cycle 03] heapUsed=82525KB  external=26327.1KB  arrayBuffers=21582.2KB  rss=264096KB
+    [cycle 04] heapUsed=83016.1KB  external=26327.1KB  arrayBuffers=21582.2KB  rss=267552KB
+    [cycle 05] heapUsed=83302.9KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=257744KB
+    [cycle 06] heapUsed=83348.4KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=257744KB
+    [cycle 07] heapUsed=84308.5KB  external=26327.8KB  arrayBuffers=21582.9KB  rss=258760KB
+    [cycle 08] heapUsed=84102.8KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=259620KB
+    [cycle 09] heapUsed=83809.4KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=264100KB
+    [cycle 10] heapUsed=84308.5KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=264484KB
+    [cycle 11] heapUsed=84249.5KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=267660KB
+    [cycle 12] heapUsed=84018.6KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=267788KB
+    [cycle 13] heapUsed=84222.2KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=268044KB
+    [cycle 14] heapUsed=84580.5KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=273292KB
+    [cycle 15] heapUsed=84124.5KB  external=26327.8KB  arrayBuffers=21582.9KB  rss=264540KB
+    [cycle 16] heapUsed=84249.7KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=267148KB
+    [cycle 17] heapUsed=85265.6KB  external=26328.2KB  arrayBuffers=21583.3KB  rss=260380KB
+    [cycle 18] heapUsed=85026.6KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=263708KB
+    [cycle 19] heapUsed=85315.1KB  external=26327.1KB  arrayBuffers=21582.2KB  rss=266012KB
+
+--- Base_c9463f4_run2 (rtreeWasmLoaded=true) ---
+  Steady-state cycle 4 -> 19: heapUsed 82870.3KB -> 85251.9KB (net 2381.6KB)
+  Slopes (KB/cycle): heapUsed=102.375, external=0.002, arrayBuffers=0.005, rss=820.082
+  Final (cycle 19):  heapUsed=85251.9KB, external=27620.7KB, arrayBuffers=22875.8KB, rss=258532KB
+  Checksums: combined=25112d30 | light=61d507f5 rs=7ab5d735 mobs=f7ea3503 fxDrops=81fc60c5 fluids=794ca485 rtree=edeb68f3
+    [cycle 00] heapUsed=81576.7KB  external=27804.4KB  arrayBuffers=23059.5KB  rss=239240KB
+    [cycle 01] heapUsed=81180.1KB  external=27621.4KB  arrayBuffers=22876.5KB  rss=242440KB
+    [cycle 02] heapUsed=82583.8KB  external=27620.7KB  arrayBuffers=22875.8KB  rss=242712KB
+    [cycle 03] heapUsed=82311.1KB  external=27620.7KB  arrayBuffers=22875.8KB  rss=245044KB
+    [cycle 04] heapUsed=82870.3KB  external=27620.7KB  arrayBuffers=22875.8KB  rss=247092KB
+    [cycle 05] heapUsed=83166.5KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=248244KB
+    [cycle 06] heapUsed=83126.1KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=248244KB
+    [cycle 07] heapUsed=84032.2KB  external=27621.4KB  arrayBuffers=22876.5KB  rss=251572KB
+    [cycle 08] heapUsed=84443.6KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=243368KB
+    [cycle 09] heapUsed=83952.3KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=248104KB
+    [cycle 10] heapUsed=83865.2KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=248208KB
+    [cycle 11] heapUsed=83926.8KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=248336KB
+    [cycle 12] heapUsed=83639.4KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=248464KB
+    [cycle 13] heapUsed=83699.3KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=252176KB
+    [cycle 14] heapUsed=83736.3KB  external=27621.1KB  arrayBuffers=22876.1KB  rss=252620KB
+    [cycle 15] heapUsed=84142.9KB  external=27621.4KB  arrayBuffers=22876.5KB  rss=252620KB
+    [cycle 16] heapUsed=84334.6KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=257484KB
+    [cycle 17] heapUsed=84194.5KB  external=27621.8KB  arrayBuffers=22876.9KB  rss=257764KB
+    [cycle 18] heapUsed=84965.5KB  external=27620.3KB  arrayBuffers=22875.4KB  rss=258148KB
+    [cycle 19] heapUsed=85251.9KB  external=27620.7KB  arrayBuffers=22875.8KB  rss=258532KB
+
+--- Cand_b33c178_run2 (rtreeWasmLoaded=true) ---
+  Steady-state cycle 4 -> 19: heapUsed 83517.5KB -> 85309.8KB (net 1792.3KB)
+  Slopes (KB/cycle): heapUsed=82.924, external=0.002, arrayBuffers=0.005, rss=675.047
+  Final (cycle 19):  heapUsed=85309.8KB, external=26327.1KB, arrayBuffers=21582.2KB, rss=261680KB
+  Checksums: combined=25112d30 | light=61d507f5 rs=7ab5d735 mobs=f7ea3503 fxDrops=81fc60c5 fluids=794ca485 rtree=edeb68f3
+    [cycle 00] heapUsed=81559.9KB  external=26510.8KB  arrayBuffers=21765.9KB  rss=237960KB
+    [cycle 01] heapUsed=81277.5KB  external=26327.8KB  arrayBuffers=21582.9KB  rss=239044KB
+    [cycle 02] heapUsed=82604.3KB  external=26327.1KB  arrayBuffers=21582.2KB  rss=251588KB
+    [cycle 03] heapUsed=82493.3KB  external=26327.1KB  arrayBuffers=21582.2KB  rss=246604KB
+    [cycle 04] heapUsed=83517.5KB  external=26327.1KB  arrayBuffers=21582.2KB  rss=253260KB
+    [cycle 05] heapUsed=83690.4KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=254540KB
+    [cycle 06] heapUsed=83887.8KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=254432KB
+    [cycle 07] heapUsed=83719.2KB  external=26327.8KB  arrayBuffers=21582.9KB  rss=254688KB
+    [cycle 08] heapUsed=83893.9KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=258528KB
+    [cycle 09] heapUsed=84182.7KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=259808KB
+    [cycle 10] heapUsed=84586.5KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=259856KB
+    [cycle 11] heapUsed=84356KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=260112KB
+    [cycle 12] heapUsed=84036.5KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=260368KB
+    [cycle 13] heapUsed=84272.5KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=261136KB
+    [cycle 14] heapUsed=84014.1KB  external=26327.5KB  arrayBuffers=21582.5KB  rss=264216KB
+    [cycle 15] heapUsed=84136.5KB  external=26327.8KB  arrayBuffers=21582.9KB  rss=264216KB
+    [cycle 16] heapUsed=84538.6KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=264856KB
+    [cycle 17] heapUsed=84897.1KB  external=26328.2KB  arrayBuffers=21583.3KB  rss=265104KB
+    [cycle 18] heapUsed=84569.9KB  external=26326.7KB  arrayBuffers=21581.8KB  rss=258992KB
+    [cycle 19] heapUsed=85309.8KB  external=26327.1KB  arrayBuffers=21582.2KB  rss=261680KB
+
+=== SUMMARY COMPARISON (2-Run Mean) ===
+Steady-state Slopes (KB/cycle):
+  heapUsed:     Base=95.148  Cand=101  Diff=5.852
+  external:     Base=0.002  Cand=0.002  Diff=0.000
+  arrayBuffers: Base=0.005  Cand=0.005  Diff=0.000
+  rss:          Base=443.685  Cand=521.441  Diff=77.756
+Final Memory at Cycle 19 (KB):
+  heapUsed:     Base=85261.75  Cand=85312.45  Delta=50.7 KB
+  external:     Base=27620.7  Cand=26327.1  Delta=-1293.6 KB
+  arrayBuffers: Base=22875.8  Cand=21582.2  Delta=-1293.6 KB
+  rss:          Base=251044  Cand=263846  Delta=12802.0 KB
+
+=== DETERMINISM & REPRODUCIBILITY CHECKSUMS ===
+  lighting  : PASS (100% MATCH) | Base1=61d507f5 Cand1=61d507f5 | baseRepro=true candRepro=true baseVsCand=true
+  redstone  : PASS (100% MATCH) | Base1=7ab5d735 Cand1=7ab5d735 | baseRepro=true candRepro=true baseVsCand=true
+  mobs      : PASS (100% MATCH) | Base1=f7ea3503 Cand1=f7ea3503 | baseRepro=true candRepro=true baseVsCand=true
+  fxDrops   : PASS (100% MATCH) | Base1=81fc60c5 Cand1=81fc60c5 | baseRepro=true candRepro=true baseVsCand=true
+  fluids    : PASS (100% MATCH) | Base1=794ca485 Cand1=794ca485 | baseRepro=true candRepro=true baseVsCand=true
+  rtree     : PASS (100% MATCH) | Base1=edeb68f3 Cand1=edeb68f3 | baseRepro=true candRepro=true baseVsCand=true
+  combined  : PASS (100% MATCH) | Base1=25112d30 Cand1=25112d30 | baseRepro=true candRepro=true baseVsCand=true
+OVERALL_CHECKSUM_EQUIVALENCE=PASS

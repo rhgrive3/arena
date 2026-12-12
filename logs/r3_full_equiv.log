@@ -1,0 +1,9 @@
+=== R3 FULL CROSS-DOMAIN TICK / RNG / SIDE-EFFECT EQUIVALENCE TEST (Base c9463f4 vs Cand b33c178) ===
+PASS [D1] Hopper Drops Spatial Index (20/20 ticks exact, rngCalls=0)
+PASS [D2] Container Gen + Double Chest + Comparator + Hopper Chain (80/80 ticks exact, rngCalls=0)
+PASS [D3] Active Furnace List + Unload/Reload + Re-ignite + XP + Break (100/100 ticks exact, rngCalls=1)
+PASS [D4] Redstone Repeaters/Lock + Dropper RNG + Comparator (100/100 ticks exact, rngCalls=3)
+PASS [D5] Lighting + LightFieldCache 3x3 + Dynamic Edit (2560 light samples exact, rngCalls=0)
+PASS [D6] World121 tick + unloadChunk + enterDimension (40 ticks exact, rngCalls=4)
+PASS [D7] Fluids (40t water+lava) + Shapes Collision Boxes exact (rngCalls=0)
+ALL 7 CROSS-DOMAIN EQUIVALENCE CHECKS PASSED (BIT-EXACT STATE & RNG CONSUMPTION)

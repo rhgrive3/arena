@@ -1,0 +1,16 @@
+=== R3 W3/W4 COMPONENT ISOLATION ABBA BENCHMARK (Base c9463f4 vs Cand 827a88f) ===
+Protocol: 4 interleaved ABBA pairs (8 isolated --expose-gc Node processes: A,B,B,A,...), warmup=300, samples=400
+
+--- rtree_local (checksum base=0x8ad62e95 cand=0x8ad62e95 MATCH) ---
+  Base_c9463f4 : cpuUser=337.3ms  avg=0.8435ms  p50=0.8373ms  p95=0.8924ms  p99=0.9219ms  heapDelta=-1188.6KB  gc=0/0.00ms
+  Cand_827a88f : cpuUser=304.4ms  avg=0.7601ms  p50=0.7555ms  p95=0.7919ms  p99=0.8122ms  heapDelta=-1442.2KB  gc=0/0.00ms
+  Delta        : cpuUser=-9.75%  avg=-9.89%  p50=-9.77%  p95=-11.26%  p99=-11.89%
+    [R1 base] cpuUser=352.4ms avg=0.8817 p50=0.8763 p95=0.9072 p99=0.9268 heapDeltaKB=-1374.9 gc=0/0.00ms ck=0x8ad62e95
+    [R1 cand] cpuUser=312.9ms avg=0.7790 p50=0.7689 p95=0.7949 p99=0.8056 heapDeltaKB=-1490.3 gc=0/0.00ms ck=0x8ad62e95
+    [R2 cand] cpuUser=278.1ms avg=0.6942 p50=0.6953 p95=0.7705 p99=0.7928 heapDeltaKB=-1391.4 gc=0/0.00ms ck=0x8ad62e95
+    [R2 base] cpuUser=348.7ms avg=0.8727 p50=0.8675 p95=0.9046 p99=0.9402 heapDeltaKB=-414.3 gc=0/0.00ms ck=0x8ad62e95
+    [R3 base] cpuUser=306.2ms avg=0.7671 p50=0.7334 p95=0.8449 p99=0.8974 heapDeltaKB=-1496.2 gc=0/0.00ms ck=0x8ad62e95
+    [R3 cand] cpuUser=314.3ms avg=0.7846 p50=0.7876 p95=0.8009 p99=0.8130 heapDeltaKB=-1375.6 gc=0/0.00ms ck=0x8ad62e95
+    [R4 cand] cpuUser=312.2ms avg=0.7826 p50=0.7700 p95=0.8014 p99=0.8375 heapDeltaKB=-1511.5 gc=0/0.00ms ck=0x8ad62e95
+    [R4 base] cpuUser=341.7ms avg=0.8526 p50=0.8719 p95=0.9129 p99=0.9232 heapDeltaKB=-1469.3 gc=0/0.00ms ck=0x8ad62e95
+

@@ -1,0 +1,98 @@
+=== R3 W1/W2 EXCLUSIVE 4-ABBA BENCHMARK (Base c9463f4 vs Cand b33c178) ===
+Protocol: 4 ABBA pairs (8 isolated --expose-gc Node v22.23.5 processes: A,B,B,A,A,B,B,A)
+
+--- SUITE: W1_hopper_drop_storm ---
+  [base] cpuUser=0.591ms avg=0.5521ms p50=0.5295ms p95=0.7841ms p99=1.194ms heapDelta=15674.9KB gc=0(0ms) checksum=574742
+  [cand] cpuUser=0.2966ms avg=0.3208ms p50=0.277ms p95=0.3691ms p99=1.391ms heapDelta=13382.2KB gc=0(0ms) checksum=574742
+  [cand] cpuUser=0.3478ms avg=0.8ms p50=0.2991ms p95=3.7147ms p99=6.2446ms heapDelta=13254.2KB gc=0(0ms) checksum=574742
+  [base] cpuUser=0.6032ms avg=0.7785ms p50=0.5169ms p95=2.5889ms p99=4.6534ms heapDelta=1323.8KB gc=0(0ms) checksum=574742
+  [base] cpuUser=0.6343ms avg=1.5765ms p50=0.5699ms p95=6.208ms p99=8.7142ms heapDelta=1684.7KB gc=0(0ms) checksum=574742
+  [cand] cpuUser=0.3351ms avg=0.6778ms p50=0.3068ms p95=2.8623ms p99=5.3395ms heapDelta=13327.3KB gc=0(0ms) checksum=574742
+  [cand] cpuUser=0.3282ms avg=1.4067ms p50=0.3064ms p95=8.0679ms p99=11.3856ms heapDelta=13338.3KB gc=0(0ms) checksum=574742
+  [base] cpuUser=0.6683ms avg=2.0258ms p50=0.5977ms p95=6.674ms p99=8.757ms heapDelta=1111.5KB gc=0(0ms) checksum=574742
+  SUMMARY W1_hopper_drop_storm:
+    cpuUserMs: base=0.6242ms -> cand=0.3269ms (-47.6%, 1.91x)
+    avgMs:     base=1.2332ms -> cand=0.8013ms (-35.0%, 1.54x)
+    p50/95/99: base=0.5535/4.0637/5.8296ms -> cand=0.2973/3.7535/6.0902ms
+    heapDelta: base=4948.7KB -> cand=13325.5KB | gcCount: base=0.0 -> cand=0.0
+    checksum:  MATCH (574742)
+
+--- SUITE: W1_furnace_array_mixed ---
+  [base] cpuUser=0.1943ms avg=0.3356ms p50=0.1077ms p95=1.9372ms p99=4.2096ms heapDelta=2343.2KB gc=0(0ms) checksum=1498164864
+  [cand] cpuUser=0.0304ms avg=0.0443ms p50=0.0063ms p95=0.0079ms p99=0.0589ms heapDelta=3484.7KB gc=0(0ms) checksum=1498164864
+  [cand] cpuUser=0.0269ms avg=0.0221ms p50=0.0066ms p95=0.0083ms p99=0.0543ms heapDelta=3485.5KB gc=0(0ms) checksum=1498164864
+  [base] cpuUser=0.1702ms avg=0.2667ms p50=0.1029ms p95=1.3629ms p99=3.2997ms heapDelta=15194.2KB gc=0(0ms) checksum=1498164864
+  [base] cpuUser=0.1774ms avg=0.2744ms p50=0.0962ms p95=1.3607ms p99=3.6844ms heapDelta=513.2KB gc=0(0ms) checksum=1498164864
+  [cand] cpuUser=0.025ms avg=0.0191ms p50=0.0063ms p95=0.0078ms p99=0.0396ms heapDelta=3484.7KB gc=0(0ms) checksum=1498164864
+  [cand] cpuUser=0.0288ms avg=0.0269ms p50=0.0066ms p95=0.0079ms p99=0.0319ms heapDelta=3484.7KB gc=0(0ms) checksum=1498164864
+  [base] cpuUser=0.1513ms avg=0.2699ms p50=0.0953ms p95=1.3022ms p99=4.3122ms heapDelta=14484.4KB gc=0(0ms) checksum=1498164864
+  SUMMARY W1_furnace_array_mixed:
+    cpuUserMs: base=0.1733ms -> cand=0.0278ms (-84.0%, 6.24x)
+    avgMs:     base=0.2867ms -> cand=0.0281ms (-90.2%, 10.20x)
+    p50/95/99: base=0.1005/1.4908/3.8765ms -> cand=0.0065/0.0080/0.0462ms
+    heapDelta: base=8133.8KB -> cand=3484.9KB | gcCount: base=0.0 -> cand=0.0
+    checksum:  MATCH (1498164864)
+
+--- SUITE: W1_comparator_storage_wall ---
+  [base] cpuUser=1.3671ms avg=2.4112ms p50=1.4765ms p95=5.4603ms p99=8.8392ms heapDelta=12400.2KB gc=0(0ms) checksum=647680
+  [cand] cpuUser=0.3097ms avg=0.8985ms p50=0.2328ms p95=6.229ms p99=8.2275ms heapDelta=15880.6KB gc=0(0ms) checksum=647680
+  [cand] cpuUser=0.3748ms avg=0.5702ms p50=0.2143ms p95=2.2182ms p99=8.354ms heapDelta=14980.6KB gc=0(0ms) checksum=647680
+  [base] cpuUser=1.5453ms avg=4.4889ms p50=3.8776ms p95=9.5725ms p99=11.6743ms heapDelta=13806.4KB gc=0(0ms) checksum=647680
+  [base] cpuUser=1.269ms avg=2.3843ms p50=2.0227ms p95=5.2601ms p99=6.2701ms heapDelta=12244.7KB gc=0(0ms) checksum=647680
+  [cand] cpuUser=0.287ms avg=0.4229ms p50=0.218ms p95=2.2681ms p99=3.9824ms heapDelta=15821.3KB gc=0(0ms) checksum=647680
+  [cand] cpuUser=0.3115ms avg=0.5921ms p50=0.2355ms p95=2.5859ms p99=4.8242ms heapDelta=15842.6KB gc=0(0ms) checksum=647680
+  [base] cpuUser=1.4023ms avg=2.6442ms p50=1.8449ms p95=5.7622ms p99=7.8619ms heapDelta=13789.7KB gc=0(0ms) checksum=647680
+  SUMMARY W1_comparator_storage_wall:
+    cpuUserMs: base=1.3959ms -> cand=0.3207ms (-77.0%, 4.35x)
+    avgMs:     base=2.9821ms -> cand=0.6209ms (-79.2%, 4.80x)
+    p50/95/99: base=2.3054/6.5138/8.6614ms -> cand=0.2252/3.3253/6.3470ms
+    heapDelta: base=13060.3KB -> cand=15631.3KB | gcCount: base=0.0 -> cand=0.0
+    checksum:  MATCH (647680)
+
+--- SUITE: W1_redstone_active_grid ---
+  [base] cpuUser=0.9179ms avg=2.7275ms p50=0.6822ms p95=10.2792ms p99=15.138ms heapDelta=8330.8KB gc=0(0ms) checksum=-1011189956
+  [cand] cpuUser=0.9075ms avg=1.7523ms p50=0.655ms p95=5.1688ms p99=8.9477ms heapDelta=3400.5KB gc=0(0ms) checksum=-1011189956
+  [cand] cpuUser=0.9482ms avg=1.382ms p50=0.6289ms p95=6.3934ms p99=10.1481ms heapDelta=3604.9KB gc=0(0ms) checksum=-1011189956
+  [base] cpuUser=0.9749ms avg=2.957ms p50=0.729ms p95=9.2169ms p99=11.3677ms heapDelta=8387.9KB gc=0(0ms) checksum=-1011189956
+  [base] cpuUser=0.984ms avg=2.4064ms p50=0.7536ms p95=8.9807ms p99=12.6199ms heapDelta=8529KB gc=0(0ms) checksum=-1011189956
+  [cand] cpuUser=0.8244ms avg=2.1514ms p50=0.6986ms p95=6.8797ms p99=14.2889ms heapDelta=3500.4KB gc=0(0ms) checksum=-1011189956
+  [cand] cpuUser=0.8577ms avg=2.2675ms p50=0.6637ms p95=8.1174ms p99=10.5955ms heapDelta=3550.8KB gc=0(0ms) checksum=-1011189956
+  [base] cpuUser=0.9061ms avg=1.399ms p50=0.9019ms p95=4.161ms p99=7.2809ms heapDelta=8410.7KB gc=0(0ms) checksum=-1011189956
+  SUMMARY W1_redstone_active_grid:
+    cpuUserMs: base=0.9457ms -> cand=0.8845ms (-6.5%, 1.07x)
+    avgMs:     base=2.3725ms -> cand=1.8883ms (-20.4%, 1.26x)
+    p50/95/99: base=0.7667/8.1594/11.6016ms -> cand=0.6615/6.6398/10.9950ms
+    heapDelta: base=8414.6KB -> cand=3514.1KB | gcCount: base=0.0 -> cand=0.0
+    checksum:  MATCH (-1011189956)
+
+--- SUITE: W2_lighting_dir_block_sky ---
+  [base] cpuUser=41.1218ms avg=81.379ms p50=77.175ms p95=142.3767ms p99=174.7004ms heapDelta=1278.4KB gc=0(0ms) checksum=7323360
+  [cand] cpuUser=7.9826ms avg=11.6372ms p50=8.7154ms p95=22.3888ms p99=39.1564ms heapDelta=383.5KB gc=0(0ms) checksum=7323360
+  [cand] cpuUser=8.1209ms avg=10.7206ms p50=8.7038ms p95=17.1977ms p99=25.1979ms heapDelta=380.9KB gc=0(0ms) checksum=7323360
+  [base] cpuUser=42.942ms avg=57.4611ms p50=52.465ms p95=87.5322ms p99=141.2622ms heapDelta=1282.9KB gc=0(0ms) checksum=7323360
+  [base] cpuUser=42.1353ms avg=55.6836ms p50=49.8246ms p95=85.3042ms p99=106.143ms heapDelta=1286.6KB gc=0(0ms) checksum=7323360
+  [cand] cpuUser=8.0743ms avg=10.879ms p50=8.9616ms p95=18.076ms p99=24.3159ms heapDelta=381.5KB gc=0(0ms) checksum=7323360
+  [cand] cpuUser=8.5286ms avg=10.6554ms p50=9.0821ms p95=18.3389ms p99=35.7558ms heapDelta=380.9KB gc=0(0ms) checksum=7323360
+  [base] cpuUser=43.0574ms avg=57.6363ms p50=50.7365ms p95=101.9721ms p99=138.2137ms heapDelta=1281.9KB gc=0(0ms) checksum=7323360
+  SUMMARY W2_lighting_dir_block_sky:
+    cpuUserMs: base=42.3141ms -> cand=8.1766ms (-80.7%, 5.18x)
+    avgMs:     base=63.0400ms -> cand=10.9730ms (-82.6%, 5.74x)
+    p50/95/99: base=57.5503/104.2963/140.0798ms -> cand=8.8657/19.0004/31.1065ms
+    heapDelta: base=1282.5KB -> cand=381.7KB | gcCount: base=0.0 -> cand=0.0
+    checksum:  MATCH (7323360)
+
+--- SUITE: W2_lightfield_cache ---
+  [base] cpuUser=0.4243ms avg=0.4233ms p50=0.0194ms p95=2.5266ms p99=4.5053ms heapDelta=9081.1KB gc=0(0ms) checksum=43711724
+  [cand] cpuUser=0.3472ms avg=0.3083ms p50=0.0186ms p95=2.3838ms p99=3.6819ms heapDelta=9098.2KB gc=0(0ms) checksum=43711724
+  [cand] cpuUser=0.4368ms avg=0.4682ms p50=0.0191ms p95=3.8026ms p99=6.2026ms heapDelta=9106.3KB gc=0(0ms) checksum=43711724
+  [base] cpuUser=0.3659ms avg=0.3529ms p50=0.0192ms p95=2.3261ms p99=5.3269ms heapDelta=9014.6KB gc=0(0ms) checksum=43711724
+  [base] cpuUser=0.4038ms avg=0.358ms p50=0.017ms p95=2.4567ms p99=5.1437ms heapDelta=9107.2KB gc=0(0ms) checksum=43711724
+  [cand] cpuUser=0.3969ms avg=0.4383ms p50=0.0197ms p95=2.9864ms p99=4.496ms heapDelta=9105.9KB gc=0(0ms) checksum=43711724
+  [cand] cpuUser=0.388ms avg=0.3453ms p50=0.0198ms p95=2.4769ms p99=4.8231ms heapDelta=9106.9KB gc=0(0ms) checksum=43711724
+  [base] cpuUser=0.3584ms avg=0.4389ms p50=0.0187ms p95=3.649ms p99=4.7597ms heapDelta=9099.3KB gc=0(0ms) checksum=43711724
+  SUMMARY W2_lightfield_cache:
+    cpuUserMs: base=0.3881ms -> cand=0.3922ms (1.1%, 0.99x)
+    avgMs:     base=0.3933ms -> cand=0.3900ms (-0.8%, 1.01x)
+    p50/95/99: base=0.0186/2.7396/4.9339ms -> cand=0.0193/2.9124/4.8009ms
+    heapDelta: base=9075.5KB -> cand=9104.3KB | gcCount: base=0.0 -> cand=0.0
+    checksum:  MATCH (43711724)
