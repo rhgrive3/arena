@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import '../src/game/content';
+import '../src/game/content121';
+import { resolve } from '../src/game/data';
+import { selectionBoxes, collisionBoxes } from '../src/world/shapes';
+import { mobBaseMovementSpeed, DROWN_IMMUNE, sweepTargetDamage } from '../src/systems/combatRules';
+import { windBurstMultiplier } from '../src/systems/combat121';
+import { NaturalSpawner, CELL } from '../src/entities/spawning';
+import { resolveAdvancement } from '../src/game/advancements';
+import { SMELTING } from '../src/systems/crafting';
+import { BLOCK_SOUND_TYPES } from '../src/audio/sound';
+let checks=0;
+const eq=(a:any,b:any,label:string)=>{assert.deepEqual(a,b,label);checks++;console.log('PASS',label)};
+const near=(a:number,b:number,label:string)=>{assert.ok(Math.abs(a-b)<1e-10,label);checks++;console.log('PASS',label)};
+const def=(name:string,shape='cube')=>({id:5000,name,shape,solid:true} as any);
+const box=(...a:number[])=>[a.map(x=>x/16)];
+eq(selectionBoxes(def('oak_fence','fence')),box(6,0,6,10,16,10),'A005 fence selection');
+eq(collisionBoxes(def('oak_fence','fence')),box(6,0,6,10,24,10),'A005 fence collision unchanged');
+eq(selectionBoxes(def('piglin_head')),box(3,0,3,13,8,13),'A017 head');
+for(let s=0;s<4;s++)eq(selectionBoxes(def('turtle_egg'),s),s===0?box(3,0,3,12,7,12):box(1,0,1,15,7,15),'A018 egg '+s);
+for(let s=0;s<3;s++)eq(selectionBoxes(def('conduit'),s),box(5,5,5,11,11,11),'A022 conduit '+s);
+eq(mobBaseMovementSpeed('parrot'),.2,'A109 movement');
+eq(DROWN_IMMUNE.has('warden'),false,'A111 Warden');
+near(sweepTargetDamage(6,2,2,.95),6.65,'A260 sweep');
+for(const [lv,value] of [[1,1.2],[2,1.75],[3,2.2],[4,2.55]])near(windBurstMultiplier(lv),value,'A311 Wind Burst '+lv);
+const ns=new NaturalSpawner();
+const world=({water=false,sky=0,block=0,rnd=.25,y=30}={})=>({dimension:'overworld',seaLevel:63,cell:(x:number,yy:number,z:number)=>water?CELL.WATER:yy<y?CELL.FULL|CELL.SOLID:0,name:(x:number,yy:number,z:number)=>yy<y?'stone':water?'water':'air',skyLight:()=>sky,blockLight:()=>block,skyDarken:()=>15,biome:()=>'plains',topY:()=>y-1,rnd:()=>rnd} as any);
+for(const [sky,block,y,expected] of [[1,0,30,false],[0,0,30,true],[0,1,30,false],[0,0,31,false]] as const)eq(ns.canSpawnAt(world({water:true,sky,block,y}),'glow_squid','underground_water_creature',0,y,0),expected,'A119 squid '+[sky,block,y]);
+const RealDate=Date;
+(globalThis as any).Date=class extends RealDate{constructor(...args:any[]){super(...(args.length?args:['2026-12-12T12:00:00Z']) as [any])}};
+try {eq(ns.canSpawnAt(world(),'bat','ambient',0,30,0),false,'A120 bat reject');} finally {globalThis.Date=RealDate;}
+eq(resolveAdvancement('brush_armadillo')?.tab,'adventure','A369 tab');
+eq(resolveAdvancement('brush_armadillo')?.parent,'adventure_root','A369 parent');
+eq(resolveAdvancement('minecraft:adventure/overoverkill')?.id,'overoverkill','A371 canonical overoverkill');
+eq(resolveAdvancement('minecraft:adventure/brush_armadillo')?.id,'brush_armadillo','A371 canonical brush');
+eq(resolveAdvancement('husbandry/brush_armadillo')?.id,'brush_armadillo','A369 legacy alias');
+eq(resolveAdvancement('kill_mob_near_sculk_catalyst')?.xp??0,0,'A372 It Spreads XP');
+for(const id of ['loom','bookshelf','lectern','jukebox','note_block'])eq(BLOCK_SOUND_TYPES[id],'wood','A079 '+id);
+eq(BLOCK_SOUND_TYPES.chiseled_bookshelf,'chiseled_bookshelf','A079 chiseled');
+for(const w of ['oak','birch','spruce','jungle','acacia','dark_oak','cherry','mangrove'])for(const id of [w+'_log',w+'_wood','stripped_'+w+'_log','stripped_'+w+'_wood']) {
+  assert.ok(resolve(id),'registered '+id);
+  eq(SMELTING[id]?.result,'charcoal','A338 '+id);
+  near(SMELTING[id]?.xp,.15,'A338 XP '+id);
+}
+for(const id of ['crimson_stem','warped_stem','bamboo_block'])eq(SMELTING[id]?.result==='charcoal',false,'A338 excluded '+id);
+console.log('AUDIT CHECKS PASS',checks);
