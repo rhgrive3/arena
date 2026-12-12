@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "1.0",
+  "rulesetId": "forge-arena-p0-physics-v1.3",
+  "engine": {
+    "packageName": "@dimforge/rapier3d-deterministic",
+    "packageVersion": "0.21.0",
+    "license": "Apache-2.0",
+    "wasmPath": "node_modules/@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.wasm",
+    "wasmByteLength": 3105893,
+    "wasmSha256": "4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551",
+    "relaxedSimdPresent": false
+  },
+  "stepping": {
+    "outerTickHz": 120,
+    "dtNumerator": 1,
+    "dtDenominator": 120,
+    "internalSubsteps": 2,
+    "substepDtNumerator": 1,
+    "substepDtDenominator": 240,
+    "controlHz": 30,
+    "snapshotHz": 30,
+    "telemetryHz": 10
+  },
+  "solver": {
+    "gravity": [0, -9.80665, 0],
+    "numSolverIterations": 8,
+    "numInternalPgsIterations": 1,
+    "maxCcdSubsteps": 2,
+    "lengthUnit": 1.0,
+    "normalizedAllowedLinearError": 0.001,
+    "normalizedPredictionDistance": 0.02,
+    "canSleepDefault": false,
+    "trimeshFlags": "FIX_INTERNAL_EDGES",
+    "trimeshFlagsValue": 144
+  },
+  "contact": {
+    "frictionCombineRule": "multiply",
+    "frictionEncoding": "sqrt(mu)",
+    "restitutionDefault": 0.05,
+    "restitutionCombineRule": "average",
+    "materials": {
+      "rubber": 0.95,
+      "metal": 0.35,
+      "polymer": 0.30,
+      "asphalt": 0.85,
+      "gravel": 0.55,
+      "wet": 0.35,
+      "rock": 0.75
+    }
+  }
+}
