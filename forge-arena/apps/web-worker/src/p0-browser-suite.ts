@@ -1,0 +1,1954 @@
+/**
+ * FORGE ARENA — P0 Browser-Independent Physics & Conformance Test Suite
+ * Runs strictly inside a browser Web Worker (zero DOM, zero Node, zero WebGL).
+ * Shares production math, adapter, sha256, max-scale fixture, and probe modules.
+ */
+
+import type * as RapierModule from '@dimforge/rapier3d-deterministic';
+import {
+  canonicalizeQuat,
+  decomposeInertiaTensor,
+  invertMat3,
+  mat3FrobeniusDiff,
+  mat3FrobeniusNorm,
+  normalizeZero,
+  quatRotateVec3,
+  reconstructInertiaTensor,
+  type Mat3,
+  type Quat as TupleQuat,
+} from '@forge-arena/math';
+import { DEFAULT_P0_ENGINE_CONFIG } from '@forge-arena/physics-rapier';
+import {
+  CATALOG_MOTORS,
+  CATALOG_WHEELS,
+  GEAR_EFFICIENCY,
+  buildMaxScaleFixture,
+  buildRepresentativeRoverFixture,
+  canonicalizeQuaternionSign,
+  computeLatencyStats,
+  computeRelativeHingeDeltaTheta,
+  createOptimizedRunner,
+  disposeSharedSerializationPipeline,
+  drainEventQueueCanonical,
+  readIntegrationParameters,
+  restoreWorldWithPipeline,
+  sha256Hex,
+  solveCoupledImplicitStep,
+  type CoupledMotorConfig,
+} from '@forge-arena/physics-probes';
+import {
+  PROTOCOL_VERSION,
+  type BenchPerformanceSummary,
+  type BenchRunOptions,
+  type GateResult,
+  type GateStatus,
+  type P0BrowserBenchReport,
+  type PercentileStats,
+  type WebApiStatus,
+} from './protocol';
+
+export type RapierApi = typeof RapierModule;
+
+export const GRAVITY_Y = DEFAULT_P0_ENGINE_CONFIG.gravity[1];
+export const EXTERNAL_HZ = 120;
+export const INTERNAL_SUBSTEPS = DEFAULT_P0_ENGINE_CONFIG.internalSubsteps;
+export const SUBSTEP_DT = DEFAULT_P0_ENGINE_CONFIG.substepDt;
+export const NUM_SOLVER_ITERATIONS = DEFAULT_P0_ENGINE_CONFIG.numSolverIterations;
+export const NUM_INTERNAL_PGS_ITERATIONS = DEFAULT_P0_ENGINE_CONFIG.numInternalPgsIterations;
+export const CONTACT_NATURAL_FREQUENCY = 30;
+export const LENGTH_UNIT = DEFAULT_P0_ENGINE_CONFIG.lengthUnit ?? 1.0;
+export const NORMALIZED_ALLOWED_LINEAR_ERROR =
+  DEFAULT_P0_ENGINE_CONFIG.normalizedAllowedLinearError ?? 0.001;
+export const NORMALIZED_PREDICTION_DISTANCE =
+  DEFAULT_P0_ENGINE_CONFIG.normalizedPredictionDistance ?? 0.02;
+export const MAX_CCD_SUBSTEPS = DEFAULT_P0_ENGINE_CONFIG.maxCcdSubsteps;
+export const RAPIER_PACKAGE_LABEL = '@dimforge/rapier3d-deterministic@0.21.0';
+
+export interface SuiteProgressEvent {
+  gateId: string;
+  gateName: string;
+  completedCount: number;
+  totalCount: number;
+  status: GateStatus | 'RUNNING';
+  elapsedMs: number;
+}
+
+export interface RunP0SuiteParams {
+  rapier: RapierApi;
+  runId: string;
+  workerEpoch: number;
+  wasmInitMs: number;
+  options?: BenchRunOptions;
+  isAborted?: () => boolean;
+  onProgress?: (event: SuiteProgressEvent) => void;
+}
+
+// ============================================================================
+// Configured World & Deterministic State Hashing Helpers (Zero DOM/Node)
+// ============================================================================
+
+function createConfiguredWorld(
+  RAPIER: RapierApi,
+  dt: number = SUBSTEP_DT,
+  gravityY: number = GRAVITY_Y,
+): RapierModule.World {
+  const world = new RAPIER.World({ x: 0, y: gravityY, z: 0 });
+  world.timestep = dt;
+  world.numSolverIterations = NUM_SOLVER_ITERATIONS;
+  world.numInternalPgsIterations = NUM_INTERNAL_PGS_ITERATIONS;
+  world.maxCcdSubsteps = MAX_CCD_SUBSTEPS;
+  world.integrationParameters.contact_natural_frequency = CONTACT_NATURAL_FREQUENCY;
+  world.integrationParameters.lengthUnit = LENGTH_UNIT;
+  world.integrationParameters.normalizedAllowedLinearError = NORMALIZED_ALLOWED_LINEAR_ERROR;
+  world.integrationParameters.normalizedPredictionDistance = NORMALIZED_PREDICTION_DISTANCE;
+  return world;
+}
+
+function round6(v: number): number {
+  return Math.round(v * 1e6) / 1e6;
+}
+
+function toPercentileStats(samples: readonly number[]): PercentileStats {
+  const stats = computeLatencyStats(samples);
+  return {
+    samples: stats.count,
+    minMs: round6(stats.minMs),
+    p50Ms: round6(stats.p50Ms),
+    p95Ms: round6(stats.p95Ms),
+    p99Ms: round6(stats.p99Ms),
+    maxMs: round6(stats.maxMs),
+    meanMs: round6(stats.meanMs),
+  };
+}
+
+function hashBodyStates(
+  world: RapierModule.World,
+  bodyHandles: readonly number[],
+): { digest: string; values: Float64Array } {
+  // 13 f64 per body: pos(3) + rot(4) + linvel(3) + angvel(3)
+  const values = new Float64Array(bodyHandles.length * 13);
+  const buffer = new ArrayBuffer(values.byteLength);
+  const view = new DataView(buffer);
+  let offset = 0;
+  let idx = 0;
+
+  for (const handle of bodyHandles) {
+    const body = world.getRigidBody(handle);
+    if (!body) {
+      throw new Error(`Missing rigid body handle ${handle} during state hashing`);
+    }
+    const t = body.translation();
+    const r = body.rotation();
+    const lv = body.linvel();
+    const av = body.angvel();
+
+    // Canonicalize quaternion sign via w -> x -> y -> z first non-zero positive rule
+    const [qx, qy, qz, qw] = canonicalizeQuaternionSign([r.x, r.y, r.z, r.w]);
+    const nums = [t.x, t.y, t.z, qx, qy, qz, qw, lv.x, lv.y, lv.z, av.x, av.y, av.z];
+    for (const raw of nums) {
+      if (!Number.isFinite(raw)) {
+        throw new Error(`Non-finite physical state detected on body handle ${handle}: ${raw}`);
+      }
+      const val = normalizeZero(raw);
+      values[idx] = val;
+      idx += 1;
+      view.setFloat64(offset, val, true);
+      offset += 8;
+    }
+  }
+
+  const digest = sha256Hex(new Uint8Array(buffer));
+  return { digest, values };
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function buildSmallRoverOverStep(RAPIER: RapierApi): {
+  world: RapierModule.World;
+  bodyHandles: number[];
+  colliderHandles: number[];
+  wheelJointHandles: number[];
+  chassisHandle: number;
+  wheelHandles: number[];
+} {
+  const world = createConfiguredWorld(RAPIER);
+  const colliderHandles: number[] = [];
+
+  const floorBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.25, -4));
+  colliderHandles.push(
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(4.0, 0.25, 8.0)
+        .setFriction(Math.sqrt(0.85))
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+        .setRestitution(0.05)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+      floorBody,
+    ).handle,
+  );
+  const stepBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 0.025, -1.5));
+  colliderHandles.push(
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(2.0, 0.025, 0.25)
+        .setFriction(Math.sqrt(0.75))
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+        .setRestitution(0.05)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+      stepBody,
+    ).handle,
+  );
+
+  const chassis = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(0, 0.25, 0)
+      .setCanSleep(false)
+      .setAdditionalMassProperties(
+        10.0,
+        { x: 0, y: 0.02, z: 0 },
+        { x: 0.45, y: 0.55, z: 0.2 },
+        { x: 0, y: 0, z: 0, w: 1 },
+      ),
+  );
+  colliderHandles.push(
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(0.15, 0.015, 0.32)
+        .setDensity(0)
+        .setFriction(Math.sqrt(0.35))
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+        .setRestitution(0.05)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+      chassis,
+    ).handle,
+  );
+  colliderHandles.push(
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(0.06, 0.04, 0.08).setTranslation(0, 0.055, 0).setDensity(0),
+      chassis,
+    ).handle,
+  );
+
+  const motorOffsets: readonly [number, number][] = [
+    [0.19, -0.22],
+    [0.19, 0.22],
+    [-0.19, -0.22],
+    [-0.19, 0.22],
+  ];
+  for (const [mx, mz] of motorOffsets) {
+    colliderHandles.push(
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(0.04, 0.03, 0.04).setTranslation(mx, 0, mz).setDensity(0),
+        chassis,
+      ).handle,
+    );
+  }
+
+  const wheelPositions: readonly [number, number, number][] = [
+    [0.3, 0.25, -0.22],
+    [0.3, 0.25, 0.22],
+    [-0.3, 0.25, -0.22],
+    [-0.3, 0.25, 0.22],
+  ];
+  const wheelHandles: number[] = [];
+  const wheelJointHandles: number[] = [];
+  const bodyHandles: number[] = [chassis.handle];
+
+  const cylRotX = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
+  for (const [wx, wy, wz] of wheelPositions) {
+    const wheel = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(wx, wy, wz)
+        .setCanSleep(false)
+        .setAdditionalMassProperties(
+          1.8,
+          { x: 0, y: 0, z: 0 },
+          { x: 0.03969, y: 0.02166, z: 0.02166 },
+          { x: 0, y: 0, z: 0, w: 1 },
+        ),
+    );
+    colliderHandles.push(
+      world.createCollider(
+        RAPIER.ColliderDesc.cylinder(0.055, 0.21)
+          .setRotation(cylRotX)
+          .setDensity(0)
+          .setFriction(Math.sqrt(0.95))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average)
+          .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
+        wheel,
+      ).handle,
+    );
+    const jd = RAPIER.JointData.revolute(
+      { x: wx, y: 0, z: wz },
+      { x: 0, y: 0, z: 0 },
+      { x: 1, y: 0, z: 0 },
+    );
+    const joint = world.createImpulseJoint(jd, chassis, wheel, true);
+    joint.setContactsEnabled(false);
+    wheelHandles.push(wheel.handle);
+    wheelJointHandles.push(joint.handle);
+    bodyHandles.push(wheel.handle);
+  }
+
+  return {
+    world,
+    bodyHandles,
+    colliderHandles,
+    wheelJointHandles,
+    chassisHandle: chassis.handle,
+    wheelHandles,
+  };
+}
+
+// ============================================================================
+// Individual P0 Gates
+// ============================================================================
+
+function runPH01(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+  const y0 = 1.0;
+  const durationS = 0.3;
+
+  const evalRate = (
+    hz: number,
+    gravityY: number,
+  ): { y: number; vy: number; discreteErr: number; contPosErr: number; contVelErr: number } => {
+    const dt = 1 / hz;
+    const steps = Math.round(durationS * hz);
+    const world = createConfiguredWorld(RAPIER, dt, gravityY);
+    try {
+      const body = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(0, y0, 0)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setCanSleep(false),
+      );
+      world.createCollider(RAPIER.ColliderDesc.ball(0.05).setDensity(1.0), body);
+      for (let i = 0; i < steps; i += 1) {
+        world.step();
+      }
+      const y = body.translation().y;
+      const vy = body.linvel().y;
+      // Rapier 0.21 TGS-Soft uses NUM_SOLVER_ITERATIONS internal velocity/position substeps per step
+      const subStepsTotal = steps * NUM_SOLVER_ITERATIONS;
+      const dtSub = dt / NUM_SOLVER_ITERATIONS;
+      const yDiscrete = y0 + gravityY * dtSub * dtSub * (subStepsTotal * (subStepsTotal + 1)) * 0.5;
+      const yCont = y0 + 0.5 * gravityY * durationS * durationS;
+      const vCont = gravityY * durationS;
+      return {
+        y,
+        vy,
+        discreteErr: Math.abs(y - yDiscrete),
+        contPosErr: Math.abs(y - yCont),
+        contVelErr: Math.abs(vy - vCont),
+      };
+    } finally {
+      world.free();
+    }
+  };
+
+  const r60 = evalRate(60, GRAVITY_Y);
+  const r120 = evalRate(120, GRAVITY_Y);
+  const r240 = evalRate(240, GRAVITY_Y);
+
+  // Negative control: wrong gravity g = -9.5 must fail against reference g = -9.80665
+  const neg = evalRate(240, -9.5);
+  const negVelErrVsRef = Math.abs(neg.vy - GRAVITY_Y * durationS);
+  const negPosErrVsRef = Math.abs(neg.y - (y0 + 0.5 * GRAVITY_Y * durationS * durationS));
+  const negativeControlRejected = negVelErrVsRef > 0.001 && negPosErrVsRef > 0.001;
+
+  const ratio60to120 = r60.contPosErr / r120.contPosErr;
+  const ratio120to240 = r120.contPosErr / r240.contPosErr;
+
+  const passed =
+    r240.discreteErr <= 0.001 &&
+    r240.contVelErr <= 0.001 &&
+    ratio60to120 >= 1.95 &&
+    ratio60to120 <= 2.05 &&
+    ratio120to240 >= 1.95 &&
+    ratio120to240 <= 2.05 &&
+    negativeControlRejected;
+
+  return {
+    id: 'PH01',
+    name: '自由落下・TGS-Soft 1次収束 (60/120/240Hz)',
+    category: 'physics',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: passed
+      ? `240Hz離散誤差 ${r240.discreteErr.toExponential(2)} m、速度誤差 ${r240.contVelErr.toExponential(2)} m/s、1次収束比 ${round6(ratio120to240)}`
+      : 'PH01 自由落下誤差または収束比が基準外',
+    metrics: {
+      integratorModel: 'TGS-Soft (numSolverIterations=8 substeps)',
+      y240DiscreteErrM: round6(r240.discreteErr),
+      v240ContErrMs: round6(r240.contVelErr),
+      contPosErr60HzM: round6(r60.contPosErr),
+      contPosErr120HzM: round6(r120.contPosErr),
+      contPosErr240HzM: round6(r240.contPosErr),
+      convergenceRatio60to120: round6(ratio60to120),
+      convergenceRatio120to240: round6(ratio120to240),
+      negativeControlVelErrMs: round6(negVelErrVsRef),
+      negativeControlRejected,
+    },
+  };
+}
+
+function runPH02(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+
+  // Off-diagonal L-shaped composite body using @forge-arena/math
+  const boxes = [
+    { rho: 2700, sx: 0.4, sy: 0.1, sz: 0.1, px: 0.0, py: 0.0, pz: 0.0 },
+    { rho: 7850, sx: 0.1, sy: 0.3, sz: 0.1, px: 0.25, py: 0.15, pz: 0.0 },
+  ] as const;
+
+  let totalMass = 0;
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  const masses = boxes.map((b) => b.rho * b.sx * b.sy * b.sz);
+  for (let i = 0; i < boxes.length; i += 1) {
+    const m = masses[i]!;
+    totalMass += m;
+    cx += m * boxes[i]!.px;
+    cy += m * boxes[i]!.py;
+    cz += m * boxes[i]!.pz;
+  }
+  cx /= totalMass;
+  cy /= totalMass;
+  cz /= totalMass;
+
+  const I: Mat3 = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < boxes.length; i += 1) {
+    const b = boxes[i]!;
+    const m = masses[i]!;
+    const ix = (m / 12) * (b.sy * b.sy + b.sz * b.sz);
+    const iy = (m / 12) * (b.sx * b.sx + b.sz * b.sz);
+    const iz = (m / 12) * (b.sx * b.sx + b.sy * b.sy);
+    const dx = b.px - cx;
+    const dy = b.py - cy;
+    const dz = b.pz - cz;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    I[0] += ix + m * (d2 - dx * dx);
+    I[1] += m * (-dx * dy);
+    I[2] += m * (-dx * dz);
+    I[3] += m * (-dy * dx);
+    I[4] += iy + m * (d2 - dy * dy);
+    I[5] += m * (-dy * dz);
+    I[6] += m * (-dz * dx);
+    I[7] += m * (-dz * dy);
+    I[8] += iz + m * (d2 - dz * dz);
+  }
+
+  const decomp = decomposeInertiaTensor(I);
+  const [qx, qy, qz, qw] = canonicalizeQuat(decomp.principalAxesQuat);
+
+  const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, 0);
+  try {
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setLinearDamping(0)
+        .setAngularDamping(0)
+        .setCanSleep(false)
+        .setAdditionalMassProperties(
+          totalMass,
+          { x: cx, y: cy, z: cz },
+          {
+            x: decomp.principalInertia[0],
+            y: decomp.principalInertia[1],
+            z: decomp.principalInertia[2],
+          },
+          { x: qx, y: qy, z: qz, w: qw },
+        ),
+    );
+    for (const b of boxes) {
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(b.sx / 2, b.sy / 2, b.sz / 2)
+          .setTranslation(b.px, b.py, b.pz)
+          .setDensity(0),
+        body,
+      );
+    }
+    body.recomputeMassPropertiesFromColliders();
+
+    const rbMass = body.mass();
+    const rbCom = body.localCom();
+    const rbPrincipal = body.principalInertia();
+    const rbFrame = body.principalInertiaLocalFrame();
+
+    const Irb = reconstructInertiaTensor(
+      [rbPrincipal.x, rbPrincipal.y, rbPrincipal.z],
+      [rbFrame.x, rbFrame.y, rbFrame.z, rbFrame.w],
+    );
+
+    const massRelErr = Math.abs(rbMass - totalMass) / totalMass;
+    const comErr = Math.hypot(rbCom.x - cx, rbCom.y - cy, rbCom.z - cz);
+    const inertiaRelFrobErr = mat3FrobeniusDiff(I, Irb) / mat3FrobeniusNorm(I);
+
+    const tau = [0, 0, 2.0] as const;
+    body.addTorque({ x: tau[0], y: tau[1], z: tau[2] }, true);
+    world.step();
+    const av = body.angvel();
+    const Iinv = invertMat3(I);
+    const expWx = (Iinv[0] * tau[0] + Iinv[1] * tau[1] + Iinv[2] * tau[2]) * SUBSTEP_DT;
+    const expWy = (Iinv[3] * tau[0] + Iinv[4] * tau[1] + Iinv[5] * tau[2]) * SUBSTEP_DT;
+    const expWz = (Iinv[6] * tau[0] + Iinv[7] * tau[1] + Iinv[8] * tau[2]) * SUBSTEP_DT;
+    const expNorm = Math.hypot(expWx, expWy, expWz);
+    const rotRespRelErr = Math.hypot(av.x - expWx, av.y - expWy, av.z - expWz) / expNorm;
+
+    const passed =
+      massRelErr <= 1e-5 &&
+      comErr <= 1e-5 &&
+      inertiaRelFrobErr <= 1e-5 &&
+      rotRespRelErr <= 1e-3;
+
+    return {
+      id: 'PH02',
+      name: '非対角複合剛体の質量・重心・慣性テンソル読戻しと回転応答',
+      category: 'physics',
+      required: true,
+      status: passed ? 'PASS' : 'FAIL',
+      durationMs: round6(performance.now() - t0),
+      summary: passed
+        ? `質量誤差 ${massRelErr.toExponential(2)}、慣性Frobenius誤差 ${inertiaRelFrobErr.toExponential(2)}、回転応答誤差 ${rotRespRelErr.toExponential(2)}`
+        : 'PH02 質量・慣性または回転応答誤差が許容超過',
+      metrics: {
+        analyticalMassKg: round6(totalMass),
+        readbackMassKg: round6(rbMass),
+        massRelErr: Number(massRelErr.toExponential(4)),
+        comErrM: Number(comErr.toExponential(4)),
+        inertiaRelFrobErr: Number(inertiaRelFrobErr.toExponential(4)),
+        rotResponseRelErr: Number(rotRespRelErr.toExponential(4)),
+        offDiagonalIxy: round6(I[1]),
+      },
+    };
+  } finally {
+    world.free();
+  }
+}
+
+function runPH04(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+  const muBox = 0.95;
+  const muPlane = 0.55;
+  const muEff = Math.sqrt(muBox * muPlane);
+  const thetaCritDeg = (Math.atan(muEff) * 180) / Math.PI;
+  const thetaHoldDeg = thetaCritDeg - 2.0;
+  const thetaSlideDeg = thetaCritDeg + 2.0;
+
+  const runSlope = (angleDeg: number): { downDispM: number; downSpeedMs: number } => {
+    const theta = (angleDeg * Math.PI) / 180;
+    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, GRAVITY_Y);
+    try {
+      const qPlane = { x: 0, y: 0, z: Math.sin(-theta / 2), w: Math.cos(-theta / 2) };
+      const nx = Math.sin(theta);
+      const ny = Math.cos(theta);
+      const dx = Math.cos(theta);
+      const dy = -Math.sin(theta);
+
+      const planeBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setRotation(qPlane));
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(5.0, 0.05, 2.0)
+          .setFriction(Math.sqrt(muPlane))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+        planeBody,
+      );
+
+      const startOffset = 0.1;
+      const sx = nx * startOffset;
+      const sy = ny * startOffset;
+      const boxBody = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(sx, sy, 0)
+          .setRotation(qPlane)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setCanSleep(false),
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(0.15, 0.05, 0.15)
+          .setMass(2.0)
+          .setFriction(Math.sqrt(muBox))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+        boxBody,
+      );
+
+      for (let i = 0; i < 240; i += 1) {
+        world.step();
+      }
+      const p = boxBody.translation();
+      const v = boxBody.linvel();
+      return {
+        downDispM: (p.x - sx) * dx + (p.y - sy) * dy,
+        downSpeedMs: v.x * dx + v.y * dy,
+      };
+    } finally {
+      world.free();
+    }
+  };
+
+  const hold = runSlope(thetaHoldDeg);
+  const slide = runSlope(thetaSlideDeg);
+
+  const passed =
+    Math.abs(hold.downDispM) < 0.01 &&
+    Math.abs(hold.downSpeedMs) < 0.02 &&
+    slide.downDispM > 0.05 &&
+    slide.downSpeedMs > 0.1;
+
+  return {
+    id: 'PH04',
+    name: '摩擦斜面境界 (θ = atan(μ) ± 2°)',
+    category: 'physics',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: passed
+      ? `μ=${round6(muEff)} (θcrit=${round6(thetaCritDeg)}°): 静止側変位 ${round6(hold.downDispM)} m / 滑り側変位 ${round6(slide.downDispM)} m`
+      : 'PH04 摩擦斜面の静止/滑り分離に失敗',
+    metrics: {
+      muEffective: round6(muEff),
+      thetaCritDeg: round6(thetaCritDeg),
+      thetaHoldDeg: round6(thetaHoldDeg),
+      thetaSlideDeg: round6(thetaSlideDeg),
+      restitutionCombineRule: 'Average',
+      holdDispM: round6(hold.downDispM),
+      holdSpeedMs: round6(hold.downSpeedMs),
+      slideDispM: round6(slide.downDispM),
+      slideSpeedMs: round6(slide.downSpeedMs),
+    },
+  };
+}
+
+function runPH05(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+
+  const runCollision = (
+    m1: number,
+    v1: number,
+    m2: number,
+    v2: number,
+    restitution: number,
+  ): { momentumRelErr: number; eMeasured: number } => {
+    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, 0);
+    try {
+      const b1 = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(-0.3, 0, 0)
+          .setLinvel(v1, 0, 0)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setCanSleep(false),
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.ball(0.1)
+          .setMass(m1)
+          .setFriction(0)
+          .setRestitution(restitution)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+        b1,
+      );
+
+      const b2 = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(0.3, 0, 0)
+          .setLinvel(v2, 0, 0)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setCanSleep(false),
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.ball(0.1)
+          .setMass(m2)
+          .setFriction(0)
+          .setRestitution(restitution)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+        b2,
+      );
+
+      for (let i = 0; i < 96; i += 1) {
+        world.step();
+      }
+      const v1After = b1.linvel().x;
+      const v2After = b2.linvel().x;
+      const pBefore = m1 * v1 + m2 * v2;
+      const pAfter = m1 * v1After + m2 * v2After;
+      const denom = Math.max(m1 * Math.abs(v1) + m2 * Math.abs(v2), 1e-6);
+      const momentumRelErr = Math.abs(pAfter - pBefore) / denom;
+      const eMeasured = -(v2After - v1After) / (v2 - v1);
+
+      return { momentumRelErr, eMeasured };
+    } finally {
+      world.free();
+    }
+  };
+
+  const inelastic = runCollision(2.0, 2.0, 1.0, -1.0, 0.05);
+  const elastic = runCollision(2.0, 2.0, 1.0, -1.0, 1.0);
+  const zeroMomentum = runCollision(1.0, 1.5, 1.0, -1.5, 0.05);
+
+  const passed =
+    inelastic.momentumRelErr <= 0.01 &&
+    elastic.momentumRelErr <= 0.01 &&
+    zeroMomentum.momentumRelErr <= 0.01 &&
+    Math.abs(inelastic.eMeasured - 0.05) <= 0.02 &&
+    Math.abs(elastic.eMeasured - 1.0) <= 0.02;
+
+  return {
+    id: 'PH05',
+    name: '孤立衝突・運動量保存 (e=0.05 競技設定 / e=1.0 診断)',
+    category: 'physics',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: passed
+      ? `e=0.05実測 ${round6(inelastic.eMeasured)} / e=1.0実測 ${round6(elastic.eMeasured)}、最大運動量誤差 ${Math.max(inelastic.momentumRelErr, elastic.momentumRelErr, zeroMomentum.momentumRelErr).toExponential(2)}`
+      : 'PH05 運動量保存または反発係数誤差が基準超過',
+    metrics: {
+      inelasticMomentumRelErr: Number(inelastic.momentumRelErr.toExponential(4)),
+      inelasticMeasuredE: round6(inelastic.eMeasured),
+      elasticMomentumRelErr: Number(elastic.momentumRelErr.toExponential(4)),
+      elasticMeasuredE: round6(elastic.eMeasured),
+      zeroMomentumRelErr: Number(zeroMomentum.momentumRelErr.toExponential(4)),
+    },
+  };
+}
+
+function runPH06(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+
+  let maxHingeAnchorDriftM = 0;
+  let maxHingeLimitOvershootRad = 0;
+  {
+    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, GRAVITY_Y);
+    try {
+      const base = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 1.0, 0));
+      const arm = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0.8, 0).setCanSleep(false),
+      );
+      world.createCollider(RAPIER.ColliderDesc.cuboid(0.04, 0.2, 0.04).setMass(1.0), arm);
+
+      const jd = RAPIER.JointData.revolute(
+        { x: 0, y: 0, z: 0 },
+        { x: 0, y: 0.2, z: 0 },
+        { x: 1, y: 0, z: 0 },
+      );
+      const joint = world.createImpulseJoint(jd, base, arm, true) as RapierModule.RevoluteImpulseJoint;
+      joint.setLimits(-0.8, 0.8);
+      joint.setContactsEnabled(false);
+
+      for (let i = 0; i < 240; i += 1) {
+        arm.resetTorques(true);
+        arm.addTorque({ x: 2.0, y: 0, z: 0 }, true);
+        world.step();
+
+        const tArm = arm.translation();
+        const rArm = arm.rotation();
+        const qTuple: TupleQuat = [rArm.x, rArm.y, rArm.z, rArm.w];
+        const rotatedAnchor = quatRotateVec3(qTuple, [0, 0.2, 0]);
+        const drift = Math.hypot(
+          tArm.x + rotatedAnchor[0],
+          tArm.y + rotatedAnchor[1] - 1.0,
+          tArm.z + rotatedAnchor[2],
+        );
+        if (drift > maxHingeAnchorDriftM) maxHingeAnchorDriftM = drift;
+
+        const localDown = quatRotateVec3(qTuple, [0, -1, 0]);
+        const angle = Math.atan2(localDown[2], -localDown[1]);
+        const overshoot = Math.max(0, Math.abs(angle) - 0.8);
+        if (overshoot > maxHingeLimitOvershootRad) maxHingeLimitOvershootRad = overshoot;
+      }
+    } finally {
+      world.free();
+    }
+  }
+
+  let maxSliderLateralDriftM = 0;
+  let maxSliderLimitOvershootM = 0;
+  {
+    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, GRAVITY_Y);
+    try {
+      const base = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 1.0, 0));
+      const slider = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 1.0, 0).setCanSleep(false),
+      );
+      world.createCollider(RAPIER.ColliderDesc.cuboid(0.05, 0.05, 0.05).setMass(1.0), slider);
+
+      const jd = RAPIER.JointData.prismatic(
+        { x: 0, y: 0, z: 0 },
+        { x: 0, y: 0, z: 0 },
+        { x: 1, y: 0, z: 0 },
+      );
+      jd.limitsEnabled = true;
+      jd.limits = [-0.06, 0.06];
+      const joint = world.createImpulseJoint(jd, base, slider, true);
+      joint.setContactsEnabled(false);
+
+      for (let i = 0; i < 240; i += 1) {
+        slider.resetForces(true);
+        slider.addForce({ x: 15.0, y: 0, z: 0 }, true);
+        world.step();
+
+        const p = slider.translation();
+        const lateral = Math.hypot(p.y - 1.0, p.z);
+        if (lateral > maxSliderLateralDriftM) maxSliderLateralDriftM = lateral;
+
+        const overshoot = Math.max(0, Math.abs(p.x) - 0.06);
+        if (overshoot > maxSliderLimitOvershootM) maxSliderLimitOvershootM = overshoot;
+      }
+    } finally {
+      world.free();
+    }
+  }
+
+  const passed =
+    maxHingeAnchorDriftM <= 0.002 &&
+    maxHingeLimitOvershootRad <= 0.02 &&
+    maxSliderLateralDriftM <= 0.002 &&
+    maxSliderLimitOvershootM <= 0.002;
+
+  return {
+    id: 'PH06',
+    name: 'ヒンジ/直動拘束のアンカーずれ・限界超過',
+    category: 'physics',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: passed
+      ? `ヒンジずれ ${(maxHingeAnchorDriftM * 1000).toFixed(3)} mm / 直動横ずれ ${(maxSliderLateralDriftM * 1000).toFixed(3)} mm`
+      : 'PH06 関節ずれまたは限界超過が2mm/0.02radを超過',
+    metrics: {
+      maxHingeAnchorDriftMm: round6(maxHingeAnchorDriftM * 1000),
+      maxHingeLimitOvershootRad: round6(maxHingeLimitOvershootRad),
+      maxSliderLateralDriftMm: round6(maxSliderLateralDriftM * 1000),
+      maxSliderLimitOvershootMm: round6(maxSliderLimitOvershootM * 1000),
+    },
+  };
+}
+
+function runPH14(): GateResult {
+  const t0 = performance.now();
+  const fixture = buildMaxScaleFixture({ enableDrive: true });
+  const runner = createOptimizedRunner(fixture);
+  try {
+    let allFinite = true;
+    let maxPosNorm = 0;
+    let maxLinSpeed = 0;
+    let maxAngSpeed = 0;
+
+    for (let tick = 0; tick < 240; tick += 1) {
+      runner.stepOuterTick(tick, true);
+      if (tick % 12 === 11) {
+        const stateVec = runner.captureStateVector();
+        for (let i = 0; i < fixture.dynamicBodyHandles.length; i += 1) {
+          const base = i * 13;
+          for (let k = 0; k < 13; k += 1) {
+            if (!Number.isFinite(stateVec[base + k]!)) {
+              allFinite = false;
+            }
+          }
+          const pn = Math.hypot(stateVec[base]!, stateVec[base + 1]!, stateVec[base + 2]!);
+          const ls = Math.hypot(stateVec[base + 7]!, stateVec[base + 8]!, stateVec[base + 9]!);
+          const as = Math.hypot(stateVec[base + 10]!, stateVec[base + 11]!, stateVec[base + 12]!);
+          if (pn > maxPosNorm) maxPosNorm = pn;
+          if (ls > maxLinSpeed) maxLinSpeed = ls;
+          if (as > maxAngSpeed) maxAngSpeed = as;
+        }
+      }
+    }
+
+    const passed =
+      fixture.counts.dynamicBodies === 48 &&
+      fixture.counts.dynamicColliders === 160 &&
+      fixture.counts.movableJoints === 47 &&
+      allFinite &&
+      maxPosNorm < 50 &&
+      maxLinSpeed < 30 &&
+      maxAngSpeed < 100;
+
+    return {
+      id: 'PH14',
+      name: '最大境界負荷 (buildMaxScaleFixture: 48剛体 / 160 collider / 47関節)',
+      category: 'physics',
+      required: true,
+      status: passed ? 'PASS' : 'FAIL',
+      durationMs: round6(performance.now() - t0),
+      summary: passed
+        ? `本番最大fixture (48剛体/160 collider/47関節+TriMesh+駆動) 240 tick 全値有限・発散なし (最大速度 ${round6(maxLinSpeed)} m/s)`
+        : 'PH14 最大境界負荷で非有限値または発散を検知',
+      metrics: {
+        dynamicBodyCount: fixture.counts.dynamicBodies,
+        dynamicColliderCount: fixture.counts.dynamicColliders,
+        jointCount: fixture.counts.movableJoints,
+        outerTicks: 240,
+        collisionEvents: runner.totalCollisionEvents,
+        allFinite,
+        maxPosNormM: round6(maxPosNorm),
+        maxLinSpeedMs: round6(maxLinSpeed),
+        maxAngSpeedRadS: round6(maxAngSpeed),
+      },
+    };
+  } finally {
+    runner.free();
+    fixture.free();
+  }
+}
+
+function runTriMeshProbe(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+
+  const buildStripMesh = (
+    zStart: number,
+    segments: number,
+    segLen: number,
+  ): { vertices: Float32Array; indices: Uint32Array } => {
+    const verts: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i <= segments; i += 1) {
+      const z = zStart - i * segLen;
+      verts.push(-2.0, 0.0, z);
+      verts.push(2.0, 0.0, z);
+    }
+    for (let i = 0; i < segments; i += 1) {
+      const l0 = i * 2;
+      const r0 = l0 + 1;
+      const l1 = l0 + 2;
+      const r1 = l0 + 3;
+      idx.push(l0, r0, r1);
+      idx.push(l0, r1, l1);
+    }
+    return { vertices: new Float32Array(verts), indices: new Uint32Array(idx) };
+  };
+
+  const rollAcrossMesh = (
+    shape: 'sphere' | 'cylinder',
+    flags: number,
+    splitMaterialSeam: boolean,
+  ): { maxUpwardVy: number; maxDeltaY: number; finalZ: number } => {
+    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, GRAVITY_Y);
+    try {
+      const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+      if (!splitMaterialSeam) {
+        const mesh = buildStripMesh(0, 20, 0.5);
+        world.createCollider(
+          RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices, flags)
+            .setFriction(Math.sqrt(0.85))
+            .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+            .setRestitution(0.05)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+          ground,
+        );
+      } else {
+        const meshA = buildStripMesh(0, 8, 0.5);
+        const meshB = buildStripMesh(-4.0, 8, 0.5);
+        world.createCollider(
+          RAPIER.ColliderDesc.trimesh(meshA.vertices, meshA.indices, flags)
+            .setFriction(Math.sqrt(0.85))
+            .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+            .setRestitution(0.05)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+          ground,
+        );
+        world.createCollider(
+          RAPIER.ColliderDesc.trimesh(meshB.vertices, meshB.indices, flags)
+            .setFriction(Math.sqrt(0.75))
+            .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+            .setRestitution(0.05)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+          ground,
+        );
+      }
+
+      const radius = 0.21;
+      const vForward = -3.0;
+      const wheel = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(0, radius, -0.5)
+          .setLinvel(0, 0, vForward)
+          .setAngvel({ x: vForward / radius, y: 0, z: 0 })
+          .enabledRotations(true, false, false)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setCanSleep(false),
+      );
+      const cylRotX = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
+      const colliderDesc =
+        shape === 'sphere'
+          ? RAPIER.ColliderDesc.ball(radius)
+          : RAPIER.ColliderDesc.cylinder(0.055, radius).setRotation(cylRotX);
+      world.createCollider(
+        colliderDesc
+          .setMass(1.8)
+          .setFriction(Math.sqrt(0.95))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+        wheel,
+      );
+
+      let maxUpwardVy = 0;
+      let maxDeltaY = 0;
+      for (let i = 0; i < 360; i += 1) {
+        world.step();
+        if (i >= 12) {
+          const vy = wheel.linvel().y;
+          const dy = Math.abs(wheel.translation().y - radius);
+          if (vy > maxUpwardVy) maxUpwardVy = vy;
+          if (dy > maxDeltaY) maxDeltaY = dy;
+        }
+      }
+      return { maxUpwardVy, maxDeltaY, finalZ: wheel.translation().z };
+    } finally {
+      world.free();
+    }
+  };
+
+  const fixFlagValue = RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES;
+  const sphereNoFix = rollAcrossMesh('sphere', 0, false);
+  const sphereWithFix = rollAcrossMesh('sphere', fixFlagValue, false);
+  const cylNoFix = rollAcrossMesh('cylinder', 0, false);
+  const cylWithFix = rollAcrossMesh('cylinder', fixFlagValue, false);
+  const cylSplitSeam = rollAcrossMesh('cylinder', fixFlagValue, true);
+
+  const sphereClean = sphereWithFix.maxUpwardVy < 0.02 && sphereWithFix.maxDeltaY < 0.002;
+  const cylImproved =
+    cylWithFix.maxDeltaY < cylNoFix.maxDeltaY &&
+    cylWithFix.maxUpwardVy < cylNoFix.maxUpwardVy &&
+    cylWithFix.maxDeltaY < 0.005;
+  const splitBounded = cylSplitSeam.maxDeltaY < 0.005;
+
+  const passed = fixFlagValue === 144 && sphereClean && cylImproved && splitBounded;
+
+  return {
+    id: 'PROBE_TRIMESH',
+    name: 'TriMesh FIX_INTERNAL_EDGES 継ぎ目ゴースト衝突 Probe',
+    category: 'probe',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: passed
+      ? `FIX_INTERNAL_EDGES(${fixFlagValue}): 球 maxVy=${round6(sphereWithFix.maxUpwardVy)} m/s、円柱 ΔY=${(cylWithFix.maxDeltaY * 1000).toFixed(2)}mm (無効時 ${(cylNoFix.maxDeltaY * 1000).toFixed(2)}mm)、材質境界 ${(cylSplitSeam.maxDeltaY * 1000).toFixed(2)}mm`
+      : 'TriMesh FIX_INTERNAL_EDGES 転動プローブが基準未達',
+    metrics: {
+      fixInternalEdgesFlag: fixFlagValue,
+      sphereDisabledMaxVyMs: round6(sphereNoFix.maxUpwardVy),
+      sphereEnabledMaxVyMs: round6(sphereWithFix.maxUpwardVy),
+      sphereEnabledMaxDeltaYM: round6(sphereWithFix.maxDeltaY),
+      cylinderDisabledMaxVyMs: round6(cylNoFix.maxUpwardVy),
+      cylinderDisabledMaxDeltaYM: round6(cylNoFix.maxDeltaY),
+      cylinderEnabledMaxVyMs: round6(cylWithFix.maxUpwardVy),
+      cylinderEnabledMaxDeltaYM: round6(cylWithFix.maxDeltaY),
+      materialBoundaryMaxVyMs: round6(cylSplitSeam.maxUpwardVy),
+      materialBoundaryMaxDeltaYM: round6(cylSplitSeam.maxDeltaY),
+    },
+  };
+}
+
+function runPassiveBrakeProbe(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+  const inertiaX = 0.05;
+  const maxBrakeTorque = 2.0;
+
+  let minOmegaSpindown = Infinity;
+  let finalOmegaSpindown = 0;
+  let maxEnergyIncreaseJ = 0;
+  {
+    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, 0);
+    try {
+      const base = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+      const rotor = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setAngvel({ x: 20.0, y: 0, z: 0 })
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setCanSleep(false)
+          .setAdditionalMassProperties(
+            1.0,
+            { x: 0, y: 0, z: 0 },
+            { x: inertiaX, y: inertiaX, z: inertiaX },
+            { x: 0, y: 0, z: 0, w: 1 },
+          ),
+      );
+      world.createCollider(RAPIER.ColliderDesc.ball(0.05).setDensity(0), rotor);
+      const jd = RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+      const joint = world.createImpulseJoint(jd, base, rotor, true) as RapierModule.RevoluteImpulseJoint;
+      joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
+      joint.configureMotorVelocity(0, 200.0);
+      joint.setMotorMaxForce(maxBrakeTorque);
+
+      let prevEnergy = 0.5 * inertiaX * 20.0 * 20.0;
+      for (let i = 0; i < 240; i += 1) {
+        world.step();
+        const wx = rotor.angvel().x;
+        if (wx < minOmegaSpindown) minOmegaSpindown = wx;
+        const energy = 0.5 * inertiaX * wx * wx;
+        const inc = energy - prevEnergy;
+        if (inc > maxEnergyIncreaseJ) maxEnergyIncreaseJ = inc;
+        prevEnergy = energy;
+      }
+      finalOmegaSpindown = rotor.angvel().x;
+    } finally {
+      world.free();
+    }
+  }
+
+  const runTorqueLoad = (extTorque: number): number => {
+    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, 0);
+    try {
+      const base = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+      const rotor = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setCanSleep(false)
+          .setAdditionalMassProperties(
+            1.0,
+            { x: 0, y: 0, z: 0 },
+            { x: inertiaX, y: inertiaX, z: inertiaX },
+            { x: 0, y: 0, z: 0, w: 1 },
+          ),
+      );
+      world.createCollider(RAPIER.ColliderDesc.ball(0.05).setDensity(0), rotor);
+      const jd = RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+      const joint = world.createImpulseJoint(jd, base, rotor, true) as RapierModule.RevoluteImpulseJoint;
+      joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
+      joint.configureMotorVelocity(0, 200.0);
+      joint.setMotorMaxForce(maxBrakeTorque);
+
+      for (let i = 0; i < 120; i += 1) {
+        rotor.resetTorques(true);
+        rotor.addTorque({ x: extTorque, y: 0, z: 0 }, true);
+        world.step();
+      }
+      return rotor.angvel().x;
+    } finally {
+      world.free();
+    }
+  };
+
+  const holdOmega = runTorqueLoad(1.5);
+  const slipOmega = runTorqueLoad(3.0);
+  const passed =
+    minOmegaSpindown >= -1e-4 &&
+    Math.abs(finalOmegaSpindown) < 0.05 &&
+    maxEnergyIncreaseJ <= 1e-6 &&
+    Math.abs(holdOmega) < 0.05 &&
+    slipOmega > 5.0 &&
+    slipOmega < 15.0;
+
+  return {
+    id: 'PROBE_BRAKE',
+    name: '受動ブレーキ API Probe (ForceBased / ゼロ交差防止 / 保持・滑り)',
+    category: 'probe',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: passed
+      ? `減速終端 ${round6(finalOmegaSpindown)} rad/s (逆転なし)、保持 ${round6(holdOmega)} rad/s、超過滑り ${round6(slipOmega)} rad/s`
+      : '受動ブレーキ API Probe が散逸・保持・滑り基準を満たさず',
+    metrics: {
+      motorModel: 'ForceBased',
+      maxBrakeTorqueNm: maxBrakeTorque,
+      spindownMinOmegaRadS: round6(minOmegaSpindown),
+      spindownFinalOmegaRadS: round6(finalOmegaSpindown),
+      maxEnergyIncreaseJ: Number(maxEnergyIncreaseJ.toExponential(4)),
+      holdOmegaAt1_5NmRadS: round6(holdOmega),
+      slipOmegaAt3_0NmRadS: round6(slipOmega),
+    },
+  };
+}
+
+function runCheckpointProbe(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+  const fixture = buildSmallRoverOverStep(RAPIER);
+  const pipeline = new RAPIER.SerializationPipeline();
+  const eqA = new RAPIER.EventQueue(true);
+  const eqB = new RAPIER.EventQueue(true);
+  let restoredWorld: RapierModule.World | null = null;
+  try {
+    const driveStep = (
+      w: RapierModule.World,
+      eq: RapierModule.EventQueue,
+      wheelHandles: readonly number[],
+      chassisHandle: number,
+      torqueX: number,
+    ): void => {
+      const chassis = w.getRigidBody(chassisHandle);
+      if (chassis) chassis.resetTorques(true);
+      for (const wh of wheelHandles) {
+        const wheel = w.getRigidBody(wh);
+        if (wheel) {
+          wheel.resetTorques(true);
+          wheel.addTorque({ x: torqueX, y: 0, z: 0 }, true);
+        }
+        if (chassis) {
+          chassis.addTorque({ x: -torqueX, y: 0, z: 0 }, true);
+        }
+      }
+      w.step(eq);
+    };
+
+    const colliderMap = new Map<number, string>();
+    fixture.colliderHandles.forEach((h, idx) => colliderMap.set(h, `c_${idx}`));
+
+    // Phase 1: run 120 substeps and take checkpoint
+    for (let i = 0; i < 120; i += 1) {
+      driveStep(fixture.world, eqA, fixture.wheelHandles, fixture.chassisHandle, -12.0);
+    }
+    const snap = fixture.world.takeSnapshot();
+    const expectedParams = readIntegrationParameters(fixture.world);
+    eqA.clear();
+
+    // Phase 2: continue stepping the ORIGINAL world uninterrupted (never restored) as continuous baseline
+    const eventsA: string[] = [];
+    for (let i = 0; i < 120; i += 1) {
+      driveStep(fixture.world, eqA, fixture.wheelHandles, fixture.chassisHandle, -12.0);
+      const drainedA = drainEventQueueCanonical(eqA, colliderMap);
+      eventsA.push(JSON.stringify(drainedA));
+    }
+    const stateA = hashBodyStates(fixture.world, fixture.bodyHandles);
+    const finalSnapA = fixture.world.takeSnapshot();
+
+    // Phase 3: pollute original world with rejected-trial perturbation, then rewind from checkpoint
+    for (let i = 0; i < 10; i += 1) {
+      driveStep(fixture.world, eqA, fixture.wheelHandles, fixture.chassisHandle, 45.0);
+    }
+    eqA.clear();
+
+    restoredWorld = restoreWorldWithPipeline(pipeline, snap);
+    const paramsMatch =
+      JSON.stringify(readIntegrationParameters(restoredWorld)) === JSON.stringify(expectedParams);
+
+    const handlesReacquired =
+      fixture.bodyHandles.every((h) => restoredWorld!.getRigidBody(h) !== undefined) &&
+      fixture.colliderHandles.every((h) => restoredWorld!.getCollider(h) !== undefined) &&
+      fixture.wheelJointHandles.every((h) => restoredWorld!.getImpulseJoint(h) !== undefined);
+
+    const eventsB: string[] = [];
+    for (let i = 0; i < 120; i += 1) {
+      driveStep(restoredWorld, eqB, fixture.wheelHandles, fixture.chassisHandle, -12.0);
+      const drainedB = drainEventQueueCanonical(eqB, colliderMap);
+      eventsB.push(JSON.stringify(drainedB));
+    }
+
+    const eventsMatch =
+      eventsA.length === eventsB.length && eventsA.every((ev, idx) => ev === eventsB[idx]);
+
+    const stateB = hashBodyStates(restoredWorld, fixture.bodyHandles);
+    const finalSnapB = restoredWorld.takeSnapshot();
+
+    let maxAbsDiff = 0;
+    for (let i = 0; i < stateA.values.length; i += 1) {
+      const d = Math.abs(stateA.values[i]! - stateB.values[i]!);
+      if (d > maxAbsDiff) maxAbsDiff = d;
+    }
+
+    const digestsMatch = stateA.digest === stateB.digest;
+    const snapshotsByteIdentical = bytesEqual(finalSnapA, finalSnapB);
+    const passed =
+      paramsMatch &&
+      handlesReacquired &&
+      eventsMatch &&
+      digestsMatch &&
+      snapshotsByteIdentical &&
+      maxAbsDiff === 0;
+
+    return {
+      id: 'PROBE_CHECKPOINT',
+      name: 'Checkpoint 保存・復元 決定性 Probe (連続実行基準 vs 汚染ロールバック完全一致)',
+      category: 'probe',
+      required: true,
+      status: passed ? 'PASS' : 'FAIL',
+      durationMs: round6(performance.now() - t0),
+      summary: passed
+        ? `非復元連続実行と汚染ロールバック後120 substep の状態digest・EventQueue・IntegrationParams・snapshotバイト列が完全一致 (${snap.byteLength} bytes)`
+        : 'Checkpoint 復元後に連続実行基準との状態・EventQueue・ハンドルまたはパラメータ不一致を検知',
+      metrics: {
+        checkpointBytes: snap.byteLength,
+        paramsMatch,
+        handlesReacquired,
+        eventsMatch,
+        digestsMatch,
+        snapshotsByteIdentical,
+        maxStateDiff: maxAbsDiff,
+        digestPrefix: stateA.digest.slice(0, 16),
+      },
+    };
+  } finally {
+    restoredWorld?.free();
+    eqA.free();
+    eqB.free();
+    pipeline.free();
+    fixture.world.free();
+  }
+}
+
+function runImplicitDriveProbe(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+  const motor = CATALOG_MOTORS.M400;
+  const wheel = CATALOG_WHEELS.W090;
+  const ratio = 20 as const;
+  const eta = GEAR_EFFICIENCY[ratio];
+  const inertiaX = 0.5 * wheel.mass * wheel.radius * wheel.radius;
+
+  let liveWorld = createConfiguredWorld(RAPIER, SUBSTEP_DT, 0);
+  const base = liveWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  const rotor = liveWorld.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setLinearDamping(0)
+      .setAngularDamping(0)
+      .setCanSleep(false)
+      .setAdditionalMassProperties(
+        wheel.mass,
+        { x: 0, y: 0, z: 0 },
+        { x: inertiaX, y: inertiaX, z: inertiaX },
+        { x: 0, y: 0, z: 0, w: 1 },
+      ),
+  );
+  liveWorld.createCollider(RAPIER.ColliderDesc.ball(wheel.radius).setDensity(0), rotor);
+  const jd = RAPIER.JointData.revolute(
+    { x: 0, y: 0, z: 0 },
+    { x: 0, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+  );
+  liveWorld.createImpulseJoint(jd, base, rotor, true);
+
+  const baseHandle = base.handle;
+  const rotorHandle = rotor.handle;
+
+  try {
+    let allAccepted = true;
+    let maxResidual = 0;
+    let totalEnergyBusJ = 0;
+    let maxVoltage = 0;
+    let maxGearNegError = 0;
+    let z0 = 0;
+
+    for (let step = 0; step < 60; step += 1) {
+      const motorCfg: CoupledMotorConfig = {
+        id: 'm_probe',
+        motor,
+        ratio,
+        eta,
+        u: 0.75,
+        initialMotorSpeedRadS: z0,
+      };
+
+      const res = solveCoupledImplicitStep(
+        liveWorld,
+        (trialWorld, jointTorques) => {
+          const rbA = trialWorld.getRigidBody(baseHandle)!;
+          const rbB = trialWorld.getRigidBody(rotorHandle)!;
+          const rAStart = rbA.rotation();
+          const rBStart = rbB.rotation();
+          rbB.resetTorques(true);
+          rbB.addTorque({ x: jointTorques[0]!, y: 0, z: 0 }, true);
+          trialWorld.step();
+          const rAEnd = rbA.rotation();
+          const rBEnd = rbB.rotation();
+
+          const dTheta = computeRelativeHingeDeltaTheta(
+            rAStart,
+            rBStart,
+            rAEnd,
+            rBEnd,
+            { x: 1, y: 0, z: 0 },
+          );
+          return { deltaThetas: [dTheta] };
+        },
+        {
+          dt: SUBSTEP_DT,
+          pCap: 1998.0,
+          motors: [motorCfg],
+        },
+      );
+
+      if (!res.accepted || !res.world) {
+        allAccepted = false;
+        break;
+      }
+      liveWorld.free();
+      liveWorld = res.world;
+
+      if (res.maxResidual > maxResidual) maxResidual = res.maxResidual;
+      totalEnergyBusJ += res.totalBusEnergyJ;
+      const mRes = res.motorSummaries[0]!;
+      const vMag = Math.abs(mRes.terminalVoltageV);
+      if (!mRes.isOpenCircuit && vMag > maxVoltage) maxVoltage = vMag;
+      if (mRes.Wgear < -maxGearNegError) maxGearNegError = -mRes.Wgear;
+      z0 = res.z[0]!;
+    }
+
+    const finalOmega = liveWorld.getRigidBody(rotorHandle)!.angvel().x;
+    const keFinal = 0.5 * inertiaX * finalOmega * finalOmega;
+    const passed =
+      allAccepted &&
+      maxResidual <= 0.001 &&
+      maxVoltage <= 24.0001 &&
+      maxGearNegError <= 1e-8 &&
+      finalOmega > 5.0 &&
+      totalEnergyBusJ > keFinal;
+
+    return {
+      id: 'PROBE_IMPLICIT_DRIVE',
+      name: '6.2節 陰的結合駆動・電気/ギア会計 Probe (M400 ratio=20)',
+      category: 'probe',
+      required: true,
+      status: passed ? 'PASS' : 'FAIL',
+      durationMs: round6(performance.now() - t0),
+      summary: passed
+        ? `60 substep 全受理: 最大残差 ${maxResidual.toExponential(2)} rad/s、最大電圧 ${round6(maxVoltage)} V、終端速度 ${round6(finalOmega)} rad/s`
+        : '6.2節 陰的駆動プローブが収束または電圧/エネルギー制約に違反',
+      metrics: {
+        allAccepted,
+        maxResidualRadS: Number(maxResidual.toExponential(4)),
+        maxTerminalVoltageV: round6(maxVoltage),
+        finalOmegaRadS: round6(finalOmega),
+        totalBusEnergyJ: round6(totalEnergyBusJ),
+        kineticEnergyJ: round6(keFinal),
+      },
+    };
+  } finally {
+    disposeSharedSerializationPipeline();
+    liveWorld.free();
+  }
+}
+
+function runCcdStepProbe(RAPIER: RapierApi): GateResult {
+  const t0 = performance.now();
+
+  // 1) 0.08m transverse step contact with W210 wheel
+  let stepContactOk = false;
+  let stepMaxZ = 0;
+  {
+    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, GRAVITY_Y);
+    try {
+      const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(4.0, 0.25, 6.0)
+          .setTranslation(0, -0.25, -3.0)
+          .setFriction(Math.sqrt(0.85))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+        ground,
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(2.0, 0.04, 0.3)
+          .setTranslation(0, 0.04, -1.5)
+          .setFriction(Math.sqrt(0.75))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+        ground,
+      );
+
+      const R = 0.21;
+      const wheel = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(0, R, -0.4)
+          .enabledRotations(true, false, false)
+          .setCanSleep(false),
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.cylinder(0.055, R)
+          .setRotation({ x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 })
+          .setMass(1.8)
+          .setFriction(Math.sqrt(0.95))
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+          .setRestitution(0.05)
+          .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+        wheel,
+      );
+
+      for (let i = 0; i < 360; i += 1) {
+        wheel.resetTorques(true);
+        wheel.addTorque({ x: -6.0, y: 0, z: 0 }, true);
+        world.step();
+      }
+      const p = wheel.translation();
+      stepMaxZ = p.z;
+      stepContactOk = Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) && p.z < -1.8 && p.y >= R - 0.01;
+    } finally {
+      world.free();
+    }
+  }
+
+  // 2) CCD anti-tunneling check with negative control:
+  //    200 m/s ball (radius 15 mm) vs 10 mm thick wall at z = -1.0 (travels 0.833 m/substep).
+  //    Negative control (maxCcdSubsteps = 0, ccdEnabled = false) MUST tunnel past z = -1.05;
+  //    Positive CCD (maxCcdSubsteps = 2, ccdEnabled = true) MUST prevent tunneling (z > -1.0).
+  const runThinWallImpact = (enableCcd: boolean): number => {
+    const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, 0);
+    world.maxCcdSubsteps = enableCcd ? MAX_CCD_SUBSTEPS : 0;
+    try {
+      const wall = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 0, -1.0));
+      world.createCollider(RAPIER.ColliderDesc.cuboid(2.0, 2.0, 0.005).setRestitution(0.5), wall);
+
+      const ball = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(0, 0, -0.5)
+          .setLinvel(0, 0, -200.0)
+          .setCcdEnabled(enableCcd)
+          .setCanSleep(false),
+      );
+      world.createCollider(RAPIER.ColliderDesc.ball(0.015).setMass(1.0).setRestitution(0.5), ball);
+
+      for (let i = 0; i < 6; i += 1) {
+        world.step();
+      }
+      return ball.translation().z;
+    } finally {
+      world.free();
+    }
+  };
+
+  const ccdDisabledFinalZ = runThinWallImpact(false);
+  const ccdDisabledTunneled = Number.isFinite(ccdDisabledFinalZ) && ccdDisabledFinalZ < -1.05;
+
+  const ballFinalZ = runThinWallImpact(true);
+  const ccdPreventedTunneling = Number.isFinite(ballFinalZ) && ballFinalZ > -1.0;
+
+  const passed = stepContactOk && ccdDisabledTunneled && ccdPreventedTunneling;
+
+  return {
+    id: 'PROBE_CCD_STEP',
+    name: '2.1節 車輪0.08m段差乗り上げ & CCDトンネリング防止 Probe (負の対照含む)',
+    category: 'probe',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: passed
+      ? `0.08m段差通過 (z=${round6(stepMaxZ)} m)、200 m/s 10mm壁で CCD無効は貫通 (z=${round6(ccdDisabledFinalZ)} m) / CCD有効は阻止 (z=${round6(ballFinalZ)} m)`
+      : '車輪段差乗り上げ、CCD負の対照貫通、または CCD トンネリング防止に失敗',
+    metrics: {
+      stepClimbPassed: stepContactOk,
+      wheelFinalZM: round6(stepMaxZ),
+      ccdDisabledTunneled,
+      ccdDisabledFinalZM: round6(ccdDisabledFinalZ),
+      ccdPreventedTunneling,
+      ccdBallFinalZM: round6(ballFinalZ),
+    },
+  };
+}
+
+function runCF01(RAPIER: RapierApi, runs: number): GateResult {
+  const t0 = performance.now();
+  const traceDigests: string[] = [];
+  const finalSnapDigests: string[] = [];
+  const externalTicks = 120;
+
+  for (let r = 0; r < runs; r += 1) {
+    const fixture = buildSmallRoverOverStep(RAPIER);
+    try {
+      const perTickHashes: string[] = [];
+      for (let tick = 0; tick < externalTicks; tick += 1) {
+        for (let sub = 0; sub < INTERNAL_SUBSTEPS; sub += 1) {
+          const chassis = fixture.world.getRigidBody(fixture.chassisHandle);
+          if (chassis) chassis.resetTorques(true);
+          for (const wh of fixture.wheelHandles) {
+            const wheel = fixture.world.getRigidBody(wh);
+            if (wheel) {
+              wheel.resetTorques(true);
+              wheel.addTorque({ x: -12.0, y: 0, z: 0 }, true);
+            }
+            if (chassis) {
+              chassis.addTorque({ x: 12.0, y: 0, z: 0 }, true);
+            }
+          }
+          fixture.world.step();
+        }
+        const { digest } = hashBodyStates(fixture.world, fixture.bodyHandles);
+        perTickHashes.push(digest);
+      }
+
+      const traceDigest = sha256Hex(perTickHashes.join('\n'));
+      const snapDigest = sha256Hex(fixture.world.takeSnapshot());
+      traceDigests.push(traceDigest);
+      finalSnapDigests.push(snapDigest);
+    } finally {
+      fixture.world.free();
+    }
+  }
+
+  const uniqueTraces = new Set(traceDigests);
+  const uniqueSnaps = new Set(finalSnapDigests);
+  const passed =
+    traceDigests.length === runs &&
+    uniqueTraces.size === 1 &&
+    uniqueSnaps.size === 1;
+
+  return {
+    id: 'CF01',
+    name: `同一Web Worker ${runs}回実行ビット完全一致 (全tick軌跡 + 最終snapshot)`,
+    category: 'conformance',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: passed
+      ? `${runs}/${runs} 回 毎tick軌跡(${externalTicks} ticks)および最終snapshot SHA-256が完全一致`
+      : `CF01 不一致: 軌跡=${uniqueTraces.size}種 / snapshot=${uniqueSnaps.size}種`,
+    metrics: {
+      runs,
+      externalTicksPerRun: externalTicks,
+      uniqueTraceCount: uniqueTraces.size,
+      uniqueSnapshotCount: uniqueSnaps.size,
+      traceDigestSha256: traceDigests[0] ?? '',
+      finalSnapshotSha256: finalSnapDigests[0] ?? '',
+    },
+  };
+}
+
+function measurePerformance(
+  RAPIER: RapierApi,
+  smallTicks: number,
+  maxTicks: number,
+): { gate: GateResult; perf: BenchPerformanceSummary } {
+  const t0 = performance.now();
+
+  const smallStepSamples: number[] = [];
+  const snapSmallSamples: number[] = [];
+  const restoreSmallSamples: number[] = [];
+  let snapshotBytesSmall = 0;
+
+  const maxStepSamples: number[] = [];
+  const snapMaxSamples: number[] = [];
+  const restoreMaxSamples: number[] = [];
+  let snapshotBytesMax = 0;
+
+  const pipeline = new RAPIER.SerializationPipeline();
+  try {
+    // 1) Representative Rover fixture with drive enabled
+    {
+      const fixture = buildRepresentativeRoverFixture({ enableDrive: true });
+      const runner = createOptimizedRunner(fixture);
+      try {
+        for (let w = 0; w < 10; w += 1) {
+          runner.stepOuterTick(w, true);
+        }
+        for (let t = 0; t < smallTicks; t += 1) {
+          const s0 = performance.now();
+          runner.stepOuterTick(10 + t, true);
+          smallStepSamples.push(performance.now() - s0);
+        }
+        for (let i = 0; i < 20; i += 1) {
+          const s0 = performance.now();
+          const snap = fixture.world.takeSnapshot();
+          snapSmallSamples.push(performance.now() - s0);
+          snapshotBytesSmall = snap.byteLength;
+
+          const r0 = performance.now();
+          const restored = restoreWorldWithPipeline(pipeline, snap);
+          restoreSmallSamples.push(performance.now() - r0);
+          restored.free();
+        }
+      } finally {
+        runner.free();
+        fixture.free();
+      }
+    }
+
+    // 2) Max boundary fixture (48 dynamic bodies, 160 colliders, 47 joints, TriMesh, drive enabled)
+    {
+      const fixture = buildMaxScaleFixture({ enableDrive: true });
+      const runner = createOptimizedRunner(fixture);
+      try {
+        for (let w = 0; w < 5; w += 1) {
+          runner.stepOuterTick(w, true);
+        }
+        for (let t = 0; t < maxTicks; t += 1) {
+          const s0 = performance.now();
+          runner.stepOuterTick(5 + t, true);
+          maxStepSamples.push(performance.now() - s0);
+        }
+        for (let i = 0; i < 15; i += 1) {
+          const s0 = performance.now();
+          const snap = fixture.world.takeSnapshot();
+          snapMaxSamples.push(performance.now() - s0);
+          snapshotBytesMax = snap.byteLength;
+
+          const r0 = performance.now();
+          const restored = restoreWorldWithPipeline(pipeline, snap);
+          restoreMaxSamples.push(performance.now() - r0);
+          restored.free();
+        }
+      } finally {
+        runner.free();
+        fixture.free();
+      }
+    }
+  } finally {
+    pipeline.free();
+  }
+
+  const perfWithMemory = performance as Performance & {
+    memory?: { usedJSHeapSize?: number };
+  };
+  const jsHeapUsedBytes =
+    typeof perfWithMemory.memory?.usedJSHeapSize === 'number'
+      ? perfWithMemory.memory.usedJSHeapSize
+      : null;
+
+  const perf: BenchPerformanceSummary = {
+    smallFixtureStepMs: toPercentileStats(smallStepSamples),
+    maxFixtureStepMs: toPercentileStats(maxStepSamples),
+    snapshotSmallMs: toPercentileStats(snapSmallSamples),
+    restoreSmallMs: toPercentileStats(restoreSmallSamples),
+    snapshotMaxMs: toPercentileStats(snapMaxSamples),
+    restoreMaxMs: toPercentileStats(restoreMaxSamples),
+    snapshotBytesSmall,
+    snapshotBytesMax,
+    wasmMemoryBytes: null,
+    jsHeapUsedBytes,
+  };
+
+  // Section 10.3: 120Hz external tick budget is 8.33ms for both representative and max fixtures
+  const passed =
+    Number.isFinite(perf.smallFixtureStepMs.p95Ms) &&
+    Number.isFinite(perf.maxFixtureStepMs.p95Ms) &&
+    perf.smallFixtureStepMs.p95Ms <= 8.33 &&
+    perf.maxFixtureStepMs.p95Ms < 8.33;
+
+  const gate: GateResult = {
+    id: 'PERF_P0',
+    name: '性能計測 (代表機体/最大48剛体・駆動あり p50/p95/p99, snapshot/restore, メモリ)',
+    category: 'perf',
+    required: true,
+    status: passed ? 'PASS' : 'FAIL',
+    durationMs: round6(performance.now() - t0),
+    summary: `代表機体 p50=${perf.smallFixtureStepMs.p50Ms}ms / p95=${perf.smallFixtureStepMs.p95Ms}ms / p99=${perf.smallFixtureStepMs.p99Ms}ms、最大48剛体 p95=${perf.maxFixtureStepMs.p95Ms}ms、snap/restore(小) p95=${perf.snapshotSmallMs.p95Ms}/${perf.restoreSmallMs.p95Ms}ms`,
+    metrics: {
+      smallTickP50Ms: perf.smallFixtureStepMs.p50Ms,
+      smallTickP95Ms: perf.smallFixtureStepMs.p95Ms,
+      smallTickP99Ms: perf.smallFixtureStepMs.p99Ms,
+      maxTickP50Ms: perf.maxFixtureStepMs.p50Ms,
+      maxTickP95Ms: perf.maxFixtureStepMs.p95Ms,
+      maxTickP99Ms: perf.maxFixtureStepMs.p99Ms,
+      snapshotSmallP95Ms: perf.snapshotSmallMs.p95Ms,
+      restoreSmallP95Ms: perf.restoreSmallMs.p95Ms,
+      snapshotMaxP95Ms: perf.snapshotMaxMs.p95Ms,
+      restoreMaxP95Ms: perf.restoreMaxMs.p95Ms,
+      snapshotBytesSmall,
+      snapshotBytesMax,
+      jsHeapUsedBytes,
+      wasmMemoryBytes: null,
+    },
+  };
+
+  return { gate, perf };
+}
+
+// ============================================================================
+// Suite Runner
+// ============================================================================
+
+interface GateSpec {
+  id: string;
+  name: string;
+  category: GateResult['category'];
+  required: boolean;
+  run: () => Promise<GateResult> | GateResult;
+}
+
+export async function runP0BrowserSuite(params: RunP0SuiteParams): Promise<P0BrowserBenchReport> {
+  const suiteStart = performance.now();
+  const { rapier, runId, workerEpoch, wasmInitMs, options, isAborted, onProgress } = params;
+
+  const cf01Runs = Math.max(2, Math.min(30, options?.cf01Runs ?? 10));
+  const perfSmallTicks = Math.max(30, Math.min(1000, options?.perfSmallTicks ?? 240));
+  const perfMaxTicks = Math.max(20, Math.min(500, options?.perfMaxTicks ?? 120));
+
+  let perfSummary: BenchPerformanceSummary = {
+    smallFixtureStepMs: toPercentileStats([]),
+    maxFixtureStepMs: toPercentileStats([]),
+    snapshotSmallMs: toPercentileStats([]),
+    restoreSmallMs: toPercentileStats([]),
+    snapshotMaxMs: toPercentileStats([]),
+    restoreMaxMs: toPercentileStats([]),
+    snapshotBytesSmall: 0,
+    snapshotBytesMax: 0,
+    wasmMemoryBytes: null,
+    jsHeapUsedBytes: null,
+  };
+
+  const specs: GateSpec[] = [
+    { id: 'PH01', name: '自由落下・TGS-Soft 1次収束', category: 'physics', required: true, run: () => runPH01(rapier) },
+    { id: 'PH02', name: '非対角複合剛体の質量・重心・慣性', category: 'physics', required: true, run: () => runPH02(rapier) },
+    { id: 'PH04', name: '摩擦斜面境界 (atan(μ) ± 2°)', category: 'physics', required: true, run: () => runPH04(rapier) },
+    { id: 'PH05', name: '孤立衝突・運動量保存', category: 'physics', required: true, run: () => runPH05(rapier) },
+    { id: 'PH06', name: 'ヒンジ/直動拘束', category: 'physics', required: true, run: () => runPH06(rapier) },
+    { id: 'PH14', name: '最大境界負荷 (48剛体/160 collider)', category: 'physics', required: true, run: () => runPH14() },
+    { id: 'PROBE_TRIMESH', name: 'TriMesh FIX_INTERNAL_EDGES Probe', category: 'probe', required: true, run: () => runTriMeshProbe(rapier) },
+    { id: 'PROBE_BRAKE', name: '受動ブレーキ API Probe', category: 'probe', required: true, run: () => runPassiveBrakeProbe(rapier) },
+    { id: 'PROBE_CHECKPOINT', name: 'Checkpoint 保存・復元 決定性 Probe', category: 'probe', required: true, run: () => runCheckpointProbe(rapier) },
+    { id: 'PROBE_IMPLICIT_DRIVE', name: '6.2節 陰的結合駆動 Probe', category: 'probe', required: true, run: () => runImplicitDriveProbe(rapier) },
+    { id: 'PROBE_CCD_STEP', name: '2.1節 車輪段差・CCD Probe', category: 'probe', required: true, run: () => runCcdStepProbe(rapier) },
+    { id: 'CF01', name: `同一Worker ${cf01Runs}回実行一致 (CF01)`, category: 'conformance', required: true, run: () => runCF01(rapier, cf01Runs) },
+    {
+      id: 'PERF_P0',
+      name: '性能計測 (代表機体/最大48剛体・駆動あり p50/p95/p99)',
+      category: 'perf',
+      required: true,
+      run: () => {
+        const res = measurePerformance(rapier, perfSmallTicks, perfMaxTicks);
+        perfSummary = res.perf;
+        return res.gate;
+      },
+    },
+  ];
+
+  const gates: GateResult[] = [];
+  let aborted = false;
+
+  for (let i = 0; i < specs.length; i += 1) {
+    const spec = specs[i]!;
+    if (isAborted?.()) {
+      aborted = true;
+      gates.push({
+        id: spec.id,
+        name: spec.name,
+        category: spec.category,
+        required: spec.required,
+        status: 'NOT_RUN',
+        durationMs: 0,
+        summary: '中断要求により未実施',
+        metrics: {},
+      });
+      onProgress?.({
+        gateId: spec.id,
+        gateName: spec.name,
+        completedCount: i + 1,
+        totalCount: specs.length,
+        status: 'NOT_RUN',
+        elapsedMs: round6(performance.now() - suiteStart),
+      });
+      continue;
+    }
+
+    onProgress?.({
+      gateId: spec.id,
+      gateName: spec.name,
+      completedCount: i,
+      totalCount: specs.length,
+      status: 'RUNNING',
+      elapsedMs: round6(performance.now() - suiteStart),
+    });
+
+    try {
+      const result = await spec.run();
+      gates.push(result);
+      onProgress?.({
+        gateId: result.id,
+        gateName: result.name,
+        completedCount: i + 1,
+        totalCount: specs.length,
+        status: result.status,
+        elapsedMs: round6(performance.now() - suiteStart),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const failedResult: GateResult = {
+        id: spec.id,
+        name: spec.name,
+        category: spec.category,
+        required: spec.required,
+        status: 'FAIL',
+        durationMs: 0,
+        summary: `例外発生: ${message}`,
+        metrics: { error: message },
+      };
+      gates.push(failedResult);
+      onProgress?.({
+        gateId: spec.id,
+        gateName: spec.name,
+        completedCount: i + 1,
+        totalCount: specs.length,
+        status: 'FAIL',
+        elapsedMs: round6(performance.now() - suiteStart),
+      });
+    }
+  }
+
+  let passed = 0;
+  let failed = 0;
+  let notRun = 0;
+  let requiredGates = 0;
+  let requiredPassed = 0;
+  let requiredFailed = 0;
+  let requiredNotRun = 0;
+
+  for (const g of gates) {
+    if (g.status === 'PASS') passed += 1;
+    else if (g.status === 'FAIL') failed += 1;
+    else notRun += 1;
+
+    if (g.required) {
+      requiredGates += 1;
+      if (g.status === 'PASS') requiredPassed += 1;
+      else if (g.status === 'FAIL') requiredFailed += 1;
+      else requiredNotRun += 1;
+    }
+  }
+
+  const allRequiredPassed = requiredFailed === 0 && requiredNotRun === 0 && requiredPassed === requiredGates;
+  let status: WebApiStatus;
+  if (aborted) {
+    status = 'HOST_ABORT';
+  } else if (allRequiredPassed) {
+    status = 'OK';
+  } else {
+    status = 'BENCH_FAILED';
+  }
+
+  return {
+    reportVersion: '1.0',
+    suite: 'forge-arena-p0-browser',
+    protocolVersion: PROTOCOL_VERSION,
+    runId,
+    status,
+    generatedAtIso: new Date().toISOString(),
+    environment: {
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+      hardwareConcurrency: typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 0) : 0,
+      rapierVersion: rapier.version(),
+      rapierPackage: RAPIER_PACKAGE_LABEL,
+      runtime: 'browser-web-worker',
+      webglUsed: false,
+      workerEpoch,
+      wasmInitMs: round6(wasmInitMs),
+      solverConfig: {
+        externalHz: EXTERNAL_HZ,
+        internalSubsteps: INTERNAL_SUBSTEPS,
+        substepDt: SUBSTEP_DT,
+        numSolverIterations: NUM_SOLVER_ITERATIONS,
+        maxCcdSubsteps: MAX_CCD_SUBSTEPS,
+        gravity: [0, GRAVITY_Y, 0],
+      },
+    },
+    summary: {
+      totalGates: gates.length,
+      requiredGates,
+      passed,
+      failed,
+      notRun,
+      requiredPassed,
+      requiredFailed,
+      requiredNotRun,
+      allRequiredPassed,
+      totalDurationMs: round6(performance.now() - suiteStart),
+    },
+    gates,
+    performance: perfSummary,
+  };
+}

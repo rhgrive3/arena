@@ -1,0 +1,608 @@
+{
+  "schemaVersion": "p0-perf-baseline-1.0",
+  "generatedAt": "2026-12-12T15:59:36.171Z",
+  "environment": {
+    "runtime": "node v18.20.4",
+    "platform": "linux",
+    "arch": "x64",
+    "cpuModel": "Intel(R) Xeon(R) Platinum 8481C",
+    "cpuCores": 2,
+    "rapierVersion": "0.21.0",
+    "wasmLinearMemoryAvailable": true,
+    "wasmLinearMemoryBytesAtEnd": 5308416
+  },
+  "physicsConfig": {
+    "outerTickHz": 120,
+    "internalSubsteps": 2,
+    "internalDeltaS": 0.004166666666666667,
+    "solverIterations": 8,
+    "maxCcdSubsteps": 2,
+    "triMeshFlags": "FIX_INTERNAL_EDGES"
+  },
+  "budgetsSection10_3": {
+    "realtime120HzMs": 8.333333333333334,
+    "targetPhysicsTickP95Ms": 4,
+    "representativeTickP95Ms": 0.7225150000303984,
+    "representativeWithin4msTarget": true,
+    "representativeWithin8_33msBudget": true,
+    "maxScaleTickP95Ms": 2.986752999946475,
+    "maxScaleWithin4msTarget": true,
+    "maxScaleWithin8_33msBudget": true
+  },
+  "representativeRover": {
+    "tickBenchmark": {
+      "fixtureName": "representative-rover",
+      "mode": "optimized",
+      "counts": {
+        "dynamicBodies": 5,
+        "dynamicColliders": 11,
+        "staticBodies": 1,
+        "staticColliders": 1,
+        "movableJoints": 4,
+        "revoluteJoints": 4,
+        "prismaticJoints": 0,
+        "totalMassKg": 19.226000000000003,
+        "minBodyMassKg": 1.8,
+        "maxJointMassRatio": 6.681111111111111,
+        "terrainTriangles": 1760
+      },
+      "warmupTicks": 120,
+      "measuredTicks": 2400,
+      "tickStats": {
+        "count": 2400,
+        "minMs": 0.14475000090897083,
+        "meanMs": 0.559820429154206,
+        "p50Ms": 0.500993998721242,
+        "p95Ms": 0.7225150000303984,
+        "p99Ms": 2.5313300006091595,
+        "maxMs": 9.078560000285506,
+        "totalMs": 1343.5690299700946
+      },
+      "realtimeFactor": 14.88572567086126,
+      "memoryBefore": {
+        "wasmMemoryBytes": 1769472,
+        "jsHeapUsedBytes": 28339336,
+        "jsHeapTotalBytes": 41906176
+      },
+      "memoryAfter": {
+        "wasmMemoryBytes": 1769472,
+        "jsHeapUsedBytes": 31049952,
+        "jsHeapTotalBytes": 64450560
+      },
+      "jsHeapDeltaBytes": 2710616,
+      "wasmMemoryDeltaBytes": 0,
+      "stability": {
+        "ticksExecuted": 2400,
+        "simulatedSeconds": 20,
+        "allFinite": true,
+        "maxJointAnchorErrorM": 0.000011127801994641111,
+        "maxLinearSpeedMps": 1.7245552289230364,
+        "maxAngularSpeedRadps": 8.539428002342746,
+        "minBodyYM": 0.20979727804660797,
+        "terrainPenetrationDetected": false,
+        "earlyP95Ms": 2.4559339992702007,
+        "lateP95Ms": 0.5261419992893934,
+        "stepTimeRatioLateOverEarly": 0.214232955545931,
+        "memoryStart": {
+          "wasmMemoryBytes": 1769472,
+          "jsHeapUsedBytes": 28339336,
+          "jsHeapTotalBytes": 41906176
+        },
+        "memoryMid": {
+          "wasmMemoryBytes": 1769472,
+          "jsHeapUsedBytes": 44248376,
+          "jsHeapTotalBytes": 62615552
+        },
+        "memoryEnd": {
+          "wasmMemoryBytes": 1769472,
+          "jsHeapUsedBytes": 31049952,
+          "jsHeapTotalBytes": 64450560
+        }
+      }
+    },
+    "snapshotRestore": {
+      "fixtureName": "representative-rover",
+      "iterations": 100,
+      "snapshotBytes": 299438,
+      "takeSnapshotStats": {
+        "count": 100,
+        "minMs": 0.17851500026881695,
+        "meanMs": 0.31540493994951246,
+        "p50Ms": 0.32715199887752533,
+        "p95Ms": 0.44755300134420395,
+        "p99Ms": 0.7215979993343353,
+        "maxMs": 0.7706969995051622,
+        "totalMs": 31.540493994951248
+      },
+      "restoreSnapshotStats": {
+        "count": 100,
+        "minMs": 0.28711499832570553,
+        "meanMs": 0.38455002997070553,
+        "p50Ms": 0.3284019995480776,
+        "p95Ms": 0.5284080002456903,
+        "p99Ms": 0.8762640003114939,
+        "maxMs": 2.523073000833392,
+        "totalMs": 38.45500299707055
+      },
+      "legacyRestoreSnapshotStats": {
+        "count": 100,
+        "minMs": 0.2134579997509718,
+        "meanMs": 0.7437807800620795,
+        "p50Ms": 0.348624000325799,
+        "p95Ms": 2.5281100012362003,
+        "p99Ms": 2.589129999279976,
+        "maxMs": 2.7875399999320507,
+        "totalMs": 74.37807800620794
+      },
+      "restoreComparison": {
+        "p50ImprovementPct": 5.800518827970356,
+        "p95ImprovementPct": 79.09869428200085,
+        "p99ImprovementPct": 66.15604467310725,
+        "meanImprovementPct": 48.297933977453795,
+        "reusedWasmMemoryDeltaBytes": 0,
+        "legacyWasmMemoryDeltaBytes": 196608,
+        "reusedJsHeapDeltaBytes": 1435872,
+        "legacyJsHeapDeltaBytes": 1710640,
+        "restoredStateBitExact": true
+      },
+      "handleReacquisitionVerified": true,
+      "continuationBitExact": true,
+      "memoryBefore": {
+        "wasmMemoryBytes": 2162688,
+        "jsHeapUsedBytes": 32738456,
+        "jsHeapTotalBytes": 64450560
+      },
+      "memoryAfter": {
+        "wasmMemoryBytes": 2162688,
+        "jsHeapUsedBytes": 34174328,
+        "jsHeapTotalBytes": 64450560
+      },
+      "legacyMemoryBefore": {
+        "wasmMemoryBytes": 2162688,
+        "jsHeapUsedBytes": 34174664,
+        "jsHeapTotalBytes": 64450560
+      },
+      "legacyMemoryAfter": {
+        "wasmMemoryBytes": 2359296,
+        "jsHeapUsedBytes": 35885304,
+        "jsHeapTotalBytes": 64712704
+      }
+    },
+    "abComparison": {
+      "fixtureName": "representative-rover",
+      "rounds": 5,
+      "ticksPerRound": 600,
+      "warmupTicks": 60,
+      "baselineMedianP50Ms": 0.5259560011327267,
+      "baselineMedianP95Ms": 0.5832930002361536,
+      "baselineMedianP99Ms": 0.7158350013196468,
+      "baselineMedianMeanMs": 0.5153079716706027,
+      "optimizedMedianP50Ms": 0.517475999891758,
+      "optimizedMedianP95Ms": 0.5756390001624823,
+      "optimizedMedianP99Ms": 0.6445840001106262,
+      "optimizedMedianMeanMs": 0.5079373900064578,
+      "p50ImprovementPct": 1.6123024022362562,
+      "p95ImprovementPct": 1.3122050274171853,
+      "p99ImprovementPct": 9.953550898973772,
+      "meanImprovementPct": 1.4303255663307304,
+      "bitExactStateMatch": true,
+      "maxStateAbsDiff": 0,
+      "snapshotBytesIdentical": true,
+      "roundDetails": [
+        {
+          "round": 1,
+          "order": "AB",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.1505809985101223,
+            "meanMs": 0.5608419133257121,
+            "p50Ms": 0.5341779999434948,
+            "p95Ms": 0.6962010003626347,
+            "p99Ms": 2.1879630014300346,
+            "maxMs": 3.5266779996454716,
+            "totalMs": 336.50514799542725
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.14040200039744377,
+            "meanMs": 0.5066274999609838,
+            "p50Ms": 0.517475999891758,
+            "p95Ms": 0.5781590007245541,
+            "p99Ms": 0.6445840001106262,
+            "maxMs": 0.7668000012636185,
+            "totalMs": 303.9764999765903
+          },
+          "bitExact": true
+        },
+        {
+          "round": 2,
+          "order": "BA",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.16081000119447708,
+            "meanMs": 0.5153079716706027,
+            "p50Ms": 0.5247859992086887,
+            "p95Ms": 0.5801860000938177,
+            "p99Ms": 0.7181010004132986,
+            "maxMs": 1.564437000080943,
+            "totalMs": 309.18478300236166
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.1437199991196394,
+            "meanMs": 0.5285628500456612,
+            "p50Ms": 0.5124099999666214,
+            "p95Ms": 0.7864709999412298,
+            "p99Ms": 0.8353160005062819,
+            "maxMs": 1.8935019988566637,
+            "totalMs": 317.1377100273967
+          },
+          "bitExact": true
+        },
+        {
+          "round": 3,
+          "order": "AB",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.15653900057077408,
+            "meanMs": 0.5142688616768768,
+            "p50Ms": 0.5263620000332594,
+            "p95Ms": 0.5832930002361536,
+            "p99Ms": 0.627310000360012,
+            "maxMs": 0.6911670006811619,
+            "totalMs": 308.56131700612605
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.16287000104784966,
+            "meanMs": 0.5103259967329602,
+            "p50Ms": 0.5194099992513657,
+            "p95Ms": 0.5756390001624823,
+            "p99Ms": 0.62576499953866,
+            "maxMs": 2.1868399996310472,
+            "totalMs": 306.1955980397761
+          },
+          "bitExact": true
+        },
+        {
+          "round": 4,
+          "order": "BA",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.1429669987410307,
+            "meanMs": 0.5055640299680332,
+            "p50Ms": 0.5146590005606413,
+            "p95Ms": 0.5756630003452301,
+            "p99Ms": 0.6580980010330677,
+            "maxMs": 0.8604460004717112,
+            "totalMs": 303.33841798081994
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.15161400102078915,
+            "meanMs": 0.5079373900064578,
+            "p50Ms": 0.5190360005944967,
+            "p95Ms": 0.5693999994546175,
+            "p99Ms": 0.6671939995139837,
+            "maxMs": 1.700773000717163,
+            "totalMs": 304.76243400387466
+          },
+          "bitExact": true
+        },
+        {
+          "round": 5,
+          "order": "AB",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.15742400102317333,
+            "meanMs": 0.5197368566505611,
+            "p50Ms": 0.5259560011327267,
+            "p95Ms": 0.5900749992579222,
+            "p99Ms": 0.7158350013196468,
+            "maxMs": 1.6447540000081062,
+            "totalMs": 311.84211399033666
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.14151900075376034,
+            "meanMs": 0.4997473333155115,
+            "p50Ms": 0.5082729998975992,
+            "p95Ms": 0.5643769986927509,
+            "p99Ms": 0.6389039997011423,
+            "maxMs": 1.7057590000331402,
+            "totalMs": 299.8483999893069
+          },
+          "bitExact": true
+        }
+      ]
+    }
+  },
+  "maxScalePH14": {
+    "longRun14400Ticks": {
+      "fixtureName": "max-scale-48b-160c-47j",
+      "mode": "optimized",
+      "counts": {
+        "dynamicBodies": 48,
+        "dynamicColliders": 160,
+        "staticBodies": 1,
+        "staticColliders": 1,
+        "movableJoints": 47,
+        "revoluteJoints": 39,
+        "prismaticJoints": 8,
+        "totalMassKg": 28.900000000000023,
+        "minBodyMassKg": 0.3,
+        "maxJointMassRatio": 26.666666666666668,
+        "terrainTriangles": 1760
+      },
+      "warmupTicks": 120,
+      "measuredTicks": 14400,
+      "tickStats": {
+        "count": 14400,
+        "minMs": 1.0000369995832443,
+        "meanMs": 2.7415403957602877,
+        "p50Ms": 2.7453830000013113,
+        "p95Ms": 2.986752999946475,
+        "p99Ms": 3.627566000446677,
+        "maxMs": 9.100366000086069,
+        "totalMs": 39478.181698948145
+      },
+      "realtimeFactor": 3.039653672884262,
+      "memoryBefore": {
+        "wasmMemoryBytes": 2752512,
+        "jsHeapUsedBytes": 45175760,
+        "jsHeapTotalBytes": 73887744
+      },
+      "memoryAfter": {
+        "wasmMemoryBytes": 4259840,
+        "jsHeapUsedBytes": 54916496,
+        "jsHeapTotalBytes": 74457088
+      },
+      "jsHeapDeltaBytes": 9740736,
+      "wasmMemoryDeltaBytes": 1507328,
+      "stability": {
+        "ticksExecuted": 14400,
+        "simulatedSeconds": 120,
+        "allFinite": true,
+        "maxJointAnchorErrorM": 0.002941071739199677,
+        "maxLinearSpeedMps": 0.9087496671797962,
+        "maxAngularSpeedRadps": 2.641531350568167,
+        "minBodyYM": 0.13958260416984558,
+        "terrainPenetrationDetected": false,
+        "earlyP95Ms": 2.832938000559807,
+        "lateP95Ms": 2.9944490008056164,
+        "stepTimeRatioLateOverEarly": 1.0570118372565491,
+        "memoryStart": {
+          "wasmMemoryBytes": 2752512,
+          "jsHeapUsedBytes": 45175760,
+          "jsHeapTotalBytes": 73887744
+        },
+        "memoryMid": {
+          "wasmMemoryBytes": 4259840,
+          "jsHeapUsedBytes": 57973440,
+          "jsHeapTotalBytes": 78082048
+        },
+        "memoryEnd": {
+          "wasmMemoryBytes": 4259840,
+          "jsHeapUsedBytes": 54916496,
+          "jsHeapTotalBytes": 74457088
+        }
+      }
+    },
+    "snapshotRestore": {
+      "fixtureName": "max-scale-48b-160c-47j",
+      "iterations": 100,
+      "snapshotBytes": 522016,
+      "takeSnapshotStats": {
+        "count": 100,
+        "minMs": 0.33320900052785873,
+        "meanMs": 0.3848786899261177,
+        "p50Ms": 0.3530529998242855,
+        "p95Ms": 0.5912299994379282,
+        "p99Ms": 0.6085230000317097,
+        "maxMs": 1.4834189992398024,
+        "totalMs": 38.487868992611766
+      },
+      "restoreSnapshotStats": {
+        "count": 100,
+        "minMs": 0.4570400007069111,
+        "meanMs": 0.5314359999448061,
+        "p50Ms": 0.509247999638319,
+        "p95Ms": 0.6459849998354912,
+        "p99Ms": 0.7314160000532866,
+        "maxMs": 0.8439119998365641,
+        "totalMs": 53.14359999448061
+      },
+      "legacyRestoreSnapshotStats": {
+        "count": 100,
+        "minMs": 0.4638199992477894,
+        "meanMs": 0.5067532999627292,
+        "p50Ms": 0.49836499989032745,
+        "p95Ms": 0.5701049994677305,
+        "p99Ms": 0.6008770000189543,
+        "maxMs": 0.6164689995348454,
+        "totalMs": 50.67532999627292
+      },
+      "restoreComparison": {
+        "p50ImprovementPct": -2.1837407824358706,
+        "p95ImprovementPct": -13.309828968103213,
+        "p99ImprovementPct": -21.724745668450364,
+        "meanImprovementPct": -4.870752688515735,
+        "reusedWasmMemoryDeltaBytes": 0,
+        "legacyWasmMemoryDeltaBytes": 0,
+        "reusedJsHeapDeltaBytes": 8416584,
+        "legacyJsHeapDeltaBytes": 7755016,
+        "restoredStateBitExact": true
+      },
+      "handleReacquisitionVerified": true,
+      "continuationBitExact": true,
+      "memoryBefore": {
+        "wasmMemoryBytes": 4259840,
+        "jsHeapUsedBytes": 22402792,
+        "jsHeapTotalBytes": 73932800
+      },
+      "memoryAfter": {
+        "wasmMemoryBytes": 4259840,
+        "jsHeapUsedBytes": 30819376,
+        "jsHeapTotalBytes": 74194944
+      },
+      "legacyMemoryBefore": {
+        "wasmMemoryBytes": 4259840,
+        "jsHeapUsedBytes": 30819864,
+        "jsHeapTotalBytes": 74194944
+      },
+      "legacyMemoryAfter": {
+        "wasmMemoryBytes": 4259840,
+        "jsHeapUsedBytes": 38574880,
+        "jsHeapTotalBytes": 74194944
+      }
+    },
+    "abComparison": {
+      "fixtureName": "max-scale-48b-160c-47j",
+      "rounds": 5,
+      "ticksPerRound": 600,
+      "warmupTicks": 60,
+      "baselineMedianP50Ms": 2.142544999718666,
+      "baselineMedianP95Ms": 2.4894650001078844,
+      "baselineMedianP99Ms": 2.9625279996544123,
+      "baselineMedianMeanMs": 1.9754374232857177,
+      "optimizedMedianP50Ms": 2.054025998339057,
+      "optimizedMedianP95Ms": 2.397833000868559,
+      "optimizedMedianP99Ms": 2.8168939985334873,
+      "optimizedMedianMeanMs": 1.8956459549938638,
+      "p50ImprovementPct": 4.131488551756551,
+      "p95ImprovementPct": 3.680790821937827,
+      "p99ImprovementPct": 4.915869188001382,
+      "meanImprovementPct": 4.039179745776906,
+      "bitExactStateMatch": true,
+      "maxStateAbsDiff": 0,
+      "snapshotBytesIdentical": true,
+      "roundDetails": [
+        {
+          "round": 1,
+          "order": "AB",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.9048730004578829,
+            "meanMs": 1.9647075849895677,
+            "p50Ms": 2.142544999718666,
+            "p95Ms": 2.4894650001078844,
+            "p99Ms": 2.9625279996544123,
+            "maxMs": 3.472555000334978,
+            "totalMs": 1178.8245509937406
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.8892850000411272,
+            "meanMs": 1.9112740516196935,
+            "p50Ms": 2.0430640000849962,
+            "p95Ms": 2.397833000868559,
+            "p99Ms": 2.936566999182105,
+            "maxMs": 3.4257689993828535,
+            "totalMs": 1146.7644309718162
+          },
+          "bitExact": true
+        },
+        {
+          "round": 2,
+          "order": "BA",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.9115989990532398,
+            "meanMs": 1.9754374232857177,
+            "p50Ms": 2.116704998537898,
+            "p95Ms": 2.476027999073267,
+            "p99Ms": 2.9274760000407696,
+            "maxMs": 4.250626999884844,
+            "totalMs": 1185.2624539714307
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.8857790008187294,
+            "meanMs": 1.8939195149764418,
+            "p50Ms": 2.0133619997650385,
+            "p95Ms": 2.384255999699235,
+            "p99Ms": 2.8168939985334873,
+            "maxMs": 3.282075999304652,
+            "totalMs": 1136.3517089858651
+          },
+          "bitExact": true
+        },
+        {
+          "round": 3,
+          "order": "AB",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.9011100009083748,
+            "meanMs": 1.9560041884115587,
+            "p50Ms": 2.136734001338482,
+            "p95Ms": 2.419650001451373,
+            "p99Ms": 2.839010000228882,
+            "maxMs": 3.7624379992485046,
+            "totalMs": 1173.6025130469352
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.8879409991204739,
+            "meanMs": 1.8956459549938638,
+            "p50Ms": 2.054025998339057,
+            "p95Ms": 2.3986039999872446,
+            "p99Ms": 2.4661799985915422,
+            "maxMs": 3.3914679996669292,
+            "totalMs": 1137.3875729963183
+          },
+          "bitExact": true
+        },
+        {
+          "round": 4,
+          "order": "BA",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.9116210006177425,
+            "meanMs": 2.2042836250023297,
+            "p50Ms": 2.4235679991543293,
+            "p95Ms": 2.7898759990930557,
+            "p99Ms": 3.2573240008205175,
+            "maxMs": 7.902676999568939,
+            "totalMs": 1322.5701750013977
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.8895339984446764,
+            "meanMs": 1.894432338361318,
+            "p50Ms": 2.0642189998179674,
+            "p95Ms": 2.387482000514865,
+            "p99Ms": 2.5019749999046326,
+            "maxMs": 3.375493999570608,
+            "totalMs": 1136.6594030167907
+          },
+          "bitExact": true
+        },
+        {
+          "round": 5,
+          "order": "AB",
+          "baseline": {
+            "count": 600,
+            "minMs": 0.9246150013059378,
+            "meanMs": 2.213627243305867,
+            "p50Ms": 2.440914999693632,
+            "p95Ms": 2.7596000004559755,
+            "p99Ms": 3.146052001044154,
+            "maxMs": 3.523174999281764,
+            "totalMs": 1328.1763459835202
+          },
+          "optimized": {
+            "count": 600,
+            "minMs": 0.8932490013539791,
+            "meanMs": 2.1625070900066445,
+            "p50Ms": 2.36064700037241,
+            "p95Ms": 2.7481889985501766,
+            "p99Ms": 2.922019999474287,
+            "maxMs": 3.5201639998704195,
+            "totalMs": 1297.5042540039867
+          },
+          "bitExact": true
+        }
+      ]
+    }
+  }
+}

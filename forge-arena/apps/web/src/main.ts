@@ -1,0 +1,384 @@
+/**
+ * FORGE ARENA — P0 Browser Verification Console (Main Thread)
+ * Strictly WebGL-independent: orchestrates @dimforge/rapier3d-deterministic
+ * inside a dedicated module Web Worker using the Section 10.4 protocol.
+ */
+
+import {
+  PROTOCOL_VERSION,
+  type GateResult,
+  type GateStatus,
+  type MainToWorkerMessage,
+  type P0BrowserBenchReport,
+  type WorkerToMainMessage,
+} from '../../web-worker/src/protocol';
+
+interface ForgeP0WindowState {
+  ready: boolean;
+  running: boolean;
+  status: string;
+  workerEpoch: number;
+  runId: string | null;
+  rapierVersion: string | null;
+  lastError: string | null;
+}
+
+declare global {
+  interface Window {
+    __FORGE_P0_REPORT__?: P0BrowserBenchReport | null;
+    __FORGE_P0_STATE__?: ForgeP0WindowState;
+    __FORGE_RUN_P0__?: () => void;
+  }
+}
+
+const elStatusBadge = document.getElementById('worker-status-badge') as HTMLSpanElement;
+const elOverallBadge = document.getElementById('overall-status-badge') as HTMLSpanElement;
+const elRunIdLabel = document.getElementById('run-id-label') as HTMLSpanElement;
+const elBtnRun = document.getElementById('btn-run-p0') as HTMLButtonElement;
+const elBtnAbort = document.getElementById('btn-abort-p0') as HTMLButtonElement;
+const elBtnDownload = document.getElementById('btn-download-json') as HTMLButtonElement;
+const elBtnRestart = document.getElementById('btn-restart-worker') as HTMLButtonElement;
+const elProgressLabel = document.getElementById('progress-label') as HTMLSpanElement;
+const elProgressCounter = document.getElementById('progress-counter') as HTMLSpanElement;
+const elProgressTrack = document.getElementById('progress-track') as HTMLDivElement;
+const elProgressFill = document.getElementById('progress-fill') as HTMLDivElement;
+const elErrorBanner = document.getElementById('error-banner') as HTMLDivElement;
+const elEnvRapier = document.getElementById('env-rapier') as HTMLElement;
+const elEnvWasmInit = document.getElementById('env-wasm-init') as HTMLElement;
+const elEnvCores = document.getElementById('env-cores') as HTMLElement;
+const elEnvEpoch = document.getElementById('env-epoch') as HTMLElement;
+const elEnvUa = document.getElementById('env-ua') as HTMLElement;
+const elKpiGates = document.getElementById('kpi-gates') as HTMLElement;
+const elKpiSmallP95 = document.getElementById('kpi-small-p95') as HTMLElement;
+const elKpiMaxP95 = document.getElementById('kpi-max-p95') as HTMLElement;
+const elKpiSnapP95 = document.getElementById('kpi-snap-p95') as HTMLElement;
+const elTotalDuration = document.getElementById('total-duration-label') as HTMLElement;
+const elGatesTbody = document.getElementById('gates-tbody') as HTMLTableSectionElement;
+const elJsonPreview = document.getElementById('json-preview') as HTMLPreElement;
+
+let worker: Worker | null = null;
+let workerEpoch = 0;
+let activeRunId: string | null = null;
+let latestReport: P0BrowserBenchReport | null = null;
+
+const state: ForgeP0WindowState = {
+  ready: false,
+  running: false,
+  status: 'INIT',
+  workerEpoch: 0,
+  runId: null,
+  rapierVersion: null,
+  lastError: null,
+};
+
+window.__FORGE_P0_REPORT__ = null;
+window.__FORGE_P0_STATE__ = state;
+
+function setBadge(el: HTMLElement, text: string, kind: 'pass' | 'fail' | 'running' | 'neutral'): void {
+  el.textContent = text;
+  el.className = `badge badge-${kind}`;
+}
+
+function showError(msg: string | null): void {
+  state.lastError = msg;
+  if (msg) {
+    elErrorBanner.textContent = msg;
+    elErrorBanner.hidden = false;
+  } else {
+    elErrorBanner.textContent = '';
+    elErrorBanner.hidden = true;
+  }
+}
+
+function updateButtons(): void {
+  elBtnRun.disabled = !state.ready || state.running;
+  elBtnAbort.disabled = !state.running;
+  elBtnDownload.disabled = latestReport === null;
+}
+
+function postToWorker(msg: MainToWorkerMessage, transfer?: Transferable[]): void {
+  if (!worker) return;
+  if (transfer && transfer.length > 0) {
+    worker.postMessage(msg, transfer);
+  } else {
+    worker.postMessage(msg);
+  }
+}
+
+function makeRunId(): string {
+  const ts = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
+  const rand = Math.floor(Math.random() * 0xffff)
+    .toString(16)
+    .padStart(4, '0');
+  return `p0-${ts}-${rand}`;
+}
+
+function gateBadgeKind(status: GateStatus | 'RUNNING'): 'pass' | 'fail' | 'running' | 'neutral' {
+  if (status === 'PASS') return 'pass';
+  if (status === 'FAIL') return 'fail';
+  if (status === 'RUNNING') return 'running';
+  return 'neutral';
+}
+
+function renderGateRows(gates: readonly GateResult[]): void {
+  elGatesTbody.textContent = '';
+  for (const g of gates) {
+    const tr = document.createElement('tr');
+
+    const tdId = document.createElement('td');
+    tdId.className = 'gate-id';
+    tdId.textContent = g.id;
+    tr.appendChild(tdId);
+
+    const tdName = document.createElement('td');
+    tdName.textContent = g.name;
+    tr.appendChild(tdName);
+
+    const tdStatus = document.createElement('td');
+    const badge = document.createElement('span');
+    setBadge(badge, g.status, gateBadgeKind(g.status));
+    tdStatus.appendChild(badge);
+    tr.appendChild(tdStatus);
+
+    const tdTime = document.createElement('td');
+    tdTime.className = 'gate-time';
+    tdTime.textContent = `${g.durationMs.toFixed(2)} ms`;
+    tr.appendChild(tdTime);
+
+    const tdSummary = document.createElement('td');
+    tdSummary.className = 'gate-summary';
+    tdSummary.textContent = g.summary;
+    tr.appendChild(tdSummary);
+
+    elGatesTbody.appendChild(tr);
+  }
+}
+
+function renderReport(report: P0BrowserBenchReport): void {
+  latestReport = report;
+  window.__FORGE_P0_REPORT__ = report;
+
+  const overallKind = report.status === 'OK' ? 'pass' : report.status === 'HOST_ABORT' ? 'neutral' : 'fail';
+  setBadge(elOverallBadge, report.status, overallKind);
+
+  elKpiGates.textContent = `${report.summary.requiredPassed} / ${report.summary.requiredGates}`;
+  elKpiSmallP95.textContent = `${report.performance.smallFixtureStepMs.p95Ms.toFixed(3)} ms`;
+  elKpiMaxP95.textContent = `${report.performance.maxFixtureStepMs.p95Ms.toFixed(3)} ms`;
+  elKpiSnapP95.textContent = `${report.performance.snapshotSmallMs.p95Ms.toFixed(3)} / ${report.performance.restoreSmallMs.p95Ms.toFixed(3)} ms`;
+  elTotalDuration.textContent = `所要時間: ${report.summary.totalDurationMs.toFixed(1)} ms`;
+
+  renderGateRows(report.gates);
+  elJsonPreview.textContent = JSON.stringify(report, null, 2);
+}
+
+function handleWorkerMessage(msg: WorkerToMainMessage): void {
+  // Discard stale messages from previous worker epochs (Section 10.4)
+  if (msg.workerEpoch !== workerEpoch) {
+    return;
+  }
+
+  switch (msg.type) {
+    case 'ready': {
+      state.ready = true;
+      state.running = false;
+      state.status = 'READY';
+      state.rapierVersion = msg.rapierVersion;
+      setBadge(elStatusBadge, 'READY', 'pass');
+      elEnvRapier.textContent = `rapier3d-deterministic ${msg.rapierVersion}`;
+      elEnvWasmInit.textContent = `${msg.wasmInitMs.toFixed(2)} ms`;
+      elEnvCores.textContent = String(msg.hardwareConcurrency);
+      elEnvEpoch.textContent = String(msg.workerEpoch);
+      elEnvUa.textContent = msg.userAgent;
+      elProgressLabel.textContent = '待機中 — P0 独立検証を実行できます';
+      showError(null);
+      updateButtons();
+
+      if (new URLSearchParams(window.location.search).get('autorun') === '1') {
+        startBenchRun();
+      }
+      break;
+    }
+
+    case 'progress': {
+      if (msg.runId !== activeRunId) return;
+      const pct = msg.totalCount > 0 ? Math.round((msg.completedCount / msg.totalCount) * 100) : 0;
+      elProgressLabel.textContent = `[${msg.gateId}] ${msg.gateName} (${msg.status})`;
+      elProgressCounter.textContent = `${msg.completedCount} / ${msg.totalCount}`;
+      elProgressTrack.setAttribute('aria-valuemax', String(msg.totalCount));
+      elProgressTrack.setAttribute('aria-valuenow', String(msg.completedCount));
+      elProgressFill.style.width = `${pct}%`;
+      break;
+    }
+
+    case 'benchResult': {
+      if (msg.runId !== activeRunId) return;
+      state.running = false;
+      state.status = msg.report.status;
+      setBadge(
+        elStatusBadge,
+        msg.report.status,
+        msg.report.status === 'OK' ? 'pass' : msg.report.status === 'HOST_ABORT' ? 'neutral' : 'fail',
+      );
+      elProgressLabel.textContent =
+        msg.report.status === 'OK'
+          ? `全必須ゲート合格 (${msg.report.summary.requiredPassed}/${msg.report.summary.requiredGates})`
+          : `完了 (${msg.report.status})`;
+      elProgressCounter.textContent = `${msg.report.summary.totalGates} / ${msg.report.summary.totalGates}`;
+      elProgressFill.style.width = '100%';
+      renderReport(msg.report);
+      updateButtons();
+      break;
+    }
+
+    case 'error': {
+      if (msg.runId !== null && msg.runId !== activeRunId) return;
+      state.running = false;
+      state.status = msg.status;
+      setBadge(elStatusBadge, msg.status, 'fail');
+      showError(`[${msg.code}] ${msg.message}`);
+      updateButtons();
+      break;
+    }
+
+    case 'disposed': {
+      state.ready = false;
+      state.running = false;
+      state.status = 'DISPOSED';
+      setBadge(elStatusBadge, 'DISPOSED', 'neutral');
+      updateButtons();
+      break;
+    }
+
+    case 'snapshot': {
+      // Section 10.4: Always recycle unused snapshot buffers back to worker with zero-copy transfer
+      const buf = msg.buffer;
+      postToWorker(
+        {
+          type: 'recycleBuffer',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: msg.workerEpoch,
+          runId: msg.runId,
+          poolGeneration: msg.poolGeneration,
+          bufferId: msg.bufferId,
+          byteLength: buf.byteLength,
+          buffer: buf,
+        },
+        [buf],
+      );
+      break;
+    }
+  }
+}
+
+function spawnWorker(): void {
+  if (worker) {
+    postToWorker({
+      type: 'dispose',
+      protocolVersion: PROTOCOL_VERSION,
+      workerEpoch,
+      runId: null,
+    });
+    worker.terminate();
+    worker = null;
+  }
+
+  workerEpoch += 1;
+  activeRunId = null;
+  state.ready = false;
+  state.running = false;
+  state.status = 'INIT';
+  state.workerEpoch = workerEpoch;
+  state.runId = null;
+  setBadge(elStatusBadge, 'INIT', 'running');
+  elProgressLabel.textContent = 'Web Worker / Rapier WASM 起動中…';
+  elProgressFill.style.width = '0%';
+  elEnvEpoch.textContent = String(workerEpoch);
+  showError(null);
+  updateButtons();
+
+  const nextWorker = new Worker(new URL('../../web-worker/src/worker.ts', import.meta.url), {
+    type: 'module',
+  });
+  worker = nextWorker;
+
+  nextWorker.addEventListener('message', (ev: MessageEvent<WorkerToMainMessage>) => {
+    handleWorkerMessage(ev.data);
+  });
+
+  nextWorker.addEventListener('error', (ev: ErrorEvent) => {
+    state.ready = false;
+    state.running = false;
+    state.status = 'NUMERICAL_FAILURE';
+    setBadge(elStatusBadge, 'ERROR', 'fail');
+    showError(`Worker runtime error: ${ev.message}`);
+    updateButtons();
+  });
+
+  postToWorker({
+    type: 'init',
+    protocolVersion: PROTOCOL_VERSION,
+    workerEpoch,
+    runId: null,
+  });
+}
+
+function startBenchRun(): void {
+  if (!state.ready || state.running) return;
+  const runId = makeRunId();
+  activeRunId = runId;
+  latestReport = null;
+  window.__FORGE_P0_REPORT__ = null;
+
+  state.running = true;
+  state.status = 'RUNNING';
+  state.runId = runId;
+  elRunIdLabel.textContent = `runId: ${runId}`;
+  setBadge(elStatusBadge, 'RUNNING', 'running');
+  setBadge(elOverallBadge, 'RUNNING', 'running');
+  elProgressLabel.textContent = 'P0 試験スイート実行中…';
+  elProgressCounter.textContent = '0 / 13';
+  elProgressFill.style.width = '0%';
+  showError(null);
+  updateButtons();
+
+  postToWorker({
+    type: 'bench',
+    protocolVersion: PROTOCOL_VERSION,
+    workerEpoch,
+    runId,
+  });
+}
+
+function abortBenchRun(): void {
+  if (!state.running || !activeRunId) return;
+  postToWorker({
+    type: 'abort',
+    protocolVersion: PROTOCOL_VERSION,
+    workerEpoch,
+    runId: activeRunId,
+    reason: 'USER_REQUESTED',
+  });
+}
+
+function downloadLatestReport(): void {
+  if (!latestReport) return;
+  const jsonText = JSON.stringify(latestReport, null, 2);
+  const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `forge-arena-p0-report-${latestReport.runId}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+window.__FORGE_RUN_P0__ = startBenchRun;
+
+elBtnRun.addEventListener('click', startBenchRun);
+elBtnAbort.addEventListener('click', abortBenchRun);
+elBtnDownload.addEventListener('click', downloadLatestReport);
+elBtnRestart.addEventListener('click', spawnWorker);
+
+spawnWorker();
