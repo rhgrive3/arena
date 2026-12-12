@@ -75,6 +75,9 @@ s=s[:a]+'''    const solid = ring.hasSolid ? toPacked(ring.solid.geometry) : nul
       && (!waterInArena || !ring.hasWater || !!(water && arena.upsertSlot(ring.cx, ring.cz, 'water', water, ring.waterRanges)));
     if (!ok) {
       arena.removeChunk(ring.cx, ring.cz);
+      if (ring.hasSolid && !ring.solid.parent) this.terrainOpaqueGroup.add(ring.solid);
+      if (ring.cutout && !ring.cutout.parent) this.terrainOpaqueGroup.add(ring.cutout);
+      if (ring.hasWater && !ring.water.parent) this.terrainFluidGroup.add(ring.water);
       return; // Retain legacy meshes and shadows.
     }
 '''+old.replace("      const p = toPacked(ring.solid.geometry);\n      if (p) this.regionArena.upsertSlot(ring.cx, ring.cz, 'solid', p, ring.solidRanges);\n","").replace("      const p = toPacked(ring.cutout.geometry);\n      if (p) this.regionArena.upsertSlot(ring.cx, ring.cz, 'cutout', p, ring.cutoutRanges);\n","").replace("      const p = toPacked(ring.water.geometry);\n      if (p) this.regionArena.upsertSlot(ring.cx, ring.cz, 'water', p, ring.waterRanges);\n","")+s[b:]
