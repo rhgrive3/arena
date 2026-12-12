@@ -104,6 +104,19 @@ git commit -qm '21 conservative audited parity corrections; preserve legacy adva
 git tag audit-source
 git switch integrated
 git merge --no-ff --no-edit audit-baseline
+# A276 sets a new projectile damage source; the existing shield allowlist must
+# recognize it, otherwise the parity patch silently bypasses raised shields.
+python3 - <<'PY'
+from pathlib import Path
+p=Path('src/game/survival.ts')
+s=p.read_text()
+old="source === 'projectile' || source === 'wither_skull' || source === 'explosion' || source === 'bad_respawn_point'"
+new="source === 'projectile' || source === 'wind_charge' || source === 'wither_skull' || source === 'explosion' || source === 'bad_respawn_point'"
+assert s.count(old)==1
+p.write_text(s.replace(old,new))
+PY
+git add src/game/survival.ts
+git commit -qm 'Complete A276 wind charge shield classification'
 git diff --check baseline-v7 HEAD
 git diff --stat baseline-v7 HEAD
 # Ensure GPU-owned production files remain unmodified by audit.
