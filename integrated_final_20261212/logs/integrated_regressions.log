@@ -1,0 +1,355 @@
+=== verify.mts ===
+mesh equality + bounds 328
+index cases 126
+PASS targeted assertions 719
+=== CPU: test-mobs.ts ===
+PASS  quadruped: four hip-pivoted legs, diagonal pairs
+PASS  quadruped: opposite diagonal legs swing in opposite directions
+PASS  quadruped: walk phase advances while moving
+PASS  quadruped: legs ease back to rest when the mob stops
+PASS  biped: two legs and two arms with opposite phase
+PASS  zombie arms keep their forward resting pose while walking
+PASS  chicken: two legs and two wings, no four-legged walk
+PASS  spider: eight legs with the resting splay kept
+PASS  wings flap for flying mobs
+PASS  every limb angle stays finite and inside a safe range
+PASS  head looks towards the player when close
+
+11/11 walk-cycle checks passed
+=== CPU: test-redstone.ts ===
+PASS  01 lever switches dust on
+PASS  02 lever off clears dust
+PASS  03 dust signal decays one per block
+PASS  04 dust gap breaks the signal
+PASS  05 dust powers a lamp
+PASS  06 lamp turns off with the lever
+PASS  07 redstone block is a constant source
+PASS  08 repeater is a diode (no output backwards)
+PASS  09 repeater restores 15 and delays
+PASS  10 repeater delay index 4 waits 8 ticks
+PASS  11 repeater sends power into stone
+PASS  12 two repeaters in series invert nothing
+PASS  13 NOT gate (torch inverter) off input -> on output
+PASS  14 NOT gate inverts an on input
+PASS  15 double inverter = buffer (on input gives on output)
+PASS  16 OR gate: either lever lights the lamp
+PASS  17 OR gate is off when both inputs are off
+PASS  18 NOR gate: lamp only when both inputs are off
+PASS  19 OR junction of three dust lines
+PASS  20 NAND gate output high when an input is off
+PASS  21 XNOR twin torches agree
+PASS  22 torch powers the block above it
+PASS  23 comparator compares equal signals
+PASS  24 comparator side signal suppresses compare mode
+PASS  25 comparator subtract mode outputs the difference
+PASS  26 comparator reads container fill level
+PASS  27 comparator passes a full-strength signal
+PASS  28 lever powers a door (mechanism)
+PASS  29 button powers its block once
+PASS  30 pressure plate powers a lamp
+PASS  31 clock: repeater feedback loop oscillates
+PASS  32 RS latch holds state after input is released
+PASS  33 observer emits a pulse when its watched block changes
+PASS  34 observer stays quiet when nothing changes
+PASS  35 piston pushes a block up
+PASS  36 piston retracts when power is removed
+PASS  37 piston refuses obsidian
+PASS  38 piston pushes a line of twelve
+PASS  39 sticky piston pulls the block back
+PASS  40 piston pushes a movable block into place and preserves its state
+PASS  41 dispenser fires on the rising edge only
+PASS  42 dropper fires when repowered
+PASS  43 hopper transfers while unpowered with an eight-tick cooldown
+PASS  44 powered hopper is locked
+PASS  45 powered rail switches state
+PASS  46 TNT ignites once when powered
+PASS  47 note block plays on the rising edge
+PASS  48 daylight detector feeds a lamp
+PASS  49 target block powers a lamp
+PASS  50 iron door is opened by redstone
+PASS  51 trapdoor is opened by redstone
+PASS  52 button press and release
+PASS  53 lever toggles both ways
+PASS  54 torch on a powered block goes out (inverter core)
+PASS  55 unpowered off-torch lights again
+PASS  56 redstone block does not power through the block it sits under
+PASS  57 quasi-connectivity: piston powered from the block above only after a block update (BUD)
+PASS  58 piston head is removed and sticky piston pulls a slime block with its passenger
+PASS  59 honey and slime do not stick to each other
+PASS  60 copper bulb toggles on each rising edge
+PASS  61 inverted daylight detector outputs at night
+PASS  62 crafter fires once per pulse
+
+62/62 redstone device checks passed
+=== CPU: test-redstone2.ts ===
+ok    57 piston head occupies the front cell and disappears on retraction 
+ok    58 sticky piston head carries the sticky bit and pulls its block back 
+ok    59 a normal piston leaves the pushed block behind 
+ok    60 a head without its base is removed 
+ok    61 retracted pistons can be pushed, extended ones cannot 
+ok    62 pushing crushes plants instead of being blocked 
+ok    63 BUD: quasi power is ignored until the piston gets a block update 
+ok    64 BUD: a quasi-powered piston stays extended until it is updated 
+ok    64b placing a piston into an already quasi-powered position checks power 
+ok    65 quasi-connectivity through dust above-diagonal 
+ok    66 droppers are quasi-connected too 
+ok    67 lamps are not quasi-connected 
+ok    68 slime drags the block on top of it 
+ok    69 sticky piston pulls a slime structure back 
+ok    70 slime and honey do not stick to each other 
+ok    71 honey drags blocks like slime 
+ok    72 a glued block that is obstructed blocks the whole structure 
+ok    73 immovable blocks next to slime simply stay behind 
+ok    74 the twelve block limit counts the whole slime structure 
+ok    75 slime chains pull blocks behind each other 
+ok    76 observer emits from its back face only 
+ok    77 observer notices state changes (crop growth) 
+ok    78 an observer pushed by a piston pulses on arrival 
+ok    79 hopper moves one item per eight ticks and resumes after being unlocked 
+ok    80 daylight detector follows the sky light 
+ok    81 inverted daylight detector is on at night 
+ok    82 using a detector toggles the inverted mode 
+ok    83 copper bulb toggles on every rising edge 
+ok    84 comparator reads a lit copper bulb as 15 
+ok    85 crafter crafts once per rising edge 
+ok    86 detector rail powers its neighbours while a cart is on it 
+
+31/31 redstone (record 014) checks passed
+=== CPU: test-redstone-100-wiki.ts ===
+PASS [001] (Transmission) 001 Redstone Staircase transmits both diagonally UP and diagonally DOWN across solid steps
+PASS [002] (Transmission) 002 Opaque solid block above lower dust cuts diagonal vertical transmission (Dust Cut)
+PASS [003] (Transmission) 003 Glowstone Ladder transmits diagonally UP only and blocks downward signals (Transparent Diode)
+PASS [004] (Transmission) 004 Glass / Hopper Transparent Diode transmits diagonally UP and blocks downward feedback
+PASS [005] (Transmission) 005 Vertical Torch Tower (Upward 1x1 Alternating Block & Redstone Torch Column)
+PASS [006] (Transmission) 006 Vertical Torch Cascade / Downward Wall Torch Ladder (Dust -> Block -> Wall Torch -> Dust below)
+PASS [007] (Transmission) 007 Opaque Block Diode (Repeater -> Solid Block -> Dust does not conduct backward)
+PASS [008] (Transmission) 008 Maximum-Efficiency Repeater Line (Block -> 15 Dust -> Block -> Repeater -> Block)
+PASS [009] (Transmission) 009 Analog Comparator Wire (ACW) preserves exact signal strength 1..15 over distance
+PASS [010] (Transmission) 010 Analog Inverter (15 - X) & Analog Subtraction Wire transmit exact analog values on a solid floor
+PASS [011] (Transmission) 011 Two-Way Repeater (Comparison 2WR) transmits in both +X and -X without latching
+PASS [012] (Transmission) 012 Observer-Powered Rail Serial Transmission Line propagates pulse across rail updates
+PASS [013] (Logic Gates) 013 Torch NOT Gate & Comparator Subtraction NOT Gate
+PASS [014] (Logic Gates) 014 Isolated 2-Input OR Gate (Dual Repeaters into Opaque Block prevents input crosstalk)
+PASS [015] (Logic Gates) 015 3-Input Torch NOR Gate (All 4 truth combinations)
+PASS [016] (Logic Gates) 016 Classic 3-Torch AND Gate (Wiki Design A: De Morgan NOR of two NOTs)
+PASS [017] (Logic Gates) 017 Piston Conductive-Block AND Gate (Sticky Piston pushes Stone between Repeater and Wire)
+PASS [018] (Logic Gates) 018 2-Torch NAND Gate (All 4 truth table rows)
+PASS [019] (Logic Gates) 019 Classic Torch XOR Gate (Wiki Design D/F: 4 truth states verified)
+PASS [020] (Logic Gates) 020 Comparator Subtraction XOR Gate (Two subtract comparators cross-fed by inputs A and B)
+PASS [021] (Logic Gates) 021 Piston Conductive-Bridge XOR Gate (Two Sticky Pistons switch complementary signal paths)
+PASS [022] (Logic Gates) 022 XNOR Gate (Equivalence Gate: Output ON iff A === B)
+PASS [023] (Logic Gates) 023 IMPLY Gate (A -> B, equivalent to (NOT A) OR B)
+PASS [024] (Logic Gates) 024 2-to-1 Multiplexer (Selector S chooses Input A when S=0 and Input B when S=1)
+PASS [025] (Logic Gates) 025 1-Bit Binary Half Adder (Computes Sum = A XOR B and Carry = A AND B)
+PASS [026] (Logic Gates) 026 1-Bit Full Adder (Two Cascaded XOR Gates + Carry Logic computing Sum and Cout for all 8 inputs)
+PASS [027] (Pulse Circuits) 027 Dust-Cut Pulse Generator / Rising Edge Detector (Sticky piston pushes solid block to cut diagonal dust)
+PASS [028] (Pulse Circuits) 028 Sticky-Piston Circuit-Breaker Monostable Pulse Limiter (Piston pulls conductive block out of path)
+PASS [029] (Pulse Circuits) 029 Locked-Repeater Monostable Pulse Limiter (1-Tick Repeater locked by 2-Tick Side Repeater)
+PASS [030] (Pulse Circuits) 030 Torch-Repeater Falling Edge Detector (Pulses ONLY when input transitions from ON to OFF)
+PASS [031] (Pulse Circuits) 031 Observer Dual-Edge Detector (Emits a 2-gt pulse on both rising and falling edges of redstone dust)
+PASS [032] (Pulse Circuits) 032 Sticky-Piston + Observer Rising-Edge Stabilizer (Pushes observer into position only while input is ON)
+PASS [033] (Pulse Circuits) 033 Dropper-Hopper Monostable Pulse Generator (Dropper shoots item into Hopper -> Comparator outputs pulse)
+PASS [034] (Pulse Circuits) 034 Comparator Fader Pulse Extender (2-Comparator Decay Loop extends short pulse to >20 ticks)
+PASS [035] (Pulse Circuits) 035 Repeater-Line Pulse Extender (Parallel 1-tick, 2-tick, 3-tick, 4-tick repeaters merge into OR line)
+PASS [036] (Pulse Circuits) 036 Dual-Edge Pulse Multiplier (Converts 1 button press into 2 distinct output pulses)
+PASS [037] (Pulse Circuits) 037 Hopper-Dropper Pulse Counter / N-Pulse Divider (Outputs only after N=3 input pulses)
+PASS [038] (Pulse Circuits) 038 Torch-Burnout Rapid Monostable Burst Generator (Self-feedback torch pulses 8 times then burns out)
+PASS [039] (Clock Generators) 039 Classic 5-Torch Pulser (5-Clock Ring of 5 Blocks and 5 Redstone Torches)
+PASS [040] (Clock Generators) 040 Torch-Repeater Clock (Wiki Design B: 1 Redstone Torch + 1 Repeater + Dust Feedback Loop)
+PASS [041] (Clock Generators) 041 2-Repeater Loop Clock with Sticky-Piston Cutoff Switch
+PASS [042] (Clock Generators) 042 Comparator Subtraction 1-Clock (Rapid 2-gt Toggle when Rear = 15 and Side loops from Output)
+PASS [043] (Clock Generators) 043 Comparator Fader Clock (Self-resetting analog decay loop with torch recharge)
+PASS [044] (Clock Generators) 044 Ethonian Hopper Clock (2 Hoppers, 2 Comparators, 2 Sticky Pistons, 1 Redstone Block — Full Cycle Verified)
+PASS [045] (Clock Generators) 045 SethBling Simplified Single-Sticky-Piston Hopper Clock (2 Hoppers, 1 Torch Latch, 1 Sticky Piston)
+PASS [046] (Clock Generators) 046 Dual-Observer Face-to-Face Rapid Clock with Sticky-Piston Engage/Disengage Switch
+PASS [047] (Clock Generators) 047 Piston + Redstone Block Self-Interrupting Clock (Wiki Design G)
+PASS [048] (Clock Generators) 048 Dropper-Hopper Self-Triggering Clock (Comparator reads Hopper, powers Repeater -> Block -> Dropper)
+PASS [049] (Clock Generators) 049 Water-Flush / Dispenser Bucket Clock (Toggleable Dispenser placing and retrieving Water every cycle)
+PASS [050] (Clock Generators) 050 Daylight-Gated Night Clock (Inverted Daylight Detector enables Subtraction Clock only at night)
+PASS [051] (Memory Circuits) 051 Classic Cross-Coupled NOR Latch (Wiki RS-NOR Design A: 2 Blocks, 2 Torches, Dust Paths)
+PASS [052] (Memory Circuits) 052 Repeater-Isolated RS-NOR Latch (Wiki Design D: 2 Blocks, 2 Torches, 2 Repeaters)
+PASS [053] (Memory Circuits) 053 Piston Redstone-Block RS Latch (Wiki Design N: 2 Regular Pistons pushing a Redstone Block back and forth)
+PASS [054] (Memory Circuits) 054 Dropper-Dropper SR Latch (Wiki Design P: 2 Facing Droppers + 1 Item + Comparator Output)
+PASS [055] (Memory Circuits) 055 Analog Comparator Memory Cell (Holds exact signal strength 1..15 in a lossless comparator-repeater loop)
+PASS [056] (Memory Circuits) 056 Gated D-Latch (Wiki Design G: Repeater locked by Clock Side-Repeater)
+PASS [057] (Memory Circuits) 057 Rising-Edge Master-Slave D Flip-Flop (Two cascaded locked repeaters driven by opposite clock phases)
+PASS [058] (Memory Circuits) 058 Analog D-Latch (Comparator Side-Lock / Sample-and-Hold Circuit)
+PASS [059] (Memory Circuits) 059 Sticky-Piston + Redstone-Block T Flip-Flop (1-Tick Pulse Drops and Pulls Redstone Block)
+PASS [060] (Memory Circuits) 060 Observer + Sticky-Piston + Redstone-Block 1-Wide Tileable T Flip-Flop (Wiki Design O1)
+PASS [061] (Memory Circuits) 061 Grizdale Dropper-Dropper-Hopper T Flip-Flop (Upward Dropper -> Top Dropper -> Side Hopper + Comparator)
+PASS [062] (Memory Circuits) 062 Locked-Repeater T Flip-Flop (Wiki Design L3: Feedback NOT loop clocked by brief Repeater Unlock)
+PASS [063] (Memory Circuits) 063 Copper Bulb + Comparator Compact 1-Block T Flip-Flop (1.21 Java Edition Standard)
+PASS [064] (Memory Circuits) 064 3-Bit Binary Ripple Counter (3 Cascaded Observer + Sticky-Piston + Redstone-Block T Flip-Flops)
+PASS [065] (Item Sorters) 065 ImpulseSV Overflow-Protected Item Sorter (Exact 41+1+1+1+1 Filter, 3 Dust, Repeater, Torch)
+PASS [066] (Item Sorters) 066 ImpulseSV Overflow Protection Verification (Full Slice 0 never reaches signal 4 to corrupt adjacent Slice 1)
+PASS [067] (Item Sorters) 067 3-Slice Tileable ImpulseSV Multi-Item Sorter Array (Sorts Diamonds, Emeralds, Gold + Overflow simultaneously)
+PASS [068] (Item Sorters) 068 Compact 2-Dust Basic Hopper Item Sorter (18+1+1+1+1 = 22 Filter Items, Signal 1->2 Threshold)
+PASS [069] (Item Sorters) 069 Unstackable Item Filter (Separates stack=1 Weapons/Tools/Potions from stack=64 Blocks via Signal 3)
+PASS [070] (Item Sorters) 070 16-Stackable Item Filter (Separates Ender Pearls / Snowballs / Eggs from 64-Stackable Items)
+PASS [071] (Item Sorters) 071 Automatic Shulker Box Loader (Hopper fills Shulker Box -> Comparator detects 15 -> Piston breaks -> Dispenser replaces)
+PASS [072] (Item Sorters) 072 Automatic Shulker Box Unloader (Hopper empties Shulker Box + Filters out Shulker Boxes from entering Shulker Boxes)
+PASS [073] (Item Sorters) 073 Minecart with Chest Automatic Item Loader (Wiki Design A: Comparator + Inverter holds Powered Rail OFF until items load)
+PASS [074] (Item Sorters) 074 Minecart with Chest Automatic Item Unloader (Wiki Design A: Hopper beneath Powered Rail + Comparator + Torch Inverter)
+PASS [075] (Elevators) 075 Silent Dropper Item Elevator (3-Block Vertical Dropper Tower driven by Comparator + Observer Clock)
+PASS [076] (Elevators) 076 Soul Sand Upward Bubble Column Elevator (Lifts both Players and Dropped Items from y=1 to y=10)
+PASS [077] (Elevators) 077 Magma Block Downward Bubble Column Elevator (Pulls Player down and replenishes oxygen)
+PASS [078] (Elevators) 078 Two-Way Piston Block-Swapper Bubble Column Elevator (Swaps Soul Sand & Magma Block at base of Water Column)
+PASS [079] (Elevators) 079 Slime Block Bounce Pad / Launcher Elevator (Sticky Piston + Slime Block launches Player to upper floor)
+PASS [080] (Elevators) 080 Multi-Stage Slime Block Piston Catcher Elevator (Tripwire + Delay launches Player across 2 vertical stages)
+PASS [081] (Elevators) 081 Two-Way Vertical Slime Block Flying Machine Elevator (Carries Player UP to Obsidian Dock and DOWN to Ground)
+PASS [082] (Elevators) 082 Honey Block Player-Dragging Vertical Flying Machine Elevator (Drags Player up and down without bounce)
+PASS [083] (Elevators) 083 Adjacent Slime & Honey Split-Column Dual Elevator (Non-sticking Slime & Honey cabins pass each other)
+PASS [084] (Elevators) 084 Piston Zip / Staircase Player Elevator (Alternating Left/Right Pistons push Player up a Staircase)
+PASS [085] (Elevators) 085 Minecart Powered-Rail 9-Block Slope Booster Elevator
+PASS [086] (Elevators) 086 Ender Pearl Stasis Chamber / Bubble Elevator Trapdoor Trigger
+PASS [087] (TNT & Contraptions) 087 Stationary Java Edition TNT Duplicator (Sticky Piston + Slime Blocks + Coral Fan + Detector Rail + Minecart + TNT)
+PASS [088] (TNT & Contraptions) 088 Flying-Machine Carpet Bomber TNT Duplicator (2-Way Flying Machine carrying TNT + Coral + Detector Rail across sky)
+PASS [089] (TNT & Contraptions) 089 1x2 Jeb Flush Piston Door (4 Rear Sticky Pistons + 2 Side Sticky Pistons + Roof Wiring + QC)
+PASS [090] (TNT & Contraptions) 090 Classic 2x2 Pressure-Plate Piston Door (Underground Redstone + Torch Columns + 4 Sticky Pistons)
+PASS [091] (TNT & Contraptions) 091 Horizontal Double Piston Extender (2-4-0 Repeater Timing extends and fully retracts Stone 2 blocks)
+PASS [092] (TNT & Contraptions) 092 Piston Block Swapper (1 Sticky Piston + 2 Side Regular Pistons swap Glowstone and Stone in a Wall)
+PASS [093] (TNT & Contraptions) 093 Observer-Driven Piston Cobblestone Generator (Observer detects Cobblestone formation and pushes up to 12 blocks)
+PASS [094] (TNT & Contraptions) 094 Automatic Basalt Generator (Lava + Soul Soil + Blue Ice + Observer Piston Bridge Builder)
+PASS [095] (TNT & Contraptions) 095 Automatic Furnace Smelter with Lava-Bucket Fuel & Empty Bucket Extraction
+PASS [096] (TNT & Contraptions) 096 Automatic Composter Bone Meal Farm (Top Input Hopper -> Composter -> Bottom Output Hopper -> Chest)
+PASS [097] (TNT & Contraptions) 097 Observer Sugar Cane / Bamboo Harvester (Top Observer at y=3 triggers Middle Piston at y=2 into Hopper)
+PASS [098] (TNT & Contraptions) 098 Observer Melon / Pumpkin Harvester (Observer above Stem triggers Piston to crush Fruit into Hopper)
+PASS [099] (TNT & Contraptions) 099 1.21 Automatic Crafter Factory (Comparator reads 9/9 Crafter fullness -> fires Crafter into Output Chest)
+PASS [100] (TNT & Contraptions) 100 Calibrated Sculk Sensor + Lectern Frequency-Filtered Wireless Trapdoor Receiver
+
+======================================================================
+100/100 Minecraft Java Edition Wiki Redstone contraptions passed
+======================================================================
+=== GPU: test-region-arena.ts ===
+PASS Best-Fit allocator & adjacent coalescing
+PASS 3-frame deferred retirement fence prevents premature reuse
+PASS Re-migration compaction & H-4 remigrating edit-conflict guard
+PASS VRAM budget enforcement & M-1 eviction hysteresis
+PASS Input contract C-2/C-6: Quad20 (canonical packedQuad.ts) & real meshChunkPacked -> 40 B/vtx unified layout
+BENCHMARK Tier1 DrawCall reduction: 128 -> 8 (93.8%), Tier2 Coalesced merge rate: 380/384 (99.0%)
+PASS Tier 1 Draw Call reduction, O-14 renderOrder, H-2 frustumCulled=false, & Tier 2 H-1 Coalesced merge rate
+BENCHMARK 1000-op churn completed in 44.11 ms, post-clear VRAM=0 B
+PASS Stress test: 1000 chunk churn cycles with zero VRAM leak on clear()
+PASS H-1 & H-3: gl.bindVertexArray(null) precedes every EBO bind & buckets share static dummy material
+WebGPU headless availability: unavailable (未検証)
+
+8/8 Region Arena checks passed.
+=== GPU: test-packed-quad.ts ===
+PASS  Exhaustive 6-face × 16-uvMode + 14-bit tile + Y=384 round-trip & Mode B2 40B expansion  (96 quads, maxPosErr=0)
+PASS  Real terrain PackedQuad position equivalence (<= 1e-6)  (maxErr=0.00e+0)
+PASS  Real terrain PackedQuad UV / Normal / Tile / Flip exactness  (uvErr=0, norm=true, tile=true, flip=true)
+PASS  Real terrain PackedQuad Light & Wind equivalence (<= 1/65535)  (lightErr=7.63e-6, windErr=7.63e-6)
+PASS  Real terrain PackedQuad sRGB color+AO equivalence (<= 1/255)  (maxSrgbErr=0.00184)
+PASS  Greedy Quad IPC transfer size shrinks 160 B/quad → 20 B/quad (−87.5%)  (52390 quads: 8185.9 KiB → 1023.2 KiB)
+PASS  applyBiomeBlendTintPacked samples quad center (4,4) & overwrites sRGB8  (rgb=(119,204,85))
+PASS  Static GLSL verification (C-1..C-5): all 4 packedQuad materials pass ordering, USE_MAP, vcSrgb, and zero-orphan checks  (solid, cutout, solidDepth, cutoutDepth)
+
+8 packed-quad checks passed.
+=== GPU: test-render-batching.ts ===
+PASS  All 79 species rasterise identical triangles after rig batching
+PASS  Rig batching cuts mob draw calls 841 → 216 (−74%)
+PASS  Villager profession layer applies layered texture without extra primitive boxes
+PASS  Profession switch swaps layered texture cleanly (no stale meshes)
+PASS  Hurt flash covers batched meshes and restores the batch material
+PASS  Night vision reaches the batched material
+PASS  Removing a mob disposes its baked geometries
+PASS  Packed colour / wind / light stay within one 16-bit step of the mesher output  (max 7.63e-6, float fallbacks 0)
+PASS  Axis-aligned normals decode exactly; others within 1/254  (max 1.55e-3)
+PASS  Tile layers and indices are bit-exact
+PASS  Chunk GPU payload shrinks 7.38 MB → 4.47 MB (−39%)
+
+11 render-optimisation checks passed.
+=== GPU: test-optimization.ts ===
+PASS worker count uses bounded defaults and respects explicit settings
+PASS uploads have a smaller time budget during gameplay
+PASS data-only classification preserves the exact circular render boundary
+PASS 16-bit indices preserve values and halve index memory
+PASS large meshes retain 32-bit indices without primitive-restart collisions
+PASS real meshes use compact buffers without changing face count or normals
+PASS stable 60 FPS remains at native preset resolution
+PASS one long frame and tab-resume spikes do not lower quality
+PASS sustained GPU-like load reduces resolution gradually with an 80% floor
+PASS CPU-bound frames do not waste image quality
+PASS chunk upload bursts do not trigger resolution degradation
+PASS quality recovers after sustained headroom
+PASS continuous movement does not disable adaptation between chunk uploads
+
+13/13 optimization checks passed.
+=== GPU: verify_a5_sections.mts ===
+PASS unit: 7-system dirty propagation, copper_bulb 0x8000, 3-frame fence
+PASS equivalence: meshSectionsPacked(ALL) === meshChunkPacked across solid/cutout/water/translucent
+PASS Critical-1: lightDirty=false preserves sub-block/fluid metadata
+PASS worker: Mode 3, mirrorMiss fallback, cancel early-abort
+=== A/B Benchmark (N=25, 1-block edit) ===
+{
+  "baseline": {
+    "avgSendBytes": 197120,
+    "avgRecvBytes": 512222,
+    "p50Ms": 6.894,
+    "p95Ms": 13.807,
+    "p99Ms": 37.466
+  },
+  "candidate": {
+    "avgSendBytes": 1416,
+    "avgRecvBytes": 124499,
+    "p50Ms": 1.589,
+    "p95Ms": 10.933,
+    "p99Ms": 17.467
+  },
+  "sendReductionPct": 99.28,
+  "recvReductionPct": 75.69
+}
+=== GPU: verify_a5_deep.mts ===
+=== SUITE 1: Boundary / Dirty / Light / AO Bit-Exact Equivalence ===
+SUITE 1 SUMMARY: pass=45/45, fail=0, totalLightCacheHits=26
+
+=== SUITE 2: Cancel & Epoch/Revision Monotonicity (100-edit burst) ===
+{
+  "burstEdits": 100,
+  "cancelCountByJobId": 34,
+  "cancelCountByStaleRev": 33,
+  "completedCount": 33,
+  "staleMountRejected": 33,
+  "epochSwitchAccepted": true
+}
+
+=== SUITE 3: 500-Edit Multi-Chunk Stress, LRU/Leak & A/B Benchmark ===
+{
+  "edits": 500,
+  "distinctChunks": 64,
+  "mode1Count": 380,
+  "mode3Count": 120,
+  "mirrorMissCount": 56,
+  "mirrorMissMissingDirtyMaskCount": 0,
+  "baseline": {
+    "totalSendBytes": 98560000,
+    "totalRecvBytes": 344019080,
+    "avgSendBytes": 197120,
+    "avgRecvBytes": 688038,
+    "p50Ms": 17.629,
+    "p95Ms": 146.316,
+    "p99Ms": 749.973
+  },
+  "candidate": {
+    "totalSendBytes": 25073568,
+    "totalRecvBytes": 68645920,
+    "avgSendBytes": 50147,
+    "avgRecvBytes": 137292,
+    "p50Ms": 6.608,
+    "p95Ms": 135.826,
+    "p99Ms": 910.212
+  },
+  "sendReductionPct": 74.56,
+  "recvReductionPct": 80.05,
+  "memoryBounds": {
+    "chunkMirrorSize": 48,
+    "sectionLightCacheSize": 16,
+    "cancelledJobsSize": 0,
+    "latestRevByKeySize": 64,
+    "nbDataCacheSize": 64,
+    "latestRevAfter200NewChunks": 256,
+    "chunkMirrorBounded48": true,
+    "sectionLightCacheBounded16": true,
+    "latestRevByKeyUnboundedLeak": false
+  }
+}
