@@ -1,0 +1,62 @@
+name: R15 pinned integration candidate
+on:
+  push:
+    branches: [opt/r15-v7-r4-audit-candidate]
+    paths:
+      - '.github/workflows/r15-integration-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  assemble-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble immutable inputs
+        run: bash r15_r4_audit/assemble.sh
+      - name: Install dependencies and validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_WORKSPACE"
+          out="$repo/r15-output"
+          work="$RUNNER_TEMP/r15-assembly"
+          cd "$work/source"
+          npm ci --no-audit --no-fund 2>&1 | tee "$out/npm-ci.log"
+          ln -s "$work/source/node_modules" "$work/baseline/node_modules"
+          cp "$repo/r15_r4_audit/test-audit.ts" scripts/test-r15-audit-candidate.ts
+          failed=0
+          run_check() {
+            local name="$1"; shift
+            if "$@" > "$out/$name.log" 2>&1; then
+              printf '%s PASS\n' "$name" | tee -a "$out/checks.txt"
+            else
+              printf '%s FAIL\n' "$name" | tee -a "$out/checks.txt"
+              tail -60 "$out/$name.log"
+              failed=1
+            fi
+          }
+          run_check tsc ./node_modules/.bin/tsc --noEmit
+          run_check audit ./node_modules/.bin/tsx scripts/test-r15-audit-candidate.ts
+          run_check v7 ./node_modules/.bin/tsx verification/r15-v7/verify.mts "$work/baseline"
+          for s in test-mobs test-redstone test-redstone2 test-redstone-audit test-redstone-100-wiki test-region-arena test-packed-quad test-render-batching test-optimization test-combat test-item-specs; do
+            run_check "$s" ./node_modules/.bin/tsx "scripts/$s.ts"
+          done
+          run_check sections ./node_modules/.bin/tsx verification/r15-v7/verify_a5_sections.mts
+          run_check section-deep ./node_modules/.bin/tsx verification/r15-v7/verify_a5_deep.mts
+          run_check build node build-lowmem.mjs
+          printf '%s\n' 'Real device and performance ABBA: NOT RUN' >> "$out/checks.txt"
+          exit "$failed"
+      - name: Preserve candidate and logs, including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r15-r4-audit-candidate-and-evidence
+          path: r15-output/
+          if-no-files-found: warn
+          retention-days: 14
