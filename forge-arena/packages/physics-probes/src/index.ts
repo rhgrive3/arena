@@ -8,7 +8,11 @@ export {
   restoreWorldWithPipeline,
 } from './max-scale-fixture.js';
 export {
+  STATE_PHASE_COMPETITION,
   canonicalizeQuaternionSign,
+  computeStateDigestV1,
+  createP0FixtureIdentityHashes,
   drainEventQueueCanonical,
   readIntegrationParameters,
+  type BodyDigestRecord,
 } from './determinism-harness.js';

@@ -122,7 +122,7 @@
 
 - **該当仕様節**: 6.1 節（`numSolverIterations = 8` 候補）、14.2 節（PH01）
 - **実測証拠**:
-  Rapier 0.21.0 は TGS-Soft ソルバーにより、1 回の `world.step()`（幅 `dt`）内で速度・位置積分を **`numSolverIterations` 回のサブステップ（幅 `δ_sub = dt / numSolverIterations`）** に分割する。`dt = 1/120 s`, `t = 0.3 s` (36 step), `g = -9.80665` での実測（連続解 `y_cont = 1 - 0.5·g·t²` との差）：
+  Rapier 0.21.0 は TGS-Soft ソルバーにより、1 回の `world.step()`（幅 `dt`）内で速度・位置積分を **`numSolverIterations` 回のサブステップ（幅 `δ_sub = dt / numSolverIterations`）** に分割する。`dt = 1/120 s`, `t = 0.3 s` (36 step), `g = -9.80665` での実測（連続解 `y_cont = 1 + 0.5·g·t²`（`= 1 - 0.5·|g|·t²`）との差）：
   - `numSolverIterations = 1`: `12.2584 mm`（理論 `0.5·|g|·t·(dt/1) = 12.2583 mm`、差 `4.80e-8 m`）
   - `numSolverIterations = 2`: `6.1292 mm`（理論 `dt/2 = 6.1292 mm`、差 `9.65e-10 m`）
   - `numSolverIterations = 4`（デフォルト）: `3.0651 mm`（理論 `dt/4 = 3.0646 mm`、差 `4.81e-7 m`）

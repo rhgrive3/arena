@@ -31,6 +31,7 @@ import {
   findFirstByteDiff,
   normalizeFiniteF64,
   restoreCheckpoint,
+  updateUnwrappedRevoluteAngles,
   type BodyDigestRecord,
   type HandleRegistry,
   type ApplyIntegrationParametersInput,
@@ -60,6 +61,7 @@ interface ComplexFixtureContext {
   bodiesById: Map<string, RAPIER.RigidBody>;
   jointsById: Map<string, RAPIER.ImpulseJoint>;
   activeContactPairs: Set<string>;
+  unwrappedAngles: Map<string, number>;
 }
 
 /**
@@ -305,6 +307,7 @@ function buildComplexFixture(): ComplexFixtureContext {
     bodiesById,
     jointsById,
     activeContactPairs: new Set<string>(),
+    unwrappedAngles: new Map<string, number>(),
   };
 }
 
@@ -393,7 +396,16 @@ function stepAndObserve(
   }
 
   const bodies = extractRapierBodiesState(ctx.world, ctx.registry);
-  const joints = extractRapierJointsState(ctx.world, ctx.registry);
+  const wrappedJoints = extractRapierJointsState(ctx.world, ctx.registry);
+  const wrappedRevoluteMap = new Map<string, number>();
+  for (let i = 0; i < ctx.registry.joints.length; i++) {
+    const jEntry = ctx.registry.joints[i]!;
+    if (jEntry.kind === 'revolute') {
+      wrappedRevoluteMap.set(jEntry.id, wrappedJoints[i]!.positionOrAngle);
+    }
+  }
+  ctx.unwrappedAngles = updateUnwrappedRevoluteAngles(ctx.unwrappedAngles, wrappedRevoluteMap);
+  const joints = extractRapierJointsState(ctx.world, ctx.registry, ctx.unwrappedAngles);
 
   const contacts: PartContactDigestRecord[] = ctx.registry.colliders.map((c) => {
     const contactNow = activeColliders.has(c.id);
@@ -557,6 +569,7 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
 
     const savedCheckpoint = captureCheckpoint(ctxB.world, ctxB.registry);
     const savedActiveContactPairs = new Set(ctxB.activeContactPairs);
+    const savedUnwrappedAngles = new Map(ctxB.unwrappedAngles);
 
     // Pollute the live world heavily (impulses, teleports, extra steps, bogus events)
     for (const [id, body] of ctxB.bodiesById.entries()) {
@@ -604,6 +617,7 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
       bodiesById: new Map(restored.bodiesById),
       jointsById: new Map(restored.jointsById),
       activeContactPairs: new Set(savedActiveContactPairs),
+      unwrappedAngles: new Map(savedUnwrappedAngles),
     };
 
     for (let t = CHECKPOINT_TICK; t < TOTAL_TICKS; t++) {
@@ -1278,6 +1292,176 @@ describe('Spec 9.1 state-layout-p0.json 1:1 schema parity, real ruleset/engine h
       },
     };
     expect(() => restoreCheckpoint(RAPIER, badCp)).toThrow(/Failed to rebind rigid body/);
+  });
+
+  it('PR #8 #5: extractRapierJointsState prismatic velocity uses worldCom lever arm matching RapierPhysicsAdapter', () => {
+    // Off-center COM body rotating about Z with prismatic joint along X:
+    // Body A is fixed at origin; Body B has origin at [0,0,0] but an offset collider at local [0, 1.5, 0],
+    // so worldCom is [0, 1.5, 0] while anchorB is at local [0, 0, 0] -> lever = [0, -1.5, 0].
+    // With angvel = [0, 0, 4] rad/s and linvel = [0, 0, 0], v_anchorB = angvel x lever = [6, 0, 0].
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+    try {
+      // Adapter setup
+      adapter.createBody({ id: 'base', type: 'fixed', translation: [0, 0, 0] });
+      adapter.createBody({ id: 'slider', type: 'dynamic', translation: [0, 0, 0], canSleep: false });
+      adapter.createCollider({
+        id: 'slider_col',
+        bodyId: 'slider',
+        shape: { kind: 'box', halfExtents: [0.1, 0.1, 0.1] },
+        localTranslation: [0, 1.5, 0],
+        density: 1000,
+        frictionMu: 0.5,
+      });
+      adapter.createJoint({
+        id: 'pris',
+        kind: 'prismatic',
+        bodyA: 'base',
+        bodyB: 'slider',
+        anchorA: [0, 0, 0],
+        anchorB: [0, 0, 0],
+        axis: [1, 0, 0],
+      });
+      adapter.setBodyVelocity('slider', [0, 0, 0], [0, 0, 4]);
+      const adapterJoint = adapter.getJointState('pris');
+
+      // Raw Rapier + determinism-harness setup (identical geometry & velocities)
+      const bA = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 0, 0));
+      const bB = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0, 0).setCanSleep(false),
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(0.1, 0.1, 0.1).setTranslation(0, 1.5, 0).setDensity(1000),
+        bB,
+      );
+      const jd = RAPIER.JointData.prismatic(
+        { x: 0, y: 0, z: 0 },
+        { x: 0, y: 0, z: 0 },
+        { x: 1, y: 0, z: 0 },
+      );
+      const j = world.createImpulseJoint(jd, bA, bB, true);
+      bB.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      bB.setAngvel({ x: 0, y: 0, z: 4 }, true);
+
+      const registry: HandleRegistry = {
+        bodies: [
+          { id: 'base', handle: bA.handle },
+          { id: 'slider', handle: bB.handle },
+        ],
+        colliders: [],
+        joints: [
+          {
+            id: 'pris',
+            handle: j.handle,
+            kind: 'prismatic',
+            bodyAId: 'base',
+            bodyBId: 'slider',
+            axisLocalA: [1, 0, 0],
+            anchorLocalA: [0, 0, 0],
+            anchorLocalB: [0, 0, 0],
+          },
+        ],
+      };
+      const [harnessJoint] = extractRapierJointsState(world, registry);
+
+      // With worldCom at y=1.5 and anchor at y=0, lever = (0, -1.5, 0) -> (0,0,4) x (0,-1.5,0) = (+6, 0, 0)
+      expect(adapterJoint.velocity).toBeCloseTo(6.0, 5);
+      expect(harnessJoint!.velocity).toBeCloseTo(6.0, 5);
+      expect(harnessJoint!.velocity).toBeCloseTo(adapterJoint.velocity, 12);
+    } finally {
+      adapter.dispose();
+      world.free();
+    }
+  });
+
+  it('PR #8 #4: cumulative unwrapped revolute angle across ±pi (> Math.PI) is preserved in stateDigest', () => {
+    const identity = createP0FixtureIdentityHashes('unwrapped-angle-cross-pi');
+    const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+    try {
+      const bA = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+      const bB = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic());
+      const jd = RAPIER.JointData.revolute(
+        { x: 0, y: 0, z: 0 },
+        { x: 0, y: 0, z: 0 },
+        { x: 1, y: 0, z: 0 },
+      );
+      const j = world.createImpulseJoint(jd, bA, bB, true);
+      const registry: HandleRegistry = {
+        bodies: [
+          { id: 'a', handle: bA.handle },
+          { id: 'b', handle: bB.handle },
+        ],
+        colliders: [],
+        joints: [
+          {
+            id: 'hinge',
+            handle: j.handle,
+            kind: 'revolute',
+            bodyAId: 'a',
+            bodyBId: 'b',
+            axisLocalA: [1, 0, 0],
+          },
+        ],
+      };
+
+      // Rotate in +90 deg steps from 0 -> pi/2 -> pi -> 3*pi/2 (crosses +pi boundary)
+      const stepAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+      let unwrapped = new Map<string, number>();
+      let finalJointState: { positionOrAngle: number; velocity: number; unwrappedAngle: number } | undefined;
+
+      for (const theta of stepAngles) {
+        const half = theta / 2;
+        bB.setRotation({ x: Math.sin(half), y: 0, z: 0, w: Math.cos(half) }, true);
+        const raw = extractRapierJointsState(world, registry);
+        const wrappedMap = new Map<string, number>([['hinge', raw[0]!.positionOrAngle]]);
+        unwrapped = updateUnwrappedRevoluteAngles(unwrapped, wrappedMap);
+        finalJointState = extractRapierJointsState(world, registry, unwrapped)[0]!;
+      }
+
+      // Wrapped angle is -pi/2, while cumulative unwrapped angle is +3*pi/2 (> Math.PI)
+      expect(finalJointState!.positionOrAngle).toBeCloseTo(-Math.PI / 2, 6);
+      expect(finalJointState!.unwrappedAngle).toBeGreaterThan(Math.PI);
+      expect(finalJointState!.unwrappedAngle).toBeCloseTo((3 * Math.PI) / 2, 6);
+
+      // Verify stateDigest encodes cumulative unwrappedAngle and distinguishes it from wrapped fallback
+      const bodies = extractRapierBodiesState(world, registry);
+      const withUnwrapped = computeStateDigestV1({
+        identity,
+        phase: STATE_PHASE_COMPETITION,
+        tick: 10,
+        bodies,
+        joints: [finalJointState!],
+      });
+      const withoutUnwrapped = computeStateDigestV1({
+        identity,
+        phase: STATE_PHASE_COMPETITION,
+        tick: 10,
+        bodies,
+        joints: extractRapierJointsState(world, registry),
+      });
+      expect(withUnwrapped.digestHex).not.toBe(withoutUnwrapped.digestHex);
+
+      // Parse Tag 2 payload directly from encoded bytes and confirm unwrappedAngle === +3*pi/2
+      const dv = new DataView(
+        withUnwrapped.bytes.buffer,
+        withUnwrapped.bytes.byteOffset,
+        withUnwrapped.bytes.byteLength,
+      );
+      let cursor = 211;
+      // Skip Tag 1
+      expect(dv.getUint16(cursor, true)).toBe(1);
+      const tag1Len = dv.getUint32(cursor + 2, true);
+      cursor += 6 + tag1Len;
+      // Inspect Tag 2
+      expect(dv.getUint16(cursor, true)).toBe(2);
+      expect(dv.getUint32(cursor + 6, true)).toBe(1); // 1 joint
+      const encodedWrapped = dv.getFloat64(cursor + 10, true);
+      const encodedUnwrapped = dv.getFloat64(cursor + 26, true);
+      expect(encodedWrapped).toBeCloseTo(-Math.PI / 2, 6);
+      expect(encodedUnwrapped).toBeCloseTo((3 * Math.PI) / 2, 6);
+    } finally {
+      world.free();
+    }
   });
 });
 

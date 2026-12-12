@@ -64,7 +64,7 @@ FORGE ARENA の P0 物理エンジンとして **`@dimforge/rapier3d-determinist
 | **PROBE_ANGVEL_CLAMP** | Rapier 0.21 角速度ハードクランプ `π/(4·δ)` 実測特性化 | **PASS** | `50 / 100 / 150 rad/s` は相対誤差 `≤ 1e-6` で保存、`200 rad/s` は `188.495407 rad/s` へ内部クランプを検出（`rapierInternalClampDetectedAt200 = true`） |
 | **PROBE_WORKER_POOL** | 10.4 節 4-buffer `TransferableBufferPool` 実転送・回収検証 | **PASS** | 8 バイト境界整列（`alignedAnglesOffset = 88`, `snapshotByteLength = 128`）、4 バッファ全デタッチ/返却、枯渇時スキップ、旧 epoch/runId/generation 拒否、例外安全コミットを全検証 |
 | **CF01** | 同一 Web Worker 10 回連続実行ビット一致（120 ticks） | **PASS** | 10/10 回 毎 tick 軌跡 SHA-256 および最終 snapshot SHA-256 が完全一致（`unique = 1`） |
-| **PERF_P0** | ブラウザ Worker 基礎性能計測 | **PASS** | 代表機体 p50 `0.4 ms` / **p95 `0.5 ms`** / p99 `0.9 ms`、最大 48 剛体 p50 `0.7 ms` / **p95 `1.1 ms`** / p99 `2.3 ms`、snap/restore（小 `299,482 B`）p95 **`0.6 / 0.6 ms`**、（大 `539,628 B`）p95 **`1.3 / 1 ms`**、WASM メモリ `3,473,408 B` |
+| **PERF_P0** | ブラウザ Worker 基礎性能計測 | **PASS** | 代表機体 p50 `0.3 ms` / **p95 `0.5 ms`** / p99 `0.7 ms`、最大 48 剛体 p50 `0.7 ms` / **p95 `1 ms`** / p99 `1.1 ms`、snap/restore（小 `299,482 B`）p95 **`0.6 / 0.6 ms`**、（大 `539,628 B`）p95 **`1.3 / 1 ms`**、WASM メモリ `3,473,408 B` |
 
 ### 2.2 Python 独立参照値クロス検証（`docs/p0/python-reference-values.json` & `tests/physics/oracle/verify_p0_oracle.py`）
 
@@ -99,7 +99,7 @@ Rapier 0.21.0 は Rust コア内部の固定定数により、全剛体の角速
 
 | 案 | 内容 | 評価・採否 |
 |---|---|---|
-| **案 A: サブステップ細分化（`δ ≤ 1/960 s`）** | 内部サブステップを 4 倍（8 substep/tick）に引き上げて `π/(4·δ) ≥ 753.98 rad/s` とする | **不採用** — CPU 負荷が約 4 倍となり、最大規模 PH14（現状 Node p95 `1.236 ms` / Browser `1.1 ms`）＋P2 陰的駆動で 10.3 節 `4 ms` p95 予算を破綻させる |
+| **案 A: サブステップ細分化（`δ ≤ 1/960 s`）** | 内部サブステップを 4 倍（8 substep/tick）に引き上げて `π/(4·δ) ≥ 753.98 rad/s` とする | **不採用** — CPU 負荷が約 4 倍となり、最大規模 PH14（現状 Node p95 `1.236 ms` / Browser `1 ms`）＋P2 陰的駆動で 10.3 節 `4 ms` p95 予算を破綻させる |
 | **案 B: P2 向けカスタム決定論 `rapier3d` WASM ビルド（推奨・採択方針）** | Apache-2.0 の Rapier Rust ソースから、設定可能な `max_angular_velocity` を公開（またはハードコード `π/(4·δ)` クランプを除去）した同一決定論構成の固定 WASM をビルドし、P2 ruleset で固定する | **推奨・採択方針** — 物理精度・ユーザー設計自由度（`ratio = 1, 3` を含む全ギア比）を一切損なわず、`δ = 1/240 s` の 10.3 節性能予算を維持できる。更新時は `scripts/audit-wasm-determinism.py` で 0 SIMD / 0 Relaxed SIMD / 0 Atomics を再証明する |
 | **案 C: カタログのギア比制限（`ratio = 1, 3` 禁止）** | 仕様 4 節の合法ギア比を人為的に削減してクランプを回避する | **却下** — 仕様 0 節・14.5 節「ルール緩和による合格禁止」「設計自由度」に反する |
 

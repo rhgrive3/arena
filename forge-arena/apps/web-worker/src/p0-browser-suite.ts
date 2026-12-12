@@ -37,15 +37,13 @@ import {
   readIntegrationParameters,
   restoreWorldWithPipeline,
   sha256Hex,
-  solveCoupledImplicitStep,
-  type CoupledMotorConfig,
-} from '@forge-arena/physics-probes';
-import {
   STATE_PHASE_COMPETITION,
   computeStateDigestV1,
   createP0FixtureIdentityHashes,
+  solveCoupledImplicitStep,
   type BodyDigestRecord,
-} from '../../../packages/physics-probes/src/determinism-harness';
+  type CoupledMotorConfig,
+} from '@forge-arena/physics-probes';
 import {
   PROTOCOL_VERSION,
   TransferableBufferPool,
@@ -1725,7 +1723,7 @@ function runAngvelClampProbe(RAPIER: RapierApi): GateResult {
   // Rapier 0.21.0 preserves angvel accurately up to 150 rad/s at 240Hz and applies an internal
   // per-substep clamp (~188.5 rad/s = (pi/4)/dt) at 200 rad/s. Verify both behaviors deterministically.
   const rapierInternalClampDetectedAt200 = omega200After < 195 && omega200After > 180;
-  const passed = allFinite && maxUnclampedRelErr <= 1e-4 && omega200After > 180;
+  const passed = allFinite && maxUnclampedRelErr <= 1e-4 && rapierInternalClampDetectedAt200;
   return {
     id: 'PROBE_ANGVEL_CLAMP',
     name: '高角速度保持・Rapier内部クランプ境界検査 (50–200 rad/s)',
@@ -1753,6 +1751,8 @@ async function runWorkerPoolProbe(workerEpoch: number, runId: string): Promise<G
   const t0 = performance.now();
   const checks: Record<string, boolean> = {};
   const details: Record<string, number | string | boolean | null> = {};
+  let channelRef: MessageChannel | null = null;
+  let poolRef: TransferableBufferPool | null = null;
 
   try {
     // 1. Odd bodyCount 8-byte alignment check
@@ -1769,6 +1769,8 @@ async function runWorkerPoolProbe(workerEpoch: number, runId: string): Promise<G
     // 2. Real MessageChannel transfer & detach lifecycle
     const channel = new MessageChannel();
     const pool = new TransferableBufferPool(workerEpoch);
+    channelRef = channel;
+    poolRef = pool;
     const gen1 = pool.configure(oddBodyCount, jointCount, runId);
 
     const recycleOutcomes: Array<{ accepted: boolean; reason?: string }> = [];
@@ -1955,9 +1957,70 @@ async function runWorkerPoolProbe(workerEpoch: number, runId: string): Promise<G
     });
     checks.rejectsByteLengthMismatch = !badLen.accepted && badLen.reason === 'BYTE_LENGTH_MISMATCH';
 
-    channel.port1.close();
-    channel.port2.close();
-    pool.dispose();
+    // 4. PR #8 #8: null-runId pool must reject non-null message.runId
+    const genNullRun = pool.configure(3, 2, null);
+    const nullRunReject = pool.recycleFromMain({
+      workerEpoch,
+      runId: `${runId}-stale-non-null`,
+      poolGeneration: genNullRun,
+      bufferId: 0,
+      byteLength: computeSnapshotByteLength(3, 2),
+      buffer: new ArrayBuffer(computeSnapshotByteLength(3, 2)),
+    });
+    checks.rejectsNonNullRunIdWhenPoolNull =
+      !nullRunReject.accepted && nullRunReject.reason === 'RUN_ID_MISMATCH';
+
+    // 5. PR #8 #9: configure(0, 0) zero-byte buffer must reject no-op transferFn,
+    // keep pre-detach throws in WORKER_FILL, and accept genuine MessageChannel detach
+    pool.configure(0, 0, runId);
+    const zeroSlot = pool.acquireForFill();
+    if (!zeroSlot) throw new Error('Expected FREE slot in configure(0, 0)');
+    let zeroNoOpThrew = false;
+    try {
+      pool.commitTransfer(zeroSlot.bufferId, () => {
+        // intentional no-op: buffer remains attached
+      });
+    } catch {
+      zeroNoOpThrew = true;
+    }
+    const zeroStatsAfterNoOp = pool.getStats();
+    let zeroPreThrowThrew = false;
+    try {
+      pool.commitTransfer(zeroSlot.bufferId, () => {
+        throw new Error('simulated pre-detach throw on 0-byte buffer');
+      });
+    } catch {
+      zeroPreThrowThrew = true;
+    }
+    const zeroStatsAfterPreThrow = pool.getStats();
+    const pZero = waitPort2();
+    pool.commitTransfer(zeroSlot.bufferId, (buf) => {
+      channel.port1.postMessage(
+        {
+          type: 'snapshot',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch,
+          runId,
+          poolGeneration: zeroSlot.poolGeneration,
+          bufferId: zeroSlot.bufferId,
+          tick: 11,
+          bodyCount: 0,
+          continuousJointCount: 0,
+          buffer: buf,
+        } satisfies SnapshotMessage,
+        [buf],
+      );
+    });
+    await pZero;
+    const zeroStatsAfterRealTransfer = pool.getStats();
+    checks.zeroByteConfigureSafe =
+      zeroNoOpThrew &&
+      zeroStatsAfterNoOp.mainOwnedCount === 0 &&
+      zeroStatsAfterNoOp.workerFillCount === 1 &&
+      zeroPreThrowThrew &&
+      zeroStatsAfterPreThrow.mainOwnedCount === 0 &&
+      zeroStatsAfterPreThrow.workerFillCount === 1 &&
+      zeroStatsAfterRealTransfer.mainOwnedCount === 1;
 
     const allPass = Object.values(checks).every(Boolean);
     for (const [k, v] of Object.entries(checks)) {
@@ -1989,6 +2052,10 @@ async function runWorkerPoolProbe(workerEpoch: number, runId: string): Promise<G
       summary: `PROBE_WORKER_POOL 例外: ${message}`,
       metrics: { ...details, error: message },
     };
+  } finally {
+    channelRef?.port1.close();
+    channelRef?.port2.close();
+    poolRef?.dispose();
   }
 }
 

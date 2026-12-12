@@ -72,12 +72,13 @@ export interface PhysicsFixture {
   readonly terrainColliderHandle: number;
   readonly joints: readonly JointMeta[];
   readonly driveWheelIndices: readonly number[];
+  readonly defaultEnableDrive: boolean;
   readonly counts: FixtureCounts;
   free(): void;
 }
 
 export interface FixtureBuildOptions {
-  /** Enable gentle forward drive torque on wheels during simulation. Default: false. */
+  /** Enable gentle forward drive torque on wheels during simulation. Default: true. */
   readonly enableDrive?: boolean;
   /** Longitudinal terrain sample spacing in meters (Section 8.2: 0.05 m). Default: 0.05. */
   readonly terrainStepM?: number;
@@ -405,6 +406,7 @@ export function buildRepresentativeRoverFixture(options: FixtureBuildOptions = {
     terrainColliderHandle: terrain.colliderHandle,
     joints,
     driveWheelIndices,
+    defaultEnableDrive: options.enableDrive ?? true,
     counts: {
       dynamicBodies: dynamicBodyHandles.length,
       dynamicColliders: dynamicColliderHandles.length,
@@ -772,6 +774,7 @@ export function buildMaxScaleFixture(options: FixtureBuildOptions = {}): Physics
     terrainColliderHandle: terrain.colliderHandle,
     joints,
     driveWheelIndices,
+    defaultEnableDrive: options.enableDrive ?? true,
     counts: {
       dynamicBodies: dynamicBodyHandles.length,
       dynamicColliders: dynamicColliderHandles.length,
@@ -926,7 +929,7 @@ function rotateVecByQuat(
 export interface StepRunner {
   readonly mode: 'baseline' | 'optimized';
   /** Execute 1 outer 120Hz tick (2 internal 240Hz substeps + state readback + spring forces + 30Hz snapshot pack). */
-  stepOuterTick(tickIndex: number, enableDrive: boolean): void;
+  stepOuterTick(tickIndex: number, enableDrive?: boolean): void;
   /** Copy current body state into a fresh Float64Array (13 floats/body: pos3, rot4, linvel3, angvel3). */
   captureStateVector(): Float64Array;
   /** Number of collision events drained so far. */
@@ -953,7 +956,7 @@ export function createBaselineRunner(fixture: PhysicsFixture): StepRunner {
     get totalCollisionEvents() {
       return totalCollisionEvents;
     },
-    stepOuterTick(tickIndex: number, enableDrive: boolean): void {
+    stepOuterTick(tickIndex: number, enableDrive: boolean = fixture.defaultEnableDrive): void {
       // 1. Read previous physical state (naive: fresh objects + per-tick handle lookup)
       const stateList: { p: number[]; q: number[]; v: number[]; w: number[] }[] = [];
       for (let i = 0; i < bodyCount; i++) {
@@ -1198,7 +1201,7 @@ export function createOptimizedRunner(fixture: PhysicsFixture): StepRunner {
     get totalCollisionEvents() {
       return totalCollisionEvents;
     },
-    stepOuterTick(tickIndex: number, enableDrive: boolean): void {
+    stepOuterTick(tickIndex: number, enableDrive: boolean = fixture.defaultEnableDrive): void {
       // 1. Read previous physical state into pre-allocated Float64Array (zero alloc)
       for (let i = 0; i < bodyCount; i++) {
         const body = bodies[i]!;
@@ -1465,11 +1468,11 @@ export function runTickAndStabilityBenchmark(
 ): TickBenchmarkResult {
   const warmupTicks = options.warmupTicks ?? 120;
   const measuredTicks = options.measuredTicks ?? 2400;
-  const enableDrive = options.enableDrive ?? false;
   const wasmMemory = options.wasmMemory ?? null;
   const auditInterval = options.auditIntervalTicks ?? 60;
 
   const fixture = buildFixture();
+  const enableDrive = options.enableDrive ?? fixture.defaultEnableDrive;
   const runner = mode === 'optimized' ? createOptimizedRunner(fixture) : createBaselineRunner(fixture);
 
   // Cache handles for stability audit
@@ -1930,7 +1933,6 @@ export function runABOptimizationComparison(
   const rounds = Math.max(3, options.rounds ?? 3);
   const warmupTicks = options.warmupTicks ?? 60;
   const ticksPerRound = options.ticksPerRound ?? 600;
-  const enableDrive = options.enableDrive ?? true;
 
   let fixtureName = '';
   let allBitExact = true;
@@ -1957,6 +1959,7 @@ export function runABOptimizationComparison(
   const runSingle = (mode: 'baseline' | 'optimized') => {
     const fixture = buildFixture();
     fixtureName = fixture.name;
+    const enableDrive = options.enableDrive ?? fixture.defaultEnableDrive;
     const runner = mode === 'optimized' ? createOptimizedRunner(fixture) : createBaselineRunner(fixture);
     try {
       for (let t = 0; t < warmupTicks; t++) {
@@ -2070,7 +2073,6 @@ export function runWorldLifecycleLeakCheck(
 ): WorldLifecycleLeakResult {
   const cycles = Math.max(2, options.cycles ?? 20);
   const ticksPerCycle = options.ticksPerCycle ?? 10;
-  const enableDrive = options.enableDrive ?? true;
   const wasmMemory = options.wasmMemory ?? null;
   const referenceCycleIndex = Math.min(4, Math.max(0, cycles - 2));
 
@@ -2080,6 +2082,7 @@ export function runWorldLifecycleLeakCheck(
   for (let c = 0; c < cycles; c++) {
     const fixture = buildFixture();
     fixtureName = fixture.name;
+    const enableDrive = options.enableDrive ?? fixture.defaultEnableDrive;
     const runner = createOptimizedRunner(fixture);
     try {
       for (let t = 0; t < ticksPerCycle; t++) {

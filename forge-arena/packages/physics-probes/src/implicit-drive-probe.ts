@@ -111,6 +111,20 @@ function assertFinite(v: number, label: string): number {
   return normalizeZero(v);
 }
 
+function assertNonNegativeFinite(v: number, label: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
+    throw new RangeError(`${label} must be a finite number >= 0, got ${String(v)}`);
+  }
+  return normalizeZero(v);
+}
+
+function assertPositiveFinite(v: number, label: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+    throw new RangeError(`${label} must be a finite number > 0, got ${String(v)}`);
+  }
+  return normalizeZero(v);
+}
+
 // ============================================================================
 // Quaternion & Vector Helpers (for exact relative hinge Δθ measurement)
 // ============================================================================
@@ -762,15 +776,22 @@ export function solveCoupledImplicitStep(
     gearDissipationTolJ = ACCEPT_GEAR_DISSIPATION_TOL_J,
   } = options;
 
-  assertFinite(dt, 'solveCoupledImplicitStep.dt');
-  if (dt <= 0) {
-    throw new Error(`solveCoupledImplicitStep.dt must be > 0, got ${dt}`);
-  }
+  assertPositiveFinite(dt, 'solveCoupledImplicitStep.dt');
   assertFinite(pCap, 'solveCoupledImplicitStep.pCap');
   if (eRemainingJ !== undefined) {
     assertFinite(eRemainingJ, 'solveCoupledImplicitStep.eRemainingJ');
   }
-  const evalCap = Math.max(1, Math.min(MAX_EVALS, Math.floor(assertFinite(maxEvals, 'maxEvals'))));
+  assertPositiveFinite(pBlend, 'solveCoupledImplicitStep.pBlend');
+  assertNonNegativeFinite(vLimAlloc, 'solveCoupledImplicitStep.vLimAlloc');
+  assertNonNegativeFinite(pLimReserve, 'solveCoupledImplicitStep.pLimReserve');
+  assertNonNegativeFinite(maxRelaxationUpdates, 'solveCoupledImplicitStep.maxRelaxationUpdates');
+  assertNonNegativeFinite(maxNewtonUpdates, 'solveCoupledImplicitStep.maxNewtonUpdates');
+  const validatedMaxEvals = assertPositiveFinite(maxEvals, 'solveCoupledImplicitStep.maxEvals');
+  assertNonNegativeFinite(residualTolRadS, 'solveCoupledImplicitStep.residualTolRadS');
+  assertNonNegativeFinite(currentDiffTolA, 'solveCoupledImplicitStep.currentDiffTolA');
+  assertNonNegativeFinite(torqueDiffTolNm, 'solveCoupledImplicitStep.torqueDiffTolNm');
+  assertNonNegativeFinite(gearDissipationTolJ, 'solveCoupledImplicitStep.gearDissipationTolJ');
+  const evalCap = Math.max(1, Math.min(MAX_EVALS, Math.floor(validatedMaxEvals)));
 
   const effectivePCap =
     eRemainingJ !== undefined
@@ -871,6 +892,7 @@ export function solveCoupledImplicitStep(
   // Freeze substep start checkpoint and reuse module-level SerializationPipeline
   const snapshot = world.takeSnapshot();
   const nActive = activeIndices.length;
+  const activeSet = new Set<number>(activeIndices);
   let evalCount = 0;
   let relaxationUpdates = 0;
   let newtonUpdates = 0;
@@ -952,6 +974,9 @@ export function solveCoupledImplicitStep(
       const dTheta = deltaThetas[i]!;
       const F = normalizeZero((motors[i]!.ratio * dTheta) / dt);
       fFull[i] = F;
+      if (!activeSet.has(i)) {
+        zFull[i] = F;
+      }
       if (!Number.isFinite(dTheta) || !Number.isFinite(F)) {
         allFinite = false;
       } else if (Math.abs(dTheta) >= MAX_SAFE_DELTA_THETA_RAD) {

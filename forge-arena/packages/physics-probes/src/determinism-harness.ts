@@ -945,6 +945,33 @@ export function normalizeWrappedAngleRad(angle: number, label = 'angle'): number
   return normalizeFiniteF64(wrapped, label);
 }
 
+/**
+ * Updates cumulative unwrapped revolute joint angles (rad) from wrapped angles in [-pi, pi).
+ * Accumulates the shortest signed delta across ±pi crossings so continuous rotations
+ * beyond [-pi, pi) are preserved in Tag 2 `unwrappedAngle` (PR #8 #4).
+ */
+export function updateUnwrappedRevoluteAngles(
+  prevUnwrapped: ReadonlyMap<string, number>,
+  wrappedAngles: ReadonlyMap<string, number>,
+): Map<string, number> {
+  const next = new Map<string, number>(prevUnwrapped);
+  for (const [jointId, rawWrapped] of wrappedAngles.entries()) {
+    const currWrapped = normalizeWrappedAngleRad(rawWrapped, `joint(${jointId}).wrappedAngle`);
+    const prevTotal = prevUnwrapped.get(jointId);
+    if (prevTotal === undefined) {
+      next.set(jointId, currWrapped);
+    } else {
+      const prevWrapped = normalizeWrappedAngleRad(prevTotal, `joint(${jointId}).prevUnwrapped`);
+      const delta = normalizeWrappedAngleRad(
+        currWrapped - prevWrapped,
+        `joint(${jointId}).unwrappedDelta`,
+      );
+      next.set(jointId, normalizeFiniteF64(prevTotal + delta, `joint(${jointId}).unwrappedAngle`));
+    }
+  }
+  return next;
+}
+
 function quatMul(a: QuaternionTuple, b: QuaternionTuple): QuaternionTuple {
   const [ax, ay, az, aw] = a;
   const [bx, by, bz, bw] = b;
@@ -1060,16 +1087,25 @@ export function extractRapierJointsState(
           (wBz - wAz) * axisWorld[2],
         `joint(${j.id}).disp`,
       );
+      // Anchor linear velocity: v_anchor = linvel + angvel x (worldAnchor - worldCom) (PR #8 #5)
+      const comA = bodyA.worldCom();
+      const comB = bodyB.worldCom();
+      const leverAx = wAx - comA.x;
+      const leverAy = wAy - comA.y;
+      const leverAz = wAz - comA.z;
+      const leverBx = wBx - comB.x;
+      const leverBy = wBy - comB.y;
+      const leverBz = wBz - comB.z;
       const lvA = bodyA.linvel();
       const lvB = bodyB.linvel();
       const avA = bodyA.angvel();
       const avB = bodyB.angvel();
-      const vAx = lvA.x + (avA.y * rA[2] - avA.z * rA[1]);
-      const vAy = lvA.y + (avA.z * rA[0] - avA.x * rA[2]);
-      const vAz = lvA.z + (avA.x * rA[1] - avA.y * rA[0]);
-      const vBx = lvB.x + (avB.y * rB[2] - avB.z * rB[1]);
-      const vBy = lvB.y + (avB.z * rB[0] - avB.x * rB[2]);
-      const vBz = lvB.z + (avB.x * rB[1] - avB.y * rB[0]);
+      const vAx = lvA.x + (avA.y * leverAz - avA.z * leverAy);
+      const vAy = lvA.y + (avA.z * leverAx - avA.x * leverAz);
+      const vAz = lvA.z + (avA.x * leverAy - avA.y * leverAx);
+      const vBx = lvB.x + (avB.y * leverBz - avB.z * leverBy);
+      const vBy = lvB.y + (avB.z * leverBx - avB.x * leverBz);
+      const vBz = lvB.z + (avB.x * leverBy - avB.y * leverBx);
       const relLinVel = normalizeFiniteF64(
         (vBx - vAx) * axisWorld[0] +
           (vBy - vAy) * axisWorld[1] +

@@ -177,6 +177,16 @@ function renderReport(report: P0BrowserBenchReport): void {
   elJsonPreview.textContent = JSON.stringify(report, null, 2);
 }
 
+function clearRenderedReport(): void {
+  elKpiGates.textContent = '—';
+  elKpiSmallP95.textContent = '—';
+  elKpiMaxP95.textContent = '—';
+  elKpiSnapP95.textContent = '—';
+  elTotalDuration.textContent = '';
+  elGatesTbody.textContent = '';
+  elJsonPreview.textContent = '';
+}
+
 function handleWorkerMessage(msg: WorkerToMainMessage): void {
   // Validate protocolVersion and discard stale messages from previous worker epochs (Section 10.4)
   if (!msg || !isValidProtocolVersion(msg.protocolVersion)) {
@@ -369,6 +379,7 @@ function startBenchRun(): void {
   activeRunId = runId;
   latestReport = null;
   window.__FORGE_P0_REPORT__ = null;
+  clearRenderedReport();
 
   state.running = true;
   state.status = 'RUNNING';

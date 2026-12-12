@@ -12,6 +12,7 @@ import {
   type MainToWorkerMessage,
   type WorkerToMainMessage,
 } from './protocol';
+import type { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 import type { RapierApi } from './p0-browser-suite';
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -160,7 +161,7 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           hardwareConcurrency: typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 0) : 0,
         });
       } catch (err) {
-        if (currentEpoch !== initEpoch) {
+        if (currentEpoch !== initEpoch || disposed) {
           return;
         }
         post({
@@ -197,14 +198,25 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       activeRunId = benchRunId;
       abortRequested = false;
 
-      // R1-07: Configure the live 4-buffer transferable pool for this run (odd bodyCount=3 exercises align8 padding)
+      // R1-07 / PR #8 #21: Configure the live 4-buffer transferable pool (odd bodyCount=3 exercises align8 padding)
+      // and back every emitted snapshot with real RapierPhysicsAdapter body poses and revolute joint angles.
       if (!bufferPool) {
         bufferPool = new TransferableBufferPool(benchEpoch);
       }
       bufferPool.configure(3, 2, benchRunId);
 
+      const snapshotBodyIds = ['snap_chassis', 'snap_wheel_l', 'snap_wheel_r'] as const;
+      const snapshotJointIds = ['snap_joint_l', 'snap_joint_r'] as const;
+      let snapAdapter: RapierPhysicsAdapter | null = null;
+
       const emitLiveSnapshot = (tick: number): void => {
-        if (!bufferPool || currentEpoch !== benchEpoch || activeRunId !== benchRunId || disposed) {
+        if (
+          !bufferPool ||
+          !snapAdapter ||
+          currentEpoch !== benchEpoch ||
+          activeRunId !== benchRunId ||
+          disposed
+        ) {
           return;
         }
         const acquired = bufferPool.acquireForFill();
@@ -212,23 +224,31 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           return;
         }
         try {
+          snapAdapter.applyEqualOppositeTorquePair({ jointId: snapshotJointIds[0], torque: 0.25 });
+          snapAdapter.applyEqualOppositeTorquePair({ jointId: snapshotJointIds[1], torque: 0.25 });
+          snapAdapter.stepOuterTick();
+
           const views = createSnapshotViews(
             acquired.buffer,
             acquired.bodyCount,
             acquired.continuousJointCount,
           );
-          for (let b = 0; b < acquired.bodyCount; b += 1) {
+          for (let b = 0; b < snapshotBodyIds.length; b += 1) {
+            const bodyId = snapshotBodyIds[b]!;
+            const st = snapAdapter.getBodyState(bodyId);
             const o = b * 7;
-            views.poses[o] = b * 0.5;
-            views.poses[o + 1] = 0.25 + tick * 0.01;
-            views.poses[o + 2] = 0;
-            views.poses[o + 3] = 0;
-            views.poses[o + 4] = 0;
-            views.poses[o + 5] = 0;
-            views.poses[o + 6] = 1;
+            views.poses[o] = st.translation[0];
+            views.poses[o + 1] = st.translation[1];
+            views.poses[o + 2] = st.translation[2];
+            views.poses[o + 3] = st.rotation[0];
+            views.poses[o + 4] = st.rotation[1];
+            views.poses[o + 5] = st.rotation[2];
+            views.poses[o + 6] = st.rotation[3];
           }
-          for (let j = 0; j < acquired.continuousJointCount; j += 1) {
-            views.continuousJointAngles[j] = tick * 0.1 + j * 0.25;
+          for (let j = 0; j < snapshotJointIds.length; j += 1) {
+            const jointId = snapshotJointIds[j]!;
+            const js = snapAdapter.getJointState(jointId);
+            views.continuousJointAngles[j] = js.unwrapAngleRad ?? js.position;
           }
           bufferPool.commitTransfer(acquired.bufferId, (buf) => {
             post(
@@ -255,6 +275,82 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
 
       try {
         const rapier = await ensureRapierLoaded();
+        const { DEFAULT_P0_ENGINE_CONFIG, RapierPhysicsAdapter: AdapterCtor } = await import(
+          '@forge-arena/physics-rapier'
+        );
+        snapAdapter = new AdapterCtor({ ...DEFAULT_P0_ENGINE_CONFIG });
+        snapAdapter.createBody({
+          id: 'snap_floor',
+          type: 'fixed',
+          translation: [0, -0.1, 0],
+          rotation: [0, 0, 0, 1],
+        });
+        snapAdapter.createCollider({
+          id: 'snap_floor_col',
+          bodyId: 'snap_floor',
+          shape: { kind: 'box', halfExtents: [5, 0.1, 5] },
+          frictionMu: 0.8,
+        });
+        snapAdapter.createBody({
+          id: snapshotBodyIds[0],
+          type: 'dynamic',
+          translation: [0, 0.25, 0],
+          rotation: [0, 0, 0, 1],
+        });
+        snapAdapter.createCollider({
+          id: 'snap_chassis_col',
+          bodyId: snapshotBodyIds[0],
+          shape: { kind: 'box', halfExtents: [0.15, 0.05, 0.12] },
+          frictionMu: 0.5,
+          density: 280,
+        });
+        snapAdapter.createBody({
+          id: snapshotBodyIds[1],
+          type: 'dynamic',
+          translation: [-0.22, 0.25, 0],
+          rotation: [0, 0, 0, 1],
+        });
+        snapAdapter.createCollider({
+          id: 'snap_wheel_l_col',
+          bodyId: snapshotBodyIds[1],
+          shape: { kind: 'cylinderX', halfLength: 0.02, radius: 0.06 },
+          frictionMu: 0.8,
+          density: 650,
+        });
+        snapAdapter.createBody({
+          id: snapshotBodyIds[2],
+          type: 'dynamic',
+          translation: [0.22, 0.25, 0],
+          rotation: [0, 0, 0, 1],
+        });
+        snapAdapter.createCollider({
+          id: 'snap_wheel_r_col',
+          bodyId: snapshotBodyIds[2],
+          shape: { kind: 'cylinderX', halfLength: 0.02, radius: 0.06 },
+          frictionMu: 0.8,
+          density: 650,
+        });
+        snapAdapter.createJoint({
+          id: snapshotJointIds[0],
+          kind: 'revolute',
+          bodyA: snapshotBodyIds[0],
+          bodyB: snapshotBodyIds[1],
+          anchorA: [-0.22, 0, 0],
+          anchorB: [0, 0, 0],
+          axisA: [1, 0, 0],
+          contactsEnabled: false,
+        });
+        snapAdapter.createJoint({
+          id: snapshotJointIds[1],
+          kind: 'revolute',
+          bodyA: snapshotBodyIds[0],
+          bodyB: snapshotBodyIds[2],
+          anchorA: [0.22, 0, 0],
+          anchorB: [0, 0, 0],
+          axisA: [1, 0, 0],
+          contactsEnabled: false,
+        });
+
         const { runP0BrowserSuite } = await import('./p0-browser-suite');
         const report = await runP0BrowserSuite({
           rapier,
@@ -266,7 +362,7 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           isAborted: () =>
             abortRequested || disposed || currentEpoch !== benchEpoch || activeRunId !== benchRunId,
           onProgress: (ev) => {
-            if (currentEpoch !== benchEpoch || activeRunId !== benchRunId) {
+            if (currentEpoch !== benchEpoch || activeRunId !== benchRunId || disposed) {
               return;
             }
             post({
@@ -289,8 +385,8 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           },
         });
 
-        // Do not emit results if superseded by a newer epoch
-        if (currentEpoch !== benchEpoch) {
+        // PR #8 #7: Do not emit benchResult (including HOST_ABORT) if superseded by a newer epoch or disposed
+        if (currentEpoch !== benchEpoch || disposed) {
           return;
         }
 
@@ -303,7 +399,7 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           report,
         });
       } catch (err) {
-        if (currentEpoch !== benchEpoch) {
+        if (currentEpoch !== benchEpoch || disposed) {
           return;
         }
         post({
@@ -317,6 +413,10 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           message: err instanceof Error ? err.message : String(err),
         });
       } finally {
+        if (snapAdapter) {
+          snapAdapter.dispose();
+          snapAdapter = null;
+        }
         // Only clear active run state if this invocation still owns the current epoch/run
         if (currentEpoch === benchEpoch && activeRunId === benchRunId) {
           activeRunId = null;

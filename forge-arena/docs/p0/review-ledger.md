@@ -148,3 +148,33 @@
 | RL-081 | #6 | `PRRT_kwDOVoE3Ic7DTRGl` | `4899660640` | kilo-code-bot | `ef9c293dd9` | `forge-arena/packages/physics-probes/src/runner.ts:195` | packages/physics-probes/src/runner.ts counts empty/mismatched step outcomes as executed OK | Specialist #5 (Web Worker & Protocol) | Medium | `NOT_APPLICABLE_IF_PR7_BASE` | Valid in wt-pr6/packages/physics-probes/src/runner.ts:195; PR #7 has no runner.ts. | `false` | `N/A_PR7_BASE` | N/A — PR #6-specific code not present in PR #7/integrated base (verified absent in Phase 1). | N/A |
 | RL-082 | #6 | `PRRT_kwDOVoE3Ic7DTRGo` | `4899660643` | kilo-code-bot | `ef9c293dd9` | `forge-arena/packages/physics-probes/src/fixtures/probe-contact-mechanics.ts:286` | probe-contact-mechanics.ts computes normal deviation for non-solving contacts (solverContactCount === 0) | Specialist #3 (Core Physics Probes) | Low | `NOT_APPLICABLE_IF_PR7_BASE` | Valid in wt-pr6/probe-contact-mechanics.ts:286; PR #7 uses probe-trimesh-edges.test.ts. | `false` | `N/A_PR7_BASE` | N/A — PR #6-specific code not present in PR #7/integrated base (verified absent in Phase 1). | N/A |
 | RL-083 | #7 | `PRRT_kwDOVoE3Ic7DT3N8` | `4899910404` | kilo-code-bot | `c32749e2dc` | `forge-arena/tests/physics/probe-implicit-drive-feasibility.test.ts:317` | Diagnostic comment on overspeed full-reverse (stalls at \|r\|≈95.6 with maxNewtonUpdates=4) contradicted assertions expecting res4.accepted=true and maxResidual<=0.001 | Specialist #3 (Core Physics Probes) | Medium | `VALID` | Verified live GitHub API (Kilo Code Review completed 2026-12-12T18:22:27Z on PR #7 c32749e): lines 290-292 in wt-pr7 contradicted lines 317-318. | `true` | `FIXED_VERIFIED` | tests/physics/probe-implicit-drive-feasibility.test.ts:335-365 removed the stale contradictory comment (lines 290-292 in PR #7) and cleanly asserts both maxNewtonUpdates=4 and =8 accept with maxResidual <= 0.001. | tests/physics/probe-implicit-drive-feasibility.test.ts (overspeed full-reverse diagnostic probe) |
+
+---
+
+## PR #8 External Review Ledger (Initial HEAD `9769a434`)
+
+All 21 inline findings from external reviewers (`cubic · AI code reviewer`: 18, `PR Lens`: 3) on PR #8 initial commit `9769a4346d33c91baed10b2846ee4b7cc19b8af1` were verified against the code and resolved in the follow-up commit on `feat/forge-arena-p0-integrated`.
+
+| ID | Reviewer | Target File:Line | Summary | Status | Verification |
+| --- | --- | --- | --- | --- | --- |
+| PR8-01 | cubic | `docs/p0/p1-p2-handoff.md:108` | Clarify Option B custom WASM vs `0.21.0` clamp boundary & P2 repro wording | FIXED_VERIFIED | Docs review & oracle cross-check |
+| PR8-02 | cubic | `apps/web/src/main.ts:370` | Clear prior KPIs/gate rows/JSON UI when starting a new run | FIXED_VERIFIED | `npm run build` + Headless Chromium E2E |
+| PR8-03 | cubic | `docs/adr/0001-physics-engine-p0.md:67` | Align browser benchmark row with `docs/p0/browser-p0-report.json` | FIXED_VERIFIED | Exact artifact cross-check |
+| PR8-04 | cubic | `docs/p0/state-layout-p0.json:85` | Track cumulative unwrapped revolute angle in `extractRapierJointsState` | FIXED_VERIFIED | `cf01-determinism-checkpoint.test.ts` |
+| PR8-05 | cubic | `packages/physics-probes/src/determinism-harness.ts:1067` | Use anchor-to-COM vector `rA = worldAnchorA - worldComA` for prismatic velocity | FIXED_VERIFIED | `cf01-determinism-checkpoint.test.ts` (off-center COM regression test) |
+| PR8-06 | cubic | `apps/web-worker/src/p0-browser-suite.ts:1989` | Move `MessageChannel` port close and pool dispose into `finally` | FIXED_VERIFIED | `run-browser-p0.mjs` (`PROBE_WORKER_POOL`) |
+| PR8-07 | cubic | `apps/web-worker/src/worker.ts:293` | Suppress `benchResult` (including `HOST_ABORT`) when `disposed` is true | FIXED_VERIFIED | `worker-protocol.test.ts` + E2E |
+| PR8-08 | cubic | `apps/web-worker/src/protocol.ts:487` | Compare `message.runId === this.runId` unconditionally in `recycleFromMain` | FIXED_VERIFIED | `worker-protocol.test.ts` (null-runId regression test) |
+| PR8-09 | cubic | `apps/web-worker/src/protocol.ts:433` | Detect detached `ArrayBuffer` independently of `byteLength === 0` (`ArrayBuffer.prototype.detached` / `structuredClone` fallback) | FIXED_VERIFIED | `worker-protocol.test.ts` (`configure(0, 0)` regression test) |
+| PR8-10 | cubic | `docs/p0/architecture.md:37` | Explicitly list active gate IDs (`PH01, PH02, PH04, PH05, PH06, PH14`) | FIXED_VERIFIED | Docs audit |
+| PR8-11 | cubic | `docs/p0/architecture.md:55` | Replace `P0SuiteReport` with implemented `P0BrowserBenchReport` | FIXED_VERIFIED | Docs + `protocol.ts` audit |
+| PR8-12 | cubic | `docs/p0/architecture.md:76` | Reverse dependency arrows to match `architecture-deps.test.ts` | FIXED_VERIFIED | `architecture-deps.test.ts` |
+| PR8-13 | cubic | `packages/physics-probes/src/max-scale-fixture.ts:81` | Wire `FixtureBuildOptions.enableDrive` cleanly into runner defaults | FIXED_VERIFIED | `ph14-max-scale.test.ts` |
+| PR8-14 | cubic | `packages/physics-probes/src/implicit-drive-probe.ts:908` | Preserve inactive motor actual speed `F` in `zFull` | FIXED_VERIFIED | `probe-implicit-drive-feasibility.test.ts` (mixed active/idle test) |
+| PR8-15 | cubic | `packages/physics-probes/src/implicit-drive-probe.ts:759` | Validate solver tolerances as finite and nonnegative (reject `NaN`) | FIXED_VERIFIED | `probe-implicit-drive-feasibility.test.ts` (`NaN` tolerance regression test) |
+| PR8-16 | cubic | `docs/p0/adversarial-hazards-r0.md:125` | Fix signed gravity sign (`y0 + 0.5·g·t²` for `g = -9.80665`) | FIXED_VERIFIED | Docs + oracle cross-check |
+| PR8-17 | cubic | `docs/p0/p0-scope-matrix.md:23` | Label `13.99 mm` K=1 Euler vs `13.82 mm` TGS-8 baseline | FIXED_VERIFIED | `ph01-freefall.test.ts` |
+| PR8-18 | cubic | `docs/p0/review-history.md:65` | Extend triaged ledger range to `RL-001–RL-083` | FIXED_VERIFIED | Ledger count cross-check |
+| PR8-19 | PR Lens | `apps/web-worker/src/p0-browser-suite.ts:48` | Import determinism harness symbols from `@forge-arena/physics-probes` public entry | FIXED_VERIFIED | `typecheck` + `architecture-deps.test.ts` |
+| PR8-20 | PR Lens | `apps/web-worker/src/p0-browser-suite.ts:1728` | Include `rapierInternalClampDetectedAt200` in `runAngvelClampProbe` `passed` expression | FIXED_VERIFIED | `run-browser-p0.mjs` (`PROBE_ANGVEL_CLAMP`) |
+| PR8-21 | PR Lens | `apps/web-worker/src/worker.ts:222` | Populate live Worker `snapshot` messages from a real `RapierPhysicsAdapter` 3-body/2-joint rig | FIXED_VERIFIED | `npm run build` + `run-browser-p0.mjs` (15/15 gates, desktop=15/mobile=15 recycled) |

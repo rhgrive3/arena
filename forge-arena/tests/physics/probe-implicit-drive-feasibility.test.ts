@@ -1429,4 +1429,151 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
       world.free();
     }
   });
+
+  it('populates res.z[inactiveIdx] with actual motor speed F on mixed active/inactive steps (PR8 #14)', () => {
+    const dt = 1 / 240;
+    const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+    world.timestep = dt;
+    world.numSolverIterations = 8;
+
+    const base = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const I = CATALOG_WHEELS.W090.inertiaAxial;
+    const makeRotor = (xPos: number, w0: number) => {
+      const r = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(xPos, 0, 0)
+          .setCanSleep(false)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setAngvel({ x: w0, y: 0, z: 0 })
+          .setAdditionalMassProperties(
+            CATALOG_WHEELS.W090.mass,
+            { x: 0, y: 0, z: 0 },
+            { x: I, y: I, z: I },
+            { x: 0, y: 0, z: 0, w: 1 },
+          ),
+      );
+      const j = world.createImpulseJoint(
+        RAPIER.JointData.revolute({ x: xPos, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }),
+        base,
+        r,
+        true,
+      );
+      j.setContactsEnabled(false);
+      return r.handle;
+    };
+
+    const activeHandle = makeRotor(-0.5, 2.0);
+    const inactiveHandle = makeRotor(0.5, 12.0); // spinning at 12 rad/s, motor command u=0
+    const baseHandle = base.handle;
+
+    const qBase0 = { ...world.getRigidBody(baseHandle)!.rotation() };
+    const qAct0 = { ...world.getRigidBody(activeHandle)!.rotation() };
+    const qInact0 = { ...world.getRigidBody(inactiveHandle)!.rotation() };
+
+    const ratio = 10 as const;
+    const res = solveCoupledImplicitStep(
+      world,
+      (trialWorld, torques) => {
+        const b = trialWorld.getRigidBody(baseHandle)!;
+        const a = trialWorld.getRigidBody(activeHandle)!;
+        const inact = trialWorld.getRigidBody(inactiveHandle)!;
+        a.addTorque({ x: torques[0]!, y: 0, z: 0 }, true);
+        inact.addTorque({ x: torques[1]!, y: 0, z: 0 }, true);
+        trialWorld.step();
+        return {
+          deltaThetas: [
+            computeRelativeHingeDeltaTheta(qBase0, qAct0, b.rotation(), a.rotation(), { x: 1, y: 0, z: 0 }),
+            computeRelativeHingeDeltaTheta(qBase0, qInact0, b.rotation(), inact.rotation(), { x: 1, y: 0, z: 0 }),
+          ],
+        };
+      },
+      {
+        dt,
+        pCap: 1998,
+        motors: [
+          {
+            id: 'm_active',
+            motor: CATALOG_MOTORS.M400,
+            ratio,
+            eta: GEAR_EFFICIENCY[ratio],
+            u: 0.5,
+            initialMotorSpeedRadS: 20,
+          },
+          {
+            id: 'm_inactive',
+            motor: CATALOG_MOTORS.M400,
+            ratio,
+            eta: GEAR_EFFICIENCY[ratio],
+            u: 0,
+            initialMotorSpeedRadS: 120,
+          },
+        ],
+      },
+    );
+
+    try {
+      expect(res.accepted).toBe(true);
+      expect(res.world).not.toBeNull();
+      // Inactive motor (index 1) is spinning at 12 rad/s -> motor-side speed F ≈ 120 rad/s
+      expect(res.F[1]!).toBeGreaterThan(100);
+      expect(res.z[1]!).toBe(res.F[1]!);
+      expect(res.z[1]!).not.toBe(0);
+      expect(res.residuals[1]!).toBe(0);
+    } finally {
+      res.world?.free();
+      world.free();
+    }
+  });
+
+  it('rejects NaN and negative solver tolerances/limits with RangeError before solving (PR8 #15)', () => {
+    const dt = 1 / 240;
+    const { world } = createIsolatedRotorWorld(dt, 0.01, 5.0);
+    const stepFn = () => {
+      throw new Error('stepFn must not be invoked when solver options are invalid');
+    };
+    const baseOpts = {
+      dt,
+      pCap: 1998,
+      motors: [
+        {
+          id: 'm0',
+          motor: CATALOG_MOTORS.M400,
+          ratio: 10 as const,
+          eta: GEAR_EFFICIENCY[10],
+          u: 0.5,
+          initialMotorSpeedRadS: 50,
+        },
+      ],
+    };
+
+    try {
+      expect(() =>
+        solveCoupledImplicitStep(world, stepFn, { ...baseOpts, residualTolRadS: Number.NaN }),
+      ).toThrow(RangeError);
+      expect(() =>
+        solveCoupledImplicitStep(world, stepFn, { ...baseOpts, residualTolRadS: -1 }),
+      ).toThrow(RangeError);
+      expect(() =>
+        solveCoupledImplicitStep(world, stepFn, { ...baseOpts, currentDiffTolA: Number.NaN }),
+      ).toThrow(RangeError);
+      expect(() =>
+        solveCoupledImplicitStep(world, stepFn, { ...baseOpts, currentDiffTolA: -0.01 }),
+      ).toThrow(RangeError);
+      expect(() =>
+        solveCoupledImplicitStep(world, stepFn, { ...baseOpts, torqueDiffTolNm: -0.01 }),
+      ).toThrow(RangeError);
+      expect(() =>
+        solveCoupledImplicitStep(world, stepFn, { ...baseOpts, gearDissipationTolJ: -1e-9 }),
+      ).toThrow(RangeError);
+      expect(() =>
+        solveCoupledImplicitStep(world, stepFn, { ...baseOpts, maxEvals: 0 }),
+      ).toThrow(RangeError);
+      expect(() =>
+        solveCoupledImplicitStep(world, stepFn, { ...baseOpts, maxNewtonUpdates: -1 }),
+      ).toThrow(RangeError);
+    } finally {
+      world.free();
+    }
+  });
 });

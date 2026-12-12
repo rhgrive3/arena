@@ -233,6 +233,20 @@ export function align8(bytes: number): number {
   return Math.ceil(bytes / 8) * 8;
 }
 
+export function isArrayBufferDetached(
+  buffer: ArrayBuffer,
+  expectedByteLength?: number,
+): boolean {
+  const maybeDetached = (buffer as ArrayBuffer & { readonly detached?: boolean }).detached;
+  if (typeof maybeDetached === 'boolean') {
+    return maybeDetached;
+  }
+  if (expectedByteLength !== undefined && expectedByteLength > 0) {
+    return buffer.byteLength === 0;
+  }
+  return false;
+}
+
 export function computeSnapshotByteLength(
   bodyCount: number,
   continuousJointCount: number,
@@ -379,7 +393,12 @@ export class TransferableBufferPool {
    */
   public acquireForFill(): AcquiredSnapshotBuffer | null {
     for (const slot of this.slots) {
-      if (slot.state === 'FREE' && slot.buffer !== null && slot.buffer.byteLength === this.byteLength) {
+      if (
+        slot.state === 'FREE' &&
+        slot.buffer !== null &&
+        !isArrayBufferDetached(slot.buffer, this.byteLength) &&
+        slot.buffer.byteLength === this.byteLength
+      ) {
         slot.state = 'WORKER_FILL';
         const poseBytes = this.bodyCount * POSE_BYTES_PER_BODY;
         const angleByteOffset = align8(poseBytes);
@@ -407,12 +426,12 @@ export class TransferableBufferPool {
 
   /**
    * Exception-safe transferable commit (Section 10.4):
-   * Invokes transferFn(buffer), verifies genuine ArrayBuffer detachment (byteLength === 0),
-   * and transitions WORKER_FILL -> MAIN_OWNED only after transfer succeeds.
+   * Invokes transferFn(buffer), verifies genuine ArrayBuffer detachment independently
+   * of byteLength (handling 0-byte configure(0, 0) buffers cleanly), and transitions
+   * WORKER_FILL -> MAIN_OWNED only after transfer succeeds.
    * If transferFn throws before detaching, the slot remains intact in WORKER_FILL;
-   * if transferFn throws after already detaching the buffer (byteLength === 0),
-   * a fresh ArrayBuffer is reallocated for the slot before rethrowing so no 0-byte
-   * detached buffer is ever stranded.
+   * if transferFn throws after already detaching the buffer, a fresh ArrayBuffer is
+   * reallocated for the slot before rethrowing so no detached buffer is ever stranded.
    */
   public commitTransfer(bufferId: number, transferFn: (buffer: ArrayBuffer) => void): void {
     const slot = this.slots[bufferId];
@@ -425,14 +444,14 @@ export class TransferableBufferPool {
     try {
       transferFn(buf);
     } catch (err) {
-      if (buf.byteLength === 0) {
+      if (isArrayBufferDetached(buf, this.byteLength)) {
         slot.buffer = new ArrayBuffer(this.byteLength);
       }
       throw err;
     }
-    if (buf.byteLength !== 0) {
+    if (!isArrayBufferDetached(buf, this.byteLength)) {
       throw new Error(
-        `Transferable detach verification failed for buffer ${bufferId}: byteLength=${buf.byteLength} (expected 0)`,
+        `Transferable detach verification failed for buffer ${bufferId}: buffer is still attached (byteLength=${buf.byteLength})`,
       );
     }
     slot.buffer = null;
@@ -442,14 +461,14 @@ export class TransferableBufferPool {
 
   /**
    * Marks a buffer as transferred to the main thread after postMessage has already detached it.
-   * Verifies that the buffer was genuinely detached (byteLength === 0) before clearing reference.
+   * Verifies that the buffer was genuinely detached before clearing reference.
    */
   public markTransferredToMain(bufferId: number): void {
     const slot = this.slots[bufferId];
     if (!slot || slot.state !== 'WORKER_FILL' || slot.buffer === null) {
       throw new Error(`Cannot transfer buffer ${bufferId}: invalid state ${slot?.state ?? 'MISSING'}`);
     }
-    if (slot.buffer.byteLength !== 0) {
+    if (!isArrayBufferDetached(slot.buffer, this.byteLength)) {
       throw new Error(
         `Cannot mark buffer ${bufferId} as MAIN_OWNED: buffer is not detached (byteLength=${slot.buffer.byteLength})`,
       );
@@ -478,13 +497,16 @@ export class TransferableBufferPool {
     RecycleBufferMessage,
     'workerEpoch' | 'runId' | 'poolGeneration' | 'bufferId' | 'byteLength' | 'buffer'
   >): RecycleResult {
-    if (!(message.buffer instanceof ArrayBuffer)) {
+    if (
+      !(message.buffer instanceof ArrayBuffer) ||
+      isArrayBufferDetached(message.buffer, this.byteLength)
+    ) {
       return { accepted: false, reason: 'BYTE_LENGTH_MISMATCH' };
     }
     if (message.workerEpoch !== this.workerEpoch) {
       return { accepted: false, reason: 'EPOCH_MISMATCH' };
     }
-    if (this.runId !== null && message.runId !== this.runId) {
+    if (message.runId !== this.runId) {
       return { accepted: false, reason: 'RUN_ID_MISMATCH' };
     }
     if (message.poolGeneration !== this.poolGeneration) {

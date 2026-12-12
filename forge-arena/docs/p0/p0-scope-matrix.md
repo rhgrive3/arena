@@ -20,7 +20,7 @@
 
 | Gate ID | 試験内容 | P0 分類 | 仕様参照 | P0 での検証範囲・成果物 | 後続フェーズ依存・未検証理由 |
 |---|---|---|---|---|---|
-| **PH01** | 自由落下（1m、衝突前 0.3s、収束、g=9.5 負例） | **P0-COMPLETE** | 2.1, 3.1, 6.1, 14.2 | Python 独立検算（半陰的 Euler + Rapier TGS ソフトソルバー離散解析解、60/120/240Hz 一次収束、`g=9.5` 逸脱 13.99mm）＋ Rapier 直接負例テスト | なし（P0 完了対象） |
+| **PH01** | 自由落下（1m、衝突前 0.3s、収束、g=9.5 負例） | **P0-COMPLETE** | 2.1, 3.1, 6.1, 14.2 | Python 独立検算（半陰的 Euler + Rapier TGS-Soft 離散解析解、60/120/240Hz 一次収束、`g=9.5` 負例：240Hz `K=1` 半陰的 Euler 逸脱 `13.99 mm` / 240Hz `K=8` TGS-Soft 対 `K=8` 離散参照逸脱 `14.183 mm`、`tests/physics/ph01-freefall.test.ts` 実測）＋ Rapier 直接負例テスト | なし（P0 完了対象） |
 | **PH02** | 2 剛体・複合剛体の質量・重心・慣性・主軸 | **P0-COMPLETE** | 2.1, 5(#5/#6), 14.2 | Python `eigh` 参照値（L 字・円柱・球・近接固有値、Frobenius $\le 10^{-10}$、$I^{-1}\tau$）＋ 50 組ランダム複合剛体 property テスト＋二重質量計上負例 | なし（P0 完了対象） |
 | **PH03** | 固定統合前後の質量・慣性・外部接触形状 | **DEFERRED-P1+** | 5(#4/#6), 14.1, 14.2 | P0 未検証（`assembly` の union-find 統合器が未実装） | **P1/P2**: `packages/assembly` 固定統合と collider 変換実装後に検証 |
 | **PH04** | 摩擦斜面（$\theta = \arctan(\sqrt{\mu_a \mu_b}) \pm 2^\circ$） | **P0-COMPLETE** | 2.1, 6.3, 14.2 | Python 12 材質ペア臨界角・静止/滑り加速度参照値＋ Rapier `Multiply` vs `Average` 不一致負例テスト | なし（P0 完了対象） |

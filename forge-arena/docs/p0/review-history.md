@@ -60,9 +60,9 @@
 ## 3. P0 統合フェーズ記録（`feat/forge-arena-p0-integrated`）
 
 - **統合ソースの範囲:** 本統合ブランチ（`feat/forge-arena-p0-integrated`）は **PR #6 および PR #7 のみ**を対象として統合した（ChatGPT 生成の 2 つの ZIP アーカイブ `implement-forge-arena-p0.zip` および `implement-forge-arena-p0 (1).zip` はワークスペースに存在しなかったため統合対象外であり、未統合であることを明記する）。
-- **統合成果および RL-001〜RL-082 トリアージ対応:**
+- **統合成果および RL-001〜RL-083 トリアージ対応:**
   - **PR #6 からの厳選移植・修正:** `scripts/audit-wasm-determinism.py`（`module + field` 結合走査・`standard_simd_opcodes == 0` 必須化修正済）、`tests/physics/oracle/verify_p0_oracle.py`（W140 慣性修正および `SEC6_2_ANGVEL_CLAMP_188_5` 含む独立オラクル）、二重縮退主慣性 90° 軸入れ替え回避、4 バッファ `TransferableBufferPool` 実転送検証（`PROBE_WORKER_POOL`）、`vite.config.ts` の `127.0.0.1` バインド（`allowedHosts: true` 除去）。
-  - **PR #7 ベースラインの強化・欠陥修正:** 全 5 ワークスペース `package.json` の明示依存宣言＋`package-lock.json` 再生成による `npm ci` 修正、Rapier 0.21 `revolute` 関節の `setLimits()` 事後適用、`restoreCheckpoint` の `gravity` 検証追加、`rulesets/p0-physics-config.json` からの実行時設定同期および正規化 `rulesetHash` 算出、`state-layout-p0.json` と `encodeStateV1` の整合修正、`RL-001`〜`RL-082` の全レビュー指摘をトリアージ・解消。
+  - **PR #7 ベースラインの強化・欠陥修正:** 全 5 ワークスペース `package.json` の明示依存宣言＋`package-lock.json` 再生成による `npm ci` 修正、Rapier 0.21 `revolute` 関節の `setLimits()` 事後適用、`restoreCheckpoint` の `gravity` 検証追加、`rulesets/p0-physics-config.json` からの実行時設定同期および正規化 `rulesetHash` 算出、`state-layout-p0.json` と `encodeStateV1` の整合修正、`RL-001`〜`RL-083` の全レビュー指摘をトリアージ・解消。
 - **統合検証結果:**
   - **Node Vitest:** **17/17 スイート（135 テスト）全 PASS**
   - **Headless Chromium 156 Web Worker E2E:** **15/15 必須ゲート全 PASS**（`1,321.4 ms`, Console/Page Error `0`）

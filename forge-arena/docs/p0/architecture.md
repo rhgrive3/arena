@@ -23,7 +23,7 @@
 forge-arena/
   apps/
     web/                    # Vite + TypeScript UI / P0 ブラウザ評価ハーネス（描画・操作・結果JSON export）
-    web-worker/             # ブラウザ内 Web Worker（物理ステップ・P0 15ゲート実行・P0SuiteReport JSON出力・PROBE_WORKER_POOL による TransferableBufferPool 実転送検証）
+    web-worker/             # ブラウザ内 Web Worker（物理ステップ・P0 15ゲート実行・P0BrowserBenchReport JSON出力・PROBE_WORKER_POOL による TransferableBufferPool 実転送検証）
   packages/
     math/                   # 単位・姿勢・四元数正準化・決定論的算術・慣性合成/分解
     physics-rapier/         # PhysicsAdapter 契約および Rapier 0.21.0 決定論実装
@@ -34,7 +34,7 @@ forge-arena/
     audit-wasm-determinism.py  # WASM 全関数 LEB128 命令デコード監査（SIMD/Relaxed SIMD/Atomics/許可外インポート検査）
   tests/
     unit/                   # 単体テスト・アーキテクチャ DAG/依存/semver 検査・config 同期検証
-    physics/                # PH01–PH14 物理適合テスト・API probe・tests/physics/oracle/verify_p0_oracle.py
+    physics/                # PH01/02/04/05/06/14 物理適合テスト・API probe・tests/physics/oracle/verify_p0_oracle.py
     python/                 # verify_p0_physics.py（Python/NumPy 独立参照値生成・クロス検証）
     conformance/            # CF01 決定性・checkpoint・stateDigest 整合テスト
     property/               # プロパティテスト・Python 参照値クロスチェック
@@ -52,7 +52,7 @@ forge-arena/
       0001-physics-engine-p0.md  # 物理エンジン選定 ADR
 ```
 
-> **P0 Worker 出力範囲の明示（RL-006）:** P0 時点の `apps/web-worker` は、15 件の P0 必須ゲートを実行して構造化レポート `P0SuiteReport` JSON を返却し、`PROBE_WORKER_POOL` ゲートにて 4 バッファ `TransferableBufferPool` の実転送・デタッチ・回収プロトコルを検証する。30Hz の毎フレーム可視化スナップショット連続ストリーム（観戦レンダリング用）は **P1/P2〜P4 以降のスコープ**であり、P0 では未実装として分離している。
+> **P0 Worker 出力範囲の明示（RL-006）:** P0 時点の `apps/web-worker` は、15 件の P0 必須ゲートを実行して構造化レポート `P0BrowserBenchReport` JSON（`apps/web-worker/src/protocol.ts`）を返却し、`PROBE_WORKER_POOL` ゲートにて 4 バッファ `TransferableBufferPool` の実転送・デタッチ・回収プロトコルを検証する。30Hz の毎フレーム可視化スナップショット連続ストリーム（観戦レンダリング用）は **P1/P2〜P4 以降のスコープ**であり、P0 では未実装として分離している。
 
 ### 2.2 V1 全体構成（P1–P5 で順次追加されるパッケージ）
 
@@ -69,28 +69,30 @@ forge-arena/
 
 ### 3.1 許可される依存方向（DAG・循環参照禁止）
 
-**P0 レイヤー依存方向（RL-007 — 実依存エッジ準拠）:**
+**P0 レイヤー依存方向（RL-007 — `tests/unit/architecture-deps.test.ts` 実 import 方向準拠、矢印 `A ──▶ B` は「A が B に依存 / import する」方向）:**
 
 ```text
-packages/math
-  ├──▶ packages/physics-rapier
-  │      ├──▶ packages/physics-probes   (P0 評価・比較専用)
-  │      └──▶ apps/web-worker ◀──────── packages/physics-probes  (P0 ブラウザ検証ハーネスのみ; P1+ 本番競技バンドルからは分離・除外)
-  │             └──▶ apps/web           (Worker メッセージ経由のみ。物理ワールド・Rapier へ直接アクセスしない)
-  ├──▶ packages/physics-probes
-  └──▶ apps/web-worker
+apps/web
+  └──▶ apps/web-worker                    (Worker メッセージ経由のみ。物理ワールド・Rapier へ直接アクセスしない)
+         ├──▶ packages/physics-probes     (P0 ブラウザ検証ハーネスのみ; P1+ 本番競技バンドルからは分離・除外)
+         │      ├──▶ packages/physics-rapier
+         │      │      └──▶ packages/math
+         │      └──▶ packages/math
+         ├──▶ packages/physics-rapier
+         └──▶ packages/math
 ```
 
 - **P1+ 本番バンドル分離ルール（1.1節）:** P0 では `apps/web` / `apps/web-worker` が P0 ブラウザ検証ハーネスとして機能するため `apps/web-worker -> packages/physics-probes` の依存を持つ。P1 以降で本番競技アプリを導入する際は、P0 検証ワーカーと本番シミュレーションワーカーのエントリポイントを分離し、`packages/physics-probes` が本番 Web バンドルへ混入しないこと（および比較エンジン MuJoCo/Jolt を Rapier と同時ロードしないこと）をビルド・CI で強制する。
 
-**V1 全体レイヤー依存方向（1.1節）:**
+**V1 全体レイヤー依存方向（1.1節、矢印 `A ──▶ B` は import 方向）:**
 
 ```text
-packages/protocol, packages/math, packages/catalog
-  └──▶ packages/assembly
+apps/web (+ packages/render)
+  └──▶ apps/web-worker
+         ├──▶ packages/controller-vm, packages/tracks, packages/replay, packages/telemetry
          └──▶ packages/sim-core, packages/physics-rapier (PhysicsAdapter)
-                ├──▶ packages/controller-vm, packages/tracks, packages/replay, packages/telemetry
-                └──▶ apps/web-worker ──▶ apps/web (+ packages/render)
+                └──▶ packages/assembly
+                       └──▶ packages/protocol, packages/math, packages/catalog
 ```
 
 - 上流パッケージから下流パッケージへの import は禁止（例: `packages/math` が `packages/physics-rapier` や `apps/web` を参照してはならない）。
