@@ -20,6 +20,23 @@ git show "$r4:patches/integrated-r15-v7-cpu-world-mem.patch" > "$work/r4.patch"
 echo "89a52c8748330cc03134c4651d1a5057117afb3fe0d60e32efbf43b4f5de5630  $work/r4.patch" | sha256sum -c -
 git show "$gpu:gpu_final_20261212/r15-v7-gpu-opt-20261212.patch" > "$work/gpu.patch"
 git show "$old:integrated_final_20261212/r15-v7-integrated-cpu-gpu-20261212.patch" > "$work/old.patch"
+# R3 was exported without binary data. Restore only the identical WASM blob
+# from the fully indexed R4 patch, checking both abbreviated and full hashes.
+python3 - "$work/r3.patch" "$work/r4.patch" "$work/old.patch" <<'PY'
+import sys, re, pathlib
+p3,p4,po=map(pathlib.Path,sys.argv[1:])
+def sections(p):
+    return re.split(r'(?=^diff --git )',p.read_text(),flags=re.M)
+def wasm(p):
+    return next(s for s in sections(p) if s.startswith('diff --git a/src/world/wasm/rtree.wasm b/'))
+a,b,c=map(wasm,(p3,p4,po))
+idx=lambda s: re.search(r'^index ([0-9a-f]+)\.\.([0-9a-f]+)',s,re.M).groups()
+assert all(y.startswith(x) for x,y in zip(idx(a),idx(b)))
+assert idx(b)==idx(c) and b.split('GIT binary patch',1)[1]==c.split('GIT binary patch',1)[1]
+assert 'Binary files ' in a
+p3.write_text(p3.read_text().replace(a,b,1))
+print('R3 WASM binary patch reconstructed from identical R4 and integrated blob')
+PY
 base64 -d "$repo/r15_r4_audit/audit.patch.gz.b64" | gzip -dc > "$work/audit.patch"
 echo "5f97013dabc3bf969c4fed480055a1835af0bf54a20547828671077ab6f19317  $work/audit.patch" | sha256sum -c -
 unzip -q "$work/base.zip" -d "$work"
