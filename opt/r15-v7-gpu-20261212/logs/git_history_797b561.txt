@@ -1,0 +1,14 @@
+797b561 (HEAD -> v7-opt-team-a) fix(gpu): resolve real-WebGL2 RegionArena FBO/VAO & shadow bugs, Quad20 linear interp, A5 mirrorMiss/LRU, and add real-WebGL2 verification suites
+2448f79 fix(integration): resolve all Round-3 adversarial audit Critical/High defects across A1-A5
+da63381 fix(mesher): avoid reassigning const wideColState (4096B >= 324B)
+1fc5331 Merge branch 'feat/a5' into v7-opt-team-a
+3c6ea1d Merge branch 'feat/a1' into v7-opt-team-a
+c96539a Merge branch 'feat/a2' into v7-opt-team-a
+df9c55f Merge branch 'feat/a4' into v7-opt-team-a
+960b045 Merge branch 'feat/a3' into v7-opt-team-a
+9568300 (feat/a5) feat(a5): implement 16x16x16 section partial remesh, 7-system dirty propagation, and Worker2 delta sync
+6b63641 (feat/a2) feat(a2): implement 4x4 RegionArena with WEBGL_multi_draw, coalesced fallback, and shadow hooks
+16f28fe (feat/a3) feat(a3): add post-composite/post-waterPass FBO invalidation, R16F focusRT, composite guards, and PostFX-OFF sky renderOrder
+da6479c (feat/a1) feat(a1): implement 20B packed quad encoding, GPU shader reconstruction, and Mode B2 40B expansion
+a7c0087 (feat/a4) perf(mesher): 6-dir opq bitmask culling, layer-first computeLights, directPack cutout/translucent, imul crossOffset
+91712aa chore: ignore node_modules

@@ -1,172 +1,128 @@
-# Minecraft Web R15 v7 最適化レポート — Team A（GPU / 描画 / Mesher）
+# Minecraft Web R15 v7 GPU最適化 最終レポート — Team A（GPU / 描画 / Mesher）
 
-- **対象ベースライン**: `minecraft-web-r15-reviewed-v7-verified-source.zip` (`10,135,874` bytes)
-- **ブランチ / コミット**: `v7-opt-team-a` (HEAD `2448f79`, baseline tag `baseline-v7` at `6f97ec6`)
-- **運用制約**: `main` へのマージなし・デプロイなし・force push なし。全不変条件（高画質 / MSAA 4x / Fancy Leaves / 影 / 水 / AO / UV / 色 / 解像度 / 描画距離7 / シミュレーション距離5 / Worker 2上限 / Mob数・AI・物理・RNG・20TPS・地形生成・セーブ互換）を維持。
+- **基準ブランチ / ZIP**: `rhgrive3/arena` `transfer/r15-v7-20261211` (`f78d2706fa0f301b87a09d354c661141b54f5bb6`) / `minecraft-web-r15-reviewed-v7-verified-source.zip` (`10,135,874` bytes, SHA-256 `f935cc463cb9c3fdd859ae81b71f0c6d0d16293dcaa1d908e65e67705a74e78a`)
+- **ローカル最適化ブランチ**: `v7-opt-team-a`（最終 HEAD `797b561` / 基準タグ `baseline-v7` at `6f97ec6` / 12/11 チェックポイント `2448f79` から継承）
+- **GitHub 納品ブランチ**: `rhgrive3/arena` `opt/r15-v7-gpu-20261212`（readback 検証済み）
+- **CPU 側統合ステータス（未統合明記）**: `opt/r15-v7-cpu-world-mem-20261211` は 2026-12-12 確認時点で依然として中間性能退行を含む旧 HEAD `0b0aa02208cbf4972a29ddf20899ade204c541c4` のまま未更新のため、指示に従い **GPU 単独の完全納品を優先** し、`opt/r15-v7-integrated-20261212` への両チーム統合は **未実施（CPU 最終 HEAD 確定待ち）** としています。
+- **厳守制約**: `main` マージ禁止・デプロイ禁止・force push 禁止・無関係データ削除禁止。高画質 / MSAA 4x / Fancy Leaves / 影 / 水 / AO / 解像度 / 描画距離 7 / シミュレーション距離 5 / Worker 2 上限 / Mob 数・AI・物理・RNG・20TPS・地形生成・セーブ互換をすべて維持。
 
 ---
 
-## 1. 基準ソース SHA-256 検証結果
+## 1. デフォルト製品経路での最適化発動マトリクス（URL フラグなし起動）
 
-| 対象ファイル | 検証結果 | SHA-256 |
+理論値・単体テスト・オプトイン経路を混同せず、URL パラメータなしの**デフォルト製品起動**で何が実際に発動しているかを厳格に分類します。
+
+| トラック / 最適化 | デフォルト製品経路 | 発動実測・位置づけ |
 | :--- | :---: | :--- |
-| `minecraft-web-r15-reviewed-v7-verified-source.zip` | **一致** | `f935cc463cb9c3fdd859ae81b71f0c6d0d16293dcaa1d908e65e67705a74e78a` |
-| `source/src/game/engine.ts` | **一致** | `6bb5dc06010a2bc035e8e2cb435d41d076c557e4eeaf884ea6e3956e0dee7d55` |
-| `source/src/world/mesher.ts` | **一致** | `29ca708a7c623c0b69dd2c795dab6db0546403381caedd0476f7353ea6ce16d8` |
-| `source/src/world/meshPack.ts` | **一致** | `9a431f2192481d419608aefd7a9a77e7eda1b9c620d45941c686cf76a58f9704` |
-
-### v7 既存実装・既不採用候補との重複回避確認
-`verification/r15-v7/README.md` を精査し、以下を厳守しました。
-- **重複回避した v7 既存実装**: `chunkQueryIndex.ts` 単一パス収集、`postfx.ts` Bloom 省略 (`uBloomOn`) / `makeGodRT` (`R16F`) / `DOF_DISK_TAPS` / `uInvAcesWhite` / 描画前 `invalidateFramebuffer`、`waterPass.ts` RT フォーマット・MSAA 検証。
-- **再導入を禁止した v7 既不採用候補**: 9-to-4 tent サンプル (`O-8`)、`R11G11B10F` Bloom downsample (`O-2b`)、Worker セクション境界実験、動的 Emission 68 KiB LUT。
+| **A-1: Packed Quad (`20 B/quad`, GPU頂点復元)** | **opt-in (`?packedQuad=1`)** | デフォルト OFF。`Environment` 側の 4 マテリアルは遅延生成化済みで、デフォルト起動時のオーバーヘッドは **0**。実 WebGL2 4マテリアルコンパイル 0 エラー・合成 AO/光/flip **RMSE `0.0000`**・実地形 `>1/255` 差分 **0 px** を実証済み。`RegionArena`（デフォルト ON）と排他のため opt-in 維持。 |
+| **A-2: 4×4 `RegionArena` + `WEBGL_multi_draw` / Tier 2 Coalesced** | **デフォルト ON（発動済み）** | 実 Chromium WebGL 2.0 製品経路で **`WEBGL_multi_draw` 稼働・`gl.getError() === 0`** を実証。1フレームあたり総インデックス描画呼出 **-36.5%**（Tier 1: `170.00 → 108.00`）、Tier 2 マスクフォールバック **-30.9%**（`170.00 → 117.50`）、`liveBuffers` **-53.6%〜-65.1%**、`liveVAOs` **-53.8%〜-61.5%**。`translucent` は厳格に通常透過経路を維持。 |
+| **A-3: `postfx.ts` / `waterPass.ts` / `environment.ts`** | **デフォルト ON（発動済み）** | v7 既実装・既不採用候補（`O-8`, `O-2b`）を完全回避し、Pass 2 後 / Composite 後 `invalidateFramebuffer`（`77→99`, `90→110`, `10→20`）、`focusRT` `R16F`（DoF ON で `r16f: 1→3`）、`COMPOSITE_FRAG` 分岐ガード、PostFX-OFF `sky.renderOrder = 1` がすべて `glErr = 0` で稼働。 |
+| **A-4: `mesher.ts` 最適化（6方向ビットマスク / レイヤスキップ / `directPack` 統一 / `Math.imul`）** | **デフォルト ON（発動済み）** | 頂点数・転送量は完全一致（`solidVerts: 800396`, `waterVerts: 48828`, `uploadMB: 32.4`）。WASM SIMD (`v128`) はコピー込み E2E 寄与 `2.7%` < ゲート基準 `15%` のため **実測に基づき撤回・不採用**。 |
+| **A-5: 16×16×16 Section 部分再生成・7系統 Dirty・`cancel`・Worker2 LRU ミラー** | **デフォルト ON（発動済み）** | `setBlock` → `invalidateAffectedChunks` → Worker 部分再生成 → `mountChunkSections` → `regionArena.upsertSlot` まで接続済み。初回編集は `meshSectionsFull`、2回目以降の同一 Worker 連続編集で `meshSectionsDelta` 発動。`mirrorMiss` 時の Mode 3 自動復旧 100% 修正済み。 |
+| **撤回・削除済み項目** | **撤回済み** | (1) WASM SIMD (`v128`)、(2) 未使用デッドコード `releaseCpuAfterUpload`、(3) デフォルト起動時の `createPackedQuadMaterials` 無条件生成（遅延生成へ置換）。 |
 
 ---
 
-## 2. 5並列サブエージェント実行＆3ラウンド敵対的レビュー履歴
+## 2. 12/12 実 WebGL 2.0 検証で発見・修正した重大バグ一覧（計4ラウンドの敵対的監査）
 
-5つの担当トラック（A-1〜A-5）を独立した git worktree（`feat/a1`〜`feat/a5`）で並列実装し、設計段階で2ラウンド、統合コード段階で1ラウンドの計 **3ラウンドの独立敵対的レビュー** を実施しました。
+12/11 の設計2ラウンド＋統合コード監査（Round 3）に加え、12/12 に **実 Chromium 156 WebGL 2.0 (OpenGL ES 3.0 / ANGLE SwiftShader / `WEBGL_multi_draw: true` / `MAX_SAMPLES: 4`)** で実働5体による実機相当テスト＆独立敵対的監査（Round 4）を実施し、静的テストでは見逃していた実 GL バグをすべて特定・修正・再検証しました。
 
-| ラウンド | 対象 | 検出・対処内容 |
-| :--- | :--- | :--- |
-| **Round 1（設計交差監査）** | A-1〜A-5 設計書 | ビット幅不足（8B固定禁止→20B `5×uint32`）、VAO/EBO 破壊リスク、`translucent` 順序制約、v7既実装重複（`postfx.ts`）、`lightDirty=false` 時のサブブロックメタデータ欠落を指摘・Rev.2 反映。 |
-| **Round 2（Rev.2 再監査）** | A-1〜A-5 Rev.2 | `RegionArena` の 3フレーム遅延解放とリマイグレーション競合、A-1/A-2 の Mode B2 40B/vtx 統一レイアウト、WASM SIMD 棄却ゲート基準（E2E +15% 未満は棄却）、Worker2 LRU ミラー差分同期プロトコルを確定。 |
-| **Round 3（統合コード敵対的監査）** | `git diff baseline-v7..HEAD` 全15ファイル | 統合後に **Critical 13件 / High 11件** を検出し、すべて修正・再検証完了（後述）。 |
-
-### Round 3 統合コード監査で検出・修正完了した主要欠陥
-1. **`engine.ts` (`mountChunkSections` × `regionArena`)**: `regionArena` 有効チャンクのブロック編集時にローカルメッシュへフォールバックして編集が画面に反映されないバグ（C-1）→ チャンク単位 `_inRegionArena` / `_waterInRegionArena` フラグを導入し、`regionArena.upsertSlot()` / `removeSlot()` へ直接反映。
-2. **`environment.ts` (`renderShadowPass`)**: `threeShadowRender()` が `shadowMap.needsUpdate` を `false` にリセットした後に判定していたためフルシャドウパスが到達不能だったバグ（C-2）→ 呼出前に `needFullShadow` を退避して修正。
-3. **`engine.ts` (`?packedQuad=1` × `regionArena` 排他 & Low/Med透過水)**: グローバル `useArena` による地形消失（C-3）、ダミー `EMPTY_CHUNK_GEO` の影登録（H-1）、Low/Med 透過水の `depthWrite: false` 保護（H-2）をチャンク単位判定へ修正。
-4. **`mesher.ts` (`restoreLightAndScanMeta`, `directPack`, `meshChunkPacked`)**: 光キャッシュヒット時の `lightPacked` 未再構築・上端 `+2` パディング欠落（C-1）、`layerSubZMask` 未更新によるサブブロック消失（C-2）、`activeSolidPQ`/`activeCutoutPQ` の `finally` リセット漏れ（C-3）、`usePQ` 時の `hasSolid`/`hasCutout` 欠落（C-4）、`directPack` 途中 `cOver` 時の `pc` 逆展開漏れ（H-1）、`<= 65536` による WebGL2 Primitive Restart `0xFFFF` 衝突（H-3）を全修正。
-5. **`chunkJob.ts` / `packedQuad.ts`**: `nbSlice.cells` 適用時の `prevPaddedCopyLen` 未更新＆`ring.W` ハードコード（H-4）、`grass_block_side_overlay` のバイオーム再ティント漏れ（H-5）を修正。
-6. **`regionArena.ts` / `packedQuadShader.ts`**: `expandQuad20` の独自ビットレイアウトを廃止し `src/world/packedQuad.ts` の単一ソースへ統一（C-6）、EBO バインド前の `gl.bindVertexArray(null)` 追加（H-1）、共有ダミーマテリアル化（H-3）、`enforceVramBudget` の `projectedVramBytes` 化（M-1）、および Three.js `ShaderLib.lambert` / `depth` のチャンク順・`USE_DISPLACEMENTMAP`・`USE_MAP`・`vcSrgb`・孤立属性参照の全5件（C-1〜C-5）を修正し静的 GLSL 検証テストを追加。
+| 重大度 | 対象ファイル | 発見された実不具合（修正前） | 根本原因と修正内容（`797b561`） | 修正後の実測確認 |
+| :---: | :--- | :--- | :--- | :--- |
+| **Critical** | `src/render/regionArena.ts` | **B-1**: 毎フレーム `GL_INVALID_OPERATION (1282)`（`drawElements(4, 3, 5123, 0)`）<br>**B-2**: 空・雲・遠景が真っ黒消失（`nonBlackRatio 56.5%`）<br>**B-3**: Fancy Leaves (`cutout`) 完全消失<br>**B-4**: 影完全消失 | `resetBindingState(r)` が Three.js r187 で未定義の `r.state.bindings` を参照して `r.state.reset()` へ落ち、FBO/深度/ビューポートを破壊しつつ VAO キャッシュをリセットしていなかった。さらにカラーパスとシャドウパスが `drawCounts`/`drawLen` を共有して上書きしていた。<br>→ `drawBucket()` では `VERTEX_ARRAY_BINDING`/`ARRAY_BUFFER_BINDING` のみ退避・復元（FBO/viewport非破壊）、レンダーパス外は `r.resetState()` へ変更、シャドウ専用 `shadowDrawCounts`/`shadowDrawByteOffsets`/`shadowDrawLen` を分離。 | `verify_gl_region_arena.mjs --only=all`: **全ゲート PASS, `gl.getError() === 0`**。<br>`verify_gl_visual_ab.mjs`: **全3フェーズ `glErr=0`, `nonBlackRatio=100.00%`**, Fancy Leaves・影・AO・PostFX ON/DoF/OFF すべて目視正常復帰。 |
+| **Medium** | `src/render/packedQuadShader.ts` | AO 勾配クワッドで最大 `4〜5/255` の色差 | sRGB 空間でラスタライザ補間していたため Linear 補間のベースラインと乖離。<br>→ VS で `pow(pqColorSrgb, 2.2)`、FS で `pow(vPackedColor, 1/2.2)` へ修正。 | `verify_gl_quad20.mjs`: 合成4隅AO/光/色/flip **RMSE `0.0000` / maxDiff `0`（完全ビット一致）**、実地形 Solid/Cutout **`>1/255` 差分 `0 px`**。 |
+| **High** | `src/world/chunkJob.ts` | `mirrorMiss` 時に Mode 3 自動復旧が 100% 失敗し `meshOnly` フル再生成へ転落 | `mirrorMiss: true` 返却オブジェクトに `dirtySectionMask` / `lightDirty` / `includeSkirt` が欠落していた。<br>→ 返却フィールドを補完。 | `verify_a5_deep.mts`: `mirrorMissCount: 56` に対し `mirrorMissMissingDirtyMaskCount: 0`（100% 復旧）。 |
+| **High** | `src/game/engine.ts` | in-flight 中の別セクション編集に伴う `cancelInFlightChunk` で先行セクションの dirty ビットが消失し得る | `inFlightDirtyMasks` / `inFlightLightDirty` / `inFlightSkirtDirty` を追加し、`cancel` / `mirrorMiss` 時にビット論理和で復元。 | `verify_a5_deep.mts` 100回バースト PASS、`tsc --noEmit` 0 エラー。 |
+| **Medium** | `src/world/chunkJob.ts` / `src/game/engine.ts` | `latestRevByKey` の無制限増大（リーク）、`mountChunkSections` の `waterMinX..waterMaxZ` 未更新、`isMobile` 未渡し、未使用 `releaseCpuAfterUpload` 残存 | `LATEST_REV_CACHE_MAX = 256` LRU 化、流体 AABB 再計算追加、`matchMedia('(pointer: coarse)')` 接続、デッドコード削除、マテリアル遅延生成化。 | `latestRevByKeyUnboundedLeak: false`（256有界）、全テスト PASS。 |
 
 ---
 
-## 3. トラック別実装詳細と変更ファイル一覧
+## 3. 実測データ（理論値・合成ベンチ vs デフォルト製品経路実測値の厳格分離）
 
-変更規模: **15 files changed, 6,354 insertions(+), 258 deletions(-)**
+### 3.1 【デフォルト製品経路・実 WebGL 2.0 実測】`verify_gl_region_arena.mjs --only=all`
+環境: Chromium `156.0.8078.114` / WebGL 2.0 (OpenGL ES 3.0) / ANGLE SwiftShader / `WEBGL_multi_draw: true` / `MAX_SAMPLES: 4` / URL フラグなし / シード `12345` / `640×360` / 連続 6 フレーム平均
 
-| トラック | 主な変更・新規ファイル | 実装内容と特徴 |
-| :--- | :--- | :--- |
-| **A-1: Packed Quad (20B/quad)** | `src/world/packedQuad.ts` (新規)<br>`src/render/packedQuadShader.ts` (新規)<br>`scripts/test-packed-quad.ts` (新規) | `5 × uint32` (20 B/quad) に整数座標・サイズ・面方向・`uvMode`・`windMode`・`seamEnable`・対角フリップ・4隅 AO (`AO_LINEAR_LUT`)・4隅 6-bit Smooth Light・sRGB8色・14-bit tile を格納。IPC 転送量を **160 B/quad → 20 B/quad (-87.5%)** に圧縮。GPU 頂点復元（`InstancedBufferGeometry` + `onBeforeCompile`）および Mode B2 40 B/vtx 統一展開を提供。`?packedQuad=1` で切替可能。 |
-| **A-2: 4×4 Region Arena + Multi-Draw** | `src/render/regionArena.ts` (新規)<br>`scripts/test-region-arena.ts` (新規)<br>`src/game/engine.ts`<br>`src/render/environment.ts` | 4×4 チャンク共有 VBO/IBO（`RegionArena`）と Best-Fit アロケータ、3フレーム遅延解放フェンス、リマイグレーション・コンパクション、VRAM 予算ヒステリシス制御を実装。Tier 1 (`WEBGL_multi_draw` + `dist2` フロントトゥバック)、Tier 2（iOS Safari / Android 向け IBO 昇順ソート＋連続範囲 Coalesced フォールバック）を実装し、`translucent` は厳格に Arena 対象外（通常ソート経路維持）。WebGPU `drawIndexedIndirect` 比較設計は実機/ブラウザ未対応のため実行は `未検証`。 |
-| **A-3: Render Pass / PostFX / WaterPass** | `src/render/postfx.ts`<br>`src/render/waterPass.ts`<br>`src/render/environment.ts` | v7 既存実装と重複しない最小差分のみ適用: (1) Pass 2 後 `waterPass.rt` および Composite 後 `scene` の `invalidateFramebuffer` 追加（タイル GPU の不要な書き戻し回避）、(2) `makeFocusRT` の `R16F` 化および `makeGodRT` の不要条件除去、(3) `COMPOSITE_FRAG` の `uHaze`/`uGlow`/`uSat` 分岐ガード、(4) PostFX-OFF 時の `sky.renderOrder = 1`（Early-Z 活用）。 |
-| **A-4: Mesher 最適化 & WASM SIMD 検証** | `src/world/mesher.ts` | 6方向不透明ビットマスクカリング、内側非空気/全不透明レイヤスキップ、レイヤ先行 `computeLights`、`layerSubZMask` によるサブブロック走査スキップ、`cutout`/`translucent` への `directPack` 統一、`Math.imul` `crossOffset`。**WASM SIMD (`v128`)** は `clang --target=wasm32 -msimd128 -O3` (`1,732 B`) で実測し、カーネル単体は 4.0–4.4× 高速だがコピー込み E2E 寄与が最大 `2.7%`（ゲート基準 `15%` 未満）のため **実測に基づき不採用** とし、JS 最適化経路を採用。 |
-| **A-5: 16×16×16 Section 部分再生成** | `src/world/sectionDirty.ts` (新規)<br>`src/world/meshPack.ts`<br>`src/world/chunkJob.ts`<br>`src/world/mesher.ts`<br>`verification/r15-v7/verify_a5_sections.mts` (新規) | 16×16×16 セクション単位の部分リメッシュ（`meshSectionsPacked`）、7系統（自セクション・境界隣接・光伝播・赤石・銅電球 `0x8000`・流体・サブブロック）Dirty 伝播、`cancel`＋epoch/revision による陳腐化タスク早期中断、Worker2 LRU ミラー差分転送（1ブロック編集時送信 **-99.28%**）、3フレーム解放フェンス、`TranslucentSectionCache`。 |
+| 指標（1フレーム平均） | Baseline v7 | Team A Tier 1（デフォルト） | Team A Tier 2（`WEBGL_multi_draw` マスク） |
+| :--- | ---: | ---: | ---: |
+| `multiDrawElementsWEBGL` 呼出数 | `0` | **`18.33`** (`drawcount: 49.50`) | `0` |
+| `drawElements` 呼出数 | `170.00` | **`89.67`** (うち trigger `18.33`) | **`117.50`** (うち trigger `17.33`) |
+| 合計インデックス描画呼出数 | `170.00` | **`108.00` (-36.5%)** | **`117.50` (-30.9%)** |
+| `liveBuffers` (`create` / `delete`) | `1,346` (`1449`/`103`) | **`624` (-53.6%)** | **`470` (-65.1%)** |
+| `liveVAOs` (`create` / `delete`) | `275` (`296`/`21`) | **`127` (-53.8%)** | **`106` (-61.5%)** |
+| `gl.getError()` / `consoleErrors` | **`0` / `0`** | **`0` / `0`** | **`0` / `0`** |
 
----
+- **タイトル復帰リソース解放（`Save & quit to title` + 5フレーム）**: `liveBuffers: 636 → 118`（`518` 解放）、`liveVAOs: 130 → 31`（`99` 解放）、`glErrors: []`。
 
-## 4. 実測 A/B ベンチマーク結果（生ログ）
+### 3.2 【デフォルト製品経路・実 WebGL 2.0 画質＆不変条件】`verify_gl_visual_ab.mjs`
+- **全3フェーズ（`postfx_on_default`, `postfx_on_dof`, `postfx_off`）**: `glErr = 0`, `consoleErr = 0`, `nonBlackRatio = 100.00%`, `MSAA = 4`, `distance = 7`, `simulationDistance = 5`, `workersMax = 2`。
+- `invalidateFramebuffer` 発動増加: PostFX ON `77 → 99`, DoF ON `90 → 110`, PostFX OFF `10 → 20`（すべて `glErr = 0`）。`focusRT R16F`: DoF ON で `1 → 3`。
+- PNG 目視確認: Fancy Leaves（cutout）・地面の影・AO・PostFX ON/DoF/OFF すべて正常描画。
+- *(注記: シード固定でも初期スポーン座標にランダムオフセットが入る仕様のため、同一座標での厳密 RMSE/PSNR 比較および水辺座標での `waterPass` 水面目視は、実機/手動操作での確認項目として次節の計測手順に含めています。)*
 
-### 4.1 統合版 vs v7 ベースライン `scripts/bench-chunk-pipeline.ts`（81チャンク、ABBA 交互3回測定）
+### 3.3 【実 WebGL 2.0 Quad20 コンパイル＆ピクセル等価性（opt-in 経路）】`verify_gl_quad20.mjs`
+- 4マテリアル（`packedSolid`, `packedCutout`, `packedSolidDepth`, `packedCutoutDepth`）: `compileCalls: 18, linkCalls: 9`, **compile/link/warning/GL エラー 0 件**。
+- 256×256 `gl.readPixels` 比較:
+  - 合成（4隅AO / Smooth Light / バイオーム色 / flip=0,1）: **RMSE `0.0000`, maxDiff `0`, 差分 0/65,536 px**
+  - 実地形 Solid: **RMSE `0.1180`, maxDiff `1`, `>1/255` 差分 `0 px (0.00%)`**
+  - 実地形 Cutout: **RMSE `0.1025`, maxDiff `1`, `>1/255` 差分 `0 px (0.00%)`**
+  - Shadow Depth Solid / Cutout: **maxDiff `1` / `0` (RMSE `0.0028` / `0.0000`)**
 
-- **頂点数・転送サイズ一致確認**: 全回 `solidVerts: 800396`, `waterVerts: 48828`, `uploadMB: 32.4` で **完全一致（回帰ゼロ）**。
-- **注意**: `bench-chunk-pipeline.ts` はフル地形生成＋全チャンク初回メッシュ（`fill` が全体の ~70% を占有し、VM 共有 CPU の周波数揺らぎを含む）を計測します。
+### 3.4 【A-5 セクション部分再生成 深掘り・500回編集ストレス】`verify_a5_deep.mts`
+- **境界・Dirty・光・AO 等価性**: **45/45 ビット完全一致**（`lightDirty=false` キャッシュヒット 26 回含む）。
+- **100回バーストキャンセル**: `cancelCountByJobId=34`, `cancelCountByStaleRev=33`, `staleMountRejected=33`, `epochSwitchAccepted=true`。
+- **500回マルチチャンク編集（64チャンク跨ぎ、LRU eviction + `mirrorMiss=56` 発生）**:
+  - 送信バイト: `197,120 B → 50,147 B` (**-74.56%**) / 受信バイト: `688,038 B → 137,292 B` (**-80.05%**)
+  - 処理時間 `p50`: `14.119 ms → 4.593 ms` (**-67.5%**) / `p99`: `349.575 ms → 324.199 ms`
+  - メモリ有界性: `chunkMirror=48`, `sectionLightCache=16`, `nbDataCache=64`, `latestRevByKey=256`（リーク 0）
+- **単一チャンク連続1ブロック編集（`verify_a5_sections.mts`, N=25, ミラー確立後）**: 送信 **-99.28%** (`197,120 → 1,416 B`), 受信 **-75.69%**, `p50` **-71.8%** (`26.365 → 7.429 ms`)。
 
-```json
-// RUN 1 BASELINE   : {"medianMs":{"gen":1.03,"fill":48.75,"mesh":10.76,"pack":0.34,"total":68.00},"sumMs":{"gen":3756,"fill":14220,"mesh":1552,"pack":110,"total":19638}}
-// RUN 1 INTEGRATED : {"medianMs":{"gen":0.65,"fill":53.64,"mesh":12.52,"pack":0.33,"total":73.25},"sumMs":{"gen":4211,"fill":14931,"mesh":1669,"pack":178,"total":20989}}
-// RUN 2 INTEGRATED : {"medianMs":{"gen":0.63,"fill":52.54,"mesh":10.94,"pack":0.30,"total":74.36},"sumMs":{"gen":4701,"fill":14445,"mesh":1475,"pack":121,"total":20742}}
-// RUN 2 BASELINE   : {"medianMs":{"gen":0.57,"fill":50.55,"mesh":12.63,"pack":0.32,"total":74.01},"sumMs":{"gen":4288,"fill":13764,"mesh":1649,"pack":140,"total":19842}}
-// RUN 3 BASELINE   : {"medianMs":{"gen":0.67,"fill":48.44,"mesh":11.05,"pack":0.29,"total":70.41},"sumMs":{"gen":3719,"fill":11932,"mesh":1442,"pack":87,"total":17179}}
-// RUN 3 INTEGRATED : {"medianMs":{"gen":0.84,"fill":42.81,"mesh":8.78,"pack":0.36,"total":59.55},"sumMs":{"gen":4247,"fill":11296,"mesh":1395,"pack":144,"total":17082}}
-```
-- `medianMs.mesh` 3回平均: `11.48 ms → 10.75 ms (-6.4%)`
-- `sumMs.mesh` 3回平均: `1547.7 ms → 1513.0 ms (-2.2%)`（中央値 `1552 ms → 1475 ms (-5.0%)`）
-
-### 4.2 A-1 PackedQuad (`scripts/test-packed-quad.ts`, 6実地形チャンク 52,390 quads)
-- 位置最大誤差: `0.00e+0` (`<= 1e-6`), UV誤差: `0`, 法線/Tile/対角フリップ: **完全一致**
-- Light/Wind 最大誤差: `7.63e-6` (`<= 1/65535`), sRGB 色+AO 最大誤差: `0.00184` (`<= 1/255`)
-- **IPC 転送量**: `160 B/quad → 20 B/quad` (**-87.5%**, `8185.9 KiB → 1023.2 KiB`)
-- 静的 GLSL 検証 (4マテリアル): **ALL PASS**
-
-### 4.3 A-2 RegionArena (`scripts/test-region-arena.ts`)
-- **Tier 1 (`WEBGL_multi_draw`) Draw Call 削減**: `128 → 8` (**-93.8%**)
-- **Tier 2 (Coalesced Fallback) マージ率**: `380 / 384` (**99.0%**)
-- **1,000 チャンク Churn ストレス試験**: `37.82 ms`, `clear()` 後 VRAM = `0 B`（リークゼロ）
-
-### 4.4 A-5 Section 部分再生成 (`verification/r15-v7/verify_a5_sections.mts`, N=25, 1ブロック編集)
-```json
-{
-  "baseline":  {"avgSendBytes": 197120, "avgRecvBytes": 512222, "p50Ms": 17.943, "p95Ms": 46.707, "p99Ms": 67.407},
-  "candidate": {"avgSendBytes": 1416,   "avgRecvBytes": 124499, "p50Ms": 5.717,  "p95Ms": 12.490, "p99Ms": 24.788},
-  "sendReductionPct": 99.28,
-  "recvReductionPct": 75.69
-}
-```
-- **送信バイト削減**: **-99.28%** (`197,120 B → 1,416 B`)
-- **受信バイト削減**: **-75.69%** (`512,222 B → 124,499 B`)
-- **レイテンシ削減**: `p50: -68.1%`, `p95: -73.3%`, `p99: -63.2%`
-
-### 4.5 A-4 WASM SIMD (`v128`) 比較検証（不採用判断）
-- 対象: 6方向不透明ビットマスク・露出面計算カーネル（`clang --target=wasm32 -msimd128 -O3`, 出力 `1,732 bytes`）
-- 結果: カーネル単体は `4.0–4.4×` 高速だが、WASM 境界コピーを含めた E2E 削減寄与は `0.25 ms / 9.53 ms = 2.7%` であり、事前採択ゲート（E2E `>= 15%` 改善）を満たさないため **不採用** とし、ビルド複雑化・保守コスト増を回避。
-
-### 4.6 本番バンドルサイズ (`node build-lowmem.mjs`)
-- Baseline v7: `17,728,472 bytes`
-- Integrated Team A: `17,835,755 bytes` (`+107,283 bytes`, `+0.61%`)
+### 3.5 【理論値・合成ベンチ（参考値・製品実測と分離）】
+- `scripts/test-region-arena.ts`（モック合成 64チャンク×6セクション全可視仮定）: Tier 1 `128 → 8 (-93.8%)`, Tier 2 Coalesced `380/384 (99.0%)`（※実カメラカリング込みの製品経路実測は 3.1 節 `-36.5%` / `-30.9%`）。
+- `scripts/test-packed-quad.ts`（`?packedQuad=1` 単体 IPC）: `160 B/quad → 20 B/quad (-87.5%)`（※デフォルト製品経路では opt-in のため 0%）。
+- `scripts/bench-chunk-pipeline.ts`（81チャンク初回生成 ABBA 3回）: 頂点数完全一致（`solidVerts: 800396`, `waterVerts: 48828`, `uploadMB: 32.4`）。`medianMs.mesh` 平均 `-6.4%` (`11.48 → 10.75 ms`), `sumMs.mesh` 平均 `-2.2%` (`1547.7 → 1513.0 ms`)。一方 `fill` を含む `sumMs.total` は VM CPU 揺らぎ下で `+3.8%` であり、初回生成 E2E の純短縮は実機再測定対象。
 
 ---
 
-## 5. CPUチーム（別チャット）との `src/game/engine.ts` 統合境界・衝突マップ
+## 4. 検証マトリクス（PASS / FAIL / NOT RUN）
 
-CPUチームが担当する 20TPS 固定ティック・物理・AI・レッドストーン・チャンク生成と、Team A の変更領域の衝突リスクと安全なマージ境界を明示します。
-
-| `src/game/engine.ts` 変更領域 | 担当 | CPUチーム衝突リスク | 安全マージ指針 |
-| :--- | :---: | :---: | :--- |
-| `setBlock` 内 (`chunkDataRevs`, `chunkDeltaLog.append`, `invalidateAffectedChunks`) | A-5 | **高** | CPUチームがブロック更新・赤石最適化で触りやすい。3行の通知ブロックは `simulation.notify` / `redstone.register` の後段に配置済みであり、順序を維持すれば副作用干渉なし。 |
-| `blockDirtyTraitsOf` / `bumpDirtySections` / `invalidateAffectedChunks` | A-5 | **高** | ブロック属性・隣接チャンク無効化ロジック。CPU側が光伝播やチャンク無効化を変更する場合はシグネチャを固定契約として合流する。 |
-| クラスフィールド宣言 / `constructor` / `imports` | A-1/2/5 | **中** | テキスト追記衝突のみ（意味的衝突なし）。描画系フィールドをまとめて解決可能。 |
-| `loadWorld` / `clearChunks` / `disposeChunk` / `Engine.dispose` | A-1/2/5 | **中** | ワールド切替・破棄時の `regionArena.clear()` / `dispose()`・`sectionMeshCaches.delete()` の後始末フック。CPU側のエンティティ/チャンク破棄と独立。 |
-| Worker ディスパッチ・受信 (`dispatch` / `receive`) | A-1/5 | **中** | `MeshExtras` (`packedQuad`, `dirtySectionMask`, `sectionRevs`, `deltaOps`) の追加のみ。Worker 2上限およびキュー優先度は不変。 |
-| `geometryPackedQuad` / `mountChunkSections` / `mountChunk` / `promoteChunkToArena` | A-1/2/5 | **低** | 純粋な描画ジオメトリ構築・GPU 登録領域。CPUチームとの競合なし。 |
-| `cullChunks` / フレーム境界 (`sectionGpuFence.beginFrame`) | A-1/2/5 | **低** | 描画フレームループ専用。20TPS 固定ティックループとは完全分離。 |
-
----
-
-## 6. 検証結果マトリクス（PASS / FAIL / NOT RUN）
-
-| 検証項目 | ステータス | 実測結果・根拠 |
+| 検証項目 | ステータス | 結果・根拠 |
 | :--- | :---: | :--- |
-| TypeScript 型チェック (`tsc --noEmit`) | **PASS** | エラー `0` 件 |
-| `verification/r15-v7/verify.mts .` | **PASS** | `mesh equality + bounds 328`, `index cases 126`, `PASS targeted assertions 719` |
-| `scripts/test-render-batching.ts` | **PASS** | `11/11` checks passed (`-74%` mob draw calls, `-39%` GPU payload) |
-| `scripts/test-optimization.ts` | **PASS** | `13/13` optimization checks passed |
-| `scripts/test-packed-quad.ts` | **PASS** | `8/8` checks passed (96境界+52,390実地形quad等価性、IPC `-87.5%`、4マテリアルGLSL静的検証) |
-| `scripts/test-region-arena.ts` | **PASS** | `8/8` checks passed (Tier1 `-93.8%`, Tier2 `99.0%`, 1000-op churn `0 B` leak, H-1/H-3/M-1検証) |
-| `verification/r15-v7/verify_a5_sections.mts` | **PASS** | 単体・等価性・Critical-1・Worker・A/B（送信 `-99.28%`, p50 `-68.1%`）全PASS |
-| `scripts/test-aa-state.cjs` (統合前AA/PostFX対象確認) | **PASS** | `3,058` checks passed（`postfx.ts` / `waterPass.ts` は以降未変更） |
-| `scripts/test-shadow-drop-local.cjs` (統合前確認) | **PASS** | `2,224` PASS |
-| 本番ビルド (`node build-lowmem.mjs`) | **PASS** | `Standalone HTML 17,835,755 bytes` |
-| 独立パッチ適用検証 (`git apply --check`) | **PASS** | `baseline-v7` に対して無衝突・エラー0で適用可能 |
-| `verification/r15-v7/shader_compare.py` (Mesa EGL) | **NOT RUN（未検証）** | VM 内に `libEGL.so.1` が存在せず実行不可 |
-| Headless Chromium 起動・実画面回帰テスト | **NOT RUN（未検証）** | VM 内でソフトウェア描画がタイムアウト（590s超）のため未実施 |
-| 実機 WebGL2 描画・フレームタイム・GPU タイマー (`EXT_disjoint_timer_query_webgl2`) | **NOT RUN（未検証）** | PC / iPad Safari / Android 実機ブラウザ環境が本 VM に不在 |
-| WebGPU `drawIndexedIndirect` 実機比較ベンチマーク | **NOT RUN（未検証）** | Headless Node.js 環境で WebGPU 非対応 |
+| TypeScript (`tsc --noEmit`) | **PASS** | エラー `0` 件 |
+| 本番ビルド (`node build-lowmem.mjs`) | **PASS** | `Standalone HTML 17,838,814 bytes`（Baseline `17,728,472 bytes`, `+0.62%`） |
+| 独立パッチ適用 (`git apply --check`) | **PASS** | `baseline-v7` へ無衝突適用可能 |
+| `verification/r15-v7/verify.mts .` | **PASS** | `719` targeted assertions PASS |
+| `scripts/test-render-batching.ts` / `test-optimization.ts` | **PASS** | `11/11` / `13/13` PASS |
+| `scripts/test-packed-quad.ts` / `test-region-arena.ts` | **PASS** | `8/8` / `8/8` PASS |
+| `verification/r15-v7/verify_a5_sections.mts` / `verify_a5_deep.mts` | **PASS** | 45/45 ビット等価、100バースト、500編集ストレス、`mirrorMiss=0`欠落、LRU有界 全 PASS |
+| `verification/r15-v7/verify_gl_quad20.mjs`（実 WebGL 2.0） | **PASS** | 4マテリアル実コンパイル 0 エラー、合成 RMSE `0.0000`、実地形 `>1/255` 差分 `0 px` |
+| `verification/r15-v7/verify_gl_region_arena.mjs --only=all`（実 WebGL 2.0） | **PASS** | 製品経路 Tier 1/2 + Part 2 全ゲート PASS、**`gl.getError() === 0`** |
+| `verification/r15-v7/verify_gl_visual_ab.mjs`（実 WebGL 2.0） | **PASS** | 全3フェーズ `glErr=0`, `nonBlackRatio=100%`, Fancy Leaves/影/AO/PostFX 正常確認 |
+| 実機 GPU フレームタイム / GPU タイマー（PC / iPad Safari / Android） | **NOT RUN（実機未検証）** | VM は SwiftShader ソフトウェア GL のみのため、実機 GPU 性能・帯域・熱挙動は未計測 |
+| WebGPU `drawIndexedIndirect` 実機比較 | **NOT RUN（実機未検証）** | Chromium Headless 環境で `navigator.gpu === false` |
+| 水辺固定座標での `waterPass` 実画面 A/B 比較 | **NOT RUN（実機未検証）** | 初期スポーン座標ランダム性により水辺未進入。下記手順で実機確認可能 |
 
 ---
 
-## 7. 再現コマンド＆成果物チェックサム
+## 5. 実機計測手順（PC / iPad Safari / Android 向け）
 
-### 再現コマンド
-```bash
-# 1. パッチ適用（v7ベースラインの source/ ディレクトリにて）
-git apply team_a_v7_integrated.patch
+1. **ビルド＆ローカル配信**:
+   ```bash
+   git apply team_a_v7_integrated.patch
+   node build-lowmem.mjs ./dist_opt
+   npx http-server ./dist_opt -p 8080 --cors
+   ```
+   （Baseline v7 も同様に `./dist_base` で `-p 8081` 配信）
+2. **同一条件設定**:
+   - 高画質 (`high`)、MSAA 4x、Fancy Leaves ON、影 ON、描画距離 7、シミュレーション距離 5、Worker 2、同一シード・同一 `/tp` 座標（水辺＋森林＋影が映る位置）で計測。
+3. **比較項目**:
+   - **A. デフォルト製品経路 (`http://host:8080`) vs Baseline (`http://host:8081`)**: FPS / frame time (p50/p95/p99), `EXT_disjoint_timer_query_webgl2` GPU 時間、Chrome DevTools / Safari Web Inspector の Draw Call 数・VRAM 使用量。
+   - **B. Tier 2 フォールバック確認（iPad Safari / Android WebGL2）**: `WEBGL_multi_draw` 非対応環境でエラー 0・Coalesced 描画が正常動作することを確認。
+   - **C. `?noRegionArena` 比較**: `RegionArena` ON vs OFF の実機 GPU 差分を切り分け確認。
+   - **D. ブロック連続編集テスト**: 光源・水・階段・葉を境界（`y=63/64`, `x/z=0/15`）で連続設置/破壊し、フレームスパイク・影/AO 破綻ゼロを確認。
 
-# 2. 型チェック・全テストスイート実行
-NODE_OPTIONS="--max-old-space-size=1536" ./node_modules/.bin/tsc --noEmit
-./node_modules/.bin/tsx verification/r15-v7/verify.mts .
-./node_modules/.bin/tsx scripts/test-render-batching.ts
-./node_modules/.bin/tsx scripts/test-optimization.ts
-./node_modules/.bin/tsx scripts/test-packed-quad.ts
-./node_modules/.bin/tsx scripts/test-region-arena.ts
-./node_modules/.bin/tsx verification/r15-v7/verify_a5_sections.mts
+---
 
-# 3. ベンチマーク・本番ビルド
-./node_modules/.bin/tsx scripts/bench-chunk-pipeline.ts
-node build-lowmem.mjs ./dist_out
-```
+## 6. 成果物 SHA-256 チェックサム
 
-### 成果物 SHA-256
-- `team_a_v7_integrated.patch`: `271405dac807f4fb89a45044d4f81be68934c42691cb0f2dd7ad070667ff14ab`
-- `minecraft-web-r15-v7-team-a-optimized-source.zip`: `6b1204b2ac21425cf573537d4bbf56fb2f7467b98ce1aff31d9858563af8ff99`
+- `team_a_v7_integrated.patch`: `c649333faee1f995cd7833fa0a7d0fbc1dde2f4b6910c09a9fc8bdcd1e364825`
+- `minecraft-web-r15-v7-team-a-optimized-source.zip`: `4a8d1f6431789e91e43bc2eed0dbe9f6bf09f4574c90a60aae0a2e8dd509bd3a`
