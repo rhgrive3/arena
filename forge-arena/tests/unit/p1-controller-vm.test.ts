@@ -750,7 +750,7 @@ describe('P1 Agent 7: Reference Rover & CF06 1024-Instruction / 12-Joint Gait Te
       '../../packages/controller-vm/src',
     );
     const files = fs.readdirSync(srcDir).filter((f) => f.endsWith('.ts'));
-    expect(files.sort()).toEqual(['fixed-point.ts', 'index.ts', 'state-codec.ts', 'trig-table.ts', 'vm.ts']);
+    expect(files.sort()).toEqual(['expr-v14.ts', 'fixed-point.ts', 'index.ts', 'state-codec.ts', 'trig-table.ts', 'vm.ts']);
 
     const forbidden = [
       /\bwindow\b/,
