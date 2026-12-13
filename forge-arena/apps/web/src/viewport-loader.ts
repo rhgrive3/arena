@@ -1,0 +1,625 @@
+/**
+ * FORGE ARENA — Lazy 3D Viewport Loader (Spec v1.3 Sections 2, 10.1, 10.2, 10.3, 10.4, 11)
+ *
+ * Dynamically imports `@forge-arena/render` (and thus `three`) ONLY when entering
+ * 3D views (GARAGE, ARENA, LAB). Ensures:
+ * - Zero `<canvas>` elements and zero Three.js bytes on initial `/` (HOME / P0 Bench) load.
+ * - Complete `dispose()` on unmount with tracked GPU resource release (`geometries === 0`, `textures === 0`).
+ * - WebGL context-loss overlay isolated from Worker/physics execution.
+ */
+
+import type * as THREE from 'three';
+import type { MachineIR } from '@forge-arena/assembly';
+import type {
+  GarageCameraMode,
+  GarageQualityPreset,
+  GarageViewportHandle,
+  GarageViewportOptions,
+} from './views/garage-view';
+import type { ArenaCameraMode, ArenaGhostOverlaySpec } from './views/arena-view';
+
+export interface ViewportLeakStats {
+  mountCount: number;
+  disposeCount: number;
+  activeViewports: number;
+  lastDisposeMemory: {
+    geometries: number;
+    textures: number;
+    programs: number;
+  } | null;
+  lastPerfSnapshot: {
+    estimatedFps: number;
+    frameIntervalP95Ms: number;
+    cpuRenderP95Ms: number;
+    drawCalls: number;
+    triangles: number;
+    gpuTimerAvailable: boolean;
+    gpuTimeMs: number | null;
+    jsHeapUsedBytes: number | null;
+    geometries: number;
+    textures: number;
+  } | null;
+  contextLostCount: number;
+  contextRestoredCount: number;
+}
+
+const leakStats: ViewportLeakStats = {
+  mountCount: 0,
+  disposeCount: 0,
+  activeViewports: 0,
+  lastDisposeMemory: null,
+  lastPerfSnapshot: null,
+  contextLostCount: 0,
+  contextRestoredCount: 0,
+};
+
+export function getViewportLeakStats(): ViewportLeakStats {
+  return {
+    ...leakStats,
+    lastDisposeMemory: leakStats.lastDisposeMemory ? { ...leakStats.lastDisposeMemory } : null,
+    lastPerfSnapshot: leakStats.lastPerfSnapshot ? { ...leakStats.lastPerfSnapshot } : null,
+  };
+}
+
+function createContextLostOverlay(hostEl: HTMLElement): HTMLDivElement {
+  hostEl.style.position = 'relative';
+  const overlay = document.createElement('div');
+  overlay.className = 'fa-context-loss-overlay';
+  overlay.setAttribute('role', 'alert');
+  overlay.hidden = true;
+  const title = document.createElement('strong');
+  title.textContent = 'WebGL コンテキストが一時停止しました';
+  const desc = document.createElement('p');
+  desc.textContent =
+    '観戦描画のみ一時停止しています。物理計算・結果保存は影響を受けません。復旧後に自動で再開します。';
+  overlay.append(title, desc);
+  hostEl.append(overlay);
+  return overlay;
+}
+
+function mapGarageCameraMode(mode: GarageCameraMode): 'orbit' | 'side' | 'top' | 'free' {
+  switch (mode) {
+    case 'side':
+      return 'side';
+    case 'top':
+      return 'top';
+    case 'front':
+    case 'iso':
+    case 'orbit':
+    default:
+      return 'orbit';
+  }
+}
+
+export async function mountGarageViewport(
+  hostEl: HTMLElement,
+  options: GarageViewportOptions,
+  onAnnounce?: (text: string, priority?: 'polite' | 'assertive') => void,
+): Promise<GarageViewportHandle> {
+  const renderMod = await import('@forge-arena/render');
+
+  hostEl.textContent = '';
+  const overlay = createContextLostOverlay(hostEl);
+
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let currentMachineView: InstanceType<typeof renderMod.MachineSceneView> | null = null;
+  let cameraCtrl: InstanceType<typeof renderMod.CameraController> | null = null;
+  let lastExploded = 0;
+  let lastCollisionDebug = false;
+  let lastCom = true;
+  let lastAxes = true;
+  let lastSelectedPart: string | null = null;
+  let disposed = false;
+
+  const engine = new renderMod.ViewportEngine({
+    container: hostEl,
+    qualityPreset: options.initialQuality ?? 'standard',
+    hudUpdateHz: 6,
+    onContextLost: () => {
+      leakStats.contextLostCount += 1;
+      overlay.hidden = false;
+      onAnnounce?.('WebGLコンテキストが失われました。観戦描画を一時停止しています。', 'assertive');
+    },
+    onContextRestored: () => {
+      leakStats.contextRestoredCount += 1;
+      overlay.hidden = true;
+      onAnnounce?.('WebGLコンテキストが復旧しました。', 'polite');
+    },
+    onError: (err) => {
+      if (err.code === 'CONTEXT_LOST') return;
+      overlay.hidden = false;
+      overlay.textContent = `3D ビューポート初期化不可 (${err.code}): ${err.message}`;
+      onAnnounce?.(`3Dビューポートエラー: ${err.code}`, 'assertive');
+    },
+    onFrame: (dtMs) => {
+      cameraCtrl?.update(dtMs / 1000);
+    },
+    onHudPerfUpdate: (snap) => {
+      leakStats.lastPerfSnapshot = {
+        estimatedFps: snap.estimatedFps,
+        frameIntervalP95Ms: snap.frameIntervalMs.p95,
+        cpuRenderP95Ms: snap.cpuRenderMs.p95,
+        drawCalls: snap.drawCalls,
+        triangles: snap.triangles,
+        gpuTimerAvailable: snap.gpuTimerAvailable,
+        gpuTimeMs: snap.gpuTimeMs,
+        jsHeapUsedBytes: snap.jsHeapUsedBytes,
+        geometries: snap.gpuAssets.geometries,
+        textures: snap.gpuAssets.textures,
+      };
+    },
+  });
+
+  leakStats.mountCount += 1;
+  leakStats.activeViewports += 1;
+
+  const canvas = engine.getCanvas();
+  if (canvas) {
+    cameraCtrl = new renderMod.CameraController(
+      engine.getCamera() as THREE.PerspectiveCamera,
+      canvas,
+      {
+        initialMode: mapGarageCameraMode(options.initialCameraMode ?? 'orbit'),
+        reducedMotion,
+        onPick: (ndcX, ndcY) => {
+          if (!currentMachineView || !cameraCtrl) return;
+          const picked = cameraCtrl.pickPart(ndcX, ndcY, currentMachineView.getPickableObjects());
+          lastSelectedPart = picked;
+          currentMachineView.setSelectedPart(picked);
+          options.onPartSelect?.(picked);
+        },
+      },
+    );
+    cameraCtrl.resetView(0.9, [0, 0.25, 0]);
+  }
+
+  engine.start();
+
+  const applyMachineOptions = (): void => {
+    if (!currentMachineView) return;
+    currentMachineView.setExplodedFactor(lastExploded);
+    currentMachineView.setCollisionDebug(lastCollisionDebug);
+    currentMachineView.setShowCom(lastCom);
+    currentMachineView.setShowAxes(lastAxes);
+    currentMachineView.setSelectedPart(lastSelectedPart);
+  };
+
+  const handle: GarageViewportHandle = {
+    setMachine(ir: MachineIR | null): void {
+      if (disposed) return;
+      if (currentMachineView) {
+        engine.scene.remove(currentMachineView.getGroup());
+        currentMachineView.dispose();
+        currentMachineView = null;
+      }
+      if (!ir) return;
+      currentMachineView = new renderMod.MachineSceneView(ir);
+      engine.scene.add(currentMachineView.getGroup());
+      applyMachineOptions();
+
+      const com = ir.metrics.centerOfMass;
+      const env = ir.metrics.envelopeM;
+      const radius = Math.max(0.5, 0.5 * Math.hypot(env[0], env[1], env[2]));
+      cameraCtrl?.resetView(radius, [com[0], com[1], com[2]]);
+      engine.updateShadowTarget({ x: com[0], y: com[1], z: com[2] });
+      engine.renderOnce();
+    },
+
+    setExplodedFactor(factor: number): void {
+      lastExploded = factor;
+      currentMachineView?.setExplodedFactor(factor);
+    },
+
+    setCollisionDebug(enabled: boolean): void {
+      lastCollisionDebug = enabled;
+      currentMachineView?.setCollisionDebug(enabled);
+    },
+
+    setComMarker(enabled: boolean): void {
+      lastCom = enabled;
+      currentMachineView?.setShowCom(enabled);
+    },
+
+    setAxesVisible(enabled: boolean): void {
+      lastAxes = enabled;
+      currentMachineView?.setShowAxes(enabled);
+    },
+
+    setSelectedPart(partId: string | null): void {
+      lastSelectedPart = partId;
+      currentMachineView?.setSelectedPart(partId);
+    },
+
+    resetCamera(): void {
+      cameraCtrl?.resetView();
+      engine.renderOnce();
+    },
+
+    setCameraMode(mode: GarageCameraMode): void {
+      cameraCtrl?.setMode(mapGarageCameraMode(mode));
+      if (cameraCtrl && (mode === 'front' || mode === 'iso' || mode === 'orbit')) {
+        const ctrlWithPreset = cameraCtrl as typeof cameraCtrl & {
+          setOrbitPreset?: (preset: 'front' | 'iso' | 'orbit') => void;
+        };
+        if (typeof ctrlWithPreset.setOrbitPreset === 'function') {
+          ctrlWithPreset.setOrbitPreset(mode);
+        } else {
+          // Safe fallback when CameraController does not expose setOrbitPreset
+          const cam = cameraCtrl.getCamera();
+          const dist = Math.max(1.2, cam.position.length() || 2.5);
+          if (mode === 'front') {
+            cam.position.set(0, dist * 0.25, -dist);
+          } else if (mode === 'iso') {
+            cam.position.set(dist * 0.65, dist * 0.55, dist * 0.65);
+          } else {
+            cameraCtrl.resetView();
+          }
+          cam.lookAt(0, 0.25, 0);
+          cam.updateMatrixWorld();
+        }
+      }
+      engine.renderOnce();
+    },
+
+    setQualityPreset(preset: GarageQualityPreset): void {
+      engine.setQualityPreset(preset);
+    },
+
+    resize(): void {
+      const rect = hostEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        engine.resize(rect.width, rect.height);
+        cameraCtrl?.resize(rect.width, rect.height);
+      }
+    },
+
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      cameraCtrl?.dispose();
+      cameraCtrl = null;
+      if (currentMachineView) {
+        engine.scene.remove(currentMachineView.getGroup());
+        currentMachineView.dispose();
+        currentMachineView = null;
+      }
+      const mem = engine.dispose({ forceContextLoss: true });
+      overlay.remove();
+      leakStats.disposeCount += 1;
+      leakStats.activeViewports = Math.max(0, leakStats.activeViewports - 1);
+      leakStats.lastDisposeMemory = mem;
+    },
+  };
+
+  return handle;
+}
+
+export interface ArenaPlaybackGhostState {
+  readonly runId: string;
+  readonly slotNumber: number;
+  readonly unreached: boolean;
+  readonly progress?: number;
+  readonly bodyPos?: readonly [number, number, number];
+  readonly bodyQuat?: readonly [number, number, number, number];
+}
+
+export interface ArenaPlaybackFrameOptions {
+  readonly progress?: number;
+  readonly bodyPos?: readonly [number, number, number];
+  readonly bodyQuat?: readonly [number, number, number, number];
+  readonly ghostStates?: readonly ArenaPlaybackGhostState[];
+}
+
+export interface ArenaViewportController {
+  setMachine(ir: MachineIR | null): void;
+  setCourse(courseId: string, seed?: number): void;
+  setCameraMode(mode: ArenaCameraMode): void;
+  setQualityPreset(preset: GarageQualityPreset): void;
+  updatePlaybackFrame(
+    tick: number,
+    timeS: number,
+    ghosts: readonly ArenaGhostOverlaySpec[],
+    options?: ArenaPlaybackFrameOptions,
+  ): void;
+  dispose(): void;
+}
+
+export async function mountArenaViewport(
+  hostEl: HTMLElement,
+  initialQuality: GarageQualityPreset,
+  initialIr: MachineIR | null,
+  onAnnounce?: (text: string, priority?: 'polite' | 'assertive') => void,
+): Promise<ArenaViewportController> {
+  const renderMod = await import('@forge-arena/render');
+
+  hostEl.textContent = '';
+  const overlay = createContextLostOverlay(hostEl);
+
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let courseData = renderMod.generatePracticeCourse();
+  let courseView: InstanceType<typeof renderMod.CourseSceneView> | null = null;
+  let machineView: InstanceType<typeof renderMod.MachineSceneView> | null = null;
+  let currentIr: MachineIR | null = initialIr;
+  let cameraCtrl: InstanceType<typeof renderMod.CameraController> | null = null;
+  const ghostViews = new Map<string, InstanceType<typeof renderMod.MachineSceneView>>();
+  let disposed = false;
+
+  const engine = new renderMod.ViewportEngine({
+    container: hostEl,
+    qualityPreset: initialQuality,
+    hudUpdateHz: 6,
+    onContextLost: () => {
+      leakStats.contextLostCount += 1;
+      overlay.hidden = false;
+      onAnnounce?.('ARENA WebGLコンテキストが一時停止しました。', 'assertive');
+    },
+    onContextRestored: () => {
+      leakStats.contextRestoredCount += 1;
+      overlay.hidden = true;
+      onAnnounce?.('ARENA WebGLコンテキストが復旧しました。', 'polite');
+    },
+    onError: (err) => {
+      if (err.code === 'CONTEXT_LOST') return;
+      overlay.hidden = false;
+      overlay.textContent = `3D ARENA ビューポート初期化不可 (${err.code}): ${err.message}`;
+      onAnnounce?.(`ARENA 3Dビューポートエラー: ${err.code}`, 'assertive');
+    },
+    onFrame: (dtMs) => {
+      cameraCtrl?.update(dtMs / 1000);
+    },
+    onHudPerfUpdate: (snap) => {
+      leakStats.lastPerfSnapshot = {
+        estimatedFps: snap.estimatedFps,
+        frameIntervalP95Ms: snap.frameIntervalMs.p95,
+        cpuRenderP95Ms: snap.cpuRenderMs.p95,
+        drawCalls: snap.drawCalls,
+        triangles: snap.triangles,
+        gpuTimerAvailable: snap.gpuTimerAvailable,
+        gpuTimeMs: snap.gpuTimeMs,
+        jsHeapUsedBytes: snap.jsHeapUsedBytes,
+        geometries: snap.gpuAssets.geometries,
+        textures: snap.gpuAssets.textures,
+      };
+    },
+  });
+
+  leakStats.mountCount += 1;
+  leakStats.activeViewports += 1;
+
+  courseView = new renderMod.CourseSceneView(courseData);
+  engine.scene.add(courseView.group);
+
+  const rebuildMachine = (ir: MachineIR | null): void => {
+    if (machineView) {
+      engine.scene.remove(machineView.getGroup());
+      machineView.dispose();
+      machineView = null;
+    }
+    currentIr = ir;
+    if (!ir) return;
+    machineView = new renderMod.MachineSceneView(ir);
+    machineView.setShowCom(false);
+    machineView.setShowAxes(false);
+    engine.scene.add(machineView.getGroup());
+  };
+
+  rebuildMachine(initialIr);
+
+  const canvas = engine.getCanvas();
+  if (canvas) {
+    cameraCtrl = new renderMod.CameraController(
+      engine.getCamera() as THREE.PerspectiveCamera,
+      canvas,
+      {
+        initialMode: 'chase',
+        reducedMotion,
+      },
+    );
+    cameraCtrl.setFollowTarget([0, 0.35, -2.0], [0, 0, -1]);
+    cameraCtrl.resetView(2.5, [0, 0.35, -2.0]);
+  }
+
+  engine.start();
+
+  const clearGhosts = (): void => {
+    for (const gv of ghostViews.values()) {
+      engine.scene.remove(gv.getGroup());
+      gv.dispose();
+    }
+    ghostViews.clear();
+  };
+
+  return {
+    setMachine(ir: MachineIR | null): void {
+      if (disposed) return;
+      rebuildMachine(ir);
+      engine.renderOnce();
+    },
+
+    setCourse(courseId: string, seed?: number): void {
+      if (disposed) return;
+      if (courseView) {
+        engine.scene.remove(courseView.group);
+        courseView.dispose();
+      }
+      if (
+        courseId === 'lab-flat' ||
+        courseId === 'lab-hill' ||
+        courseId === 'lab-contact-step' ||
+        courseId === 'lab-endurance'
+      ) {
+        courseData = renderMod.generateLabCourse(courseId);
+      } else if (
+        courseId === 'hill' ||
+        courseId === 'step' ||
+        courseId === 'grip' ||
+        courseId === 'offset' ||
+        courseId === 'mixed'
+      ) {
+        courseData = renderMod.generateCompetitionCourse(courseId, seed ?? 101);
+      } else {
+        courseData = renderMod.generatePracticeCourse();
+      }
+      courseView = new renderMod.CourseSceneView(courseData);
+      engine.scene.add(courseView.group);
+      engine.renderOnce();
+    },
+
+    setCameraMode(mode: ArenaCameraMode): void {
+      if (disposed) return;
+      cameraCtrl?.setMode(mode);
+    },
+
+    setQualityPreset(preset: GarageQualityPreset): void {
+      if (disposed) return;
+      engine.setQualityPreset(preset);
+    },
+
+    updatePlaybackFrame(
+      _tick: number,
+      _timeS: number,
+      ghosts: readonly ArenaGhostOverlaySpec[],
+      options?: ArenaPlaybackFrameOptions,
+    ): void {
+      if (disposed) return;
+
+      const startS = 2;
+      const spanM = Math.max(1, courseData.lengthM - startS);
+      const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+
+      let px: number;
+      let py: number;
+      let pz: number;
+      let s: number;
+      if (options?.bodyPos) {
+        px = options.bodyPos[0];
+        py = options.bodyPos[1];
+        pz = options.bodyPos[2];
+        s = Math.max(0, -pz);
+      } else {
+        const prog = clamp01(options?.progress ?? 0);
+        s = startS + prog * spanM;
+        px = 0;
+        py = renderMod.sampleCourseTerrainHeight(courseData, s) + 0.25;
+        pz = -s;
+      }
+
+      const pQuat: [number, number, number, number] = options?.bodyQuat
+        ? [options.bodyQuat[0], options.bodyQuat[1], options.bodyQuat[2], options.bodyQuat[3]]
+        : [0, 0, 0, 1];
+
+      if (machineView && currentIr) {
+        const bodyPoses = currentIr.bodies.map((b) => ({
+          position: [
+            px + b.centerOfMass[0],
+            py + b.centerOfMass[1],
+            pz + b.centerOfMass[2],
+          ] as [number, number, number],
+          quaternion: pQuat,
+        }));
+        machineView.applyBodyPoses(bodyPoses);
+      }
+
+      const gateIdx = courseData.gates.findIndex((g) => s < g.sM);
+      courseView?.highlightGate(gateIdx === -1 ? courseData.gates.length : gateIdx);
+
+      cameraCtrl?.setFollowTarget([px, py, pz], [0, 0, -1]);
+      engine.updateShadowTarget({ x: px, y: py, z: pz });
+
+      const activeIds = new Set(ghosts.map((g) => g.runId));
+      for (const [id, gv] of ghostViews.entries()) {
+        if (!activeIds.has(id)) {
+          engine.scene.remove(gv.getGroup());
+          gv.dispose();
+          ghostViews.delete(id);
+        }
+      }
+
+      const ghostStateById = new Map<string, ArenaPlaybackGhostState>();
+      if (options?.ghostStates) {
+        for (const gs of options.ghostStates) {
+          ghostStateById.set(gs.runId, gs);
+        }
+      }
+
+      if (currentIr) {
+        for (const ghost of ghosts) {
+          let gv = ghostViews.get(ghost.runId);
+          if (!gv) {
+            gv = new renderMod.MachineSceneView(currentIr);
+            gv.setGhostMode(ghost.slotNumber);
+            engine.scene.add(gv.getGroup());
+            ghostViews.set(ghost.runId, gv);
+          }
+
+          const gState = ghostStateById.get(ghost.runId);
+          const isUnreached = gState ? gState.unreached : ghost.unreached;
+          if (isUnreached) {
+            gv.getGroup().visible = false;
+            continue;
+          }
+
+          gv.getGroup().visible = true;
+          let gx: number;
+          let gy: number;
+          let gz: number;
+          if (gState?.bodyPos) {
+            gx = gState.bodyPos[0];
+            gy = gState.bodyPos[1];
+            gz = gState.bodyPos[2];
+          } else {
+            const gProg = clamp01(gState?.progress ?? options?.progress ?? 0);
+            const gS = startS + gProg * spanM;
+            gx = ghost.slotNumber % 2 === 0 ? 0.02 : -0.02;
+            gy = renderMod.sampleCourseTerrainHeight(courseData, gS) + 0.25;
+            gz = -gS;
+          }
+          const gQuat: [number, number, number, number] = gState?.bodyQuat
+            ? [gState.bodyQuat[0], gState.bodyQuat[1], gState.bodyQuat[2], gState.bodyQuat[3]]
+            : [0, 0, 0, 1];
+
+          const ghostPoses = currentIr.bodies.map((b) => ({
+            position: [
+              gx + b.centerOfMass[0],
+              gy + b.centerOfMass[1],
+              gz + b.centerOfMass[2],
+            ] as [number, number, number],
+            quaternion: gQuat,
+          }));
+          gv.applyBodyPoses(ghostPoses);
+        }
+      }
+    },
+
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      cameraCtrl?.dispose();
+      cameraCtrl = null;
+      clearGhosts();
+      if (machineView) {
+        engine.scene.remove(machineView.getGroup());
+        machineView.dispose();
+        machineView = null;
+      }
+      if (courseView) {
+        engine.scene.remove(courseView.group);
+        courseView.dispose();
+        courseView = null;
+      }
+      const mem = engine.dispose({ forceContextLoss: true });
+      overlay.remove();
+      leakStats.disposeCount += 1;
+      leakStats.activeViewports = Math.max(0, leakStats.activeViewports - 1);
+      leakStats.lastDisposeMemory = mem;
+    },
+  };
+}

@@ -1,3 +1,5 @@
+@import './styles-p4p5.css';
+
 :root {
   --bg-canvas: #0d0f12;
   --bg-surface: #15181e;
@@ -534,4 +536,45 @@ body {
   .progress-fill {
     transition: none;
   }
+}
+
+/* P4/P5 Navigation & Home Hero Bridge (zero horizontal overflow, >=44px touch targets) */
+.fa-primary-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.fa-nav-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #141920;
+  color: #dce3ec;
+  font-weight: 600;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.fa-nav-btn.is-active {
+  background: #d97706;
+  border-color: #f59e0b;
+  color: #0b0e12;
+}
+.fa-home-hero {
+  margin-bottom: 16px;
+}
+.fa-home-copy {
+  margin: 0 0 12px;
+  color: #b7c2d0;
+  line-height: 1.55;
+  font-size: 0.92rem;
+}
+.fa-route-outlet {
+  width: 100%;
+  min-width: 0;
 }

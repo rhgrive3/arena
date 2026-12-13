@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="data:," />
-    <title>FORGE ARENA — P0 ブラウザ物理検証コンソール</title>
+    <title>FORGE ARENA v1.3 — AI機械工学競技プラットフォーム</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -15,7 +15,7 @@
           <div class="brand-mark" aria-hidden="true">FA</div>
           <div class="brand-copy">
             <h1 class="brand-title">FORGE ARENA</h1>
-            <p class="brand-subtitle">P0 ブラウザ物理適合・決定性検証コンソール</p>
+            <p class="brand-subtitle">AI機械工学競技プラットフォーム (v1.3 P4/P5 + P0/P1検証)</p>
           </div>
         </div>
         <div class="status-cluster">
@@ -23,9 +23,29 @@
             INIT
           </span>
           <span class="meta-pill">WebGL 非使用</span>
-          <span class="meta-pill">v1.3 P0</span>
+          <span class="meta-pill">v1.3 P4/P5</span>
         </div>
       </header>
+
+      <nav id="fa-primary-nav" class="fa-primary-nav" aria-label="メインナビゲーション"></nav>
+
+      <div id="home-panel" class="fa-home-panel">
+        <section class="panel fa-home-hero" aria-label="FORGE ARENA 概要">
+          <div class="panel-header">
+            <h2 class="panel-title">FORGE ARENA v1.3 — 競技プラットフォーム</h2>
+            <span class="badge badge-neutral">ローカル実行 / P2・P3未接続 (Fixture隔離)</span>
+          </div>
+          <p class="fa-home-copy">
+            共通カタログ (ground-1.1) と固定ルール (terrain-open-1) の下で、JSON機体設計の検証・3D観察・競技比較・テレメトリ解析・AI提出キット出力をブラウザ単体で完結できます。正式競技の採点は主催者ブラウザ再計算で記録され、未接続のP2/P3実物理統合ゲートは <code>NOT_RUN</code> として明示します。
+          </p>
+          <div class="action-row">
+            <button type="button" class="btn btn-primary" data-fa-nav="garage">GARAGE (3D検査・編集)</button>
+            <button type="button" class="btn btn-secondary" data-fa-nav="arena">ARENA (競技・比較)</button>
+            <button type="button" class="btn btn-secondary" data-fa-nav="lab">LAB (試験・手動練習)</button>
+            <button type="button" class="btn btn-secondary" data-fa-nav="spec">SPEC (AI提出キットZIP)</button>
+          </div>
+        </section>
+
 
       <main class="main-grid">
         <section class="panel controls-panel" aria-label="実行コントロール">
@@ -162,6 +182,9 @@
           </details>
         </section>
       </main>
+      </div>
+
+      <div id="route-outlet" class="fa-route-outlet" hidden></div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>
