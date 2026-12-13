@@ -896,6 +896,47 @@ async function run() {
     );
     automatedGates.zeroConsoleAndPageErrors = 'PASS';
 
+    // Exercise the default real-worker route separately from the fixture UI regression suite.
+    const liveContext = await browserSession.browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const livePage = await liveContext.newPage();
+    const liveErrors = [];
+    livePage.on('pageerror', error => liveErrors.push(error.message));
+    try {
+      await livePage.goto(preview.browserUrl, { waitUntil: 'networkidle' });
+      await livePage.waitForFunction(() => window.__FORGE_P4P5_API__ && window.__FORGE_P0_STATE__?.ready, null, { timeout: 25000 });
+      const liveStatus = await livePage.evaluate(() => window.__FORGE_P4P5_API__.getRuntimeStatus());
+      assertE2E(liveStatus.runtimeMode === 'LIVE_P2P3_WORKER', 'Default route must use real worker');
+      await livePage.click('#nav-tab-lab');
+      await livePage.getByRole('button', { name: '開始 (Start)', exact: true }).click();
+      await livePage.waitForFunction(() => {
+        const text = document.querySelector('.lab-readout-grid')?.innerText ?? '';
+        return /RUNNING \([1-9][0-9]*\.[0-9]s\)/.test(text);
+      }, null, { timeout: 60000 });
+      const drive = livePage.locator('input[aria-label$="signed drive"]').first();
+      await drive.fill('0.5');
+      await drive.dispatchEvent('input');
+      await livePage.getByRole('button', { name: '停止 (Stop)', exact: true }).click();
+      await livePage.waitForFunction(() => document.querySelector('.lab-readout-grid')?.innerText.includes('IDLE'), null, { timeout: 10000 });
+      await livePage.click('#nav-tab-arena');
+      await livePage.getByRole('button', { name: '現在機体をキューに追加' }).click();
+      await livePage.getByRole('button', { name: '順次走行を実行' }).click();
+      await livePage.waitForFunction(() => {
+        const state = window.__FORGE_P4P5_API__?.getStoreState();
+        return state?.runs.some(run => !run.fixtureMode && run.replayHash && state.replays[run.replayHash]);
+      }, null, { timeout: 120000 });
+      const liveRun = await livePage.evaluate(() => {
+        const state = window.__FORGE_P4P5_API__.getStoreState();
+        const run = state.runs.find(run => !run.fixtureMode && run.replayHash);
+        return { run, replay: state.replays[run.replayHash] };
+      });
+      assertE2E(liveRun.run.verified === false && liveRun.run.ticks > 0 && liveRun.run.machineJson, 'Real result must retain machine identity, committed ticks and honest verification status');
+      assertE2E(liveRun.replay.payloadBase64.length > 0, 'Real result must save canonical replay');
+      assertE2E(liveErrors.length === 0, 'Real worker UI page errors: ' + liveErrors.join('; '));
+      automatedGates.defaultRealWorkerLabArenaReplay = 'PASS';
+    } finally {
+      await liveContext.close();
+    }
+
     // =========================================================================
     // 6. Build Honest Report (mandatory NOT_RUN gates + SwiftShader GPU timer label)
     // =========================================================================

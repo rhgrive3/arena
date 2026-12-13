@@ -30,7 +30,7 @@ let abortRequested = false;
 let disposed = false;
 let bufferPool: TransferableBufferPool | null = null;
 let p2SimSession: P2WorkerSimSession | null = null;
-let p3Control: { runId: string; paused: boolean; stepBudget: number; manual?: (commands: NonNullable<import('./p3-headless-handler').P3ControlMessage['controls']>) => void } | null = null;
+let p3Control: { runId: string; paused: boolean; stepBudget: number; manual?: (commands: NonNullable<import('./p3-headless-handler').P3ControlMessage['controls']>) => void; pendingManual?: NonNullable<import('./p3-headless-handler').P3ControlMessage['controls']> } | null = null;
 
 function post(message: WorkerToMainMessage, transfer: Transferable[] = []): void {
   if (transfer.length > 0) {
@@ -518,8 +518,8 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       else if (msg.action === 'resume') { p3Control.paused = false; p3Control.stepBudget = 0; }
       else if (msg.action === 'step' && Number.isInteger(msg.ticks ?? 1) && (msg.ticks ?? 1) > 0) {
         p3Control.paused = true; p3Control.stepBudget = Math.min(1200, p3Control.stepBudget + (msg.ticks ?? 1));
-      } else if (msg.action === 'manual' && msg.controls && p3Control.manual) {
-        try { p3Control.manual(msg.controls); }
+      } else if (msg.action === 'manual' && msg.controls) {
+        try { if (p3Control.manual) p3Control.manual(msg.controls); else p3Control.pendingManual = msg.controls; }
         catch (err) {
           post({ type: 'error', protocolVersion: PROTOCOL_VERSION, workerEpoch: currentEpoch, runId: msg.runId, status: 'INVALID_INPUT', code: 'INVALID_MANUAL_CONTROL', message: err instanceof Error ? err.message : String(err) });
         }
@@ -545,6 +545,8 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       const runId = msg.runId;
       activeRunId = runId;
       abortRequested = false;
+      const control: NonNullable<typeof p3Control> = { runId, paused: false, stepBudget: 0 };
+      p3Control = control;
       try {
         let createLiveContext: import('./p3-headless-handler').HandleP3RunOptions['createLiveContext'];
         if (msg.machineJsonBytes !== undefined) {
@@ -554,15 +556,17 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           if (currentEpoch !== runEpoch || disposed) return;
           createLiveContext = live.createLiveP3Context;
         }
-        const control: NonNullable<typeof p3Control> = { runId, paused: false, stepBudget: 0 };
-        p3Control = control;
         let poolConfigured = false;
         const stillOwned = () => currentEpoch === runEpoch && !disposed && activeRunId === runId;
         const aborted = () => abortRequested || !stillOwned();
         const iterator = handleP3RunSteps(msg, {
           createLiveContext: createLiveContext ? (request) => {
             const live = createLiveContext!(request);
-            if (request.manualControls !== undefined && live.adapter.setManualCommands) control.manual = (commands) => live.adapter.setManualCommands!(commands);
+            if (request.manualControls !== undefined && live.adapter.setManualCommands) {
+              control.manual = (commands) => live.adapter.setManualCommands!(commands);
+              if (control.pendingManual) control.manual(control.pendingManual);
+              control.pendingManual = undefined;
+            }
             return live;
           } : undefined,
           shouldAbort: aborted,
@@ -634,6 +638,7 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           message: err instanceof Error ? err.message : String(err),
         });
       } finally {
+        if (p3Control === control) p3Control = null;
         if (currentEpoch === runEpoch && activeRunId === runId) {
           activeRunId = null;
         }

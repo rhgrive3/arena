@@ -1113,6 +1113,7 @@ export function mountArenaView(
       if (specs.length >= cap) break;
       const run = runs.find((r) => r.runId === runId);
       if (!run) continue;
+      if (active && (!active.fixtureMode || !run.fixtureMode) && active.courseHash !== run.courseHash) continue;
       const styleInfo = GHOST_STYLES[(slot - 1) % GHOST_STYLES.length]!;
       let ghostTick: number | null = currentTick;
       let unreached = false;
@@ -1222,7 +1223,7 @@ export function mountArenaView(
       bodyPoses: physical?.poses,
       machineIr: physical?.ir,
       physicalPlayback: active ? !active.fixtureMode : false,
-      courseId: active?.courseId,
+      courseId: active && ARENA_COURSE_PRESETS.some(p => p.id === active.courseId) ? active.courseId : undefined,
       courseSeed: active?.courseSeed,
       ghosts,
       ghostStates,

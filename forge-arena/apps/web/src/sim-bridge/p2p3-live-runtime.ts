@@ -110,6 +110,7 @@ export class LiveP2P3Runtime implements SimRuntimePort {
       },
     };
     worker.addEventListener('error',e=>fail('WORKER_ERROR',e.message));
+    worker.addEventListener('messageerror',()=>fail('WORKER_MESSAGE_ERROR','Could not decode worker message'));
     worker.addEventListener('message',(ev:MessageEvent<WorkerToMainMessage>)=>{
       if(settled||ev.data.workerEpoch!==epoch)return;
       const msg=ev.data;
@@ -128,8 +129,8 @@ export class LiveP2P3Runtime implements SimRuntimePort {
         }catch(err){fail('INVALID_INPUT',err instanceof Error?err.message:String(err));}
         return;
       }
+      if(msg.type==='error'&&(msg.runId===req.runId||msg.runId===null&&!started)){fail(msg.code,msg.message);return;}
       if(msg.runId!==req.runId)return;
-      if(msg.type==='error'){fail(msg.code,msg.message);return;}
       if(msg.type==='snapshot'){
         if(callbacks.onSnapshot)callbacks.onSnapshot(msg);
         else handle.recycleBuffer({...msg,byteLength:msg.buffer.byteLength});
