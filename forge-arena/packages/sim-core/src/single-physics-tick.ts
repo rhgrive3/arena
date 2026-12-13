@@ -1,0 +1,183 @@
+/**
+ * v1.4 physics-adapter bridge: exactly one 120Hz integration call, no restore.
+ * Official use requires calibrated limits and a fixed predictor, never per-device
+ * tuning. An invalid outcome is terminal; the caller must not resume that world.
+ */
+import type { ActiveContactInfo, PhysicsAdapter, TorquePairRequest } from '@forge-arena/physics-rapier';
+import { buildMotorElectricalParams } from './motor-gear';
+import {
+  applyPassiveBrakesAndBearingResistance, applySliderSpringDamperForces,
+  computeMechanicalAndSpringEnergy,
+  type PassiveBrakeCacheEntry, type PassiveBrakeCommandLike,
+} from './passive-elements';
+import {
+  DRIVE_TICK_DT, planSingleDriveTick, settleSingleDriveTick,
+  type DriveAudit, type DriveAuditLimits, type DriveRequest, type DriveSettlement,
+} from './single-drive-tick';
+import type { BatteryLedgerState, MappedMachine } from './types';
+
+export interface WorldWorkAudit {
+  readonly initialMechanicalJ: number;
+  readonly cumulativeOutputWorkJ: number;
+  readonly maxPositiveTickResidualJ: number;
+}
+export interface SinglePhysicsLimits {
+  readonly electrical: DriveAuditLimits;
+  readonly maxPositiveTickResidualJ: number;
+  readonly maxPositiveRunResidualJ: number;
+  /** Calibrated near-clamp threshold; does not prove that no internal clamp occurred. */
+  readonly maxBodyAngularSpeedRadS: number;
+  readonly maxAnchorErrorM: number;
+}
+export interface LocalPrediction {
+  readonly motorSpeedRadS: number;
+  readonly uncertainWorkSign: boolean;
+}
+export interface SinglePhysicsTickParams {
+  readonly adapter: PhysicsAdapter;
+  readonly mapped: MappedMachine;
+  readonly commands: ReadonlyMap<string, PassiveBrakeCommandLike>;
+  readonly battery: BatteryLedgerState;
+  readonly electricalAudit: DriveAudit;
+  readonly worldAudit: WorldWorkAudit;
+  readonly limits: SinglePhysicsLimits;
+  readonly bearingResistanceNm: number;
+  readonly passiveBrakeCache?: Map<string, PassiveBrakeCacheEntry>;
+  /** Shared ruleset predictor. Default: start-speed prediction, conservative at zero/opposing work. */
+  readonly predict?: (motorRatio: number, jointSpeedRadS: number, drive: number) => LocalPrediction;
+}
+export interface SinglePhysicsTickResult {
+  readonly reason: 'OK' | 'SIM_ENERGY_ANOMALY' | 'SIM_NUMERICAL_FAILURE';
+  readonly steps: 0 | 1;
+  readonly settlement: DriveSettlement | null;
+  readonly worldAudit: WorldWorkAudit;
+  readonly positiveTickResidualJ: number;
+  readonly positiveRunResidualJ: number;
+  readonly maxBodyAngularSpeedRadS: number;
+  readonly contacts: readonly ActiveContactInfo[];
+}
+
+export function initialWorldWorkAudit(adapter: PhysicsAdapter, mapped: MappedMachine): WorldWorkAudit {
+  return {
+    initialMechanicalJ: computeMechanicalAndSpringEnergy(adapter, mapped).totalMechanicalEnergyJ,
+    cumulativeOutputWorkJ: 0,
+    maxPositiveTickResidualJ: 0,
+  };
+}
+
+export function predictFromStartSpeed(ratio: number, speed: number, drive: number): LocalPrediction {
+  const motorSpeedRadS = ratio * speed;
+  return {
+    motorSpeedRadS,
+    // No sign guarantee for a reversal command or a nearly stationary joint.
+    uncertainWorkSign: drive * motorSpeedRadS <= 0 || Math.abs(speed) < 0.1,
+  };
+}
+
+function finite(values: readonly number[]): boolean { return values.every(Number.isFinite); }
+
+export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTickResult {
+  let steps: 0 | 1 = 0;
+  let settlement: DriveSettlement | null = null;
+  let worldAudit = p.worldAudit;
+  let positiveTickResidualJ = 0, positiveRunResidualJ = 0, maxBodyAngularSpeedRadS = 0;
+  let contacts: readonly ActiveContactInfo[] = [];
+  const result = (reason: SinglePhysicsTickResult['reason']): SinglePhysicsTickResult => ({
+    reason, steps, settlement, worldAudit, positiveTickResidualJ, positiveRunResidualJ,
+    maxBodyAngularSpeedRadS, contacts,
+  });
+  try {
+    const meta = p.adapter.getEngineMetadata();
+    // Never simulate one 1/240s step and label it as one 1/120s tick.
+    if (meta.config.internalSubsteps !== 1 || Math.abs(meta.config.substepDt - DRIVE_TICK_DT) > 1e-12 ||
+        Math.abs(meta.integrationParameters.dt - DRIVE_TICK_DT) > 1e-9) return result('SIM_NUMERICAL_FAILURE');
+    if (!finite([p.worldAudit.initialMechanicalJ, p.worldAudit.cumulativeOutputWorkJ,
+      p.worldAudit.maxPositiveTickResidualJ, p.limits.maxPositiveTickResidualJ,
+      p.limits.maxPositiveRunResidualJ, p.limits.maxBodyAngularSpeedRadS, p.limits.maxAnchorErrorM]) ||
+      p.worldAudit.maxPositiveTickResidualJ < 0 || p.limits.maxPositiveTickResidualJ < 0 ||
+      p.limits.maxPositiveRunResidualJ < 0 || p.limits.maxBodyAngularSpeedRadS <= 0 ||
+      p.limits.maxAnchorErrorM < 0) return result('SIM_NUMERICAL_FAILURE');
+    const validateWorld = (): boolean => {
+      for (const b of p.mapped.bodies) {
+        const s = p.adapter.getBodyState(b.bodyId);
+        if (!finite([...s.translation, ...s.rotation, ...s.linvel, ...s.angvel, ...s.worldCom])) return false;
+        const w = Math.hypot(...s.angvel);
+        maxBodyAngularSpeedRadS = Math.max(maxBodyAngularSpeedRadS, w);
+        if (w >= p.limits.maxBodyAngularSpeedRadS) return false;
+      }
+      for (const j of p.mapped.joints) {
+        const s = p.adapter.getJointState(j.jointId);
+        if (!finite([s.position, s.velocity, s.anchorError, s.unwrapAngleRad ?? s.position]) ||
+            s.unwrapAliasRisk || s.anchorError > p.limits.maxAnchorErrorM) return false;
+      }
+      return true;
+    };
+    if (!validateWorld()) return result('SIM_NUMERICAL_FAILURE');
+    const energyBefore = computeMechanicalAndSpringEnergy(p.adapter, p.mapped).totalMechanicalEnergyJ;
+    const before = new Map<string, number>();
+    const requests: DriveRequest[] = [];
+    for (const actuator of p.mapped.actuators) {
+      const joint = p.adapter.getJointState(actuator.jointId);
+      // Continuous hinge accounting must never substitute a wrapped angle.
+      if (joint.kind !== 'revolute' || joint.unwrapAngleRad === undefined) return result('SIM_NUMERICAL_FAILURE');
+      before.set(actuator.actuatorId, joint.unwrapAngleRad);
+      const command = p.commands.get(actuator.actuatorId);
+      const drive = command?.mode === 'drive' ? command.drive ?? 0 : 0;
+      const prediction = (p.predict ?? predictFromStartSpeed)(actuator.ratio, joint.velocity, drive);
+      requests.push({
+        motor: buildMotorElectricalParams(actuator), command: drive,
+        predictedMotorSpeedRadS: prediction.motorSpeedRadS,
+        uncertainWorkSign: prediction.uncertainWorkSign,
+      });
+    }
+    const plan = planSingleDriveTick(p.battery, requests);
+    p.adapter.clearForcesAndTorques();
+    applyPassiveBrakesAndBearingResistance(p.adapter, p.mapped, p.commands,
+      plan.controlPowered, p.bearingResistanceNm, p.passiveBrakeCache);
+    applySliderSpringDamperForces(p.adapter, p.mapped);
+    const pairs: TorquePairRequest[] = [];
+    for (const drive of plan.drives) {
+      const a = p.mapped.actuatorById.get(drive.motor.actuatorId);
+      if (!a) return result('SIM_NUMERICAL_FAILURE');
+      if (drive.outputTorqueNm !== 0) pairs.push({ jointId: a.jointId, torque: drive.outputTorqueNm });
+    }
+    p.adapter.applyEqualOppositeTorquePairs(pairs);
+    steps = 1;
+    p.adapter.stepSubstep();
+    const afterMeta = p.adapter.getEngineMetadata();
+    if (afterMeta.substepCount !== meta.substepCount + 1) return result('SIM_NUMERICAL_FAILURE');
+    if (!validateWorld()) return result('SIM_NUMERICAL_FAILURE');
+    contacts = p.adapter.getActiveContacts();
+    const delta = new Map<string, number>();
+    for (const a of p.mapped.actuators) {
+      const joint = p.adapter.getJointState(a.jointId);
+      if (joint.unwrapAngleRad === undefined) return result('SIM_NUMERICAL_FAILURE');
+      delta.set(a.actuatorId, joint.unwrapAngleRad - before.get(a.actuatorId)!);
+    }
+    settlement = settleSingleDriveTick(plan, delta, p.electricalAudit, p.limits.electrical);
+    if (settlement.reason !== 'OK') return result(settlement.reason);
+    const energyAfter = computeMechanicalAndSpringEnergy(p.adapter, p.mapped).totalMechanicalEnergyJ;
+    let outputWork = 0;
+    for (const a of settlement.actual) outputWork += a.outputWorkJ;
+    const cumulativeOutputWorkJ = p.worldAudit.cumulativeOutputWorkJ + outputWork;
+    positiveTickResidualJ = Math.max(0, energyAfter - energyBefore - outputWork);
+    positiveRunResidualJ = Math.max(0, energyAfter - p.worldAudit.initialMechanicalJ - cumulativeOutputWorkJ);
+    if (!finite([energyAfter, outputWork, cumulativeOutputWorkJ, positiveTickResidualJ, positiveRunResidualJ])) {
+      return result('SIM_NUMERICAL_FAILURE');
+    }
+    worldAudit = {
+      initialMechanicalJ: p.worldAudit.initialMechanicalJ, cumulativeOutputWorkJ,
+      maxPositiveTickResidualJ: Math.max(p.worldAudit.maxPositiveTickResidualJ, positiveTickResidualJ),
+    };
+    if (positiveTickResidualJ > p.limits.maxPositiveTickResidualJ ||
+        positiveRunResidualJ > p.limits.maxPositiveRunResidualJ) {
+      // Prevent the electrical ledger from being used as an accepted result.
+      settlement = { ...settlement, reason: 'SIM_ENERGY_ANOMALY', ledger: null };
+      return result('SIM_ENERGY_ANOMALY');
+    }
+    return result('OK');
+  } catch {
+    if (settlement?.ledger) settlement = { ...settlement, reason: 'SIM_NUMERICAL_FAILURE', ledger: null };
+    return result('SIM_NUMERICAL_FAILURE');
+  }
+}
