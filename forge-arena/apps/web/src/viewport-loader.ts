@@ -16,7 +16,9 @@ import type {
   GarageViewportHandle,
   GarageViewportOptions,
 } from './views/garage-view';
-import type { ArenaCameraMode, ArenaGhostOverlaySpec } from './views/arena-view';
+import type { ArenaCameraMode, ArenaGhostOverlaySpec, ArenaBodyPose } from './views/arena-view';
+import { resolveCourseForRun } from '@forge-arena/web-worker';
+import type { CourseData, TerrainMaterialId } from '@forge-arena/render/course-data';
 
 export interface ViewportLeakStats {
   mountCount: number;
@@ -298,6 +300,30 @@ export async function mountGarageViewport(
   return handle;
 }
 
+/** Render the exact terrain mesh sent to Rapier, not a second independent generator. */
+function canonicalRenderCourse(courseId: string, seed?: number): CourseData {
+  const c = resolveCourseForRun(courseId,seed).course;
+  const friction: Record<TerrainMaterialId,number> = { asphalt:0.85,rock:0.75,gravel:0.55,wet:0.35 };
+  const vertices = Array.from({length:c.terrain.combinedVertices.length/3},(_,i)=>[
+    c.terrain.combinedVertices[3*i]!,c.terrain.combinedVertices[3*i+1]!,c.terrain.combinedVertices[3*i+2]!,
+  ] as const);
+  const triangles = Array.from({length:c.terrain.combinedIndices.length/3},(_,i)=>({
+    indices:[c.terrain.combinedIndices[3*i]!,c.terrain.combinedIndices[3*i+1]!,c.terrain.combinedIndices[3*i+2]!] as const,
+    material:c.terrain.samples[Math.floor(i/2)]!.material,
+  }));
+  return {
+    version:'1.0',id:c.id,name:c.id,kind:c.kind,lengthM:c.lengthM,runoutM:c.terrain.totalLengthM,widthM:c.widthM,
+    seed:c.kind==='competition'?(seed??101):null,
+    startPose:{sM:c.startPose.spawnSM,position:[c.startPose.spawnXM,c.startPose.groundYM,-c.startPose.spawnSM],rotation:[0,0,0,1]},
+    terrain:{sampleStepMm:c.terrain.sampleStepMm,sampleCount:c.terrain.samples.length,heightsMm:c.terrain.samples.map(s=>s.heightMm),
+      materialZones:c.terrain.segments.map(s=>({startM:s.startSM,endM:s.endSM,startSampleIndex:Math.round(s.startSM*1000/c.terrain.sampleStepMm),endSampleIndex:Math.round(s.endSM*1000/c.terrain.sampleStepMm),material:s.material,friction:friction[s.material]})),
+      vertices,triangles},
+    obstacles:c.obstacles.map(o=>o.type==='box'?{...o,center:[o.xM,o.yM,-o.sM],size:[o.widthM,o.heightM,o.depthM],friction:friction[o.material]}:
+      {...o,position:[o.xM,o.groundYM,-o.sM],triangles:Array.from({length:o.indices.length/3},(_,i)=>[o.indices[3*i]!,o.indices[3*i+1]!,o.indices[3*i+2]!] as const),friction:friction[o.material]}),
+    gates:c.gates,limits:{widthHalfM:c.limits.halfWidthM,oobTolM:c.limits.boundaryToleranceM,fallY:c.limits.fallPlaneYM,oobMaxAccumulatedTicks:c.limits.maxOutOfBoundsTicks},
+  };
+}
+
 export interface ArenaPlaybackGhostState {
   readonly runId: string;
   readonly slotNumber: number;
@@ -305,12 +331,20 @@ export interface ArenaPlaybackGhostState {
   readonly progress?: number;
   readonly bodyPos?: readonly [number, number, number];
   readonly bodyQuat?: readonly [number, number, number, number];
+  readonly physicalPlayback?: boolean;
+  readonly bodyPoses?: readonly ArenaBodyPose[];
+  readonly machineIr?: MachineIR;
 }
 
 export interface ArenaPlaybackFrameOptions {
   readonly progress?: number;
   readonly bodyPos?: readonly [number, number, number];
   readonly bodyQuat?: readonly [number, number, number, number];
+  readonly physicalPlayback?: boolean;
+  readonly bodyPoses?: readonly ArenaBodyPose[];
+  readonly machineIr?: MachineIR;
+  readonly courseId?: string;
+  readonly courseSeed?: number;
   readonly ghostStates?: readonly ArenaPlaybackGhostState[];
 }
 
@@ -344,7 +378,8 @@ export async function mountArenaViewport(
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  let courseData = renderMod.generatePracticeCourse();
+  let courseData = canonicalRenderCourse('practice-01');
+  let currentCourseKey = 'practice-01:fixed';
   let courseView: InstanceType<typeof renderMod.CourseSceneView> | null = null;
   let machineView: InstanceType<typeof renderMod.MachineSceneView> | null = null;
   let currentIr: MachineIR | null = initialIr;
@@ -450,24 +485,8 @@ export async function mountArenaViewport(
         engine.scene.remove(courseView.group);
         courseView.dispose();
       }
-      if (
-        courseId === 'lab-flat' ||
-        courseId === 'lab-hill' ||
-        courseId === 'lab-contact-step' ||
-        courseId === 'lab-endurance'
-      ) {
-        courseData = renderMod.generateLabCourse(courseId);
-      } else if (
-        courseId === 'hill' ||
-        courseId === 'step' ||
-        courseId === 'grip' ||
-        courseId === 'offset' ||
-        courseId === 'mixed'
-      ) {
-        courseData = renderMod.generateCompetitionCourse(courseId, seed ?? 101);
-      } else {
-        courseData = renderMod.generatePracticeCourse();
-      }
+      courseData = canonicalRenderCourse(courseId, seed);
+      currentCourseKey = courseId + ':' + (seed ?? (courseData.kind === 'competition' ? 101 : 'fixed'));
       courseView = new renderMod.CourseSceneView(courseData);
       engine.scene.add(courseView.group);
       engine.renderOnce();
@@ -491,6 +510,16 @@ export async function mountArenaViewport(
     ): void {
       if (disposed) return;
 
+      if (options?.courseId) {
+        const key = options.courseId + ':' + (options.courseSeed ?? (options.courseId === 'practice-01' || options.courseId.startsWith('lab-') ? 'fixed' : 101));
+        if (key !== currentCourseKey) {
+          const next = canonicalRenderCourse(options.courseId, options.courseSeed);
+          if (courseView) { engine.scene.remove(courseView.group); courseView.dispose(); }
+          courseData = next; currentCourseKey = key;
+          courseView = new renderMod.CourseSceneView(courseData); engine.scene.add(courseView.group);
+        }
+      }
+      if (options?.machineIr && options.machineIr !== currentIr) rebuildMachine(options.machineIr);
       const startS = 2;
       const spanM = Math.max(1, courseData.lengthM - startS);
       const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
@@ -517,7 +546,8 @@ export async function mountArenaViewport(
         : [0, 0, 0, 1];
 
       if (machineView && currentIr) {
-        const bodyPoses = currentIr.bodies.map((b) => ({
+        machineView.getGroup().visible = !options?.physicalPlayback || !!options.bodyPoses;
+        const bodyPoses = options?.bodyPoses ?? currentIr.bodies.map((b) => ({
           position: [
             px + b.centerOfMass[0],
             py + b.centerOfMass[1],
@@ -525,7 +555,7 @@ export async function mountArenaViewport(
           ] as [number, number, number],
           quaternion: pQuat,
         }));
-        machineView.applyBodyPoses(bodyPoses);
+        if (machineView.getGroup().visible) machineView.applyBodyPoses(bodyPoses);
       }
 
       const gateIdx = courseData.gates.findIndex((g) => s < g.sM);
@@ -552,16 +582,17 @@ export async function mountArenaViewport(
 
       if (currentIr) {
         for (const ghost of ghosts) {
+          const gState = ghostStateById.get(ghost.runId);
           let gv = ghostViews.get(ghost.runId);
           if (!gv) {
-            gv = new renderMod.MachineSceneView(currentIr);
+            if (gState?.physicalPlayback && !gState.machineIr) continue;
+            gv = new renderMod.MachineSceneView(gState?.machineIr ?? currentIr);
             gv.setGhostMode(ghost.slotNumber);
             engine.scene.add(gv.getGroup());
             ghostViews.set(ghost.runId, gv);
           }
 
-          const gState = ghostStateById.get(ghost.runId);
-          const isUnreached = gState ? gState.unreached : ghost.unreached;
+          const isUnreached = (gState ? gState.unreached : ghost.unreached) || (gState?.physicalPlayback === true && !gState.bodyPoses);
           if (isUnreached) {
             gv.getGroup().visible = false;
             continue;
@@ -586,7 +617,7 @@ export async function mountArenaViewport(
             ? [gState.bodyQuat[0], gState.bodyQuat[1], gState.bodyQuat[2], gState.bodyQuat[3]]
             : [0, 0, 0, 1];
 
-          const ghostPoses = currentIr.bodies.map((b) => ({
+          const ghostPoses = gState?.bodyPoses ?? currentIr.bodies.map((b) => ({
             position: [
               gx + b.centerOfMass[0],
               gy + b.centerOfMass[1],

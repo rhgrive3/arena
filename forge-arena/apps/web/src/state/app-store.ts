@@ -176,6 +176,9 @@ export interface CanonicalRunResultJson {
  */
 export interface StoredRunRecord extends CanonicalRunResultJson {
   readonly machineName: string;
+  /** Local-only replay reconstruction; never included in exported canonical result JSON. */
+  readonly machineJson?: string;
+  readonly courseSeed?: number;
   readonly courseId: string;
   readonly competitionId: string;
   readonly division: CompetitionDivision;

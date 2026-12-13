@@ -429,6 +429,11 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
             progress: info.progress,
             bodyPos: info.bodyPos,
             bodyQuat: info.bodyQuat,
+            bodyPoses: info.bodyPoses,
+            machineIr: info.machineIr,
+            physicalPlayback: info.physicalPlayback,
+            courseId: info.courseId,
+            courseSeed: info.courseSeed,
             ghostStates: info.ghostStates,
           });
         },

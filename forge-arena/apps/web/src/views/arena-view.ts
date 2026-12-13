@@ -8,7 +8,9 @@
  * - Strictly zero `innerHTML` with untrusted strings. All interactive buttons >= 44x44 CSS px.
  */
 
-import { validateAndAssembleMachine } from '@forge-arena/assembly';
+import { validateAndAssembleMachine, type MachineIR } from '@forge-arena/assembly';
+import type { DecodedReplayV2 } from '@forge-arena/render/interpolation';
+import { sampleReplayBodyPoses } from '../sim-bridge/p2p3-live-runtime';
 import { sha256Hex } from '@forge-arena/math';
 
 import type {
@@ -120,6 +122,7 @@ export interface ArenaQueueEntry {
   runId: string | null;
 }
 
+export type ArenaBodyPose = { readonly position: readonly [number,number,number]; readonly quaternion: readonly [number,number,number,number] };
 export interface ArenaPlaybackGhostFrameState {
   readonly runId: string;
   readonly slotNumber: number;
@@ -127,6 +130,9 @@ export interface ArenaPlaybackGhostFrameState {
   readonly progress: number;
   readonly bodyPos?: readonly [number, number, number];
   readonly bodyQuat?: readonly [number, number, number, number];
+  readonly physicalPlayback?: boolean;
+  readonly bodyPoses?: readonly ArenaBodyPose[];
+  readonly machineIr?: MachineIR;
 }
 
 export interface ArenaViewContext {
@@ -143,6 +149,11 @@ export interface ArenaViewContext {
     progress: number;
     bodyPos?: readonly [number, number, number];
     bodyQuat?: readonly [number, number, number, number];
+    physicalPlayback?: boolean;
+    bodyPoses?: readonly ArenaBodyPose[];
+    machineIr?: MachineIR;
+    courseId?: string;
+    courseSeed?: number;
     ghosts: readonly ArenaGhostOverlaySpec[];
     ghostStates: readonly ArenaPlaybackGhostFrameState[];
   }) => void;
@@ -1041,6 +1052,8 @@ export function mountArenaView(
         stateDigest: res.stateDigest,
         verified: false,
         machineName: item.machineName,
+        machineJson: item.rawJson,
+        courseSeed: item.seed,
         courseId: item.courseId,
         competitionId: 'local-competition',
         division: item.division,
@@ -1124,6 +1137,36 @@ export function mountArenaView(
     return specs;
   }
 
+  const physicalReplayCache = new Map<string, { replay: DecodedReplayV2; ir: MachineIR } | null>();
+  function samplePhysicalRun(run: StoredRunRecord, tick: number): { poses: readonly ArenaBodyPose[]; ir: MachineIR; root: ArenaBodyPose } | null {
+    if (run.fixtureMode || !run.replayHash || !run.machineJson) return null;
+    let cached = physicalReplayCache.get(run.replayHash);
+    if (cached === undefined) {
+      try {
+        const stored = ctx.store.getState().replays[run.replayHash];
+        if (!stored) return null;
+        const replay = ctx.simRuntime.parseReplay(base64ToBytes(stored.payloadBase64));
+        const assembled = validateAndAssembleMachine(run.machineJson);
+        if (!assembled.ok || replay.replayHash !== run.replayHash ||
+          replay.metadata.physicsHash !== assembled.hashes.physicsHash ||
+          replay.metadata.machineHash !== assembled.hashes.machineHash ||
+          replay.metadata.courseHash !== run.courseHash ||
+          replay.metadata.bodyCount !== assembled.ir.bodies.length ||
+          replay.metadata.bodyMap.some(b => assembled.ir.bodies[b.bodyIndex]?.bodyId !== b.bodyId)) {
+          throw new Error('Replay machine or course identity mismatch');
+        }
+        cached = { replay, ir: assembled.ir };
+      } catch { cached = null; }
+      if (physicalReplayCache.size >= 5) physicalReplayCache.delete(physicalReplayCache.keys().next().value!);
+      physicalReplayCache.set(run.replayHash, cached);
+    }
+    if (!cached) return null;
+    const poses = sampleReplayBodyPoses(cached.replay, tick);
+    const rootIndex = cached.replay.metadata.bodyMap.find(b=>b.isRoot)?.bodyIndex;
+    const root = rootIndex === undefined ? undefined : poses?.[rootIndex];
+    return poses && root ? { poses, ir: cached.ir, root } : null;
+  }
+
   function emitPlaybackFrame(): void {
     const active = getActiveRun();
     const dtNum = active?.dtNumerator ?? 1;
@@ -1134,7 +1177,8 @@ export function mountArenaView(
       : active && active.ticks > 0
         ? Math.min(1, Math.max(0, (currentTick / active.ticks) * active.progress))
         : 0;
-    const activeQuat = activeSample ? pitchToQuat(activeSample.pitchRad) : undefined;
+    const physical = active ? samplePhysicalRun(active, currentTick) : null;
+    const activeQuat = physical?.root.quaternion ?? (active?.fixtureMode && activeSample ? pitchToQuat(activeSample.pitchRad) : undefined);
 
     const ghosts = buildGhostSpecs();
     const runs = getCompetitionRuns();
@@ -1149,6 +1193,7 @@ export function mountArenaView(
       }
       const gRun = runs.find((r) => r.runId === g.runId);
       const gSample = gRun ? getSampleAtTick(gRun, g.activeTick) : null;
+      const physicalGhost = gRun ? samplePhysicalRun(gRun, g.activeTick) : null;
       const gProgress = gSample
         ? Math.min(1, Math.max(0, gSample.progress))
         : gRun && gRun.ticks > 0
@@ -1159,7 +1204,11 @@ export function mountArenaView(
         slotNumber: g.slotNumber,
         unreached: false,
         progress: gProgress,
-        bodyQuat: gSample ? pitchToQuat(gSample.pitchRad) : undefined,
+        bodyQuat: physicalGhost?.root.quaternion ?? (gRun?.fixtureMode && gSample ? pitchToQuat(gSample.pitchRad) : undefined),
+        bodyPos: physicalGhost?.root.position,
+        bodyPoses: physicalGhost?.poses,
+        machineIr: physicalGhost?.ir,
+        physicalPlayback: gRun ? !gRun.fixtureMode : false,
       };
     });
 
@@ -1169,6 +1218,12 @@ export function mountArenaView(
       timeS: dtDen > 0 ? (currentTick * dtNum) / dtDen : 0,
       progress: activeProgress,
       bodyQuat: activeQuat,
+      bodyPos: physical?.root.position,
+      bodyPoses: physical?.poses,
+      machineIr: physical?.ir,
+      physicalPlayback: active ? !active.fixtureMode : false,
+      courseId: active?.courseId,
+      courseSeed: active?.courseSeed,
       ghosts,
       ghostStates,
     });
