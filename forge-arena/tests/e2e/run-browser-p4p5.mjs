@@ -524,6 +524,11 @@ async function run() {
     );
 
     // Enqueue 4 runs so 3 ghosts can be enabled on desktop (K<=4) and pruned to 2 on mobile (K<=2)
+    // v1.4 defaults to live observation and does not record replay unless requested.
+    assertE2E(await page.getByRole('checkbox', { name: 'リアルタイム観戦', exact: true }).isChecked(), 'ARENA must default to live');
+    assertE2E(!(await page.getByRole('checkbox', { name: 'リプレイ保存', exact: true }).isChecked()), 'Replay must be opt-in');
+    await page.getByRole('checkbox', { name: 'リアルタイム観戦', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'リプレイ保存', exact: true }).check();
     const enqueueBtn = page.getByRole('button', { name: '現在機体をキューに追加' });
     await enqueueBtn.click();
     await enqueueBtn.click();
@@ -918,6 +923,14 @@ async function run() {
       await livePage.getByRole('button', { name: '停止 (Stop)', exact: true }).click();
       await livePage.waitForFunction(() => document.querySelector('.lab-readout-grid')?.innerText.includes('IDLE'), null, { timeout: 10000 });
       await livePage.click('#nav-tab-arena');
+      // Exercise the actual real-time path before running the existing batch replay test.
+      await livePage.getByRole('button', { name: '現在機体をキューに追加' }).click();
+      await livePage.getByRole('button', { name: '順次走行を実行' }).click();
+      await livePage.waitForFunction(() => document.body.innerText.includes('リアルタイム走行中:'), null, { timeout: 60000 });
+      await livePage.getByRole('button', { name: 'キュー中断' }).click();
+      await livePage.waitForFunction(() => !document.querySelector('input[aria-label="リアルタイム観戦"]')?.disabled, null, { timeout: 60000 });
+      await livePage.getByRole('checkbox', { name: 'リアルタイム観戦', exact: true }).uncheck();
+      await livePage.getByRole('checkbox', { name: 'リプレイ保存', exact: true }).check();
       await livePage.getByRole('button', { name: '現在機体をキューに追加' }).click();
       await livePage.getByRole('button', { name: '順次走行を実行' }).click();
       await livePage.waitForFunction(() => {
