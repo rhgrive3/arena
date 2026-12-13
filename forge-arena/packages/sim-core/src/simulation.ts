@@ -419,6 +419,15 @@ export class HeadlessSimulation {
     });
   }
 
+  readRuleSensors(): Readonly<Record<string, number>> {
+    const current = new Map(this.mapped.actuators.map((a, i) => [a.actuatorId, this.lastActuatorCurrentsA[i] ?? 0]));
+    const sampled = sampleSensorsToFixedPoint({
+      adapter: this.adapter, mapped: this.mapped, contactSnapshot: this.contactTracker.getSnapshot(),
+      batterySoc: computeBatterySoc(this.battery), actuatorCurrentsA: current, centerlineX: this.env.centerlineX,
+    });
+    return Object.fromEntries(sampled.rawValues);
+  }
+
   readRuleCommittedState(): P2RuleCommittedState {
     const contacts = this.contactTracker.getSnapshot();
     return {

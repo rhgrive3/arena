@@ -134,6 +134,15 @@ export interface TelemetrySample {
   readonly outOfBoundsTicks: number;
   readonly confirmedGateIndex: number;
   readonly pendingGate: boolean;
+  readonly physicalTelemetry?: {
+    readonly batterySoc: number;
+    readonly batteryPowerW: number;
+    readonly motorCurrentA: number;
+    readonly motorTorqueNm: number;
+    readonly contactCount: number;
+    readonly sensorValues: Readonly<Record<string, number>>;
+  };
+  readonly labMetrics?: LabRunMetrics;
 }
 
 /**
@@ -261,6 +270,7 @@ export interface P2PhysicsStepAdapter {
   /** Real adapter provides actual initial joints, power, VM and contact state. */
   getInitialState?(): Pick<SubstepOutcome, 'jointsEnd' | 'powerEnd' | 'vmTag4Payload' | 'contactsEnd'>;
   readonly rootBodyIndex?: number;
+  getPhysicalTelemetry?(): NonNullable<TelemetrySample['physicalTelemetry']>;
 
   /**
    * Execute 1 outer tick (2 internal substeps at 240Hz) and return both substep outcomes.

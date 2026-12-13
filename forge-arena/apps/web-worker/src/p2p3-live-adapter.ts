@@ -104,6 +104,15 @@ export class LiveP2PhysicsAdapter implements P2PhysicsStepAdapter {
 
   getInitialBodies() { return this.sim.readRuleBodies(); }
   getInitialState() { return this.sim.readRuleCommittedState(); }
+  getPhysicalTelemetry() {
+    const t = this.sim.getTelemetry();
+    return {
+      batterySoc: t.batterySoc, batteryPowerW: t.totalBusPowerW,
+      motorCurrentA: t.actuators.reduce((sum, v) => sum + Math.abs(v.actualCurrentA), 0),
+      motorTorqueNm: t.actuators.reduce((sum, v) => sum + Math.abs(v.jointTorqueNm), 0),
+      contactCount: t.activeExternalContactCount, sensorValues: this.sim.readRuleSensors(),
+    };
+  }
   private mapSubstep(readback: P2RuleSubstepReadback, committed: P2RuleCommittedState, final: boolean): SubstepOutcome {
     const external = readback.activeContacts.filter((c) => c.solverContactCount > 0 &&
       ((this.machineIds.has(c.colliderA) && this.envIds.has(c.colliderB)) || (this.machineIds.has(c.colliderB) && this.envIds.has(c.colliderA))));

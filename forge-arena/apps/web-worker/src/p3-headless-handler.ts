@@ -18,7 +18,7 @@ import {
 import {
   createTypedFixturePhysicsAdapter,
   P3_PHYSICS_INTEGRATION_STATUS,
-  runHeadlessSimulation,
+  runHeadlessSimulationSteps,
   type CheckpointDigestEntry,
   type FixtureScenario,
   type HeadlessRenderSnapshot,
@@ -95,6 +95,11 @@ export interface P3RunMessage extends MessageEnvelope {
   replayMaxBytes?: number;
   recordTelemetry?: boolean;
   telemetryIntervalTicks?: number;
+  /** Stream snapshots and telemetry from the actual worker, optionally paced for LAB. */
+  stream?: boolean;
+  realtimePace?: boolean;
+  playbackSpeed?: number;
+  maxCompetitionTicks?: number;
 }
 
 export interface P3RunResultMessage extends MessageEnvelope {
@@ -108,6 +113,18 @@ export interface P3RunResultMessage extends MessageEnvelope {
   telemetry: readonly TelemetrySample[];
   physicsIntegrationStatus: typeof P3_PHYSICS_INTEGRATION_STATUS | { readonly p2Connected: true; readonly mode: 'LIVE_P2_RAPIER' };
   error: string | null;
+}
+
+export interface P3ControlMessage extends MessageEnvelope {
+  type: 'p3_control';
+  runId: string;
+  action: 'pause' | 'resume' | 'step';
+  ticks?: number;
+}
+export interface P3TelemetryMessage extends MessageEnvelope {
+  type: 'p3_telemetry';
+  runId: string;
+  telemetry: TelemetrySample;
 }
 
 export interface P3VerifyReplayMessage extends MessageEnvelope {
@@ -131,11 +148,13 @@ export interface P3ReplayVerifiedMessage extends MessageEnvelope {
 export type P3WorkerRequestMessage =
   | P3GenerateCourseMessage
   | P3RunMessage
+  | P3ControlMessage
   | P3VerifyReplayMessage;
 
 export type P3WorkerResponseMessage =
   | P3CourseGeneratedMessage
   | P3RunResultMessage
+  | P3TelemetryMessage
   | P3ReplayVerifiedMessage;
 
 export interface HandleP3RunOptions {
@@ -145,6 +164,7 @@ export interface HandleP3RunOptions {
   /** Optional observer callback for CF03 render-rate invariance tests. */
   readonly onSnapshot?: (snapshot: HeadlessRenderSnapshot) => void;
   readonly snapshotEveryNTicks?: number;
+  readonly onTelemetry?: (sample: TelemetrySample) => void;
   /** Optional deterministic abort predicate for HOST_ABORT testing. */
   readonly shouldAbort?: (phase: SimulationPhase, tick: number) => boolean;
 }
@@ -302,10 +322,18 @@ export function handleP3GenerateCourse(msg: P3GenerateCourseMessage): P3CourseGe
  * Executes a deterministic headless simulation on a fixed course (rejecting any `seed` per CF12),
  * returning `RunResult`, optional Replay v2 bytes/hash, checkpoint digests, and telemetry.
  */
-export function handleP3Run(
+export function handleP3Run(msg: P3RunMessage, options: HandleP3RunOptions = {}): P3RunResultMessage {
+  const steps = handleP3RunSteps(msg, options);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
+}
+
+export function* handleP3RunSteps(
   msg: P3RunMessage,
   options: HandleP3RunOptions = {},
-): P3RunResultMessage {
+): Generator<void, P3RunResultMessage, void> {
   const base = {
     protocolVersion: PROTOCOL_VERSION,
     workerEpoch: msg?.workerEpoch ?? 0,
@@ -437,7 +465,7 @@ export function handleP3Run(
       catalogHash: msg.hashes?.catalogHash ?? CATALOG_HASH,
     };
 
-    const output = runHeadlessSimulation({
+    const output = yield* runHeadlessSimulationSteps({
       runId: msg.runId,
       course: msg.course,
       courseHash: msg.courseHash,
@@ -452,6 +480,8 @@ export function handleP3Run(
       replayMaxBytes: msg.replayMaxBytes,
       recordTelemetry: msg.recordTelemetry,
       telemetryIntervalTicks: msg.telemetryIntervalTicks,
+      onTelemetry: options.onTelemetry,
+      maxCompetitionTicks: msg.maxCompetitionTicks,
       onSnapshot: options.onSnapshot,
       snapshotEveryNTicks: options.snapshotEveryNTicks,
       shouldAbort: options.shouldAbort,

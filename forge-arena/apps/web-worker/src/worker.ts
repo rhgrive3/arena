@@ -13,7 +13,7 @@ import {
   type WorkerToMainMessage,
 } from './protocol';
 import { handleValidateRequest } from './p1-validate-handler';
-import { handleP3GenerateCourse, handleP3Run, handleP3VerifyReplay } from './p3-headless-handler';
+import { handleP3GenerateCourse, handleP3RunSteps, handleP3VerifyReplay } from './p3-headless-handler';
 import type { P2WorkerSimSession } from './p2-sim-handler';
 import type { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 import type { RapierApi } from './p0-browser-suite';
@@ -30,6 +30,7 @@ let abortRequested = false;
 let disposed = false;
 let bufferPool: TransferableBufferPool | null = null;
 let p2SimSession: P2WorkerSimSession | null = null;
+let p3Control: { runId: string; paused: boolean; stepBudget: number } | null = null;
 
 function post(message: WorkerToMainMessage, transfer: Transferable[] = []): void {
   if (transfer.length > 0) {
@@ -511,6 +512,16 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       break;
     }
 
+    case 'p3_control': {
+      if (p3Control?.runId !== msg.runId) return;
+      if (msg.action === 'pause') { p3Control.paused = true; p3Control.stepBudget = 0; }
+      else if (msg.action === 'resume') { p3Control.paused = false; p3Control.stepBudget = 0; }
+      else if (msg.action === 'step' && Number.isInteger(msg.ticks ?? 1) && (msg.ticks ?? 1) > 0) {
+        p3Control.paused = true; p3Control.stepBudget = Math.min(1200, p3Control.stepBudget + (msg.ticks ?? 1));
+      }
+      break;
+    }
+
     case 'p3_run': {
       if (activeRunId !== null) {
         post({
@@ -538,16 +549,69 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           if (currentEpoch !== runEpoch || disposed) return;
           createLiveContext = live.createLiveP3Context;
         }
-        const response = handleP3Run(msg, {
+        const control = { runId, paused: false, stepBudget: 0 };
+        p3Control = control;
+        let poolConfigured = false;
+        const stillOwned = () => currentEpoch === runEpoch && !disposed && activeRunId === runId;
+        const aborted = () => abortRequested || !stillOwned();
+        const iterator = handleP3RunSteps(msg, {
           createLiveContext,
-          shouldAbort: () => abortRequested || currentEpoch !== runEpoch || disposed,
+          shouldAbort: aborted,
+          snapshotEveryNTicks: 4,
+          onSnapshot: msg.stream ? (snap) => {
+            if (!stillOwned() || snap.phase !== 1) return;
+            if (!bufferPool) bufferPool = new TransferableBufferPool(runEpoch);
+            if (!poolConfigured) {
+              bufferPool.configure(snap.bodyCount, snap.continuousJointCount, runId);
+              poolConfigured = true;
+            }
+            const acquired = bufferPool.acquireForFill();
+            if (!acquired) return;
+            const views = createSnapshotViews(acquired.buffer, snap.bodyCount, snap.continuousJointCount);
+            views.poses.set(snap.posesF32);
+            views.continuousAngles.set(snap.continuousAnglesF64);
+            bufferPool.commitTransfer(acquired.bufferId, (buffer) => post({
+              type: 'snapshot', protocolVersion: PROTOCOL_VERSION, workerEpoch: runEpoch,
+              runId, requestId: msg.requestId, poolGeneration: acquired.poolGeneration, bufferId: acquired.bufferId,
+              tick: snap.tick, bodyCount: snap.bodyCount, continuousJointCount: snap.continuousJointCount, buffer,
+            }, [buffer]));
+          } : undefined,
+          onTelemetry: msg.stream ? (telemetry) => {
+            if (stillOwned()) post({ type: 'p3_telemetry', protocolVersion: PROTOCOL_VERSION, workerEpoch: runEpoch, runId, requestId: msg.requestId, telemetry });
+          } : undefined,
         });
+        let response: import('./p3-headless-handler').P3RunResultMessage;
+        try {
+          const pace = msg.realtimePace === true;
+          const speed = typeof msg.playbackSpeed === 'number' && Number.isFinite(msg.playbackSpeed) && msg.playbackSpeed > 0 ? msg.playbackSpeed : 1;
+          for (;;) {
+            if (!stillOwned()) return;
+            if (control.paused && control.stepBudget === 0 && !aborted()) {
+              await new Promise<void>((resolve) => setTimeout(resolve, 16));
+              continue;
+            }
+            const started = performance.now();
+            const chunk = control.paused ? Math.min(12, Math.max(1, control.stepBudget)) : 12;
+            let finished = false;
+            for (let i = 0; i < chunk; i++) {
+              const next = iterator.next();
+              if (next.done) { response = next.value; finished = true; break; }
+              if (control.paused && control.stepBudget > 0) control.stepBudget--;
+            }
+            if (finished) break;
+            const delay = pace && !control.paused && !aborted() ? Math.max(0, chunk * 1000 / (120 * speed) - (performance.now() - started)) : 0;
+            await new Promise<void>((resolve) => setTimeout(resolve, delay));
+          }
+        } finally {
+          iterator.return(undefined as never);
+          if (p3Control === control) p3Control = null;
+        }
         if (currentEpoch !== runEpoch || disposed) return;
         const transfer: Transferable[] = [];
-        if (response.replayBytes && response.replayBytes.byteLength > 0) {
-          transfer.push(response.replayBytes.buffer);
+        if (response!.replayBytes && response!.replayBytes.byteLength > 0) {
+          transfer.push(response!.replayBytes!.buffer);
         }
-        post(response, transfer);
+        post(response!, transfer);
       } catch (err) {
         if (currentEpoch !== runEpoch || disposed) return;
         post({

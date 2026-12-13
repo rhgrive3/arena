@@ -90,6 +90,8 @@ export interface HeadlessSimulationParams {
   readonly replayMaxBytes?: number;
   /** When true, emit TelemetrySample every telemetryIntervalTicks (default 12 = 10Hz) + final tick. */
   readonly recordTelemetry?: boolean;
+  readonly onTelemetry?: (sample: TelemetrySample) => void;
+  readonly maxCompetitionTicks?: number;
   /** Telemetry emission cadence in outer ticks (default 12 = 10Hz). */
   readonly telemetryIntervalTicks?: number;
   /** Optional observer callback for CF03 render-rate / pause / resume invariance tests. */
@@ -270,6 +272,15 @@ function computeBodyUpDot(bodies: readonly BodyKinematicState[], rootBodyIndex =
  * with zero DOM, Three.js, wall-clock, or PRNG dependency.
  */
 export function runHeadlessSimulation(params: HeadlessSimulationParams): HeadlessSimulationOutput {
+  const steps = runHeadlessSimulationSteps(params);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
+}
+
+/** Yield only between complete outer ticks; never during solver trials. */
+export function* runHeadlessSimulationSteps(params: HeadlessSimulationParams): Generator<void, HeadlessSimulationOutput, void> {
   const {
     runId,
     course,
@@ -281,6 +292,8 @@ export function runHeadlessSimulation(params: HeadlessSimulationParams): Headles
     digestIntervalTicks = DEFAULT_DIGEST_INTERVAL_TICKS,
     recordReplay = false,
     recordTelemetry = true,
+    onTelemetry,
+    maxCompetitionTicks,
     telemetryIntervalTicks = DEFAULT_TELEMETRY_INTERVAL_TICKS,
     onSnapshot,
     snapshotEveryNTicks = 1,
@@ -298,6 +311,9 @@ export function runHeadlessSimulation(params: HeadlessSimulationParams): Headles
     throw new RangeError(`snapshotEveryNTicks must be a positive integer, got ${String(snapshotEveryNTicks)}`);
   }
 
+  if (maxCompetitionTicks !== undefined && (!Number.isInteger(maxCompetitionTicks) || maxCompetitionTicks < 1 || course.kind !== 'lab' || maxCompetitionTicks > course.limits.maxRunTicks)) {
+    throw new RangeError('INVALID_INPUT: duration override is only valid within LAB limits');
+  }
   const evaluator = new CourseRulesEvaluator(course, adapter.colliders);
   const checkpointDigests: CheckpointDigestEntry[] = [];
   const telemetry: TelemetrySample[] = [];
@@ -422,6 +438,7 @@ export function runHeadlessSimulation(params: HeadlessSimulationParams): Headles
     if (evalRes.terminationReason !== null) {
       break;
     }
+    yield;
   }
 
   // ==========================================================================
@@ -474,7 +491,7 @@ export function runHeadlessSimulation(params: HeadlessSimulationParams): Headles
   // ==========================================================================
   let competitionTicks = 0;
   if (!evaluator.isTerminated) {
-    const maxRunTicks = course.limits.maxRunTicks;
+    const maxRunTicks = maxCompetitionTicks ?? course.limits.maxRunTicks;
     lastPhase = 1;
     lastTickInPhase = 0;
 
@@ -537,11 +554,11 @@ export function runHeadlessSimulation(params: HeadlessSimulationParams): Headles
         lastRecordedReplayTick = tick;
       }
 
-      if (recordTelemetry && (tick % telemetryIntervalTicks === 0 || isFinal)) {
+      if ((recordTelemetry || onTelemetry) && (tick % telemetryIntervalTicks === 0 || isFinal)) {
         const landingPreRelSpeedMps =
           sub1.landingPreRelSpeedMps ?? sub0.landingPreRelSpeedMps;
         const landingImpulseNs = sub1.landingImpulseNs ?? sub0.landingImpulseNs;
-        telemetry.push({
+        const sample: TelemetrySample = {
           tick,
           phase: 1,
           progress: evalRes.progress,
@@ -558,7 +575,10 @@ export function runHeadlessSimulation(params: HeadlessSimulationParams): Headles
           outOfBoundsTicks: evalRes.outOfBoundsTicks,
           confirmedGateIndex: evalRes.confirmedGateIndex,
           pendingGate: evalRes.pendingGate,
-        });
+          ...(adapter.getPhysicalTelemetry ? { physicalTelemetry: adapter.getPhysicalTelemetry(), labMetrics: evaluator.getLabMetrics() } : {}),
+        };
+        if (recordTelemetry) telemetry.push(sample);
+        onTelemetry?.(sample);
       }
 
       if (onSnapshot !== undefined && (tick % snapshotEveryNTicks === 0 || isFinal)) {
@@ -568,6 +588,7 @@ export function runHeadlessSimulation(params: HeadlessSimulationParams): Headles
       if (isFinal) {
         break;
       }
+      yield;
     }
   }
 

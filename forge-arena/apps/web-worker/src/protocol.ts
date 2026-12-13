@@ -188,6 +188,8 @@ import type {
   P3CourseGeneratedMessage,
   P3RunMessage,
   P3RunResultMessage,
+  P3ControlMessage,
+  P3TelemetryMessage,
   P3VerifyReplayMessage,
   P3ReplayVerifiedMessage,
 } from './p3-headless-handler';
@@ -196,6 +198,8 @@ export type {
   P3CourseGeneratedMessage,
   P3RunMessage,
   P3RunResultMessage,
+  P3ControlMessage,
+  P3TelemetryMessage,
   P3VerifyReplayMessage,
   P3ReplayVerifiedMessage,
 };
@@ -205,6 +209,7 @@ export type MainToWorkerMessage =
   | ValidateMessage
   | P3GenerateCourseMessage
   | P3RunMessage
+  | P3ControlMessage
   | P3VerifyReplayMessage
   | LoadSimMessage
   | StartSimMessage
@@ -275,6 +280,7 @@ export type WorkerToMainMessage =
   | ValidationMessage
   | P3CourseGeneratedMessage
   | P3RunResultMessage
+  | P3TelemetryMessage
   | P3ReplayVerifiedMessage
   | LoadedSimMessage
   | TelemetryMessage
