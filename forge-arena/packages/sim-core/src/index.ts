@@ -16,3 +16,6 @@ export * from './implicit-solver';
 export * from './state-digest';
 export * from './snapshot';
 export * from './simulation';
+export * from './single-drive-tick';
+export * from './single-physics-tick';
+export * from './simulation-v14';

@@ -229,6 +229,9 @@ export class HeadlessSimulation {
     config: SimulationConfig = {},
     customAdapter?: PhysicsAdapter,
   ) {
+    if (ir.schemaVersion === '1.1' || ir.catalogVersion === 'ground-1.2') {
+      throw new Error('v1.4 machines require V14PhysicsSimulation');
+    }
     this.ir = ir;
     this.env = env;
     this.config = config;

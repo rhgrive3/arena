@@ -49,6 +49,9 @@ export interface DriveAuditLimits {
 
 export interface DriveActualWork {
   readonly actuatorId: string;
+  readonly command: number;
+  readonly currentA: number;
+  readonly outputTorqueNm: number;
   readonly deltaThetaRad: number;
   readonly motorWorkJ: number;
   readonly outputWorkJ: number;
@@ -177,7 +180,8 @@ export function settleSingleDriveTick(
     bus += busEnergy; copper += cu; gear += loss; dump += dumpEnergy;
     gearExcess += Math.max(0, -loss);
     actual.push({
-      actuatorId: m.actuatorId, deltaThetaRad: theta, motorWorkJ: motorWork,
+      actuatorId: m.actuatorId, command: drive.command, currentA: drive.currentA,
+      outputTorqueNm: drive.outputTorqueNm, deltaThetaRad: theta, motorWorkJ: motorWork,
       outputWorkJ: outputWork, gearLossJ: loss, copperLossJ: cu,
       busEnergyJ: busEnergy, dumpEnergyJ: dumpEnergy,
       terminalVoltageV: voltage, shaftPowerW: shaftPower,

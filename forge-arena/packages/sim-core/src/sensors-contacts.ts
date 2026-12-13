@@ -8,6 +8,7 @@
 
 import {
   normalizeZero,
+  controllerMath,
   quatConjugate,
   quatMultiply,
   quatRotateVec3,
@@ -200,8 +201,8 @@ export class ContactAndAirtimeTracker {
     const latchedCopy = this.latchedContact.slice();
     const nowCopy = this.contactNow.slice();
 
-    const partLatchedContact: Record<string, boolean> = {};
-    const partContactNow: Record<string, boolean> = {};
+    const partLatchedContact: Record<string, boolean> = Object.create(null);
+    const partContactNow: Record<string, boolean> = Object.create(null);
 
     for (let i = 0; i < this.mapped.parts.length; i++) {
       const partId = this.mapped.parts[i]!.partId;
@@ -373,7 +374,7 @@ function computePartKinematics(
     headingError = 0;
   } else {
     headingValid = 1;
-    headingError = Math.atan2(fwdWorld[0], -fwdWorld[2]);
+    headingError = controllerMath.atan2(fwdWorld[0], -fwdWorld[2]);
   }
 
   return {
@@ -393,6 +394,15 @@ function computePartKinematics(
  * quantization, and quantizes into Controller VM fixed-point integers (scale 10^6).
  */
 export function sampleSensorsToFixedPoint(params: SampleSensorsParams): SampledSensorsResult {
+  return sampleSensors(params, true);
+}
+
+/** v1.4 reads finite native Float64 values without running the legacy fixed-point quantizer. */
+export function sampleSensorsFloat64(params: SampleSensorsParams): ReadonlyMap<string, number> {
+  return sampleSensors(params, false).rawValues;
+}
+
+function sampleSensors(params: SampleSensorsParams, fixedPoint: boolean): SampledSensorsResult {
   const { adapter, mapped, contactSnapshot, batterySoc, actuatorCurrentsA, centerlineX } = params;
 
   const fixedValues = new Map<string, bigint>();
@@ -564,13 +574,15 @@ export function sampleSensorsToFixedPoint(params: SampleSensorsParams): SampledS
       );
     }
 
-    const normalizedRaw = normalizeZero(raw);
+    const angle = sensor.kind === 'headingError' || (sensor.kind === 'jointPosition' && sensor.isContinuousJoint);
+    const normalizedRaw = normalizeZero(!fixedPoint && angle && raw === Math.PI ? -Math.PI : raw);
     rawValues.set(sensor.sensorId, normalizedRaw);
-
-    const fixed = quantizeSensorToFixedPoint(sensor.kind, normalizedRaw, {
-      isContinuousJoint: sensor.isContinuousJoint,
-    });
-    fixedValues.set(sensor.sensorId, fixed);
+    if (fixedPoint) {
+      const fixed = quantizeSensorToFixedPoint(sensor.kind, normalizedRaw, {
+        isContinuousJoint: sensor.isContinuousJoint,
+      });
+      fixedValues.set(sensor.sensorId, fixed);
+    }
   }
 
   return {
