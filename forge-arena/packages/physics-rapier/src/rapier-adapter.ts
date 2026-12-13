@@ -617,8 +617,10 @@ function validateAndMergeConfig(partial?: Partial<EngineConfig>): EngineConfig {
     'config.normalizedPredictionDistance',
   );
 
+  const contactNaturalFrequency = assertPositive(partial?.contactNaturalFrequency ?? DEFAULT_CONTACT_NATURAL_FREQUENCY, 'config.contactNaturalFrequency');
   return Object.freeze({
     gravity: Object.freeze(gravity),
+    ...(partial?.contactNaturalFrequency === undefined ? {} : { contactNaturalFrequency }),
     substepDt,
     internalSubsteps,
     numSolverIterations,
@@ -738,7 +740,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       world.integrationParameters.normalizedPredictionDistance =
         this.config.normalizedPredictionDistance;
     }
-    world.integrationParameters.contact_natural_frequency = DEFAULT_CONTACT_NATURAL_FREQUENCY;
+    world.integrationParameters.contact_natural_frequency = this.config.contactNaturalFrequency ?? DEFAULT_CONTACT_NATURAL_FREQUENCY;
   }
 
   private assertNotDisposed(): void {

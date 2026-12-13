@@ -2,6 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {describe,it,expect} from 'vitest';
 import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
+import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
+import {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
+import {computeMechanicalAndSpringEnergy,loadEnvironmentIntoAdapter,mapMachineIrToAdapter} from '@forge-arena/sim-core';
+import {createP2CourseEnvironment,resolveCourseForRun} from '../../apps/web-worker/src/p2p3-course-environment';
 const raw=fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname),'../../fixtures/machines/reference-rover-v14.json'),'utf8');
 describe('v1.4 candidate course runner',()=>{
   it('uses real single-step poses and returns a simple non-official abort result',()=>{
@@ -97,5 +101,59 @@ describe('v1.4 candidate course runner',()=>{
       if(result.reason==='SIM_ENERGY_ANOMALY'||result.reason==='SIM_NUMERICAL_FAILURE'||result.reason==='INVALID_DESIGN')expect(result.score).toBeNull();
       expect(result.ticks).toBeGreaterThanOrEqual(120);
     }finally{run.dispose();}
+  },30000);
+  it('compares fixed contact solver profiles over entire powered runs, never accepting an energy anomaly',()=>{
+    const profiles=[
+      {solverIterations:24,internalPgsIterations:1,contactNaturalFrequency:30},
+      {solverIterations:24,internalPgsIterations:1,contactNaturalFrequency:15},
+      {solverIterations:24,internalPgsIterations:2,contactNaturalFrequency:15},
+      {solverIterations:16,internalPgsIterations:2,contactNaturalFrequency:20},
+      {solverIterations:32,internalPgsIterations:1,contactNaturalFrequency:20},
+      {solverIterations:32,internalPgsIterations:2,contactNaturalFrequency:30},
+      {solverIterations:24,internalPgsIterations:2,contactNaturalFrequency:30},
+      {solverIterations:16,internalPgsIterations:4,contactNaturalFrequency:30}
+    ];
+    for(const profile of profiles){
+      const run=new V14CourseRun(raw,'practice-01',undefined,profile);
+      const start=performance.now();
+      try{
+        for(let i=0;i<14760&&!run.done;i++)run.step();
+        expect(run.done).toBe(true);
+        const result=run.result();
+        console.info('V14_FULL_SOLVER_PROFILE '+JSON.stringify({profile,result,elapsedMs:performance.now()-start}));
+        if(result.reason==='SIM_ENERGY_ANOMALY'||result.reason==='SIM_NUMERICAL_FAILURE'||result.reason==='INVALID_DESIGN')expect(result.score).toBeNull();
+        expect(result.calibrated).toBe(false);
+      }finally{run.dispose();}
+    }
+  },120000);
+  it('measures independent unpowered impacts at 120/240/480Hz with no torque and no scoring',()=>{
+    const assembly=validateAndAssembleMachineV14(raw);
+    if(!assembly.ok)throw Error(JSON.stringify(assembly.errors));
+    const env=createP2CourseEnvironment(resolveCourseForRun('practice-01'));
+    for(const hz of [120,240,480]){
+      const adapter=new RapierPhysicsAdapter({substepDt:1/hz,internalSubsteps:1,numSolverIterations:24,contactNaturalFrequency:30});
+      try{
+        const envColliderIds=loadEnvironmentIntoAdapter(adapter,env);
+        const mapped=mapMachineIrToAdapter(adapter,assembly.ir,env,{envColliderIds});
+        // Apply consistent initial translation and velocity to every body: no drive, no battery and no artificial impulses thereafter.
+        for(const b of mapped.bodies){
+          const state=adapter.getBodyState(b.bodyId);
+          adapter.setBodyPose(b.bodyId,[state.translation[0],state.translation[1]+0.25,state.translation[2]],state.rotation);
+          adapter.setBodyVelocity(b.bodyId,[0,0,-4],[0,0,0]);
+        }
+        let prev=computeMechanicalAndSpringEnergy(adapter,mapped).totalMechanicalEnergyJ;
+        const initial=prev;
+        let maxTick=0,maxRun=0;
+        for(let tick=0;tick<hz*2;tick++){
+          adapter.stepSubstep();
+          const energy=computeMechanicalAndSpringEnergy(adapter,mapped).totalMechanicalEnergyJ;
+          expect(Number.isFinite(energy)).toBe(true);
+          maxTick=Math.max(maxTick,energy-prev);
+          maxRun=Math.max(maxRun,energy-initial);
+          prev=energy;
+        }
+        console.info('V14_PASSIVE_RESOLUTION '+JSON.stringify({hz,maxTick,maxRun,initial,final:prev}));
+      }finally{adapter.dispose();}
+    }
   },30000);
 });

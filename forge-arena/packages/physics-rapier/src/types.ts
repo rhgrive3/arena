@@ -44,6 +44,8 @@ export interface EngineConfig {
   readonly normalizedAllowedLinearError?: number;
   /** Normalized predictive contact distance (multiplied by lengthUnit). Default: 0.02. */
   readonly normalizedPredictionDistance?: number;
+  /** Contact stiffness frequency, fixed by the ruleset; legacy default 30Hz. */
+  readonly contactNaturalFrequency?: number;
 }
 
 export interface ExplicitMassProperties {

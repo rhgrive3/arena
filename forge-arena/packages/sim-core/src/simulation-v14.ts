@@ -50,6 +50,8 @@ export interface V14SimulationOptions {
   readonly manualControlMode?: boolean;
   /** Offline calibration only: the live worker uses a single fixed default. */
   readonly solverIterations?: number;
+  readonly internalPgsIterations?: number;
+  readonly contactNaturalFrequency?: number;
 }
 export interface V14SimulationTick {
   readonly phase: SimulationPhase;
@@ -124,7 +126,10 @@ export class V14PhysicsSimulation {
     this.controller=new Float64Controller(machine.controllerDefinition,machine.ir.sensors.map(s=>s.sensorId),machine.ir.actuators.map(a=>a.actuatorId));
     const solverIterations=options.solverIterations??V14_CANDIDATE_SOLVER_ITERATIONS;
     if(!Number.isSafeInteger(solverIterations)||solverIterations<1||solverIterations>32)throw new RangeError('Invalid solver iterations');
-    this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations});
+    const internalPgsIterations=options.internalPgsIterations??1;
+    const contactNaturalFrequency=options.contactNaturalFrequency??30;
+    if(!Number.isSafeInteger(internalPgsIterations)||internalPgsIterations<1||internalPgsIterations>4||!Number.isFinite(contactNaturalFrequency)||contactNaturalFrequency<10||contactNaturalFrequency>60)throw new RangeError('Invalid calibration configuration');
+    this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations,numInternalPgsIterations:internalPgsIterations,contactNaturalFrequency});
     try {
       const envColliderIds=loadEnvironmentIntoAdapter(this.adapter,env);
       this.mapped=mapMachineIrToAdapter(this.adapter,machine.ir,env,{envColliderIds});
