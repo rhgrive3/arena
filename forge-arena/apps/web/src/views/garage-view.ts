@@ -12,6 +12,7 @@
 
 import {
   validateAndAssembleMachine,
+  validateAndAssembleMachineV14,
   type MachineIR,
   type PartTransformIR,
   type RigidBodyIR,
@@ -34,6 +35,7 @@ import {
   type PartInput,
   type SensorInput,
 } from '@forge-arena/protocol';
+import v14Reference from '../../../../fixtures/machines/reference-rover-v14.json';
 import type {
   ValidationIrSummary,
   WorkerValidationDiagnostic,
@@ -55,6 +57,7 @@ export type GarageCameraMode = 'orbit' | 'iso' | 'front' | 'side' | 'top';
 export type GarageQualityPreset = 'low' | 'standard' | 'high';
 
 export interface GarageValidationResult {
+  readonly v14MachineHash?: string;
   readonly status: 'OK' | 'INVALID_INPUT' | 'NUMERICAL_FAILURE' | 'HOST_ABORT';
   readonly valid: boolean;
   readonly catalogHash?: string;
@@ -997,6 +1000,11 @@ export function renderGarageView(
     });
     quickSamplesRow.appendChild(btn);
   }
+  const v14Sample = document.createElement('button');
+  v14Sample.type = 'button'; v14Sample.className = 'btn btn-ghost';
+  v14Sample.textContent = 'reference-rover-v14';
+  v14Sample.addEventListener('click', () => loadJsonAndValidate(JSON.stringify(v14Reference,null,2), 'v1.4校正候補を読み込みました。'));
+  quickSamplesRow.appendChild(v14Sample);
   importPanel.appendChild(quickSamplesRow);
 
   // ==========================================================================
@@ -1470,8 +1478,8 @@ export function renderGarageView(
       ),
       createKvItem('全体重心 COM [x, y, z]', `${fmtVec3(s.initialCenterOfMassM, 4)} m`),
       createKvItem(
-        '電池 / 制御VM',
-        `${fmtNum(s.batteryCapacityWh, 1)} Wh (${s.batteryMaxDischargeW} W) / ${s.controllerRegisters} reg, ${s.controllerInstructions} ops`,
+        s.schemaVersion === '1.1' ? '電池 / Float64制御（校正候補）' : '電池 / 制御VM',
+        `${fmtNum(s.batteryCapacityWh, 1)} Wh (${s.batteryMaxDischargeW} W) / ${s.schemaVersion === '1.1' ? 'expr-1.0' : `${s.controllerRegisters} reg, ${s.controllerInstructions} ops`}`,
       ),
     );
 
@@ -1490,6 +1498,12 @@ export function renderGarageView(
     }
     summaryBody.appendChild(kv);
 
+    if (result.v14MachineHash) {
+      const identity = document.createElement('dl');
+      identity.className = 'garage-hash-list';
+      identity.appendChild(createKvItem('v1.4 raw SHA-256（校正候補）', result.v14MachineHash));
+      summaryBody.appendChild(identity);
+    }
     if (result.hashes) {
       const hashList = document.createElement('dl');
       hashList.className = 'garage-hash-list';
@@ -1803,6 +1817,12 @@ export function renderGarageView(
         startArenaBtn.disabled = false;
 
         // Build full MachineIR locally via deterministic @forge-arena/assembly for 3D & part inspection
+        if (result.summary?.schemaVersion === '1.1') {
+          const candidate = validateAndAssembleMachineV14(rawJson);
+          currentIr = candidate.ok ? candidate.ir : null;
+          currentNormalized = null;
+          currentFallback = extractFallbackEntities(rawJson);
+        } else {
         const assembled = validateAndAssembleMachine(rawJson);
         if (assembled.ok) {
           currentIr = assembled.ir;
@@ -1814,6 +1834,7 @@ export function renderGarageView(
           currentFallback = extractFallbackEntities(rawJson);
         }
 
+        }
         // C-12: Prune selectedPartId against the new machine's parts BEFORE updating viewport selection
         const nextValidParts = currentNormalized?.parts ?? currentFallback?.parts ?? [];
         if (selectedPartId && !nextValidParts.some((p) => p.id === selectedPartId)) {

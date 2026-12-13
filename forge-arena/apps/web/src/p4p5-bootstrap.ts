@@ -5,7 +5,7 @@
  * touching P0/P1 Worker verification behavior or loading Three.js on initial `/`.
  */
 
-import { validateAndAssembleMachine, type MachineIR } from '@forge-arena/assembly';
+import { validateAndAssembleMachine, validateAndAssembleMachineV14, type MachineIR } from '@forge-arena/assembly';
 import { TERRAIN_OPEN_1_RULESET_HASH } from '@forge-arena/catalog';
 import type { MachineJson } from '@forge-arena/protocol';
 import { DEFAULT_CATALOG_HASH, type ValidationMessage } from '@forge-arena/web-worker';
@@ -83,7 +83,8 @@ function parseRouteFromHash(): AppRoute {
 
 function tryAssembleLocalIr(rawJson: string): MachineIR | null {
   try {
-    const res = validateAndAssembleMachine(rawJson);
+    const res = String(tryParseMachineJson(rawJson)?.schemaVersion) === '1.1'
+      ? validateAndAssembleMachineV14(rawJson) : validateAndAssembleMachine(rawJson);
     return res.ok ? res.ir : null;
   } catch {
     return null;
@@ -102,6 +103,26 @@ function tryParseMachineJson(rawJson: string): MachineJson | null {
   }
 }
 
+function validateV14Garage(rawJson: string): GarageValidationResult {
+  const start = performance.now();
+  const result = validateAndAssembleMachineV14(rawJson);
+  if (!result.ok) return { status: 'INVALID_INPUT', valid: false, hashes: null, summary: null,
+    diagnostics: result.errors.map(e => ({code: 'SCHEMA_INVALID' as const, path: e.path, message: `${e.code}: ${e.message}`})), elapsedMs: performance.now() - start };
+  const ir = result.ir, m = ir.metrics;
+  const parsed = JSON.parse(rawJson) as {joints: unknown[]};
+  const jointCount = parsed.joints.length;
+  return {status: 'OK', valid: true, hashes: null, v14MachineHash: result.machineHash, diagnostics: [], elapsedMs: performance.now()-start,
+    summary: {name: ir.name, schemaVersion: ir.schemaVersion, catalogVersion: ir.catalogVersion,
+      rulesetId: 'v1.4-candidate', byteLength: new TextEncoder().encode(rawJson).length,
+      partCount:m.partCount, rigidBodyCount:m.bodyCount, colliderCount:m.colliderCount, jointCount,
+      fixedJointCount:jointCount-m.movableJointCount, movableJointCount:m.movableJointCount,
+      continuousJointCount:ir.movableJoints.filter(j=>j.kind==='hinge'&&j.limit===null).length,
+      actuatorCount:m.actuatorCount, sensorCount:m.sensorCount, totalMassKg:m.totalMassKg,
+      totalCostCr:m.totalCostCr, totalMotorRatedPowerW:m.totalMotorRatedPowerW, batteryCapacityWh:m.batteryEnergyJ/3600,
+      batteryMaxDischargeW:m.batteryPowerW, boundingBoxM:[...m.envelopeM], initialCenterOfMassM:[...m.centerOfMass],
+      maxDynamicRadiusM:m.dynamicRadiusM, controllerRegisters:0, controllerInstructions:0}};
+}
+
 function buildMachineState(
   rawJson: string,
   prev: CurrentMachineState,
@@ -112,11 +133,11 @@ function buildMachineState(
   return {
     rawJson,
     parsedMachine: parsed,
-    normalizedMachine: prev.normalizedMachine,
-    hashes: validation?.hashes ?? prev.hashes,
+    normalizedMachine: rawJson === prev.rawJson ? prev.normalizedMachine : null,
+    hashes: validation ? validation.hashes : rawJson === prev.rawJson ? prev.hashes : null,
     validationOk: validation ? validation.valid : Boolean(assembled),
-    validationSummary: prev.validationSummary,
-    diagnostics: prev.diagnostics,
+    validationSummary: rawJson === prev.rawJson ? prev.validationSummary : null,
+    diagnostics: rawJson === prev.rawJson ? prev.diagnostics : [],
     sourceLabel: parsed?.name ?? prev.sourceLabel ?? 'Loaded Machine',
   };
 }
@@ -362,8 +383,9 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
           store.setCurrentMachine(buildMachineState(rawJson, store.getState().currentMachine));
         },
         validateMachine: async (rawJson: string): Promise<GarageValidationResult> => {
-          const res = await bridge.validateViaWorker(rawJson);
-          store.setCurrentMachine(
+          const res = String(tryParseMachineJson(rawJson)?.schemaVersion) === '1.1'
+            ? validateV14Garage(rawJson) : await bridge.validateViaWorker(rawJson);
+          if (store.getState().currentMachine.rawJson === rawJson) store.setCurrentMachine(
             buildMachineState(rawJson, store.getState().currentMachine, res),
           );
           return res;

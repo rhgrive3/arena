@@ -426,7 +426,7 @@ export function mountArenaView(
   const btnEnqueue = makeButton('現在機体をキューに追加', 'btn btn-secondary', () => {
     const st = ctx.store.getState();
     const machine = st.currentMachine;
-    if(machine.parsedMachine?.schemaVersion==='1.1'){statusNotice='v1.4機体は上のv1.4リアルタイム走行を使ってください。';renderAll();return;}
+    if(String(machine.parsedMachine?.schemaVersion)==='1.1'){statusNotice='v1.4機体は上のv1.4リアルタイム走行を使ってください。';renderAll();return;}
     const preset = ARENA_COURSE_PRESETS.find((c) => c.id === selectedCourse)!;
     let seed: number | undefined;
     if (!preset.isFixed) {
@@ -493,7 +493,7 @@ export function mountArenaView(
   setupCard.appendChild(queueListEl);
   const v14Panel = mountV14RunPanel(root, {
     canStart: () => !queueRunning && !disposed && ctx.simRuntime.runtimeMode === 'LIVE_P2P3_WORKER',
-    initialMachineJson:ctx.store.getState().currentMachine.parsedMachine?.schemaVersion==='1.1'?ctx.store.getState().currentMachine.rawJson:undefined,
+    initialMachineJson:String(ctx.store.getState().currentMachine.parsedMachine?.schemaVersion)==='1.1'?ctx.store.getState().currentMachine.rawJson:undefined,
     course: () => ({id:selectedCourse, seed: ARENA_COURSE_PRESETS.find(c=>c.id===selectedCourse)?.isFixed ? undefined : Number(seedInput.value)}),
     onStart: (id,seed) => { pausePlayback(); ctx.onCourseChange?.(id as ArenaCourseId,seed); },
     onPose: (runId,tick,progress,poses,ir,courseId,courseSeed) => {
