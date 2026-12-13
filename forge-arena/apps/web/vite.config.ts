@@ -12,6 +12,10 @@ export default defineConfig({
     alias: {
       '@forge-arena/web-worker': path.resolve(repoRoot, 'apps/web-worker/src/index.ts'),
       '@forge-arena/math': path.resolve(repoRoot, 'packages/math/src/index.ts'),
+      '@forge-arena/protocol': path.resolve(repoRoot, 'packages/protocol/src/index.ts'),
+      '@forge-arena/catalog': path.resolve(repoRoot, 'packages/catalog/src/index.ts'),
+      '@forge-arena/assembly': path.resolve(repoRoot, 'packages/assembly/src/index.ts'),
+      '@forge-arena/controller-vm': path.resolve(repoRoot, 'packages/controller-vm/src/index.ts'),
       '@forge-arena/physics-rapier': path.resolve(repoRoot, 'packages/physics-rapier/src/index.ts'),
       '@forge-arena/physics-probes': path.resolve(repoRoot, 'packages/physics-probes/src/index.ts'),
     },

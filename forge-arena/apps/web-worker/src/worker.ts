@@ -12,6 +12,7 @@ import {
   type MainToWorkerMessage,
   type WorkerToMainMessage,
 } from './protocol';
+import { handleValidateRequest } from './p1-validate-handler';
 import type { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 import type { RapierApi } from './p0-browser-suite';
 
@@ -174,6 +175,51 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           code: 'WASM_INIT_FAILED',
           message: err instanceof Error ? err.message : String(err),
         });
+      }
+      break;
+    }
+
+    case 'validate': {
+      if (activeRunId !== null) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'RUN_ALREADY_ACTIVE',
+          message: `Run ${activeRunId} is already in progress.`,
+        });
+        return;
+      }
+      const validateEpoch = currentEpoch;
+      const validateRunId = msg.runId;
+      activeRunId = validateRunId;
+      try {
+        const response = handleValidateRequest(msg);
+        if (currentEpoch !== validateEpoch || disposed) {
+          return;
+        }
+        post(response);
+      } catch (err) {
+        if (currentEpoch !== validateEpoch || disposed) {
+          return;
+        }
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: validateEpoch,
+          runId: validateRunId,
+          requestId: msg.requestId,
+          status: 'NUMERICAL_FAILURE',
+          code: 'VALIDATE_EXECUTION_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        if (currentEpoch === validateEpoch && activeRunId === validateRunId) {
+          activeRunId = null;
+        }
       }
       break;
     }
