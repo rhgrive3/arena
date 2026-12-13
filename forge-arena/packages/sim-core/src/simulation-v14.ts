@@ -19,6 +19,7 @@ import {
   type PassiveBrakeCacheEntry, type PassiveBrakeCommandLike,
 } from './passive-elements';
 import { ContactAndAirtimeTracker, sampleSensorsFloat64 } from './sensors-contacts';
+import { TickReadback, type TickReadbackStats } from './tick-readback';
 import { DRIVE_TICK_DT, type DriveAudit, type DriveActualWork } from './single-drive-tick';
 import {
   initialWorldWorkAudit, stepV14PhysicsTick, type SinglePhysicsLimits, type WorldWorkAudit,
@@ -54,6 +55,8 @@ export interface V14SimulationOptions {
   readonly contactNaturalFrequency?: number;
   readonly contactSpeedUncertaintyRadS?: number;
   readonly maxCcdSubsteps?: number;
+  /** Differential performance verification only; production defaults to cached. */
+  readonly cacheReadback?: boolean;
 }
 export interface V14SimulationTick {
   readonly phase: SimulationPhase;
@@ -80,6 +83,7 @@ type ValidMachine = Extract<V14AssemblyResult, {ok:true}>;
 export class V14PhysicsSimulation {
   readonly machine: ValidMachine;
   private readonly adapter: RapierPhysicsAdapter;
+  private readonly reader: TickReadback;
   private readonly mapped: MappedMachine;
   private readonly ccdProfiles: readonly CcdRiskProfile[];
   private readonly ccdEnabled = new Map<string, boolean>();
@@ -137,6 +141,7 @@ export class V14PhysicsSimulation {
     const contactNaturalFrequency=options.contactNaturalFrequency??30;
     if(!Number.isSafeInteger(internalPgsIterations)||internalPgsIterations<1||internalPgsIterations>4||!Number.isFinite(contactNaturalFrequency)||contactNaturalFrequency<10||contactNaturalFrequency>60)throw new RangeError('Invalid calibration configuration');
     this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations,numInternalPgsIterations:internalPgsIterations,contactNaturalFrequency,maxCcdSubsteps:options.maxCcdSubsteps??DEFAULT_P0_ENGINE_CONFIG.maxCcdSubsteps});
+    this.reader=new TickReadback(this.adapter,options.cacheReadback!==false);
     try {
       // Contact manifold queries do not require event delivery.
       const envColliderIds=loadEnvironmentIntoAdapter(this.adapter,env,undefined,'none');
@@ -147,7 +152,7 @@ export class V14PhysicsSimulation {
       this.initialEnergy=this.battery.remainingJ;
       this.yMin=this.mapped.bodies.map(()=>Infinity);
       this.yMax=this.mapped.bodies.map(()=>-Infinity);
-      if(this.phase==='COMPETITION')this.worldAudit=initialWorldWorkAudit(this.adapter,this.mapped);
+      if(this.phase==='COMPETITION')this.worldAudit=initialWorldWorkAudit(this.reader,this.mapped);
     }catch(err){this.adapter.dispose();throw err;}
   }
 
@@ -156,6 +161,7 @@ export class V14PhysicsSimulation {
   isTerminated():boolean{return this.stopped!==null;}
   getBattery():BatteryLedgerState{return {...this.battery};}
   getPhysicsStepCount():number{return this.adapter.getEngineMetadata().substepCount;}
+  getReadbackStats():TickReadbackStats{return this.reader.stats();}
   getEnergyAudit():V14EnergyAudit {
     return {
       maxBatteryExcessJ:this.maxBatteryExcess,maxGearExcessJ:this.maxGearExcess,
@@ -166,7 +172,7 @@ export class V14PhysicsSimulation {
   }
   readRuleBodies():readonly P2RuleBodyState[]{
     return this.mapped.bodies.map(b=>{
-      const s=this.adapter.getBodyState(b.bodyId);
+      const s=this.reader.getBodyState(b.bodyId);
       return {bodyIndex:b.bodyIndex,massKg:b.massKg,position:[...s.translation],rotation:[...s.rotation],
         linvel:[...s.linvel],angvel:[...s.angvel],isSleeping:s.isSleeping};
     });
@@ -175,7 +181,7 @@ export class V14PhysicsSimulation {
     return Object.fromEntries(this.sampleSensors());
   }
   private sampleSensors():ReadonlyMap<string,number>{
-    return sampleSensorsFloat64({adapter:this.adapter,mapped:this.mapped,contactSnapshot:this.tracker.getSnapshot(),
+    return sampleSensorsFloat64({adapter:this.reader,mapped:this.mapped,contactSnapshot:this.tracker.getSnapshot(),
       batterySoc:computeBatterySoc(this.battery),actuatorCurrentsA:this.currents,centerlineX:this.env.centerlineX});
   }
   getContactState(){return this.tracker.getSnapshot();}
@@ -202,11 +208,11 @@ export class V14PhysicsSimulation {
         actualCurrentA:this.currents.get(a.actuatorId)??0,passiveBrake:this.commands.get(a.actuatorId)?.brake??0}))};
   }
   private readJoints(){
-    return this.mapped.joints.map(j=>{const s=this.adapter.getJointState(j.jointId);return {jointIndex:j.jointIndex,positionOrAngle:s.position,velocity:s.velocity,unwrappedAngle:s.unwrapAngleRad??s.position};});
+    return this.mapped.joints.map(j=>{const s=this.reader.getJointState(j.jointId);return {jointIndex:j.jointIndex,positionOrAngle:s.position,velocity:s.velocity,unwrappedAngle:s.unwrapAngleRad??s.position};});
   }
   private recordContacts(contacts:readonly ActiveContactInfo[], before:readonly P2RuleBodyState[]):P2RuleSubstepReadback{
     const oldLanding=this.tracker.getAirtimeDiagnostics().landingCount;
-    this.tracker.recordSubstepContacts(contacts,this.adapter,DRIVE_TICK_DT);
+    this.tracker.recordSubstepContacts(contacts,this.reader,DRIVE_TICK_DT);
     this.tracker.commitOuterTickContacts();
     const landing=this.tracker.getAirtimeDiagnostics();
     this.activeExternalContactCount=contacts.filter(c=>c.solverContactCount>0&&
@@ -221,7 +227,7 @@ export class V14PhysicsSimulation {
     let mass=0,x=0,z=0;
     const finalWindow=this.tick>this.settlingTicks-SIM_SETTLING_WINDOW_TICKS;
     for(let i=0;i<this.mapped.bodies.length;i++){
-      const b=this.mapped.bodies[i]!,s=this.adapter.getBodyState(b.bodyId);
+      const b=this.mapped.bodies[i]!,s=this.reader.getBodyState(b.bodyId);
       if(![...s.translation,...s.rotation,...s.linvel,...s.angvel,...s.worldCom].every(Number.isFinite))return 'SIM_NUMERICAL_FAILURE';
       const speed=Math.hypot(...s.angvel);
       this.maxAngularSpeed=Math.max(this.maxAngularSpeed,speed);
@@ -253,7 +259,7 @@ export class V14PhysicsSimulation {
       }
     }
     for(const j of this.mapped.joints){
-      const s=this.adapter.getJointState(j.jointId);
+      const s=this.reader.getJointState(j.jointId);
       if(![s.position,s.velocity,s.anchorError,s.unwrapAngleRad??s.position].every(Number.isFinite)||
         s.unwrapAliasRisk||s.anchorError>this.limits.maxAnchorErrorM)return 'SIM_NUMERICAL_FAILURE';
     }
@@ -262,7 +268,7 @@ export class V14PhysicsSimulation {
   }
   private updateCcd():void {
     for (const profile of this.ccdProfiles) {
-      const enabled=needsCcd(profile,this.adapter.getBodyState(profile.bodyId),DRIVE_TICK_DT);
+      const enabled=profile.alwaysOn||needsCcd(profile,this.reader.getBodyState(profile.bodyId),DRIVE_TICK_DT);
       if(this.ccdEnabled.get(profile.bodyId)!==enabled){
         this.adapter.setBodyCcdEnabled(profile.bodyId,enabled);
         this.ccdEnabled.set(profile.bodyId,enabled);
@@ -278,13 +284,15 @@ export class V14PhysicsSimulation {
       return {phase,tick:this.tick,committed:false,reason,steps,detail};
     };
     try{
+      this.reader.invalidate();
       const before=this.readRuleBodies();
       this.tracker.beginOuterTick();
       this.updateCcd();
       if(phase==='SETTLING'){
         this.adapter.clearForcesAndTorques();
         applyPassiveBrakesAndBearingResistance(this.adapter,this.mapped,this.commands,false,BEARING_RESISTANCE_MAX_NM,this.brakeCache);
-        applySliderSpringDamperForces(this.adapter,this.mapped);
+        applySliderSpringDamperForces(this.adapter,this.mapped,this.reader);
+        this.reader.invalidate();
         steps=1;this.adapter.stepSubstep();
         this.tick++;
         const reason=this.validateSettling();
@@ -294,7 +302,7 @@ export class V14PhysicsSimulation {
         const tick=this.tick;
         if(tick>=this.settlingTicks){
           this.phase='COMPETITION';this.tick=0;
-          this.worldAudit=initialWorldWorkAudit(this.adapter,this.mapped);
+          this.worldAudit=initialWorldWorkAudit(this.reader,this.mapped);
         }
         return {phase,tick,committed:true,reason:null,steps,readback};
       }
@@ -313,7 +321,7 @@ export class V14PhysicsSimulation {
         this.tracker.clearControlLatches();
       }
       if(!this.worldAudit)return fail('SIM_NUMERICAL_FAILURE');
-      const out=stepV14PhysicsTick({adapter:this.adapter,mapped:this.mapped,commands:this.commands,battery:this.battery,
+      const out=stepV14PhysicsTick({adapter:this.adapter,readback:this.reader,mapped:this.mapped,commands:this.commands,battery:this.battery,
         electricalAudit:this.electricalAudit,worldAudit:this.worldAudit,limits:this.limits,
         bearingResistanceNm:BEARING_RESISTANCE_MAX_NM,passiveBrakeCache:this.brakeCache,contactSpeedUncertaintyRadS:this.contactSpeedUncertaintyRadS});
       steps=out.steps;
@@ -335,8 +343,8 @@ export class V14PhysicsSimulation {
       if(!this.battery.powerAvailable)this.tracker.clearControlLatches();
       if(this.tick>=this.maxTicks)this.stopped='TIME_LIMIT';
       return {phase,tick:this.tick,committed:true,reason:this.stopped,steps,readback};
-    }catch(err){return fail('SIM_NUMERICAL_FAILURE',err instanceof Error?err.message:String(err));}
+    }catch(err){this.reader.invalidate();return fail('SIM_NUMERICAL_FAILURE',err instanceof Error?err.message:String(err));}
     finally{this.adapter.drainContactEvents();}
   }
-  dispose():void{if(!this.disposed){this.disposed=true;this.adapter.dispose();}}
+  dispose():void{if(!this.disposed){this.disposed=true;this.reader.invalidate();this.adapter.dispose();}}
 }

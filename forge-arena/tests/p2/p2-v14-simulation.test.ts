@@ -86,4 +86,54 @@ describe('v1.4 versioned assembly and single-step runtime',()=>{
       console.info('V14_MAX_SCALE '+JSON.stringify({parts:128,bodies:48,competitionTicks:sim.getTick(),samples:times.length,meanMs:times.length?times.reduce((a,b)=>a+b,0)/times.length:null,p95Ms:sorted[Math.ceil(sorted.length*.95)-1]??null,audit:sim.getEnergyAudit()}));
     }finally{sim.dispose();}
   },30000);
+
+  it('matches uncached state, power, sensor and rule readbacks at every tick while reducing WASM reads',()=>{
+    const result=validateAndAssembleMachineV14(raw);
+    if(!result.ok)throw Error(JSON.stringify(result.errors));
+    const a=new V14PhysicsSimulation(result,createFlatAsphaltEnvironment(),{maxCompetitionTicks:60,cacheReadback:false});
+    const b=new V14PhysicsSimulation(result,createFlatAsphaltEnvironment(),{maxCompetitionTicks:60});
+    try{
+      for(let n=0;n<420;n++){
+        expect(b.stepOuterTick()).toEqual(a.stepOuterTick());
+        expect(b.readRuleBodies()).toEqual(a.readRuleBodies());
+        expect(b.getBattery()).toEqual(a.getBattery());
+        expect(b.getEnergyAudit()).toEqual(a.getEnergyAudit());
+        expect(b.getPhysicalTelemetry()).toEqual(a.getPhysicalTelemetry());
+      }
+      const baseline=a.getReadbackStats(),cached=b.getReadbackStats();
+      console.info('V14_READBACK_EQUIVALENCE '+JSON.stringify({baseline,cached}));
+      expect(cached.bodyReads).toBeLessThan(baseline.bodyReads*0.6);
+      expect(cached.jointReads).toBeLessThan(baseline.jointReads*0.8);
+      expect(cached.bodyHits).toBeGreaterThan(0);
+      expect(cached.jointHits).toBeGreaterThan(0);
+    }finally{a.dispose();b.dispose();}
+  },30000);
+  it('measures paired maximum-scale readback costs without reducing simulation work',()=>{
+    const input=fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname),'../../fixtures/machines/max-scale-128-v14.json'),'utf8');
+    const result=validateAndAssembleMachineV14(input);
+    if(!result.ok)throw Error(JSON.stringify(result.errors));
+    const report=[];
+    let reference:string|undefined;
+    for(const cacheReadback of [false,true,true,false]){
+      const sim=new V14PhysicsSimulation(result,createFlatAsphaltEnvironment(),{maxCompetitionTicks:120,cacheReadback});
+      const times:number[]=[];
+      try{
+        for(let n=0;n<480;n++){
+          const start=performance.now(),tick=sim.stepOuterTick(),elapsed=performance.now()-start;
+          expect(tick.committed,JSON.stringify({n,tick})).toBe(true);
+          if(tick.phase==='COMPETITION')times.push(elapsed);
+        }
+        expect(sim.getTick()).toBe(120);
+        const final=JSON.stringify({bodies:sim.readRuleBodies(),battery:sim.getBattery(),audit:sim.getEnergyAudit(),sensors:sim.readRuleSensors()});
+        if(reference===undefined)reference=final;else expect(final).toBe(reference);
+        const sorted=[...times].sort((x,y)=>x-y);
+        report.push({cacheReadback,meanMs:times.reduce((x,y)=>x+y,0)/times.length,p95Ms:sorted[Math.ceil(sorted.length*.95)-1],stats:sim.getReadbackStats()});
+      }finally{sim.dispose();}
+    }
+    console.info('V14_READBACK_BENCHMARK '+JSON.stringify(report));
+    for(const x of report.filter(x=>x.cacheReadback)){
+      expect(x.stats.bodyReads).toBeLessThan(report[0]!.stats.bodyReads*0.6);
+      expect(x.stats.jointReads).toBeLessThan(report[0]!.stats.jointReads*0.8);
+    }
+  },30000);
 });

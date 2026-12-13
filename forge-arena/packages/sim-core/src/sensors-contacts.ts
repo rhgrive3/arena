@@ -23,8 +23,8 @@ import type {
   ActiveContactInfo,
   BodyState,
   JointState,
-  PhysicsAdapter,
 } from '@forge-arena/physics-rapier';
+import type { PhysicsStateReader } from './tick-readback';
 import type {
   AirtimeDiagnostics,
   ContactStateSnapshot,
@@ -79,7 +79,7 @@ export class ContactAndAirtimeTracker {
    */
   recordSubstepContacts(
     activeContacts: readonly ActiveContactInfo[],
-    adapter: PhysicsAdapter,
+    adapter: PhysicsStateReader,
     substepDt: number,
   ): void {
     let hasExternalContact = false;
@@ -303,7 +303,7 @@ export class ContactAndAirtimeTracker {
 }
 
 export interface SampleSensorsParams {
-  readonly adapter: PhysicsAdapter;
+  readonly adapter: PhysicsStateReader;
   readonly mapped: MappedMachine;
   readonly contactSnapshot: ContactStateSnapshot;
   readonly batterySoc: number;
