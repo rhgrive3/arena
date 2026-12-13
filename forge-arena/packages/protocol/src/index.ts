@@ -28,3 +28,4 @@ export * from './prng';
 
 export * from './decimal-fixed';
 export * from './deterministic-norm';
+export * from './expr-v14';

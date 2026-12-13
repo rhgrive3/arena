@@ -19,6 +19,7 @@
 
 import {
   normalizeZero,
+  sha256Hex,
   quatRotateVec3,
   vec3Add,
   type Vec3,
@@ -29,6 +30,8 @@ import {
   normalizeMachine,
   parseBoundedJson,
   validateMachineSchema,
+  validateV14Geometry,
+  Float64Controller,
   type BoundedJsonErrorCode,
   type MachineHashes,
   type NormalizedMachine,
@@ -346,9 +349,6 @@ export function validateAndAssembleMachine(
   input: Uint8Array | string,
   options?: AssembleMachineOptions,
 ): ValidateAndAssembleResult {
-  const ruleset = options?.ruleset ?? TERRAIN_OPEN_1_RULESET;
-  const substepDt =
-    options?.substepDt ?? ruleset.substepDt ?? SPRING_STABILITY_SPEC.defaultSubstepDtS;
   const maxErrors = options?.maxErrors ?? MAX_ASSEMBLY_ERRORS;
 
   // Stage 1: Bounded JSON parse (lossless error code pass-through)
@@ -386,7 +386,13 @@ export function validateAndAssembleMachine(
   // Stage 3: Domain normalization & 3-level hashes
   const normalized = normalizeMachine(schemaRes.machine, constRawTokens);
   const hashes = computeMachineHashes(parsed.rawBytes, normalized);
+  return assembleGeometry(normalized, hashes, constRawTokens, options);
+}
 
+function assembleGeometry(normalized: NormalizedMachine, hashes: MachineHashes, constRawTokens: ReadonlyMap<number, string>, options?: AssembleMachineOptions): ValidateAndAssembleResult {
+  const ruleset = options?.ruleset ?? TERRAIN_OPEN_1_RULESET;
+  const substepDt = options?.substepDt ?? ruleset.substepDt ?? SPRING_STABILITY_SPEC.defaultSubstepDtS;
+  const maxErrors = options?.maxErrors ?? MAX_ASSEMBLY_ERRORS;
   const errors: PipelineValidationError[] = [];
 
   // Stage 4: Catalog physical geometry resolution
@@ -886,4 +892,34 @@ export function validateAndAssembleMachine(
     constRawTokens,
     hingeExclusionEvaluations: exclusionRes.hingeEvaluations,
   };
+}
+
+/** Explicit v1.4 candidate contract, never a v1.3 VM program or a certified ruleset. */
+export type V14AssemblyResult =
+  | { readonly ok: true; readonly ir: MachineIR; readonly controllerDefinition: unknown;
+      readonly machineHash: string; readonly errors: readonly [] }
+  | { readonly ok: false; readonly errors: readonly PipelineValidationError[] };
+
+export function validateAndAssembleMachineV14(input: Uint8Array | string): V14AssemblyResult {
+  const parsed = parseBoundedJson(input);
+  if (!parsed.ok) return { ok: false, errors: parsed.diagnostics };
+  const geometry = validateV14Geometry(parsed.ast, parsed.value);
+  if (!geometry.ok) return { ok: false, errors: geometry.diagnostics };
+  const controllerDefinition = (parsed.value as Record<string, unknown>).controller;
+  try {
+    // Same compiler as execution. Validate expression syntax and declared references before geometry work.
+    new Float64Controller(controllerDefinition, geometry.machine.sensors.map(s => s.id), geometry.machine.actuators.map(a => a.id));
+  } catch (err) {
+    return { ok: false, errors: [{ code: 'CONTROLLER_INVALID', path: '/controller', message: err instanceof Error ? err.message : String(err) }] };
+  }
+  const normalized = normalizeMachine(geometry.machine, geometry.constRawTokens, true);
+  const machineHash = sha256Hex(parsed.rawBytes);
+  // The shared geometry routine has a legacy result shape. Internal placeholders
+  // are never exposed as normalized-equivalence or legacy VM identities for v1.4.
+  const result = assembleGeometry(normalized, { rawMachineHash: machineHash, machineHash, physicsHash: machineHash },
+    geometry.constRawTokens, { substepDt: 1 / 120 });
+  if (!result.ok) return { ok: false, errors: result.errors };
+  const { controller: _legacyPlaceholder, ...ir } = result.ir;
+  return { ok: true, ir: { ...ir, schemaVersion: '1.1', catalogVersion: 'ground-1.2' },
+    controllerDefinition, machineHash, errors: [] };
 }

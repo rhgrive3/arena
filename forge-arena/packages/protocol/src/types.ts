@@ -242,7 +242,8 @@ export type ComputerSku = (typeof COMPUTER_SKUS)[number];
 export type CatalogSku = WheelSku | MotorSku | BatterySku | ComputerSku;
 
 export const GEAR_RATIOS = [1, 3, 5, 10, 20] as const;
-export type GearRatio = (typeof GEAR_RATIOS)[number];
+export const V14_GEAR_RATIOS = [10, 15, 20] as const;
+export type GearRatio = (typeof GEAR_RATIOS)[number] | (typeof V14_GEAR_RATIOS)[number];
 
 export const PART_KINDS = [
   'box',

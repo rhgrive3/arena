@@ -24,7 +24,9 @@ export type WheelSku = 'W140' | 'W090' | 'W210';
 export type BatterySku = 'B200' | 'B100' | 'B30' | 'B50';
 export type ComputerSku = 'C1';
 export type MotorSku = 'M200' | 'M400';
-export type GearRatio = 1 | 3 | 5 | 10 | 20;
+export type GearRatio = 1 | 3 | 5 | 10 | 15 | 20;
+export const V14_CATALOG_VERSION = 'ground-1.2' as const;
+export const V14_GEAR_RATIOS = [10, 15, 20] as const;
 
 // Common minimum/maximum manufacturing dimensions (Sections 3.2 & 4)
 export const MIN_BOX_SIDE_M = 0.015;
@@ -340,6 +342,13 @@ export const GEAR_UNITS: Readonly<Record<GearRatio, GearUnitSpec>> = {
     efficiency: 0.87,
     extraLengthXM: 0.03,
   },
+  15: {
+    ratio: 15,
+    extraMassKg: 0.24,
+    extraCostCr: 24,
+    efficiency: 0.85,
+    extraLengthXM: 0.035,
+  },
   20: {
     ratio: 20,
     extraMassKg: 0.3,
@@ -563,7 +572,7 @@ export function isMotorSku(value: string): value is MotorSku {
 }
 
 export function isGearRatio(value: number): value is GearRatio {
-  return value === 1 || value === 3 || value === 5 || value === 10 || value === 20;
+  return value === 1 || value === 3 || value === 5 || value === 10 || value === 15 || value === 20;
 }
 
 export function isContactClass(value: string): value is ContactClass {
@@ -589,7 +598,7 @@ export const CATALOG_DATA = {
   batteries: BATTERIES,
   computers: COMPUTERS,
   motors: MOTORS,
-  gearUnits: GEAR_UNITS,
+  gearUnits: { 1: GEAR_UNITS[1], 3: GEAR_UNITS[3], 5: GEAR_UNITS[5], 10: GEAR_UNITS[10], 20: GEAR_UNITS[20] },
   gearHousingFormula: {
     baseExtraXM: GEAR_HOUSING_BASE_EXTRA_X_M,
     ratioSlopeXM: GEAR_HOUSING_RATIO_SLOPE_X_M,
@@ -615,3 +624,9 @@ export const CATALOG_CANONICAL_JSON: string = serializeJcs(CATALOG_DATA);
 
 /** Deterministic SHA-256 hex digest of CATALOG_DATA in RFC 8785 JCS form. */
 export const CATALOG_HASH: string = sha256Hex(CATALOG_CANONICAL_JSON);
+
+/** Versioned candidate catalog; the legacy catalog digest above is unchanged. */
+export const V14_CATALOG_DATA = {
+  ...CATALOG_DATA, version: V14_CATALOG_VERSION,
+  gearUnits: { 10: GEAR_UNITS[10], 15: GEAR_UNITS[15], 20: GEAR_UNITS[20] },
+} as const;

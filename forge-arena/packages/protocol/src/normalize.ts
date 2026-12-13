@@ -15,7 +15,7 @@
  * - `physicsHash`: SHA-256 of RFC 8785 JCS of `PhysicsMachine` (`NormalizedMachine` without `name`)
  */
 
-import { canonicalizeQuat, normalizeZero, sha256Hex } from '@forge-arena/math';
+import { canonicalizeQuat, canonicalizeQuatSignOnly, quatNormalize, normalizeZero, sha256Hex } from '@forge-arena/math';
 import { serializeJcs } from './jcs';
 import { canonicalVmConstant } from './decimal-fixed';
 import type {
@@ -47,10 +47,10 @@ function normalizeVec3(v: readonly [number, number, number]): Vec3 {
   return [normalizeZero(v[0]), normalizeZero(v[1]), normalizeZero(v[2])];
 }
 
-function normalizePose(pose: PoseInput): PoseInput {
+function normalizePose(pose: PoseInput, v14 = false): PoseInput {
   return {
     p: normalizeVec3(pose.p),
-    q: canonicalizeQuat(pose.q),
+    q: v14 ? canonicalizeQuatSignOnly(quatNormalize(pose.q)) : canonicalizeQuat(pose.q),
   };
 }
 
@@ -69,8 +69,8 @@ function normalizeSpring(spring: SpringSpec | null): SpringSpec | null {
   };
 }
 
-function normalizePart(part: PartInput): PartInput {
-  const pose = normalizePose(part.pose);
+function normalizePart(part: PartInput, v14 = false): PartInput {
+  const pose = normalizePose(part.pose, v14);
   switch (part.kind) {
     case 'box':
       return {
@@ -258,9 +258,10 @@ function normalizeInstruction(instr: ControllerInstructionInput, rawToken?: stri
 export function normalizeMachine(
   machine: MachineJson | NormalizedMachine,
   constRawTokens?: ReadonlyMap<number, string>,
+  v14Geometry = false,
 ): NormalizedMachine {
   const parts = [...machine.parts]
-    .map(normalizePart)
+    .map(part => normalizePart(part, v14Geometry))
     .sort((a, b) => compareAsciiId(a.id, b.id));
   const joints = [...machine.joints]
     .map(normalizeJoint)

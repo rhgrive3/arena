@@ -26,6 +26,7 @@ import {
   CATALOG_VERSION,
   COMPUTER_SKUS,
   GEAR_RATIOS,
+  V14_GEAR_RATIOS,
   ID_PATTERN,
   MACHINE_SCHEMA_VERSION,
   MATERIAL_IDS,
@@ -618,9 +619,17 @@ function validateRegisterIndex(
  * Validate a parsed machine value (and optional BoundedJson AST for `const` raw tokens)
  * against the FORGE ARENA V1 machine schema contract.
  */
-export function validateMachineSchema(
-  ast: MachineAstInput,
-  value: unknown,
+export function validateMachineSchema(ast: MachineAstInput, value: unknown): MachineSchemaValidationResult {
+  return validateGeometryAndLegacyController(ast, value, false);
+}
+
+/** Internal geometry input for v1.4 assembly. This result is NOT a validated controller or a runnable machine. */
+export function validateV14Geometry(ast: MachineAstInput, value: unknown): MachineSchemaValidationResult {
+  return validateGeometryAndLegacyController(ast, value, true);
+}
+
+function validateGeometryAndLegacyController(
+  ast: MachineAstInput, value: unknown, v14: boolean,
 ): MachineSchemaValidationResult {
   const diags = new DiagnosticCollector();
 
@@ -632,18 +641,20 @@ export function validateMachineSchema(
   checkExactKeys(value, TOP_LEVEL_KEYS, '', diags);
 
   // 1. schemaVersion & catalogVersion
-  if (hasOwn(value, 'schemaVersion') && value['schemaVersion'] !== MACHINE_SCHEMA_VERSION) {
+  const expectedSchema = v14 ? '1.1' : MACHINE_SCHEMA_VERSION;
+  const expectedCatalog = v14 ? 'ground-1.2' : CATALOG_VERSION;
+  if (hasOwn(value, 'schemaVersion') && value['schemaVersion'] !== expectedSchema) {
     diags.add(
       'SCHEMA_INVALID',
       '/schemaVersion',
-      `schemaVersion must be "${MACHINE_SCHEMA_VERSION}", got ${JSON.stringify(value['schemaVersion'])}`,
+      `schemaVersion must be "${expectedSchema}", got ${JSON.stringify(value['schemaVersion'])}`,
     );
   }
-  if (hasOwn(value, 'catalogVersion') && value['catalogVersion'] !== CATALOG_VERSION) {
+  if (hasOwn(value, 'catalogVersion') && value['catalogVersion'] !== expectedCatalog) {
     diags.add(
       'SCHEMA_INVALID',
       '/catalogVersion',
-      `catalogVersion must be "${CATALOG_VERSION}", got ${JSON.stringify(value['catalogVersion'])}`,
+      `catalogVersion must be "${expectedCatalog}", got ${JSON.stringify(value['catalogVersion'])}`,
     );
   }
 
@@ -848,11 +859,11 @@ export function validateMachineSchema(
               : null;
             let ratioOk = false;
             if (ratio !== null) {
-              if (!GEAR_RATIO_SET.has(ratio)) {
+              if (!(v14 ? (V14_GEAR_RATIOS as readonly number[]).includes(ratio) : GEAR_RATIO_SET.has(ratio))) {
                 diags.add(
                   'SCHEMA_INVALID',
                   `${pPath}/ratio`,
-                  `Motor ratio must be one of {1, 3, 5, 10, 20}, got ${ratio}`,
+                  `Motor ratio must be one of ${v14 ? '{10, 15, 20}' : '{1, 3, 5, 10, 20}'}, got ${ratio}`,
                   { ratio },
                 );
               } else {
@@ -1494,7 +1505,7 @@ export function validateMachineSchema(
   const controllerAst = getAstObjectProperty(ast, 'controller');
   const programAst = getAstObjectProperty(controllerAst, 'program');
 
-  if (hasOwn(value, 'controller')) {
+  if (!v14 && hasOwn(value, 'controller')) {
     const rawCtrl = value['controller'];
     if (!isPlainRecord(rawCtrl)) {
       diags.add('CONTROLLER_INVALID', '/controller', 'controller must be an object');
