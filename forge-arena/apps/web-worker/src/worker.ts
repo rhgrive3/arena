@@ -30,7 +30,7 @@ let abortRequested = false;
 let disposed = false;
 let bufferPool: TransferableBufferPool | null = null;
 let p2SimSession: P2WorkerSimSession | null = null;
-let p3Control: { runId: string; paused: boolean; stepBudget: number } | null = null;
+let p3Control: { runId: string; paused: boolean; stepBudget: number; manual?: (commands: NonNullable<import('./p3-headless-handler').P3ControlMessage['controls']>) => void } | null = null;
 
 function post(message: WorkerToMainMessage, transfer: Transferable[] = []): void {
   if (transfer.length > 0) {
@@ -518,6 +518,11 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       else if (msg.action === 'resume') { p3Control.paused = false; p3Control.stepBudget = 0; }
       else if (msg.action === 'step' && Number.isInteger(msg.ticks ?? 1) && (msg.ticks ?? 1) > 0) {
         p3Control.paused = true; p3Control.stepBudget = Math.min(1200, p3Control.stepBudget + (msg.ticks ?? 1));
+      } else if (msg.action === 'manual' && msg.controls && p3Control.manual) {
+        try { p3Control.manual(msg.controls); }
+        catch (err) {
+          post({ type: 'error', protocolVersion: PROTOCOL_VERSION, workerEpoch: currentEpoch, runId: msg.runId, status: 'INVALID_INPUT', code: 'INVALID_MANUAL_CONTROL', message: err instanceof Error ? err.message : String(err) });
+        }
       }
       break;
     }
@@ -549,13 +554,17 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           if (currentEpoch !== runEpoch || disposed) return;
           createLiveContext = live.createLiveP3Context;
         }
-        const control = { runId, paused: false, stepBudget: 0 };
+        const control: NonNullable<typeof p3Control> = { runId, paused: false, stepBudget: 0 };
         p3Control = control;
         let poolConfigured = false;
         const stillOwned = () => currentEpoch === runEpoch && !disposed && activeRunId === runId;
         const aborted = () => abortRequested || !stillOwned();
         const iterator = handleP3RunSteps(msg, {
-          createLiveContext,
+          createLiveContext: createLiveContext ? (request) => {
+            const live = createLiveContext!(request);
+            if (request.manualControls !== undefined && live.adapter.setManualCommands) control.manual = (commands) => live.adapter.setManualCommands!(commands);
+            return live;
+          } : undefined,
           shouldAbort: aborted,
           snapshotEveryNTicks: 4,
           onSnapshot: msg.stream ? (snap) => {
@@ -569,7 +578,7 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
             if (!acquired) return;
             const views = createSnapshotViews(acquired.buffer, snap.bodyCount, snap.continuousJointCount);
             views.poses.set(snap.posesF32);
-            views.continuousAngles.set(snap.continuousAnglesF64);
+            views.continuousJointAngles.set(snap.continuousAnglesF64);
             bufferPool.commitTransfer(acquired.bufferId, (buffer) => post({
               type: 'snapshot', protocolVersion: PROTOCOL_VERSION, workerEpoch: runEpoch,
               runId, requestId: msg.requestId, poolGeneration: acquired.poolGeneration, bufferId: acquired.bufferId,

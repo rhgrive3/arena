@@ -100,6 +100,7 @@ export interface P3RunMessage extends MessageEnvelope {
   realtimePace?: boolean;
   playbackSpeed?: number;
   maxCompetitionTicks?: number;
+  manualControls?: Readonly<Record<string, { readonly command: number; readonly brake: boolean }>>;
 }
 
 export interface P3RunResultMessage extends MessageEnvelope {
@@ -118,8 +119,9 @@ export interface P3RunResultMessage extends MessageEnvelope {
 export interface P3ControlMessage extends MessageEnvelope {
   type: 'p3_control';
   runId: string;
-  action: 'pause' | 'resume' | 'step';
+  action: 'pause' | 'resume' | 'step' | 'manual';
   ticks?: number;
+  controls?: Readonly<Record<string, { readonly command: number; readonly brake: boolean }>>;
 }
 export interface P3TelemetryMessage extends MessageEnvelope {
   type: 'p3_telemetry';

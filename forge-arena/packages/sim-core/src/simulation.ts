@@ -197,6 +197,7 @@ export class HeadlessSimulation {
   private lastActuatorTorqueNm: number[];
   private lastActuatorAvgVoltageV: number[];
   private lastSubstepZ: number[];
+  private manualCommands: Readonly<Record<string, { readonly command: number; readonly brake: boolean }>> = {};
   private lastSubstepDriveMode: ('neutral' | 'drive' | 'brake')[];
 
   private settlingComYMin: number[];
@@ -419,6 +420,18 @@ export class HeadlessSimulation {
     });
   }
 
+  setManualCommands(commands: Readonly<Record<string, { readonly command: number; readonly brake: boolean }>>): void {
+    if (!this.config.manualControlMode) throw new Error('Manual commands are restricted to LAB manual runs');
+    const validated: Record<string, { command: number; brake: boolean }> = Object.create(null);
+    for (const [id, value] of Object.entries(commands)) {
+      if (!this.mapped.actuatorById.has(id) || !value || !Number.isFinite(value.command) || Math.abs(value.command) > 1 || typeof value.brake !== 'boolean') {
+        throw new Error('Invalid manual actuator command: ' + id);
+      }
+      validated[id] = { command: value.brake ? 0 : value.command, brake: value.brake };
+    }
+    this.manualCommands = validated;
+  }
+
   readRuleSensors(): Readonly<Record<string, number>> {
     const current = new Map(this.mapped.actuators.map((a, i) => [a.actuatorId, this.lastActuatorCurrentsA[i] ?? 0]));
     const sampled = sampleSensorsToFixedPoint({
@@ -629,7 +642,7 @@ export class HeadlessSimulation {
 
     if (!powerAvailable) {
       this.clearLatchedOutputs();
-      if (this.vm) {
+      if (this.vm && !this.config.manualControlMode) {
         this.vm.step({
           tick: this.tick,
           powered: false,
@@ -674,7 +687,14 @@ export class HeadlessSimulation {
         };
       }
 
-      if (this.vm) {
+      if (this.config.manualControlMode) {
+        this.latchedOutputs = this.mapped.actuators.map((a) => {
+          const cmd = this.manualCommands[a.actuatorId];
+          const drive = cmd?.brake ? 0 : (cmd?.command ?? 0);
+          const brake = cmd?.brake ? 1 : 0;
+          return { actuatorId: a.actuatorId, mode: brake ? 'brake' : drive ? 'drive' : 'neutral', drive, brake };
+        });
+      } else if (this.vm) {
         try {
           const vmOut = this.vm.step({
             tick: this.tick,

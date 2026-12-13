@@ -32,7 +32,7 @@ export class LiveP2PhysicsAdapter implements P2PhysicsStepAdapter {
   private readonly stepIds: ReadonlySet<string>;
   private readonly colliderIds: readonly string[];
 
-  constructor(ir: MachineIR, bundle: CourseBundle, hashes: Partial<StateDigestHashes>) {
+  constructor(ir: MachineIR, bundle: CourseBundle, hashes: Partial<StateDigestHashes>, manualControlMode = false) {
     const env = createP2CourseEnvironment(bundle);
     const colliders: EvaluatorColliderSpec[] = [];
     const colliderIds: string[] = [];
@@ -99,9 +99,11 @@ export class LiveP2PhysicsAdapter implements P2PhysicsStepAdapter {
       maxCompetitionTicks: bundle.course.limits.maxRunTicks,
       hashes: { ...hashes, engineHash: this.engineHashHex, simCoreHash: this.simCoreHashHex, courseHash: bundle.courseHash },
       captureRuleSubsteps: true,
+      manualControlMode,
     });
   }
 
+  setManualCommands(commands: Readonly<Record<string, { readonly command: number; readonly brake: boolean }>>) { this.sim.setManualCommands(commands); }
   getInitialBodies() { return this.sim.readRuleBodies(); }
   getInitialState() { return this.sim.readRuleCommittedState(); }
   getPhysicalTelemetry() {
@@ -173,6 +175,10 @@ export function createLiveP3Context(msg: P3RunMessage): LiveP3Context {
   for (const key of Object.keys(hashes) as (keyof typeof hashes)[]) {
     if (msg.hashes?.[key] !== undefined && msg.hashes[key] !== hashes[key]) throw new Error('INVALID_INPUT: mismatched ' + key);
   }
-  const adapter = new LiveP2PhysicsAdapter(assembled.ir, bundle, hashes);
-  return { adapter, hashes, replayBodyMap: adapter.replayBodyMap, replayJointMap: adapter.replayJointMap };
+  if (msg.manualControls !== undefined && bundle.course.kind !== 'lab') throw new Error('INVALID_INPUT: manual control is LAB-only');
+  const adapter = new LiveP2PhysicsAdapter(assembled.ir, bundle, hashes, msg.manualControls !== undefined);
+  try {
+    if (msg.manualControls !== undefined) adapter.setManualCommands(msg.manualControls);
+    return { adapter, hashes, replayBodyMap: adapter.replayBodyMap, replayJointMap: adapter.replayJointMap };
+  } catch (err) { adapter.dispose(); throw err; }
 }

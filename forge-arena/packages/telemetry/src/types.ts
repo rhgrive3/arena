@@ -270,6 +270,7 @@ export interface P2PhysicsStepAdapter {
   /** Real adapter provides actual initial joints, power, VM and contact state. */
   getInitialState?(): Pick<SubstepOutcome, 'jointsEnd' | 'powerEnd' | 'vmTag4Payload' | 'contactsEnd'>;
   readonly rootBodyIndex?: number;
+  setManualCommands?(commands: Readonly<Record<string, { readonly command: number; readonly brake: boolean }>>): void;
   getPhysicalTelemetry?(): NonNullable<TelemetrySample['physicalTelemetry']>;
 
   /**

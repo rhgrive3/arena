@@ -646,6 +646,8 @@ export interface SimulationConfig {
   readonly ruleHook?: P3RuleEvaluatorHook;
   /** Capture both accepted 240Hz endpoints for real course evaluation. Off by default. */
   readonly captureRuleSubsteps?: boolean;
+  /** Host-driven LAB only; never enable for scored competition runs. */
+  readonly manualControlMode?: boolean;
 }
 
 export interface RunSummaryResult {
