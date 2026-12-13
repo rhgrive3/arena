@@ -471,7 +471,20 @@ export function mountArenaView(
     renderAll();
   });
 
-  controlsRow.append(btnEnqueue, btnRunQueue, btnAbortQueue);
+  // v1.4: real execution is the normal viewing path. Batch and replay are opt-in.
+  const liveWrap = el('label', 'field-label');
+  const liveInput = el('input');
+  liveInput.type = 'checkbox';
+  liveInput.checked = true;
+  liveInput.setAttribute('aria-label', 'リアルタイム観戦');
+  liveWrap.append(liveInput, el('span', undefined, 'リアルタイム観戦（オフで高速バッチ）'));
+  const replayWrap = el('label', 'field-label');
+  const replayInput = el('input');
+  replayInput.type = 'checkbox';
+  replayInput.checked = false;
+  replayInput.setAttribute('aria-label', 'リプレイ保存');
+  replayWrap.append(replayInput, el('span', undefined, 'リプレイ保存（任意）'));
+  controlsRow.append(liveWrap, replayWrap, btnEnqueue, btnRunQueue, btnAbortQueue);
   setupCard.appendChild(controlsRow);
 
   const queueListEl = el('div', 'arena-queue-list');
@@ -899,7 +912,12 @@ export function mountArenaView(
 
     queueRunning = true;
     queueAbortRequested = false;
-    renderQueue();
+    pausePlayback();
+    const live = liveInput.checked;
+    const recordReplay = replayInput.checked;
+    liveInput.disabled = true;
+    replayInput.disabled = true;
+    renderAll();
 
     for (const item of queue) {
       if (disposed) break;
@@ -932,6 +950,9 @@ export function mountArenaView(
       const collectedTelemetry: TelemetrySample[] = [];
       const collectedEvents: TelemetryEvent[] = [];
       let gateCount = 0;
+      let latestProgress = 0;
+      let lastLiveStatusMs = 0;
+      const rootIndex = assembled.ir.bodies.findIndex(b => b.bodyId === assembled.ir.rootBodyId);
 
       const handle = ctx.simRuntime.runMachine(
         {
@@ -945,20 +966,46 @@ export function mountArenaView(
           catalogHash: st.activeCatalogHash,
           courseHash,
           courseSeed: item.seed,
-          headless: true,
-          playbackSpeed: 0,
-          recordReplay: true,
+          headless: !live,
+          realtimePace: live,
+          playbackSpeed: 1,
+          recordReplay,
         },
         {
           onSnapshot: (snap) => {
-            handle.recycleBuffer({
-              runId: snap.runId,
-              workerEpoch: snap.workerEpoch,
-              poolGeneration: snap.poolGeneration,
-              bufferId: snap.bufferId,
-              byteLength: snap.buffer.byteLength,
-              buffer: snap.buffer,
-            });
+            try {
+              if (!live || disposed || activeSimHandle !== handle ||
+                  ctx.simRuntime.runtimeMode !== 'LIVE_P2P3_WORKER') return;
+              if (snap.bodyCount !== assembled.ir.bodies.length || rootIndex < 0 ||
+                  snap.buffer.byteLength < snap.bodyCount * 28) return;
+              const values = new Float32Array(snap.buffer, 0, snap.bodyCount * 7);
+              const poses: ArenaBodyPose[] = [];
+              for (let i = 0; i < snap.bodyCount; i++) {
+                const at = i * 7;
+                const position = [values[at]!, values[at+1]!, values[at+2]!] as const;
+                const quaternion = [values[at+3]!, values[at+4]!, values[at+5]!, values[at+6]!] as const;
+                if (![...position,...quaternion].every(Number.isFinite)) return;
+                poses.push({ position, quaternion });
+              }
+              const rootPose = poses[rootIndex]!;
+              currentTick = snap.tick;
+              // Own the copied poses before recycling the transferred worker buffer.
+              ctx.onPlaybackFrame?.({
+                runId, tick: snap.tick, timeS: snap.tick / 120, progress: latestProgress,
+                bodyPos: rootPose.position, bodyQuat: rootPose.quaternion,
+                bodyPoses: poses, machineIr: assembled.ir, physicalPlayback: true,
+                courseId: item.courseId, courseSeed: item.seed, ghosts: [], ghostStates: [],
+              });
+            } finally {
+              handle.recycleBuffer({
+                runId: snap.runId,
+                workerEpoch: snap.workerEpoch,
+                poolGeneration: snap.poolGeneration,
+                bufferId: snap.bufferId,
+                byteLength: snap.buffer.byteLength,
+                buffer: snap.buffer,
+              });
+            }
           },
           onEvent: (ev) => {
             if (ev.kind === 'gate' || ev.kind === 'finish') {
@@ -975,6 +1022,15 @@ export function mountArenaView(
           },
           onTelemetry: (sample) => {
             collectedTelemetry.push(mapPortTelemetrySample(sample, 1, 120, sample.confirmedGateIndex ?? gateCount));
+            latestProgress = sample.progress;
+            if (live && !disposed && activeSimHandle === handle) {
+              const now = performance.now();
+              if (now - lastLiveStatusMs >= 100) {
+                lastLiveStatusMs = now;
+                statusNotice = `リアルタイム走行中: ${item.machineName} / ${(sample.tick / 120).toFixed(2)}s / ${(sample.progress*100).toFixed(1)}%`;
+                statusLine.textContent = statusNotice;
+              }
+            }
           },
         },
       );
@@ -1079,12 +1135,14 @@ export function mountArenaView(
       ctx.store.addRun(storedRun);
       item.status = res.reason === 'HOST_ABORT' ? 'aborted' : 'done';
       item.runId = storedRun.runId;
-      currentTick = 0;
+      currentTick = live ? res.ticks : 0;
       statusNotice = `走行完了 (${res.runtimeMode}): ${storedRun.machineName} @ ${storedRun.courseId} — score=${res.score?.toFixed(2) ?? 'N/A'} (${res.reason})`;
       renderAll();
     }
 
     queueRunning = false;
+    liveInput.disabled = false;
+    replayInput.disabled = false;
     if (!disposed) {
       renderAll();
     }
@@ -1169,6 +1227,7 @@ export function mountArenaView(
   }
 
   function emitPlaybackFrame(): void {
+    if (queueRunning) return;
     const active = getActiveRun();
     const dtNum = active?.dtNumerator ?? 1;
     const dtDen = active?.dtDenominator ?? 120;
@@ -1302,6 +1361,11 @@ export function mountArenaView(
 
   function renderPlaybackControls(): void {
     const active = getActiveRun();
+    const canReplay = !queueRunning && active !== null && (active.fixtureMode || !!active.replayHash);
+    btnPlayPause.disabled = !canReplay;
+    btnStepBack.disabled = !canReplay;
+    btnStepFwd.disabled = !canReplay;
+    seekSlider.disabled = !canReplay;
     btnPlayPause.textContent = playing ? '一時停止' : '再生';
     seekSlider.max = String(active?.ticks ?? 0);
     seekSlider.value = String(Math.min(currentTick, active?.ticks ?? 0));
