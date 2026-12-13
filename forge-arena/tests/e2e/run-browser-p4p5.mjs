@@ -186,7 +186,7 @@ async function run() {
     // 1. Initial `/` (HOME) Load Checks (A-M04)
     // =========================================================================
     console.log(`[P4/P5 E2E] Loading initial HOME at ${preview.browserUrl} ...`);
-    await page.goto(preview.browserUrl, { waitUntil: 'networkidle' });
+    await page.goto(new URL('?fixture=1', preview.browserUrl).href, { waitUntil: 'networkidle' });
 
     await page.waitForFunction(
       () => Boolean(window.__FORGE_P4P5_API__ && window.__FORGE_P0_STATE__?.ready === true),

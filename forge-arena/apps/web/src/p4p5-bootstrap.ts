@@ -13,6 +13,7 @@ import { AriaAnnouncer } from './a11y/announcer';
 import { BottomSheetController, type BottomSheetState } from './ui/bottom-sheet';
 import { ALL_SAMPLE_MACHINES } from './data/sample-machines';
 import { createTypedP2P3FixtureAdapter } from './sim-bridge/p2p3-fixture-adapter';
+import { LiveP2P3Runtime } from './sim-bridge/p2p3-live-runtime';
 import type { P2P3IntegrationGate, SimRuntimeMode } from './sim-bridge/sim-runtime-port';
 import {
   createAppStore,
@@ -132,7 +133,8 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
   const initialJson = defaultSample ? defaultSample.json : '{}';
 
   const announcer = new AriaAnnouncer({ container: document.body });
-  const fixtureAdapter = createTypedP2P3FixtureAdapter();
+  const fixtureMode = new URLSearchParams(window.location.search).get('fixture') === '1';
+  const runtime = fixtureMode ? createTypedP2P3FixtureAdapter() : new LiveP2P3Runtime();
   const store = createAppStore({
     initialRoute: parseRouteFromHash(),
     activeRulesetHash: DEFAULT_RULESET_HASH,
@@ -382,7 +384,7 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
     if (route === 'arena') {
       const handle = mountArenaView(outletEl!, {
         store,
-        simRuntime: fixtureAdapter,
+        simRuntime: runtime,
         onMountViewport: (viewportEl) => {
           const seq = ++arenaViewportMountSeq;
           const ir = tryAssembleLocalIr(store.getState().currentMachine.rawJson);
@@ -440,7 +442,7 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
     if (route === 'lab') {
       const handle = mountLabView(outletEl!, {
         store,
-        simRuntime: fixtureAdapter,
+        simRuntime: runtime,
         onLabStateChange: (readout) => {
           if (readout.anomalies.length > 0) {
             announcer.announceSummary(
@@ -523,8 +525,8 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
     navigate: (route: AppRoute) => navigateTo(route),
     getViewportLeakStats,
     getRuntimeStatus: () => ({
-      runtimeMode: fixtureAdapter.runtimeMode,
-      p2p3IntegrationGate: fixtureAdapter.p2p3IntegrationGate,
+      runtimeMode: runtime.runtimeMode,
+      p2p3IntegrationGate: runtime.p2p3IntegrationGate,
       realDeviceIosGate: 'NOT_RUN',
       realDeviceAndroidGate: 'NOT_RUN',
     }),

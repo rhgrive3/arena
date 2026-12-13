@@ -79,6 +79,12 @@ export interface TelemetrySample {
   readonly landingImpulseNs: number | null;
   readonly solverTrials: number;
   readonly contactCount: number;
+  readonly batteryRemainingJ?: number;
+  readonly contactAnomalies?: number;
+  readonly constraintAnomalies?: number;
+  readonly confirmedGateIndex?: number;
+  readonly sensorValues?: Readonly<Record<string, number>>;
+  readonly labMetrics?: { readonly contactStepTouched?: boolean; readonly contactStepCleared?: boolean; readonly enduranceShuttleCount?: number; readonly enduranceDistanceM?: number };
 }
 
 /** Section 8.3 score breakdown (initial calibration defaults: T_ref=6s, E_ref=3500J, C_max=1000cr). */
@@ -144,6 +150,7 @@ export interface ManualActuatorInput {
 export interface SimRunRequest {
   readonly runId: string;
   readonly machineIr: MachineIR;
+  readonly machineJson?: string;
   readonly hashes: MachineHashes;
   readonly courseId: SimCourseId;
   readonly mode: SimRunMode;

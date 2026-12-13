@@ -252,13 +252,13 @@ function mapPortTelemetrySample(
     bodyUpDot: s.bodyUpDot,
     pitchRad: Math.acos(Math.max(-1, Math.min(1, s.bodyUpDot))),
     batterySocPct: Math.max(0, Math.min(100, socPct)),
-    batteryRemainingJ: Math.max(0, (socPct / 100) * 180000),
+    batteryRemainingJ: s.batteryRemainingJ ?? Math.max(0, (socPct / 100) * 180000),
     batteryPowerW: s.batteryPowerW,
     motorCurrentA: s.motorCurrentA,
     motorTorqueNm: s.motorTorqueNm,
     motorAvgVoltageV: s.motorCurrentA > 1e-6 ? s.batteryPowerW / s.motorCurrentA : 24,
-    contactAnomaly: false,
-    constraintAnomaly: false,
+    contactAnomaly: (s.contactAnomalies ?? 0) > 0,
+    constraintAnomaly: (s.constraintAnomalies ?? 0) > 0,
     solverTrials: s.solverTrials,
     airborneS: s.airborneS,
     landingRelVelMs: s.landingRelVelMps,
@@ -926,6 +926,7 @@ export function mountArenaView(
         {
           runId,
           machineIr: assembled.ir,
+          machineJson: item.rawJson,
           hashes: assembled.hashes,
           courseId: item.courseId,
           mode: item.courseId === 'practice-01' ? 'practice' : 'arena',
@@ -962,7 +963,7 @@ export function mountArenaView(
             });
           },
           onTelemetry: (sample) => {
-            collectedTelemetry.push(mapPortTelemetrySample(sample, 1, 120, gateCount));
+            collectedTelemetry.push(mapPortTelemetrySample(sample, 1, 120, sample.confirmedGateIndex ?? gateCount));
           },
         },
       );
@@ -984,7 +985,7 @@ export function mountArenaView(
 
       const res = completion.result;
       const timeS = res.dtDenominator > 0 ? (res.ticks * res.dtNumerator) / res.dtDenominator : 0;
-      const breakdown = computeSection83Score({
+      const breakdown = res.score === null ? null : computeSection83Score({
         progress: res.progress,
         finished: res.reason === 'FINISHED',
         timeS,
@@ -1036,7 +1037,7 @@ export function mountArenaView(
         energyJ: res.energyJ,
         massKg: res.massKg,
         costCr: res.costCr,
-        score: breakdown.totalScore,
+        score: res.score,
         stateDigest: res.stateDigest,
         verified: false,
         machineName: item.machineName,
@@ -1066,7 +1067,7 @@ export function mountArenaView(
       item.status = res.reason === 'HOST_ABORT' ? 'aborted' : 'done';
       item.runId = storedRun.runId;
       currentTick = 0;
-      statusNotice = `走行完了 (${res.runtimeMode}): ${storedRun.machineName} @ ${storedRun.courseId} — score=${breakdown.totalScore.toFixed(2)} (${res.reason})`;
+      statusNotice = `走行完了 (${res.runtimeMode}): ${storedRun.machineName} @ ${storedRun.courseId} — score=${res.score?.toFixed(2) ?? 'N/A'} (${res.reason})`;
       renderAll();
     }
 

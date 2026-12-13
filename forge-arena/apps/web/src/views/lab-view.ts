@@ -641,6 +641,7 @@ export function mountLabView(
       {
         runId,
         machineIr: assembled.ir,
+        machineJson: rawJson,
         hashes: assembled.hashes,
         courseId: spec.courseId,
         mode: manualPracticeEnabled ? 'lab-manual' : spec.runMode,
@@ -669,9 +670,9 @@ export function mountLabView(
           const timeS = sample.tick / 120;
           const socPct = sample.batterySoc <= 1 ? sample.batterySoc * 100 : sample.batterySoc;
           const distM = sample.progress * 38;
-          const updatedSensors: Record<string, number> = { ...readout.sensorValues };
-          for (const key of Object.keys(updatedSensors)) {
-            updatedSensors[key] = Number((sample.progress * 0.1).toFixed(4));
+          const updatedSensors: Record<string, number> = { ...readout.sensorValues, ...(sample.sensorValues ?? {}) };
+          if (ctx.simRuntime.runtimeMode === 'TYPED_FIXTURE_ISOLATED') {
+            for (const key of Object.keys(updatedSensors)) updatedSensors[key] = Number((sample.progress * 0.1).toFixed(4));
           }
           readout = {
             ...readout,
@@ -686,10 +687,10 @@ export function mountLabView(
             bodyUpDot: sample.bodyUpDot,
             anomalies: socPct <= 0 ? ['BATTERY_DEPLETED'] : [],
             sensorValues: updatedSensors,
-            contactStepTouched: activeMode === 'contact-step' && sample.contactCount > 0 && distM >= 10,
-            contactStepCleared: activeMode === 'contact-step' && distM >= 13.0,
-            enduranceRoundTrips: activeMode === 'endurance' ? Math.floor(distM / 32) : 0,
-            enduranceDistanceM: distM,
+            contactStepTouched: sample.labMetrics?.contactStepTouched ?? (ctx.simRuntime.runtimeMode === 'TYPED_FIXTURE_ISOLATED' && activeMode === 'contact-step' && sample.contactCount > 0 && distM >= 10),
+            contactStepCleared: sample.labMetrics?.contactStepCleared ?? (ctx.simRuntime.runtimeMode === 'TYPED_FIXTURE_ISOLATED' && activeMode === 'contact-step' && distM >= 13.0),
+            enduranceRoundTrips: sample.labMetrics?.enduranceShuttleCount ?? (ctx.simRuntime.runtimeMode === 'TYPED_FIXTURE_ISOLATED' && activeMode === 'endurance' ? Math.floor(distM / 32) : 0),
+            enduranceDistanceM: sample.labMetrics?.enduranceDistanceM ?? (ctx.simRuntime.runtimeMode === 'TYPED_FIXTURE_ISOLATED' ? distM : 0),
             score: null,
           };
           ctx.onLabStateChange?.(readout);
