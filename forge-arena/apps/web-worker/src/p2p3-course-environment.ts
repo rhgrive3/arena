@@ -3,7 +3,23 @@
  * Keep this bridge in the worker workspace: neither deterministic core needs
  * to depend on the other. Course geometry is never regenerated here.
  */
-import { bundleCourse, type CourseBundle } from '@forge-arena/tracks';
+import { bundleCourse, createLabCourse, LAB_COURSE_IDS, type CourseBundle, type LabCourseId } from '@forge-arena/tracks';
+import { TERRAIN_OPEN_1_RULESET, TERRAIN_OPEN_1_RULESET_HASH } from '@forge-arena/catalog';
+import { sha256Hex } from '@forge-arena/math';
+import { serializeJcs } from '@forge-arena/protocol';
+
+export function resolveCourseRulesetHash(bundle: CourseBundle): string {
+  const course = bundle.course;
+  if (course.kind === 'lab') {
+    if (!LAB_COURSE_IDS.includes(course.id as LabCourseId)) throw new Error('INVALID_INPUT: unsupported LAB course');
+    if (createLabCourse(course.id as LabCourseId).courseHash !== bundle.courseHash) {
+      throw new Error('INVALID_INPUT: LAB course does not match canonical definition');
+    }
+    return sha256Hex(serializeJcs({ baseRulesetHash: TERRAIN_OPEN_1_RULESET_HASH, rulesetId: course.rulesetId, limits: course.limits }));
+  }
+  if (course.rulesetId !== TERRAIN_OPEN_1_RULESET.id) throw new Error('INVALID_INPUT: unsupported canonical course ruleset');
+  return TERRAIN_OPEN_1_RULESET_HASH;
+}
 import type { EnvironmentColliderSpec, EnvironmentSpec } from '@forge-arena/sim-core';
 
 export function createP2CourseEnvironment(bundle: CourseBundle): EnvironmentSpec {

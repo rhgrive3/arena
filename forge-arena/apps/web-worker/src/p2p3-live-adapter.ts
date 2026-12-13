@@ -1,12 +1,14 @@
 /** Real Rapier adapter for P3 rules. Fixture and physical results remain distinct. */
-import type { MachineIR } from '@forge-arena/assembly';
+import { validateAndAssembleMachine, type MachineIR } from '@forge-arena/assembly';
+import { CATALOG_HASH } from '@forge-arena/catalog';
 import { quatNormalize, type ReadonlyQuat, type ReadonlyVec3 } from '@forge-arena/math';
 import { P0_WASM_SHA256 } from '@forge-arena/physics-rapier';
 import { HeadlessSimulation, getSimCoreHash, type P2RuleCommittedState, type P2RuleSubstepReadback, type StateDigestHashes } from '@forge-arena/sim-core';
 import type { ReplayBodyMapEntry, ReplayJointMapEntry } from '@forge-arena/replay';
 import type { EvaluatorColliderSpec, P2PhysicsStepAdapter, SimulationPhase, SubstepOutcome } from '@forge-arena/telemetry';
-import type { CourseBundle } from '@forge-arena/tracks';
-import { createP2CourseEnvironment } from './p2p3-course-environment';
+import { bundleCourse, type CourseBundle } from '@forge-arena/tracks';
+import { createP2CourseEnvironment, resolveCourseRulesetHash } from './p2p3-course-environment';
+import type { LiveP3Context, P3RunMessage } from './p3-headless-handler';
 
 function axisFrame(axis: ReadonlyVec3): ReadonlyQuat {
   return axis[0] <= -1 + 1e-12 ? [0, 1, 0, 0] : quatNormalize([0, -axis[2], axis[1], 1 + axis[0]]);
@@ -148,4 +150,20 @@ export class LiveP2PhysicsAdapter implements P2PhysicsStepAdapter {
   }
 
   dispose(): void { this.sim.dispose(); }
+}
+
+export function createLiveP3Context(msg: P3RunMessage): LiveP3Context {
+  if (typeof msg.machineJsonBytes !== 'string' && !(msg.machineJsonBytes instanceof Uint8Array)) {
+    throw new Error('INVALID_INPUT: expected submitted machine JSON bytes');
+  }
+  const assembled = validateAndAssembleMachine(msg.machineJsonBytes);
+  if (!assembled.ok) throw new Error('INVALID_INPUT: ' + (assembled.errors[0]?.message ?? 'machine validation failed'));
+  const bundle = bundleCourse(msg.course);
+  if (bundle.courseHash !== msg.courseHash) throw new Error('INVALID_INPUT: courseHash mismatch');
+  const hashes = { ...assembled.hashes, rulesetHash: resolveCourseRulesetHash(bundle), catalogHash: CATALOG_HASH };
+  for (const key of Object.keys(hashes) as (keyof typeof hashes)[]) {
+    if (msg.hashes?.[key] !== undefined && msg.hashes[key] !== hashes[key]) throw new Error('INVALID_INPUT: mismatched ' + key);
+  }
+  const adapter = new LiveP2PhysicsAdapter(assembled.ir, bundle, hashes);
+  return { adapter, hashes, replayBodyMap: adapter.replayBodyMap, replayJointMap: adapter.replayJointMap };
 }

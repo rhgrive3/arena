@@ -530,7 +530,16 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       activeRunId = runId;
       abortRequested = false;
       try {
+        let createLiveContext: import('./p3-headless-handler').HandleP3RunOptions['createLiveContext'];
+        if (msg.machineJsonBytes !== undefined) {
+          await ensureRapierLoaded();
+          if (currentEpoch !== runEpoch || disposed) return;
+          const live = await import('./p2p3-live-adapter');
+          if (currentEpoch !== runEpoch || disposed) return;
+          createLiveContext = live.createLiveP3Context;
+        }
         const response = handleP3Run(msg, {
+          createLiveContext,
           shouldAbort: () => abortRequested || currentEpoch !== runEpoch || disposed,
         });
         if (currentEpoch !== runEpoch || disposed) return;

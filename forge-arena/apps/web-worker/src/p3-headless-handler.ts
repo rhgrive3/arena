@@ -12,6 +12,8 @@ import {
   parseAndVerifyReplay,
   type ParsedReplayIndex,
   type ReplayValidationError,
+  type ReplayBodyMapEntry,
+  type ReplayJointMapEntry,
 } from '@forge-arena/replay';
 import {
   createTypedFixturePhysicsAdapter,
@@ -79,6 +81,8 @@ export interface P3RunMessage extends MessageEnvelope {
   runId: string;
   course: CourseJson;
   courseHash: string;
+  /** When present, execute the submitted machine in real P2 Rapier, never a fixture. */
+  machineJsonBytes?: Uint8Array | string;
   /** Fixed-course execution MUST NOT pass seed (CF12); rejected if present. */
   seed?: unknown;
   hashes?: Partial<HeadlessRunHashes>;
@@ -102,7 +106,7 @@ export interface P3RunResultMessage extends MessageEnvelope {
   replayHash: string | null;
   checkpointDigests: readonly CheckpointDigestEntry[];
   telemetry: readonly TelemetrySample[];
-  physicsIntegrationStatus: typeof P3_PHYSICS_INTEGRATION_STATUS;
+  physicsIntegrationStatus: typeof P3_PHYSICS_INTEGRATION_STATUS | { readonly p2Connected: true; readonly mode: 'LIVE_P2_RAPIER' };
   error: string | null;
 }
 
@@ -137,11 +141,19 @@ export type P3WorkerResponseMessage =
 export interface HandleP3RunOptions {
   /** Optional injected P2PhysicsStepAdapter (e.g. real P2 Rapier adapter or custom test adapter). */
   readonly adapterOverride?: P2PhysicsStepAdapter;
+  readonly createLiveContext?: (msg: P3RunMessage) => LiveP3Context;
   /** Optional observer callback for CF03 render-rate invariance tests. */
   readonly onSnapshot?: (snapshot: HeadlessRenderSnapshot) => void;
   readonly snapshotEveryNTicks?: number;
   /** Optional deterministic abort predicate for HOST_ABORT testing. */
   readonly shouldAbort?: (phase: SimulationPhase, tick: number) => boolean;
+}
+
+export interface LiveP3Context {
+  readonly adapter: P2PhysicsStepAdapter;
+  readonly hashes: HeadlessRunHashes;
+  readonly replayBodyMap: readonly ReplayBodyMapEntry[];
+  readonly replayJointMap: readonly ReplayJointMapEntry[];
 }
 
 const DEFAULT_FIXTURE_RAW_MACHINE_HASH = sha256Hex('FORGE-ARENA-P3-FIXTURE-RAW-MACHINE-V1');
@@ -300,7 +312,7 @@ export function handleP3Run(
     runId: typeof msg?.runId === 'string' ? msg.runId : '',
     requestId: msg?.requestId,
     type: 'p3_run_result' as const,
-    physicsIntegrationStatus: P3_PHYSICS_INTEGRATION_STATUS,
+    physicsIntegrationStatus: P3_PHYSICS_INTEGRATION_STATUS as P3RunResultMessage['physicsIntegrationStatus'],
   };
 
   if (!msg || !isValidProtocolVersion(msg.protocolVersion)) {
@@ -390,8 +402,17 @@ export function handleP3Run(
 
   let ownedAdapter: P2PhysicsStepAdapter | null = null;
   try {
+    let live: LiveP3Context | undefined;
+    if (msg.machineJsonBytes !== undefined) {
+      if (!options.createLiveContext || options.adapterOverride || msg.fixtureScenario !== undefined || msg.fixtureOptions !== undefined) {
+        throw new Error('INVALID_INPUT: real machine runs require a live context and forbid fixture overrides');
+      }
+      live = options.createLiveContext(msg);
+      ownedAdapter = live.adapter;
+      if (!live.adapter.isRealPhysics) throw new Error('INVALID_INPUT: live context must use real P2 physics');
+    }
     const adapter =
-      options.adapterOverride ??
+      live?.adapter ?? options.adapterOverride ??
       (() => {
         const scenario: FixtureScenario = msg.fixtureScenario ?? 'clean-finish';
         const goalGate = msg.course.gates.find((g) => g.isGoal);
@@ -408,7 +429,7 @@ export function handleP3Run(
         return created;
       })();
 
-    const hashes: HeadlessRunHashes = {
+    const hashes: HeadlessRunHashes = live?.hashes ?? {
       rawMachineHash: msg.hashes?.rawMachineHash ?? DEFAULT_FIXTURE_RAW_MACHINE_HASH,
       machineHash: msg.hashes?.machineHash ?? DEFAULT_FIXTURE_MACHINE_HASH,
       physicsHash: msg.hashes?.physicsHash ?? DEFAULT_FIXTURE_PHYSICS_HASH,
@@ -426,6 +447,8 @@ export function handleP3Run(
       digestEveryTick: msg.digestEveryTick,
       digestIntervalTicks: msg.digestIntervalTicks,
       recordReplay: msg.recordReplay,
+      replayBodyMap: live?.replayBodyMap,
+      replayJointMap: live?.replayJointMap,
       replayMaxBytes: msg.replayMaxBytes,
       recordTelemetry: msg.recordTelemetry,
       telemetryIntervalTicks: msg.telemetryIntervalTicks,
@@ -436,6 +459,7 @@ export function handleP3Run(
 
     return {
       ...base,
+      physicsIntegrationStatus: adapter.isRealPhysics ? { p2Connected: true, mode: 'LIVE_P2_RAPIER' } : P3_PHYSICS_INTEGRATION_STATUS,
       status: mapTerminationReasonToWebApiStatus(output.result.reason),
       result: output.result,
       replayBytes: output.replay !== null ? output.replay.bytes : null,
@@ -445,15 +469,16 @@ export function handleP3Run(
       error: null,
     };
   } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
     return {
       ...base,
-      status: 'NUMERICAL_FAILURE',
+      status: message.startsWith('INVALID_INPUT') ? 'INVALID_INPUT' : 'NUMERICAL_FAILURE',
       result: null,
       replayBytes: null,
       replayHash: null,
       checkpointDigests: [],
       telemetry: [],
-      error: err instanceof Error ? err.message : String(err),
+      error: message,
     };
   } finally {
     if (ownedAdapter !== null) {

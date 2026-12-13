@@ -8,12 +8,10 @@
  */
 
 import { validateAndAssembleMachine } from '@forge-arena/assembly';
-import { CATALOG_HASH, TERRAIN_OPEN_1_RULESET, TERRAIN_OPEN_1_RULESET_HASH } from '@forge-arena/catalog';
+import { CATALOG_HASH } from '@forge-arena/catalog';
 import { P0_WASM_SHA256 } from '@forge-arena/physics-rapier';
-import { createLabCourse, LAB_COURSE_IDS, type CourseBundle, type LabCourseId } from '@forge-arena/tracks';
-import { sha256Hex } from '@forge-arena/math';
-import { serializeJcs } from '@forge-arena/protocol';
-import { createP2CourseEnvironment } from './p2p3-course-environment';
+import type { CourseBundle } from '@forge-arena/tracks';
+import { createP2CourseEnvironment, resolveCourseRulesetHash } from './p2p3-course-environment';
 import {
   HeadlessSimulation,
   getSimCoreHash,
@@ -160,23 +158,7 @@ export class P2WorkerSimSession {
     let config = msg.config;
     if (msg.course) {
       const course = msg.course.course;
-      let rulesetHash = TERRAIN_OPEN_1_RULESET_HASH;
-      if (course.kind === 'lab') {
-        if (!LAB_COURSE_IDS.includes(course.id as LabCourseId)) {
-          throw new Error('INVALID_INPUT: unsupported LAB course');
-        }
-        const canonical = createLabCourse(course.id as LabCourseId);
-        if (canonical.courseHash !== env.courseHash) {
-          throw new Error('INVALID_INPUT: LAB course does not match canonical definition');
-        }
-        rulesetHash = sha256Hex(serializeJcs({
-          baseRulesetHash: TERRAIN_OPEN_1_RULESET_HASH,
-          rulesetId: course.rulesetId,
-          limits: course.limits,
-        }));
-      } else if (course.rulesetId !== TERRAIN_OPEN_1_RULESET.id) {
-        throw new Error('INVALID_INPUT: unsupported canonical course ruleset');
-      }
+      const rulesetHash = resolveCourseRulesetHash(msg.course);
       const hashes = {
         physicsHash: assembled.hashes.physicsHash,
         rulesetHash,
