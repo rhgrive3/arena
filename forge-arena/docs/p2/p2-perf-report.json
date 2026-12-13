@@ -1,0 +1,163 @@
+{
+  "generatedAt": "2026-12-13T07:49:58.933Z",
+  "nodeVersion": "v22.23.5",
+  "wasmSha256": "4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551",
+  "benchmarks": {
+    "reference-rover-1x": {
+      "fixture": "reference-rover.json",
+      "physicsMicroSubsteps": 1,
+      "bodyCount": 5,
+      "jointCount": 4,
+      "actuatorCount": 4,
+      "warmupTicks": 30,
+      "measuredTicks": 240,
+      "tickMs": {
+        "mean": 4.8466,
+        "p50": 3.8932,
+        "p95": 9.9591,
+        "p99": 13.0205,
+        "max": 14.3759
+      },
+      "solverEvalsPerTick": {
+        "avg": 8.021,
+        "p95": 8,
+        "max": 19,
+        "total": 1925
+      },
+      "oneShotConvergenceRate": 0,
+      "maxSolverResidualRadS": 0.0009871025554275548,
+      "maxConstraintAnchorErrorM": 0.000003860222696644163,
+      "finalTick": 270,
+      "terminated": false,
+      "reason": null
+    },
+    "reference-rover-4x": {
+      "fixture": "reference-rover.json",
+      "physicsMicroSubsteps": 4,
+      "bodyCount": 5,
+      "jointCount": 4,
+      "actuatorCount": 4,
+      "warmupTicks": 10,
+      "measuredTicks": 240,
+      "tickMs": {
+        "mean": 11.1603,
+        "p50": 9.9462,
+        "p95": 15.7402,
+        "p99": 22.517,
+        "max": 93.705
+      },
+      "solverEvalsPerTick": {
+        "avg": 25.279,
+        "p95": 33,
+        "max": 54,
+        "total": 6067
+      },
+      "oneShotConvergenceRate": 0,
+      "maxSolverResidualRadS": 0.0009959402859749389,
+      "maxConstraintAnchorErrorM": 0.0000016804916381955852,
+      "finalTick": 250,
+      "terminated": false,
+      "reason": null
+    },
+    "walker-4leg-1x": {
+      "fixture": "walker-4leg.json",
+      "physicsMicroSubsteps": 1,
+      "bodyCount": 5,
+      "jointCount": 4,
+      "actuatorCount": 4,
+      "warmupTicks": 5,
+      "measuredTicks": 240,
+      "tickMs": {
+        "mean": 1.9945,
+        "p50": 1.4086,
+        "p95": 4.754,
+        "p99": 19.0121,
+        "max": 23.4903
+      },
+      "solverEvalsPerTick": {
+        "avg": 6.638,
+        "p95": 14,
+        "max": 91,
+        "total": 1593
+      },
+      "oneShotConvergenceRate": 0.0083,
+      "maxSolverResidualRadS": 0.0009984043814293955,
+      "maxConstraintAnchorErrorM": 0.0000025585521525763687,
+      "finalTick": 245,
+      "terminated": false,
+      "reason": null
+    },
+    "max-scale-128-1x": {
+      "fixture": "max-scale-128.json",
+      "physicsMicroSubsteps": 1,
+      "bodyCount": 48,
+      "jointCount": 47,
+      "actuatorCount": 1,
+      "warmupTicks": 20,
+      "measuredTicks": 120,
+      "tickMs": {
+        "mean": 6.9135,
+        "p50": 6.6948,
+        "p95": 8.3256,
+        "p99": 8.8039,
+        "max": 9.0411
+      },
+      "solverEvalsPerTick": {
+        "avg": 2,
+        "p95": 2,
+        "max": 2,
+        "total": 240
+      },
+      "oneShotConvergenceRate": 1,
+      "maxSolverResidualRadS": 0.00027318581658164476,
+      "maxConstraintAnchorErrorM": 0.000006542448022924581,
+      "finalTick": 140,
+      "terminated": false,
+      "reason": null
+    }
+  },
+  "microSubstepsComparison": {
+    "fixture": "reference-rover.json",
+    "p50Ratio4xOver1x": 2.555,
+    "p95Ratio4xOver1x": 1.58,
+    "meanRatio4xOver1x": 2.303
+  },
+  "ph18": {
+    "positive": {
+      "fixture": "reference-rover.json",
+      "settlingTicks": 360,
+      "finalPhase": "COMPETITION",
+      "terminated": false,
+      "comXzDriftM": 0.002709,
+      "last60MaxLinVelMps": 0,
+      "last60MaxAngVelRadS": 0,
+      "last60MaxComYRangeM": 0
+    },
+    "negative": {
+      "fixture": "reference-rover.json",
+      "environment": "slope-25deg-asphalt",
+      "terminated": true,
+      "reason": "INVALID_DESIGN",
+      "failedAtTick": 35
+    }
+  },
+  "ph15": {
+    "fixture": "reference-rover.json (zero-input)",
+    "ticks": 14400,
+    "simDurationS": 120,
+    "wallTimeMs": 2062.54,
+    "terminated": true,
+    "reason": "TIME_LIMIT",
+    "allFinite": true,
+    "maxConstraintAnchorErrorM": 0.000002,
+    "energySettledJ": 40.108512,
+    "energyEndJ": 40.108512,
+    "energyDeltaJ": 0,
+    "energyMaxJ": 40.108512,
+    "energyMinJ": 40.108512,
+    "cumulativeElectricalInputJ": 0,
+    "earlyMeanTickMs": 0.1559,
+    "lateMeanTickMs": 0.1368,
+    "lateOverEarlyRatio": 0.878
+  }
+}

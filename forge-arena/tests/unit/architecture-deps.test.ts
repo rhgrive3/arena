@@ -13,6 +13,7 @@ const WORKSPACE_DIRS = [
   'packages/controller-vm',
   'packages/physics-rapier',
   'packages/physics-probes',
+  'packages/sim-core',
   'apps/web-worker',
   'apps/web',
 ] as const;
@@ -37,6 +38,14 @@ const ALLOWED_WORKSPACE_DEPS: Record<string, ReadonlySet<string>> = {
   '@forge-arena/controller-vm': new Set(['@forge-arena/math', '@forge-arena/protocol']),
   '@forge-arena/physics-rapier': new Set(['@forge-arena/math']),
   '@forge-arena/physics-probes': new Set(['@forge-arena/math', '@forge-arena/physics-rapier']),
+  '@forge-arena/sim-core': new Set([
+    '@forge-arena/math',
+    '@forge-arena/protocol',
+    '@forge-arena/catalog',
+    '@forge-arena/assembly',
+    '@forge-arena/controller-vm',
+    '@forge-arena/physics-rapier',
+  ]),
   '@forge-arena/web-worker': new Set([
     '@forge-arena/math',
     '@forge-arena/protocol',
@@ -45,6 +54,7 @@ const ALLOWED_WORKSPACE_DEPS: Record<string, ReadonlySet<string>> = {
     '@forge-arena/controller-vm',
     '@forge-arena/physics-rapier',
     '@forge-arena/physics-probes',
+    '@forge-arena/sim-core',
   ]),
   '@forge-arena/web': new Set(['@forge-arena/web-worker']),
 };
@@ -517,6 +527,7 @@ describe('P0 Architecture & Dependency Integrity', () => {
       path.join(REPO_ROOT, 'packages/assembly/src'),
       path.join(REPO_ROOT, 'packages/controller-vm/src'),
       path.join(REPO_ROOT, 'packages/physics-rapier/src'),
+      path.join(REPO_ROOT, 'packages/sim-core/src'),
     ];
     const probeTarget = path.join(REPO_ROOT, 'packages/physics-probes/src');
 

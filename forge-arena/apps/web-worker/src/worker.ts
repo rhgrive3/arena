@@ -13,6 +13,7 @@ import {
   type WorkerToMainMessage,
 } from './protocol';
 import { handleValidateRequest } from './p1-validate-handler';
+import type { P2WorkerSimSession } from './p2-sim-handler';
 import type { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 import type { RapierApi } from './p0-browser-suite';
 
@@ -27,6 +28,7 @@ let activeRunId: string | null = null;
 let abortRequested = false;
 let disposed = false;
 let bufferPool: TransferableBufferPool | null = null;
+let p2SimSession: P2WorkerSimSession | null = null;
 
 function post(message: WorkerToMainMessage, transfer: Transferable[] = []): void {
   if (transfer.length > 0) {
@@ -141,6 +143,7 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       currentEpoch = msg.workerEpoch;
       activeRunId = null;
       abortRequested = false;
+      p2SimSession?.dispose();
       bufferPool?.dispose();
       bufferPool = new TransferableBufferPool(currentEpoch);
 
@@ -220,6 +223,267 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
         if (currentEpoch === validateEpoch && activeRunId === validateRunId) {
           activeRunId = null;
         }
+      }
+      break;
+    }
+
+    case 'load': {
+      if (activeRunId !== null || p2SimSession?.hasActiveRun()) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'RUN_ALREADY_ACTIVE',
+          message: `Run ${activeRunId ?? p2SimSession?.getActiveRunId() ?? 'unknown'} is already in progress.`,
+        });
+        return;
+      }
+      const loadEpoch = currentEpoch;
+      try {
+        await ensureRapierLoaded();
+        if (currentEpoch !== loadEpoch || disposed) return;
+        if (!bufferPool) bufferPool = new TransferableBufferPool(loadEpoch);
+        if (!p2SimSession) {
+          const { P2WorkerSimSession: SessionCtor } = await import('./p2-sim-handler');
+          if (currentEpoch !== loadEpoch || disposed) return;
+          p2SimSession = new SessionCtor();
+        }
+        const loaded = p2SimSession.load(msg, loadEpoch, bufferPool);
+        post(loaded);
+      } catch (err) {
+        if (currentEpoch !== loadEpoch || disposed) return;
+        const message = err instanceof Error ? err.message : String(err);
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: loadEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: message.startsWith('INVALID_INPUT') ? 'INVALID_INPUT' : 'NUMERICAL_FAILURE',
+          code: message.startsWith('INVALID_INPUT') ? 'INVALID_INPUT' : 'LOAD_FAILED',
+          message,
+        });
+      }
+      break;
+    }
+
+    case 'start': {
+      if (activeRunId !== null || p2SimSession?.hasActiveRun()) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'RUN_ALREADY_ACTIVE',
+          message: `Run ${activeRunId ?? p2SimSession?.getActiveRunId() ?? 'unknown'} is already in progress.`,
+        });
+        return;
+      }
+      const loadedRunId = p2SimSession?.getActiveRunId() ?? null;
+      if (!p2SimSession || loadedRunId === null) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'NO_ACTIVE_SIMULATION',
+          message: 'No loaded simulation available for start.',
+        });
+        return;
+      }
+      if (msg.runId !== loadedRunId) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'RUN_ID_MISMATCH',
+          message: `Start runId ${msg.runId} does not match loaded simulation runId ${loadedRunId}.`,
+        });
+        return;
+      }
+      const startEpoch = currentEpoch;
+      const startRunId = msg.runId;
+      activeRunId = startRunId;
+      abortRequested = false;
+      try {
+        if (!bufferPool) bufferPool = new TransferableBufferPool(startEpoch);
+        p2SimSession.runToCompletion(msg.maxTicks, startEpoch, msg.requestId, bufferPool, {
+          post: (m, transfer) => post(m, transfer ?? []),
+          isAborted: () => abortRequested || disposed || currentEpoch !== startEpoch || activeRunId !== startRunId,
+          onFinished: () => {
+            if (currentEpoch === startEpoch && activeRunId === startRunId) {
+              activeRunId = null;
+              abortRequested = false;
+            }
+          },
+          onError: (err) => {
+            if (currentEpoch !== startEpoch || disposed) return;
+            post({
+              type: 'error',
+              protocolVersion: PROTOCOL_VERSION,
+              workerEpoch: startEpoch,
+              runId: startRunId,
+              requestId: msg.requestId,
+              status: 'NUMERICAL_FAILURE',
+              code: 'SIM_EXECUTION_ERROR',
+              message: err instanceof Error ? err.message : String(err),
+            });
+          },
+        });
+      } catch (err) {
+        if (currentEpoch === startEpoch && activeRunId === startRunId) {
+          activeRunId = null;
+          abortRequested = false;
+        }
+        if (currentEpoch !== startEpoch || disposed) return;
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: startEpoch,
+          runId: startRunId,
+          requestId: msg.requestId,
+          status: 'NUMERICAL_FAILURE',
+          code: 'SIM_EXECUTION_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+      break;
+    }
+
+    case 'pause': {
+      const loadedRunId = p2SimSession?.getActiveRunId() ?? null;
+      if (!p2SimSession || loadedRunId === null) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'NO_ACTIVE_SIMULATION',
+          message: 'No loaded simulation available for pause.',
+        });
+        return;
+      }
+      if (msg.runId !== loadedRunId) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'RUN_ID_MISMATCH',
+          message: `Pause runId ${msg.runId} does not match loaded simulation runId ${loadedRunId}.`,
+        });
+        return;
+      }
+      p2SimSession.pause();
+      break;
+    }
+
+    case 'resume': {
+      const loadedRunId = p2SimSession?.getActiveRunId() ?? null;
+      if (!p2SimSession || loadedRunId === null) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'NO_ACTIVE_SIMULATION',
+          message: 'No loaded simulation available for resume.',
+        });
+        return;
+      }
+      if (msg.runId !== loadedRunId) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'RUN_ID_MISMATCH',
+          message: `Resume runId ${msg.runId} does not match loaded simulation runId ${loadedRunId}.`,
+        });
+        return;
+      }
+      p2SimSession.resume();
+      break;
+    }
+
+    case 'step': {
+      const loadedRunId = p2SimSession?.getActiveRunId() ?? null;
+      if (!p2SimSession || loadedRunId === null) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'NO_ACTIVE_SIMULATION',
+          message: 'No loaded simulation available for step.',
+        });
+        return;
+      }
+      if (msg.runId !== loadedRunId) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'RUN_ID_MISMATCH',
+          message: `Step runId ${msg.runId} does not match loaded simulation runId ${loadedRunId}.`,
+        });
+        return;
+      }
+      if (activeRunId !== null && !(activeRunId === msg.runId && p2SimSession.isPaused())) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'RUN_ALREADY_ACTIVE',
+          message: `Cannot step while run ${activeRunId} is actively running.`,
+        });
+        return;
+      }
+      const stepEpoch = currentEpoch;
+      try {
+        if (!bufferPool) bufferPool = new TransferableBufferPool(stepEpoch);
+        p2SimSession.stepTicks(msg.ticks ?? 1, stepEpoch, msg.requestId, bufferPool, {
+          post: (m, transfer) => post(m, transfer ?? []),
+          isAborted: () => abortRequested || disposed || currentEpoch !== stepEpoch,
+        });
+      } catch (err) {
+        if (currentEpoch !== stepEpoch || disposed) return;
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: stepEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'NUMERICAL_FAILURE',
+          code: 'SIM_STEP_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        });
       }
       break;
     }
@@ -476,6 +740,12 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       // msg.workerEpoch === currentEpoch is already enforced above
       if (msg.runId === null || msg.runId === activeRunId) {
         abortRequested = true;
+        if (
+          p2SimSession?.hasActiveRun() &&
+          (msg.runId === null || msg.runId === p2SimSession.getActiveRunId())
+        ) {
+          p2SimSession.abort();
+        }
       }
       break;
     }
@@ -491,6 +761,7 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       abortRequested = true;
       activeRunId = null;
       disposed = true;
+      p2SimSession?.dispose();
       bufferPool?.dispose();
       bufferPool = null;
       post({

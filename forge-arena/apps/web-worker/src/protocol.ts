@@ -162,9 +162,35 @@ export type {
   ValidationIrSummary,
 };
 
+import type {
+  LoadSimMessage,
+  StartSimMessage,
+  PauseSimMessage,
+  ResumeSimMessage,
+  StepSimMessage,
+  LoadedSimMessage,
+  TelemetryMessage,
+  ResultMessage,
+} from './p2-sim-handler';
+export type {
+  LoadSimMessage,
+  StartSimMessage,
+  PauseSimMessage,
+  ResumeSimMessage,
+  StepSimMessage,
+  LoadedSimMessage,
+  TelemetryMessage,
+  ResultMessage,
+};
+
 export type MainToWorkerMessage =
   | InitMessage
   | ValidateMessage
+  | LoadSimMessage
+  | StartSimMessage
+  | PauseSimMessage
+  | ResumeSimMessage
+  | StepSimMessage
   | BenchMessage
   | AbortMessage
   | DisposeMessage
@@ -227,6 +253,9 @@ export interface DisposedMessage extends MessageEnvelope {
 export type WorkerToMainMessage =
   | ReadyMessage
   | ValidationMessage
+  | LoadedSimMessage
+  | TelemetryMessage
+  | ResultMessage
   | ProgressMessage
   | BenchResultMessage
   | SnapshotMessage
@@ -370,6 +399,7 @@ export class TransferableBufferPool {
   private continuousJointCount = 0;
   private byteLength = 0;
   private slots: PoolBufferSlot[] = [];
+  private nextAcquireIndex = 0;
   private skippedSnapshots = 0;
   private totalTransferred = 0;
   private totalRecycled = 0;
@@ -394,6 +424,7 @@ export class TransferableBufferPool {
     this.continuousJointCount = continuousJointCount;
     this.byteLength = nextByteLength;
     this.slots = [];
+    this.nextAcquireIndex = 0;
     for (let i = 0; i < POOL_BUFFER_COUNT; i += 1) {
       this.slots.push({
         bufferId: i,
@@ -409,13 +440,17 @@ export class TransferableBufferPool {
    * (caller must skip snapshot generation while continuing simulation/scoring).
    */
   public acquireForFill(): AcquiredSnapshotBuffer | null {
-    for (const slot of this.slots) {
+    const slotCount = this.slots.length;
+    for (let offset = 0; offset < slotCount; offset += 1) {
+      const idx = (this.nextAcquireIndex + offset) % slotCount;
+      const slot = this.slots[idx]!;
       if (
         slot.state === 'FREE' &&
         slot.buffer !== null &&
         !isArrayBufferDetached(slot.buffer, this.byteLength) &&
         slot.buffer.byteLength === this.byteLength
       ) {
+        this.nextAcquireIndex = (idx + 1) % slotCount;
         slot.state = 'WORKER_FILL';
         const poseBytes = this.bodyCount * POSE_BYTES_PER_BODY;
         const angleByteOffset = align8(poseBytes);

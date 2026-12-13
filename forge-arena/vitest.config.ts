@@ -45,6 +45,10 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'packages/physics-probes/src/index.ts'),
       },
       {
+        find: '@forge-arena/sim-core',
+        replacement: path.resolve(__dirname, 'packages/sim-core/src/index.ts'),
+      },
+      {
         find: '@forge-arena/web-worker',
         replacement: path.resolve(__dirname, 'apps/web-worker/src/index.ts'),
       },

@@ -1,0 +1,292 @@
+{
+  "reportVersion": "1.0",
+  "suite": "forge-arena-p2-browser",
+  "status": "PASS",
+  "generatedAtIso": "2026-12-13T07:42:34.180Z",
+  "environment": {
+    "chromiumExecutable": "/usr/bin/chromium",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "hardwareConcurrency": 2,
+    "rapierVersion": "0.21.0",
+    "wasmInitMs": 43.6,
+    "secureContext": true,
+    "webglUsed": false,
+    "workerCountSpawned": 2,
+    "consoleErrorCount": 0,
+    "pageErrorCount": 0
+  },
+  "determinism": {
+    "runs": 3,
+    "bitIdenticalStateDigest": true,
+    "identicalEnergyJ": true,
+    "stateDigest": "e8e370a091c37a782995477f3ff84e3d7781947a3c8456183e5d2da250953e03",
+    "energyJ": 1569.4202452614556
+  },
+  "runs": [
+    {
+      "runId": "p2-e2e-run-1",
+      "elapsedMs": 1298.2,
+      "loaded": {
+        "poolGeneration": 1,
+        "bodyCount": 5,
+        "continuousJointCount": 4,
+        "poseByteLength": 140,
+        "jointAnglesByteOffset": 144,
+        "totalByteLength": 176,
+        "initialStateDigest": "f8d529bbf2da1e9132fd238f5c32c4f1a514d163b96579145a28f73f4aa929dc"
+      },
+      "snapshotCount": 30,
+      "recycledCount": 30,
+      "bufferIdCounts": [
+        8,
+        8,
+        7,
+        7
+      ],
+      "distinctBufferIds": 4,
+      "minUsesPerBuffer": 7,
+      "maxUsesPerBuffer": 8,
+      "maxReusesPerBuffer": 7,
+      "telemetryCount": 10,
+      "telemetryTicks": [
+        12,
+        24,
+        36,
+        48,
+        60,
+        72,
+        84,
+        96,
+        108,
+        120
+      ],
+      "lastTelemetrySummary": {
+        "phase": "COMPETITION",
+        "tick": 120,
+        "simTimeS": 1,
+        "speedMps": 5.645736971996263,
+        "batteryRemainingJ": 178430.57975473857,
+        "batterySoc": 0.9912809986374366,
+        "cumulativeEnergyJ": 1569.4202452614556,
+        "maxSolverResidualRadS": 0.00006534559133797302
+      },
+      "result": {
+        "resultVersion": "1.2",
+        "runId": "p2-e2e-run-1",
+        "phase": "COMPETITION",
+        "ticks": 120,
+        "dtNumerator": 1,
+        "dtDenominator": 120,
+        "reason": "TIME_LIMIT",
+        "energyJ": 1569.4202452614556,
+        "massKg": 19.225999999999992,
+        "costCr": 800,
+        "stateDigest": "e8e370a091c37a782995477f3ff84e3d7781947a3c8456183e5d2da250953e03",
+        "totalSolverEvals": 920,
+        "maxSolverResidualRadS": 0.0009941749738118233,
+        "verified": false
+      }
+    },
+    {
+      "runId": "p2-e2e-run-2",
+      "elapsedMs": 560.3,
+      "loaded": {
+        "poolGeneration": 2,
+        "bodyCount": 5,
+        "continuousJointCount": 4,
+        "poseByteLength": 140,
+        "jointAnglesByteOffset": 144,
+        "totalByteLength": 176,
+        "initialStateDigest": "f8d529bbf2da1e9132fd238f5c32c4f1a514d163b96579145a28f73f4aa929dc"
+      },
+      "snapshotCount": 30,
+      "recycledCount": 30,
+      "bufferIdCounts": [
+        8,
+        8,
+        7,
+        7
+      ],
+      "distinctBufferIds": 4,
+      "minUsesPerBuffer": 7,
+      "maxUsesPerBuffer": 8,
+      "maxReusesPerBuffer": 7,
+      "telemetryCount": 10,
+      "telemetryTicks": [
+        12,
+        24,
+        36,
+        48,
+        60,
+        72,
+        84,
+        96,
+        108,
+        120
+      ],
+      "lastTelemetrySummary": {
+        "phase": "COMPETITION",
+        "tick": 120,
+        "simTimeS": 1,
+        "speedMps": 5.645736971996263,
+        "batteryRemainingJ": 178430.57975473857,
+        "batterySoc": 0.9912809986374366,
+        "cumulativeEnergyJ": 1569.4202452614556,
+        "maxSolverResidualRadS": 0.00006534559133797302
+      },
+      "result": {
+        "resultVersion": "1.2",
+        "runId": "p2-e2e-run-2",
+        "phase": "COMPETITION",
+        "ticks": 120,
+        "dtNumerator": 1,
+        "dtDenominator": 120,
+        "reason": "TIME_LIMIT",
+        "energyJ": 1569.4202452614556,
+        "massKg": 19.225999999999992,
+        "costCr": 800,
+        "stateDigest": "e8e370a091c37a782995477f3ff84e3d7781947a3c8456183e5d2da250953e03",
+        "totalSolverEvals": 920,
+        "maxSolverResidualRadS": 0.0009941749738118233,
+        "verified": false
+      }
+    },
+    {
+      "runId": "p2-e2e-run-3",
+      "elapsedMs": 561.9,
+      "loaded": {
+        "poolGeneration": 3,
+        "bodyCount": 5,
+        "continuousJointCount": 4,
+        "poseByteLength": 140,
+        "jointAnglesByteOffset": 144,
+        "totalByteLength": 176,
+        "initialStateDigest": "f8d529bbf2da1e9132fd238f5c32c4f1a514d163b96579145a28f73f4aa929dc"
+      },
+      "snapshotCount": 30,
+      "recycledCount": 30,
+      "bufferIdCounts": [
+        8,
+        8,
+        7,
+        7
+      ],
+      "distinctBufferIds": 4,
+      "minUsesPerBuffer": 7,
+      "maxUsesPerBuffer": 8,
+      "maxReusesPerBuffer": 7,
+      "telemetryCount": 10,
+      "telemetryTicks": [
+        12,
+        24,
+        36,
+        48,
+        60,
+        72,
+        84,
+        96,
+        108,
+        120
+      ],
+      "lastTelemetrySummary": {
+        "phase": "COMPETITION",
+        "tick": 120,
+        "simTimeS": 1,
+        "speedMps": 5.645736971996263,
+        "batteryRemainingJ": 178430.57975473857,
+        "batterySoc": 0.9912809986374366,
+        "cumulativeEnergyJ": 1569.4202452614556,
+        "maxSolverResidualRadS": 0.00006534559133797302
+      },
+      "result": {
+        "resultVersion": "1.2",
+        "runId": "p2-e2e-run-3",
+        "phase": "COMPETITION",
+        "ticks": 120,
+        "dtNumerator": 1,
+        "dtDenominator": 120,
+        "reason": "TIME_LIMIT",
+        "energyJ": 1569.4202452614556,
+        "massKg": 19.225999999999992,
+        "costCr": 800,
+        "stateDigest": "e8e370a091c37a782995477f3ff84e3d7781947a3c8456183e5d2da250953e03",
+        "totalSolverEvals": 920,
+        "maxSolverResidualRadS": 0.0009941749738118233,
+        "verified": false
+      }
+    }
+  ],
+  "pauseResumeCheck": {
+    "runId": "p2-e2e-pause-resume",
+    "snapshotsAtPause": 4,
+    "lastTickAtPause": 16,
+    "snapshotsDuringPauseWindow": 0,
+    "resultDuringPauseWindow": 0,
+    "snapshotCount": 30,
+    "recycledCount": 30,
+    "bufferIdCounts": [
+      8,
+      8,
+      7,
+      7
+    ],
+    "telemetryCount": 10,
+    "resultCount": 1,
+    "result": {
+      "resultVersion": "1.2",
+      "runId": "p2-e2e-pause-resume",
+      "phase": "COMPETITION",
+      "ticks": 120,
+      "dtNumerator": 1,
+      "dtDenominator": 120,
+      "reason": "TIME_LIMIT",
+      "energyJ": 1569.4202452614556,
+      "massKg": 19.225999999999992,
+      "costCr": 800,
+      "stateDigest": "e8e370a091c37a782995477f3ff84e3d7781947a3c8456183e5d2da250953e03",
+      "totalSolverEvals": 920,
+      "maxSolverResidualRadS": 0.0009941749738118233,
+      "verified": false
+    },
+    "digestMatchesUninterrupted": true
+  },
+  "abortCheck": {
+    "runId": "p2-e2e-abort",
+    "snapshotCount": 4,
+    "recycledCount": 4,
+    "resultCount": 1,
+    "snapshotsAfterAbortResult": 0,
+    "result": {
+      "resultVersion": "1.2",
+      "runId": "p2-e2e-abort",
+      "phase": "COMPETITION",
+      "ticks": 16,
+      "dtNumerator": 1,
+      "dtDenominator": 120,
+      "reason": "HOST_ABORT",
+      "energyJ": 241.08489726954625,
+      "massKg": 19.225999999999992,
+      "costCr": 800,
+      "stateDigest": "5154192d794e1bb261793f42540f9ffa837b14a9ab56f8662d32542cc9f5449f",
+      "totalSolverEvals": 77,
+      "maxSolverResidualRadS": 0.0009016134633270667,
+      "verified": false
+    }
+  },
+  "stepPauseResumeCheck": {
+    "runId": "p2-e2e-step",
+    "poolGeneration": 6,
+    "snapshotCount": 3,
+    "snapshotTicks": [
+      4,
+      8,
+      12
+    ],
+    "telemetryCount": 1,
+    "telemetryTicks": [
+      12
+    ],
+    "allSnapshotsValid": true,
+    "disposedConfirmed": true
+  }
+}

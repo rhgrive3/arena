@@ -18,6 +18,7 @@ export default defineConfig({
       '@forge-arena/controller-vm': path.resolve(repoRoot, 'packages/controller-vm/src/index.ts'),
       '@forge-arena/physics-rapier': path.resolve(repoRoot, 'packages/physics-rapier/src/index.ts'),
       '@forge-arena/physics-probes': path.resolve(repoRoot, 'packages/physics-probes/src/index.ts'),
+      '@forge-arena/sim-core': path.resolve(repoRoot, 'packages/sim-core/src/index.ts'),
     },
   },
   worker: {
