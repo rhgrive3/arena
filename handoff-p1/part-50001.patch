@@ -1,0 +1,5000 @@
++        ratio: part.ratio,
++      };
++    case 'battery':
++      return {
++        id: part.id,
++        kind: 'battery',
++        pose,
++        sku: part.sku,
++      };
++    case 'computer':
++      return {
++        id: part.id,
++        kind: 'computer',
++        pose,
++        sku: part.sku,
++      };
++    case 'ballast':
++      return {
++        id: part.id,
++        kind: 'ballast',
++        pose,
++        size: normalizeVec3(part.size),
++      };
++  }
++}
++
++function normalizeJoint(joint: JointInput): JointInput {
++  const anchorA = normalizeVec3(joint.anchorA);
++  const anchorB = normalizeVec3(joint.anchorB);
++  switch (joint.kind) {
++    case 'fixed':
++      return {
++        id: joint.id,
++        kind: 'fixed',
++        a: joint.a,
++        b: joint.b,
++        anchorA,
++        anchorB,
++      };
++    case 'hinge':
++      return {
++        id: joint.id,
++        kind: 'hinge',
++        a: joint.a,
++        b: joint.b,
++        anchorA,
++        anchorB,
++        axisA: normalizeVec3(joint.axisA),
++        axisB: normalizeVec3(joint.axisB),
++        limit: joint.limit === null ? null : normalizeLimit(joint.limit),
++      };
++    case 'slider':
++      return {
++        id: joint.id,
++        kind: 'slider',
++        a: joint.a,
++        b: joint.b,
++        anchorA,
++        anchorB,
++        axisA: normalizeVec3(joint.axisA),
++        axisB: normalizeVec3(joint.axisB),
++        limit: normalizeLimit(joint.limit),
++        spring: normalizeSpring(joint.spring),
++      };
++  }
++}
++
++function normalizeActuator(actuator: ActuatorInput): ActuatorInput {
++  return {
++    id: actuator.id,
++    joint: actuator.joint,
++    motor: actuator.motor,
++  };
++}
++
++function normalizeSensor(sensor: SensorInput): SensorInput {
++  return {
++    id: sensor.id,
++    kind: sensor.kind,
++    target: sensor.target,
++  };
++}
++
++function normalizeInstruction(instr: ControllerInstructionInput, rawToken?: string): ControllerInstructionInput {
++  switch (instr.op) {
++    case 'const':
++      return {
++        op: 'const',
++        d: normalizeZero(instr.d),
++        value: canonicalVmConstant(rawToken ?? String(instr.value)),
++      };
++    case 'sensor':
++      return {
++        op: 'sensor',
++        d: normalizeZero(instr.d),
++        id: instr.id,
++      };
++    case 'time':
++      return {
++        op: 'time',
++        d: normalizeZero(instr.d),
++      };
++    case 'copy':
++    case 'abs':
++    case 'neg':
++    case 'sin':
++    case 'cos':
++    case 'sqrt':
++      return {
++        op: instr.op,
++        d: normalizeZero(instr.d),
++        a: normalizeZero(instr.a),
++      };
++    case 'add':
++    case 'sub':
++    case 'mul':
++    case 'div':
++    case 'min':
++    case 'max':
++    case 'lt':
++    case 'gt':
++    case 'mod':
++      return {
++        op: instr.op,
++        d: normalizeZero(instr.d),
++        a: normalizeZero(instr.a),
++        b: normalizeZero(instr.b),
++      };
++    case 'select':
++      return {
++        op: 'select',
++        d: normalizeZero(instr.d),
++        c: normalizeZero(instr.c),
++        a: normalizeZero(instr.a),
++        b: normalizeZero(instr.b),
++      };
++    case 'output':
++    case 'brake':
++      return {
++        op: instr.op,
++        id: instr.id,
++        a: normalizeZero(instr.a),
++      };
++  }
++}
++
++/**
++ * Perform domain normalization on a validated machine JSON object.
++ * For submitted JSON pass the schema validator's exact constRawTokens map.
++ * Omitting it is for already canonical IR or programmatically supplied JS numbers only.
++ * Does not mutate the input.
++ */
++export function normalizeMachine(
++  machine: MachineJson | NormalizedMachine,
++  constRawTokens?: ReadonlyMap<number, string>,
++): NormalizedMachine {
++  const parts = [...machine.parts]
++    .map(normalizePart)
++    .sort((a, b) => compareAsciiId(a.id, b.id));
++  const joints = [...machine.joints]
++    .map(normalizeJoint)
++    .sort((a, b) => compareAsciiId(a.id, b.id));
++  const actuators = [...machine.actuators]
++    .map(normalizeActuator)
++    .sort((a, b) => compareAsciiId(a.id, b.id));
++  const sensors = [...machine.sensors]
++    .map(normalizeSensor)
++    .sort((a, b) => compareAsciiId(a.id, b.id));
++
++  // controller.program order MUST be preserved.
++  const program = machine.controller.program.map((instr, i) => {
++    const raw = constRawTokens?.get(i);
++    if (instr.op === 'const' && constRawTokens !== undefined && raw === undefined) {
++      throw new RangeError(`Missing exact const token at instruction ${i}`);
++    }
++    return normalizeInstruction(instr, raw);
++  });
++
++  return {
++    schemaVersion: machine.schemaVersion,
++    catalogVersion: machine.catalogVersion,
++    name: machine.name.normalize('NFC'),
++    root: machine.root,
++    parts,
++    joints,
++    actuators,
++    sensors,
++    controller: {
++      registers: normalizeZero(machine.controller.registers),
++      program,
++    },
++  };
++}
++
++/**
++ * Strip display-only `name` from a normalized machine for `physicsHash` calculation.
++ */
++export function toPhysicsMachine(normalized: NormalizedMachine): PhysicsMachine {
++  return {
++    schemaVersion: normalized.schemaVersion,
++    catalogVersion: normalized.catalogVersion,
++    root: normalized.root,
++    parts: normalized.parts,
++    joints: normalized.joints,
++    actuators: normalized.actuators,
++    sensors: normalized.sensors,
++    controller: normalized.controller,
++  };
++}
++
++/**
++ * Compute the three-level machine SHA-256 identity (Spec Section 9):
++ * - `rawMachineHash`: SHA-256 of raw UTF-8 input bytes
++ * - `machineHash`: SHA-256 of RFC 8785 JCS of `NormalizedMachine`
++ * - `physicsHash`: SHA-256 of RFC 8785 JCS of `PhysicsMachine` (without `name`)
++ */
++export function computeMachineHashes(
++  rawBytes: Uint8Array,
++  normalized: NormalizedMachine,
++): MachineHashes {
++  const rawMachineHash = sha256Hex(rawBytes);
++  const machineHash = sha256Hex(serializeJcs(normalized));
++  const physicsHash = sha256Hex(serializeJcs(toPhysicsMachine(normalized)));
++  return {
++    rawMachineHash,
++    machineHash,
++    physicsHash,
++  };
++}
+diff --git a/forge-arena/packages/protocol/src/prng.ts b/forge-arena/packages/protocol/src/prng.ts
+new file mode 100644
+index 0000000..3359ff7
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/prng.ts
+@@ -0,0 +1,100 @@
++/**
++ * Deterministic 32-bit xorshift32 PRNG reserved strictly for course generation (Spec Section 9).
++ *
++ * - Rejects `seed === 0` and non-u32 inputs.
++ * - Initializes state via Murmur3 finalizer mix (unsigned 32-bit), mapping 0 -> 0x6d2b79f5.
++ * - Step: `x ^= x << 13; x ^= x >>> 17; x ^= x << 5; x >>>= 0`.
++ * - Uniform integer sampling `nextInt(lo, hi)` via rejection sampling over `u = x - 1`, `N = 2^32 - 1`.
++ */
++
++export const PRNG_ZERO_FALLBACK_STATE = 0x6d2b79f5;
++export const PRNG_RANGE_N = 0xffffffff; // 2^32 - 1
++
++/**
++ * Validate and mix a non-zero 32-bit unsigned seed using Murmur3 fmix32.
++ */
++export function mixSeed32(seed: number): number {
++  if (
++    typeof seed !== 'number' ||
++    !Number.isInteger(seed) ||
++    seed <= 0 ||
++    seed > PRNG_RANGE_N
++  ) {
++    throw new RangeError(
++      `Course PRNG seed must be an integer in [1, ${PRNG_RANGE_N}], got: ${String(seed)}`,
++    );
++  }
++
++  let x = seed >>> 0;
++  x = (x ^ (x >>> 16)) >>> 0;
++  x = Math.imul(x, 0x7feb352d) >>> 0;
++  x = (x ^ (x >>> 15)) >>> 0;
++  x = Math.imul(x, 0x846ca68b) >>> 0;
++  x = (x ^ (x >>> 16)) >>> 0;
++
++  return x === 0 ? PRNG_ZERO_FALLBACK_STATE : x;
++}
++
++/**
++ * Deterministic xorshift32 PRNG for procedural course generation (Spec Section 9).
++ */
++export class Xorshift32 {
++  private state: number;
++
++  constructor(seed: number) {
++    this.state = mixSeed32(seed);
++  }
++
++  /** Current internal unsigned 32-bit state (always in 1..2^32-1). */
++  getState(): number {
++    return this.state;
++  }
++
++  /** Advance state and return next unsigned 32-bit integer in [1, 2^32 - 1]. */
++  nextU32(): number {
++    let x = this.state;
++    x = (x ^ (x << 13)) >>> 0;
++    x = (x ^ (x >>> 17)) >>> 0;
++    x = (x ^ (x << 5)) >>> 0;
++    this.state = x;
++    return x;
++  }
++
++  /**
++   * Unbiased uniform integer in the inclusive range `[lo, hi]` using rejection sampling.
++   * Uses `u = x - 1` (0..N-1 where N = 2^32 - 1) and accepts `u < floor(N / n) * n`.
++   */
++  nextInt(lo: number, hi: number): number {
++    if (
++      typeof lo !== 'number' ||
++      typeof hi !== 'number' ||
++      !Number.isSafeInteger(lo) ||
++      !Number.isSafeInteger(hi)
++    ) {
++      throw new RangeError(`nextInt bounds must be safe integers, got [${String(lo)}, ${String(hi)}]`);
++    }
++    if (lo > hi) {
++      throw new RangeError(`nextInt requires lo <= hi, got lo=${lo}, hi=${hi}`);
++    }
++
++    const width = hi - lo + 1;
++    if (!Number.isSafeInteger(width) || width < 1 || width > PRNG_RANGE_N) {
++      throw new RangeError(`nextInt range width out of bounds [1, ${PRNG_RANGE_N}]: ${width}`);
++    }
++
++    const limit = Math.floor(PRNG_RANGE_N / width) * width;
++    for (;;) {
++      const u = this.nextU32() - 1;
++      if (u < limit) {
++        return lo + (u % width);
++      }
++    }
++  }
++}
++
++/**
++ * Create a new course-generation xorshift32 PRNG instance.
++ */
++export function createCoursePrng(seed: number): Xorshift32 {
++  return new Xorshift32(seed);
++}
+diff --git a/forge-arena/packages/protocol/src/schema-validator.ts b/forge-arena/packages/protocol/src/schema-validator.ts
+new file mode 100644
+index 0000000..c4aa88d
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/schema-validator.ts
+@@ -0,0 +1,1734 @@
++/**
++ * Machine schema, identifier, reference, and controller static validator
++ * per Design Spec v1.3 Sections 3.1, 3.2, 4, 7, 12, CF05, CF08, CF12.
++ *
++ * - Rejects unknown keys on every object; no implicit default values.
++ * - Uses `Map` exclusively for all ID tables (immune to prototype key pollution).
++ * - Reuses `validateQuatInput` and `normalizeZero` from `@forge-arena/math`.
++ * - Deterministically sorts diagnostics by `(path, code, message)` in UTF-16 code unit order
++ *   before truncating to `MAX_DIAGNOSTICS` (100).
++ * - Enforces `BATTERY_REQUIRED` when motors or actuators are present, rejects `fixed` joints
++ *   as targets of `jointPosition`/`jointVelocity` sensors, and rejects degenerate joint limits (`min >= max`).
++ * - Preserves raw decimal tokens for `controller.program` `const` instructions from the AST.
++ */
++
++import { deterministicHypot } from './deterministic-norm';
++
++import {
++  QUAT_INPUT_NORM_TOLERANCE,
++  normalizeZero,
++  validateQuatInput,
++} from '@forge-arena/math';
++import type { BoundedJsonAstNode } from './bounded-json';
++import { compareUtf16CodeUnits } from './jcs';
++import {
++  BATTERY_SKUS,
++  CATALOG_VERSION,
++  COMPUTER_SKUS,
++  GEAR_RATIOS,
++  ID_PATTERN,
++  MACHINE_SCHEMA_VERSION,
++  MATERIAL_IDS,
++  MAX_DIAGNOSTICS,
++  MOTOR_SKUS,
++  NAME_LIMITS,
++  SCHEMA_LIMITS,
++  SENSOR_TARGET_DOMAIN,
++  WHEEL_SKUS,
++  type ActuatorInput,
++  type BatterySku,
++  type BoundedJsonNode,
++  type ComputerSku,
++  type ControllerInstructionInput,
++  type GearRatio,
++  type JointInput,
++  type JointLimit,
++  type MachineJson,
++  type MaterialId,
++  type MotorSku,
++  type PartInput,
++  type PoseInput,
++  type Quat,
++  type SensorInput,
++  type SensorKind,
++  type SpringSpec,
++  type ValidationDiagnostic,
++  type ValidationErrorCode,
++  type Vec3,
++  type WheelSku,
++} from './types';
++
++export type MachineAstInput = BoundedJsonAstNode | BoundedJsonNode | null | undefined;
++
++export type MachineSchemaValidationResult =
++  | {
++      readonly ok: true;
++      readonly machine: MachineJson;
++      readonly constRawTokens: ReadonlyMap<number, string>;
++      readonly diagnostics: readonly ValidationDiagnostic[];
++    }
++  | {
++      readonly ok: false;
++      readonly diagnostics: readonly ValidationDiagnostic[];
++    };
++
++export interface NameValidationResult {
++  readonly ok: boolean;
++  readonly nfc?: string;
++  readonly reason?: string;
++  readonly details?: Record<string, unknown>;
++}
++
++const UTF8_ENCODER = new TextEncoder();
++
++/** Internal collection buffer cap before deterministic sort and truncation to MAX_DIAGNOSTICS. */
++const MAX_COLLECTED_DIAGNOSTICS = 2000;
++
++const MATERIAL_SET: ReadonlySet<string> = new Set(MATERIAL_IDS);
++const WHEEL_SKU_SET: ReadonlySet<string> = new Set(WHEEL_SKUS);
++const MOTOR_SKU_SET: ReadonlySet<string> = new Set(MOTOR_SKUS);
++const BATTERY_SKU_SET: ReadonlySet<string> = new Set(BATTERY_SKUS);
++const COMPUTER_SKU_SET: ReadonlySet<string> = new Set(COMPUTER_SKUS);
++const GEAR_RATIO_SET: ReadonlySet<number> = new Set(GEAR_RATIOS);
++
++const TOP_LEVEL_KEYS: readonly string[] = [
++  'schemaVersion',
++  'catalogVersion',
++  'name',
++  'root',
++  'parts',
++  'joints',
++  'actuators',
++  'sensors',
++  'controller',
++];
++const POSE_KEYS: readonly string[] = ['p', 'q'];
++const BOX_PART_KEYS: readonly string[] = ['id', 'kind', 'pose', 'material', 'size'];
++const TUBE_PART_KEYS: readonly string[] = ['id', 'kind', 'pose', 'material', 'length', 'outerRadius', 'wall'];
++const WHEEL_PART_KEYS: readonly string[] = ['id', 'kind', 'pose', 'sku'];
++const MOTOR_PART_KEYS: readonly string[] = ['id', 'kind', 'pose', 'sku', 'ratio'];
++const BATTERY_PART_KEYS: readonly string[] = ['id', 'kind', 'pose', 'sku'];
++const COMPUTER_PART_KEYS: readonly string[] = ['id', 'kind', 'pose', 'sku'];
++const BALLAST_PART_KEYS: readonly string[] = ['id', 'kind', 'pose', 'size'];
++
++const FIXED_JOINT_KEYS: readonly string[] = ['id', 'kind', 'a', 'b', 'anchorA', 'anchorB'];
++const HINGE_JOINT_KEYS: readonly string[] = [
++  'id',
++  'kind',
++  'a',
++  'b',
++  'anchorA',
++  'anchorB',
++  'axisA',
++  'axisB',
++  'limit',
++];
++const SLIDER_JOINT_KEYS: readonly string[] = [
++  'id',
++  'kind',
++  'a',
++  'b',
++  'anchorA',
++  'anchorB',
++  'axisA',
++  'axisB',
++  'limit',
++  'spring',
++];
++const SPRING_KEYS: readonly string[] = ['k', 'c', 'rest'];
++const ACTUATOR_KEYS: readonly string[] = ['id', 'joint', 'motor'];
++const SENSOR_KEYS: readonly string[] = ['id', 'kind', 'target'];
++const CONTROLLER_KEYS: readonly string[] = ['registers', 'program'];
++
++const OPCODE_EXACT_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
++  ['const', ['op', 'd', 'value']],
++  ['sensor', ['op', 'd', 'id']],
++  ['time', ['op', 'd']],
++  ['copy', ['op', 'd', 'a']],
++  ['add', ['op', 'd', 'a', 'b']],
++  ['sub', ['op', 'd', 'a', 'b']],
++  ['mul', ['op', 'd', 'a', 'b']],
++  ['div', ['op', 'd', 'a', 'b']],
++  ['min', ['op', 'd', 'a', 'b']],
++  ['max', ['op', 'd', 'a', 'b']],
++  ['lt', ['op', 'd', 'a', 'b']],
++  ['gt', ['op', 'd', 'a', 'b']],
++  ['abs', ['op', 'd', 'a']],
++  ['neg', ['op', 'd', 'a']],
++  ['sin', ['op', 'd', 'a']],
++  ['cos', ['op', 'd', 'a']],
++  ['sqrt', ['op', 'd', 'a']],
++  ['mod', ['op', 'd', 'a', 'b']],
++  ['select', ['op', 'd', 'c', 'a', 'b']],
++  ['output', ['op', 'id', 'a']],
++  ['brake', ['op', 'id', 'a']],
++]);
++
++const SENSOR_DOMAIN_MAP: ReadonlyMap<string, 'joint' | 'part' | 'battery' | 'actuator'> = new Map(
++  Object.entries(SENSOR_TARGET_DOMAIN) as Array<[SensorKind, 'joint' | 'part' | 'battery' | 'actuator']>,
++);
++
++function escapeJsonPointer(token: string): string {
++  return token.replace(/~/g, '~0').replace(/\//g, '~1');
++}
++
++function childPath(base: string, segment: string | number): string {
++  const escaped = typeof segment === 'number' ? String(segment) : escapeJsonPointer(segment);
++  return base === '' ? `/${escaped}` : `${base}/${escaped}`;
++}
++
++function isPlainRecord(v: unknown): v is Record<string, unknown> {
++  return typeof v === 'object' && v !== null && !Array.isArray(v);
++}
++
++function hasOwn(obj: Record<string, unknown>, key: string): boolean {
++  return Object.prototype.hasOwnProperty.call(obj, key);
++}
++
++/**
++ * Check whether a JS string contains any lone UTF-16 surrogate code unit.
++ */
++export function hasLoneSurrogate(str: string): boolean {
++  for (let i = 0; i < str.length; i++) {
++    const code = str.charCodeAt(i);
++    if (code >= 0xd800 && code <= 0xdbff) {
++      if (i + 1 >= str.length) {
++        return true;
++      }
++      const next = str.charCodeAt(i + 1);
++      if (next < 0xdc00 || next > 0xdfff) {
++        return true;
++      }
++      i++;
++    } else if (code >= 0xdc00 && code <= 0xdfff) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/**
++ * Check whether a Unicode scalar code point is forbidden in machine `name` (Section 3.2):
++ * - C0 (0x00–0x1F)
++ * - DEL (0x7F)
++ * - C1 (0x80–0x9F)
++ * - Bidi controls (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069)
++ * - Surrogates (0xD800–0xDFFF)
++ */
++export function isForbiddenNameCodePoint(cp: number): boolean {
++  if (cp <= 0x1f) return true; // C0
++  if (cp === 0x7f) return true; // DEL
++  if (cp >= 0x80 && cp <= 0x9f) return true; // C1
++  if (cp === 0x061c || cp === 0x200e || cp === 0x200f) return true; // Bidi isolates/marks
++  if (cp >= 0x202a && cp <= 0x202e) return true; // Bidi embeddings/overrides
++  if (cp >= 0x2066 && cp <= 0x2069) return true; // Bidi isolates
++  if (cp >= 0xd800 && cp <= 0xdfff) return true; // Lone surrogates
++  return false;
++}
++
++/**
++ * Validate machine `name` per Spec Section 3.2:
++ * - No lone surrogates
++ * - NFC-normalized length: 1–80 Unicode scalar values
++ * - UTF-8 byte length of NFC string <= 320 bytes
++ * - No C0, DEL, C1, or Bidi control characters
++ */
++export function validateMachineName(rawName: string): NameValidationResult {
++  if (hasLoneSurrogate(rawName)) {
++    return {
++      ok: false,
++      reason: 'name contains a lone UTF-16 surrogate',
++    };
++  }
++
++  const nfc = rawName.normalize('NFC');
++  const scalars = Array.from(nfc);
++  if (
++    scalars.length < NAME_LIMITS.minUnicodeScalars ||
++    scalars.length > NAME_LIMITS.maxUnicodeScalars
++  ) {
++    return {
++      ok: false,
++      reason: `name must contain ${NAME_LIMITS.minUnicodeScalars}–${NAME_LIMITS.maxUnicodeScalars} Unicode scalar values after NFC normalization (got ${scalars.length})`,
++      details: {
++        scalarCount: scalars.length,
++        min: NAME_LIMITS.minUnicodeScalars,
++        max: NAME_LIMITS.maxUnicodeScalars,
++      },
++    };
++  }
++
++  const utf8Bytes = UTF8_ENCODER.encode(nfc).byteLength;
++  if (utf8Bytes > NAME_LIMITS.maxUtf8Bytes) {
++    return {
++      ok: false,
++      reason: `name exceeds ${NAME_LIMITS.maxUtf8Bytes} UTF-8 bytes after NFC normalization (got ${utf8Bytes})`,
++      details: {
++        utf8Bytes,
++        maxUtf8Bytes: NAME_LIMITS.maxUtf8Bytes,
++      },
++    };
++  }
++
++  for (let i = 0; i < scalars.length; i++) {
++    const cp = scalars[i]!.codePointAt(0)!;
++    if (isForbiddenNameCodePoint(cp)) {
++      const hex = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
++      return {
++        ok: false,
++        reason: `name contains forbidden control/Bidi character ${hex}`,
++        details: { codePoint: hex, index: i },
++      };
++    }
++  }
++
++  return { ok: true, nfc };
++}
++
++/**
++ * Validate an identifier against `/^[A-Za-z][A-Za-z0-9_-]{0,31}$/`.
++ */
++export function isValidId(id: unknown): id is string {
++  return typeof id === 'string' && ID_PATTERN.test(id);
++}
++
++// ============================================================================
++// AST traversal helpers (compatible with both BoundedJsonAstNode & BoundedJsonNode)
++// ============================================================================
++
++function getAstObjectProperty(
++  node: MachineAstInput,
++  key: string,
++): MachineAstInput {
++  if (!node || node.kind !== 'object') {
++    return undefined;
++  }
++  if ('properties' in node && node.properties instanceof Map) {
++    return node.properties.get(key);
++  }
++  if ('propertyMap' in node && node.propertyMap instanceof Map) {
++    return node.propertyMap.get(key);
++  }
++  return undefined;
++}
++
++function getAstArrayElement(
++  node: MachineAstInput,
++  index: number,
++): MachineAstInput {
++  if (!node || node.kind !== 'array') {
++    return undefined;
++  }
++  if ('items' in node && Array.isArray(node.items)) {
++    return node.items[index];
++  }
++  if ('elements' in node && Array.isArray(node.elements)) {
++    return node.elements[index];
++  }
++  return undefined;
++}
++
++function getAstNumberRaw(node: MachineAstInput): string | undefined {
++  if (node && node.kind === 'number' && typeof node.raw === 'string') {
++    return node.raw;
++  }
++  return undefined;
++}
++
++// ============================================================================
++// Diagnostic Collector (buffers up to 2000, deterministically sorts & caps at 100)
++// ============================================================================
++
++class DiagnosticCollector {
++  readonly list: ValidationDiagnostic[] = [];
++
++  add(
++    code: ValidationErrorCode,
++    path: string,
++    message: string,
++    details?: Record<string, unknown>,
++  ): void {
++    if (this.list.length >= MAX_COLLECTED_DIAGNOSTICS) {
++      return;
++    }
++    if (details !== undefined) {
++      this.list.push({ code, path, message, details });
++    } else {
++      this.list.push({ code, path, message });
++    }
++  }
++
++  get full(): boolean {
++    return this.list.length >= MAX_COLLECTED_DIAGNOSTICS;
++  }
++
++  /**
++   * Deterministically sort all collected diagnostics by `(path, code, message)` in
++   * ascending UTF-16 code unit order, then truncate to `MAX_DIAGNOSTICS` (100).
++   */
++  finalize(): ValidationDiagnostic[] {
++    const sorted = [...this.list].sort((a, b) => {
++      const p = compareUtf16CodeUnits(a.path, b.path);
++      if (p !== 0) return p;
++      const c = compareUtf16CodeUnits(a.code, b.code);
++      if (c !== 0) return c;
++      return compareUtf16CodeUnits(a.message, b.message);
++    });
++    return sorted.slice(0, MAX_DIAGNOSTICS);
++  }
++}
++
++// ============================================================================
++// Strict Key & Primitive Helpers
++// ============================================================================
++
++function checkExactKeys(
++  obj: Record<string, unknown>,
++  allowedKeys: readonly string[],
++  basePath: string,
++  diags: DiagnosticCollector,
++): boolean {
++  const allowedSet = new Set(allowedKeys);
++  let ok = true;
++
++  // Sort Object.keys in UTF-16 code unit order for deterministic traversal (CV-02)
++  const sortedKeys = Object.keys(obj).sort(compareUtf16CodeUnits);
++  for (const key of sortedKeys) {
++    if (!allowedSet.has(key)) {
++      diags.add(
++        'UNKNOWN_KEY',
++        childPath(basePath, key),
++        `Unknown property "${key}" is not allowed`,
++        { key },
++      );
++      ok = false;
++    }
++  }
++
++  for (const reqKey of allowedKeys) {
++    if (!hasOwn(obj, reqKey)) {
++      diags.add(
++        'SCHEMA_INVALID',
++        childPath(basePath, reqKey),
++        `Missing required property "${reqKey}"`,
++        { key: reqKey },
++      );
++      ok = false;
++    }
++  }
++
++  return ok;
++}
++
++function validateFiniteNumber(
++  v: unknown,
++  path: string,
++  diags: DiagnosticCollector,
++): number | null {
++  if (typeof v !== 'number') {
++    diags.add('SCHEMA_INVALID', path, `Expected finite number, got ${typeof v}`);
++    return null;
++  }
++  if (!Number.isFinite(v)) {
++    diags.add('NON_FINITE_NUMBER', path, `Number must be finite, got ${String(v)}`);
++    return null;
++  }
++  return normalizeZero(v);
++}
++
++function validateFiniteNumberInRange(
++  v: unknown,
++  min: number,
++  max: number,
++  path: string,
++  diags: DiagnosticCollector,
++): number | null {
++  const n = validateFiniteNumber(v, path, diags);
++  if (n === null) return null;
++  if (n < min || n > max) {
++    diags.add(
++      'DIMENSION_RANGE',
++      path,
++      `Value ${n} is out of allowed range [${min}, ${max}]`,
++      { value: n, min, max },
++    );
++    return null;
++  }
++  return n;
++}
++
++function validateVec3(
++  v: unknown,
++  path: string,
++  diags: DiagnosticCollector,
++  range?: readonly [number, number],
++): Vec3 | null {
++  if (!Array.isArray(v) || v.length !== 3) {
++    diags.add('SCHEMA_INVALID', path, 'Expected 3-element numeric vector [x, y, z]');
++    return null;
++  }
++  const out: number[] = [];
++  let ok = true;
++  for (let i = 0; i < 3; i++) {
++    const p = childPath(path, i);
++    const n = range
++      ? validateFiniteNumberInRange(v[i], range[0], range[1], p, diags)
++      : validateFiniteNumber(v[i], p, diags);
++    if (n === null) {
++      ok = false;
++    } else {
++      out.push(n);
++    }
++  }
++  return ok ? [out[0]!, out[1]!, out[2]!] : null;
++}
++
++function validateUnitVec3(
++  v: unknown,
++  path: string,
++  diags: DiagnosticCollector,
++): Vec3 | null {
++  const vec = validateVec3(v, path, diags);
++  if (vec === null) return null;
++  const norm = deterministicHypot(vec[0], vec[1], vec[2]);
++  if (!Number.isFinite(norm) || Math.abs(norm - 1) > QUAT_INPUT_NORM_TOLERANCE) {
++    diags.add(
++      'AXIS_MISMATCH',
++      path,
++      `Axis vector must be unit length (|norm - 1| <= ${QUAT_INPUT_NORM_TOLERANCE}), got norm ${norm}`,
++      { norm, tolerance: QUAT_INPUT_NORM_TOLERANCE },
++    );
++    return null;
++  }
++  return vec;
++}
++
++function validatePose(
++  v: unknown,
++  path: string,
++  diags: DiagnosticCollector,
++): PoseInput | null {
++  if (!isPlainRecord(v)) {
++    diags.add('SCHEMA_INVALID', path, 'pose must be an object with keys "p" and "q"');
++    return null;
++  }
++  checkExactKeys(v, POSE_KEYS, path, diags);
++
++  const p = hasOwn(v, 'p')
++    ? validateVec3(v['p'], childPath(path, 'p'), diags, [
++        -SCHEMA_LIMITS.maxPoseAbsM,
++        SCHEMA_LIMITS.maxPoseAbsM,
++      ])
++    : null;
++
++  let q: Quat | null = null;
++  if (hasOwn(v, 'q')) {
++    const qRaw = v['q'];
++    const qPath = childPath(path, 'q');
++    if (!Array.isArray(qRaw) || qRaw.length !== 4) {
++      diags.add('QUAT_INVALID', qPath, 'pose.q must be a 4-element quaternion [x, y, z, w]');
++    } else {
++      const comps: number[] = [];
++      let allFinite = true;
++      for (let i = 0; i < 4; i++) {
++        const c = validateFiniteNumber(qRaw[i], childPath(qPath, i), diags);
++        if (c === null) {
++          allFinite = false;
++        } else {
++          comps.push(c);
++        }
++      }
++      if (allFinite) {
++        const candidate: Quat = [comps[0]!, comps[1]!, comps[2]!, comps[3]!];
++        try {
++          validateQuatInput(candidate);
++          q = candidate;
++        } catch (err) {
++          diags.add(
++            'QUAT_INVALID',
++            qPath,
++            err instanceof Error ? err.message : 'Invalid quaternion',
++          );
++        }
++      }
++    }
++  }
++
++  if (p === null || q === null) {
++    return null;
++  }
++  return { p, q };
++}
++
++function validateJointLimitPair(
++  v: unknown,
++  absMax: number,
++  path: string,
++  diags: DiagnosticCollector,
++): JointLimit | null {
++  if (!Array.isArray(v) || v.length !== 2) {
++    diags.add('SCHEMA_INVALID', path, 'limit must be a 2-element array [min, max]');
++    return null;
++  }
++  const minVal = validateFiniteNumber(v[0], childPath(path, 0), diags);
++  const maxVal = validateFiniteNumber(v[1], childPath(path, 1), diags);
++  if (minVal === null || maxVal === null) {
++    return null;
++  }
++  if (minVal < -absMax || maxVal > absMax || minVal > 0 || maxVal < 0 || minVal >= maxVal) {
++    diags.add(
++      'DIMENSION_RANGE',
++      path,
++      `limit [${minVal}, ${maxVal}] must satisfy -${absMax} <= min <= 0 <= max <= ${absMax} and min < max`,
++      { min: minVal, max: maxVal, absMax },
++    );
++    return null;
++  }
++  return [minVal, maxVal];
++}
++
++function validateRegisterIndex(
++  v: unknown,
++  registers: number,
++  path: string,
++  diags: DiagnosticCollector,
++): number | null {
++  if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isInteger(v)) {
++    diags.add('CONTROLLER_INVALID', path, 'Register index must be an integer');
++    return null;
++  }
++  const idx = normalizeZero(v);
++  if (idx < 0 || idx >= registers) {
++    diags.add(
++      'CONTROLLER_INVALID',
++      path,
++      `Register index ${idx} out of bounds [0, ${registers - 1}]`,
++      { index: idx, registers },
++    );
++    return null;
++  }
++  return idx;
++}
++
++// ============================================================================
++// Main Validator Entry Point
++// ============================================================================
++
++/**
++ * Validate a parsed machine value (and optional BoundedJson AST for `const` raw tokens)
++ * against the FORGE ARENA V1 machine schema contract.
++ */
++export function validateMachineSchema(
++  ast: MachineAstInput,
++  value: unknown,
++): MachineSchemaValidationResult {
++  const diags = new DiagnosticCollector();
++
++  if (!isPlainRecord(value)) {
++    diags.add('SCHEMA_INVALID', '', 'Machine root must be a JSON object');
++    return { ok: false, diagnostics: diags.finalize() };
++  }
++
++  checkExactKeys(value, TOP_LEVEL_KEYS, '', diags);
++
++  // 1. schemaVersion & catalogVersion
++  if (hasOwn(value, 'schemaVersion') && value['schemaVersion'] !== MACHINE_SCHEMA_VERSION) {
++    diags.add(
++      'SCHEMA_INVALID',
++      '/schemaVersion',
++      `schemaVersion must be "${MACHINE_SCHEMA_VERSION}", got ${JSON.stringify(value['schemaVersion'])}`,
++    );
++  }
++  if (hasOwn(value, 'catalogVersion') && value['catalogVersion'] !== CATALOG_VERSION) {
++    diags.add(
++      'SCHEMA_INVALID',
++      '/catalogVersion',
++      `catalogVersion must be "${CATALOG_VERSION}", got ${JSON.stringify(value['catalogVersion'])}`,
++    );
++  }
++
++  // 2. name
++  let validatedName = '';
++  if (hasOwn(value, 'name')) {
++    const rawName = value['name'];
++    if (typeof rawName !== 'string') {
++      diags.add('NAME_INVALID', '/name', 'name must be a string');
++    } else {
++      const nameRes = validateMachineName(rawName);
++      if (!nameRes.ok) {
++        diags.add('NAME_INVALID', '/name', nameRes.reason ?? 'Invalid machine name', nameRes.details);
++      } else {
++        validatedName = rawName;
++      }
++    }
++  }
++
++  // 3. root ID syntax (existence checked after parts)
++  let rootId = '';
++  if (hasOwn(value, 'root')) {
++    const rawRoot = value['root'];
++    if (!isValidId(rawRoot)) {
++      diags.add(
++        'ID_INVALID',
++        '/root',
++        `root must match ${ID_PATTERN.source}, got ${JSON.stringify(rawRoot)}`,
++      );
++    } else {
++      rootId = rawRoot;
++    }
++  }
++
++  // 4. parts (1..128)
++  const partsById = new Map<string, PartInput>();
++  const validatedParts: PartInput[] = [];
++  let batteryCount = 0;
++  let computerCount = 0;
++  let hasMotorPart = false;
++  const hasPartsArray = hasOwn(value, 'parts') && Array.isArray(value['parts']);
++
++  if (hasOwn(value, 'parts')) {
++    const rawParts = value['parts'];
++    if (!Array.isArray(rawParts)) {
++      diags.add('SCHEMA_INVALID', '/parts', 'parts must be an array');
++    } else {
++      if (
++        rawParts.length < SCHEMA_LIMITS.minParts ||
++        rawParts.length > SCHEMA_LIMITS.maxParts
++      ) {
++        diags.add(
++          'PART_LIMIT',
++          '/parts',
++          `parts length must be between ${SCHEMA_LIMITS.minParts} and ${SCHEMA_LIMITS.maxParts}, got ${rawParts.length}`,
++          { count: rawParts.length, min: SCHEMA_LIMITS.minParts, max: SCHEMA_LIMITS.maxParts },
++        );
++      }
++
++      for (let i = 0; i < rawParts.length && !diags.full; i++) {
++        const pPath = `/parts/${i}`;
++        const rawPart = rawParts[i];
++        if (!isPlainRecord(rawPart)) {
++          diags.add('SCHEMA_INVALID', pPath, 'Part entry must be an object');
++          continue;
++        }
++
++        // id
++        let partId: string | null = null;
++        if (hasOwn(rawPart, 'id')) {
++          if (!isValidId(rawPart['id'])) {
++            diags.add('ID_INVALID', `${pPath}/id`, `Invalid part id: ${JSON.stringify(rawPart['id'])}`);
++          } else if (partsById.has(rawPart['id'])) {
++            diags.add('ID_DUPLICATE', `${pPath}/id`, `Duplicate part id "${rawPart['id']}"`, {
++              id: rawPart['id'],
++            });
++          } else {
++            partId = rawPart['id'];
++          }
++        }
++
++        // pose
++        const pose = hasOwn(rawPart, 'pose')
++          ? validatePose(rawPart['pose'], `${pPath}/pose`, diags)
++          : null;
++
++        // kind-specific validation
++        const kind = rawPart['kind'];
++        if (typeof kind !== 'string') {
++          diags.add('SCHEMA_INVALID', `${pPath}/kind`, 'Part kind must be a string');
++          continue;
++        }
++
++        let builtPart: PartInput | null = null;
++
++        switch (kind) {
++          case 'box': {
++            checkExactKeys(rawPart, BOX_PART_KEYS, pPath, diags);
++            const mat = rawPart['material'];
++            let matOk = false;
++            if (typeof mat !== 'string' || !MATERIAL_SET.has(mat)) {
++              diags.add('SCHEMA_INVALID', `${pPath}/material`, `Invalid material: ${JSON.stringify(mat)}`);
++            } else {
++              matOk = true;
++            }
++            const size = hasOwn(rawPart, 'size')
++              ? validateVec3(rawPart['size'], `${pPath}/size`, diags, [
++                  SCHEMA_LIMITS.boxMinSideM,
++                  SCHEMA_LIMITS.boxMaxSideM,
++                ])
++              : null;
++            if (partId && pose && matOk && size) {
++              builtPart = { id: partId, kind: 'box', pose, material: mat as MaterialId, size };
++            }
++            break;
++          }
++          case 'tube': {
++            checkExactKeys(rawPart, TUBE_PART_KEYS, pPath, diags);
++            const mat = rawPart['material'];
++            let matOk = false;
++            if (typeof mat !== 'string' || !MATERIAL_SET.has(mat)) {
++              diags.add('SCHEMA_INVALID', `${pPath}/material`, `Invalid material: ${JSON.stringify(mat)}`);
++            } else {
++              matOk = true;
++            }
++            const length = hasOwn(rawPart, 'length')
++              ? validateFiniteNumberInRange(
++                  rawPart['length'],
++                  SCHEMA_LIMITS.tubeMinLengthM,
++                  SCHEMA_LIMITS.tubeMaxLengthM,
++                  `${pPath}/length`,
++                  diags,
++                )
++              : null;
++            const outerRadius = hasOwn(rawPart, 'outerRadius')
++              ? validateFiniteNumberInRange(
++                  rawPart['outerRadius'],
++                  SCHEMA_LIMITS.tubeMinOuterRadiusM,
++                  SCHEMA_LIMITS.tubeMaxOuterRadiusM,
++                  `${pPath}/outerRadius`,
++                  diags,
++                )
++              : null;
++            const wall = hasOwn(rawPart, 'wall')
++              ? validateFiniteNumber(rawPart['wall'], `${pPath}/wall`, diags)
++              : null;
++            let wallOk = false;
++            if (wall !== null) {
++              if (wall < SCHEMA_LIMITS.tubeMinWallM) {
++                diags.add(
++                  'DIMENSION_RANGE',
++                  `${pPath}/wall`,
++                  `Tube wall ${wall} must be >= ${SCHEMA_LIMITS.tubeMinWallM}`,
++                  { value: wall, min: SCHEMA_LIMITS.tubeMinWallM },
++                );
++              } else if (outerRadius !== null && wall >= outerRadius) {
++                diags.add(
++                  'DIMENSION_RANGE',
++                  `${pPath}/wall`,
++                  `Tube wall ${wall} must be strictly less than outerRadius ${outerRadius}`,
++                  { wall, outerRadius },
++                );
++              } else {
++                wallOk = true;
++              }
++            }
++            if (partId && pose && matOk && length !== null && outerRadius !== null && wall !== null && wallOk) {
++              builtPart = {
++                id: partId,
++                kind: 'tube',
++                pose,
++                material: mat as MaterialId,
++                length,
++                outerRadius,
++                wall,
++              };
++            }
++            break;
++          }
++          case 'wheel': {
++            checkExactKeys(rawPart, WHEEL_PART_KEYS, pPath, diags);
++            const sku = rawPart['sku'];
++            if (typeof sku !== 'string' || !WHEEL_SKU_SET.has(sku)) {
++              diags.add('SCHEMA_INVALID', `${pPath}/sku`, `Invalid wheel sku: ${JSON.stringify(sku)}`);
++            } else if (partId && pose) {
++              builtPart = { id: partId, kind: 'wheel', pose, sku: sku as WheelSku };
++            }
++            break;
++          }
++          case 'motor': {
++            checkExactKeys(rawPart, MOTOR_PART_KEYS, pPath, diags);
++            hasMotorPart = true;
++            const sku = rawPart['sku'];
++            let skuOk = false;
++            if (typeof sku !== 'string' || !MOTOR_SKU_SET.has(sku)) {
++              diags.add('SCHEMA_INVALID', `${pPath}/sku`, `Invalid motor sku: ${JSON.stringify(sku)}`);
++            } else {
++              skuOk = true;
++            }
++            const ratio = hasOwn(rawPart, 'ratio')
++              ? validateFiniteNumber(rawPart['ratio'], `${pPath}/ratio`, diags)
++              : null;
++            let ratioOk = false;
++            if (ratio !== null) {
++              if (!GEAR_RATIO_SET.has(ratio)) {
++                diags.add(
++                  'SCHEMA_INVALID',
++                  `${pPath}/ratio`,
++                  `Motor ratio must be one of {1, 3, 5, 10, 20}, got ${ratio}`,
++                  { ratio },
++                );
++              } else {
++                ratioOk = true;
++              }
++            }
++            if (partId && pose && skuOk && ratio !== null && ratioOk) {
++              builtPart = {
++                id: partId,
++                kind: 'motor',
++                pose,
++                sku: sku as MotorSku,
++                ratio: ratio as GearRatio,
++              };
++            }
++            break;
++          }
++          case 'battery': {
++            checkExactKeys(rawPart, BATTERY_PART_KEYS, pPath, diags);
++            batteryCount++;
++            const sku = rawPart['sku'];
++            if (typeof sku !== 'string' || !BATTERY_SKU_SET.has(sku)) {
++              diags.add('SCHEMA_INVALID', `${pPath}/sku`, `Invalid battery sku: ${JSON.stringify(sku)}`);
++            } else if (partId && pose) {
++              builtPart = { id: partId, kind: 'battery', pose, sku: sku as BatterySku };
++            }
++            break;
++          }
++          case 'computer': {
++            checkExactKeys(rawPart, COMPUTER_PART_KEYS, pPath, diags);
++            computerCount++;
++            const sku = rawPart['sku'];
++            if (typeof sku !== 'string' || !COMPUTER_SKU_SET.has(sku)) {
++              diags.add('SCHEMA_INVALID', `${pPath}/sku`, `Invalid computer sku: ${JSON.stringify(sku)}`);
++            } else if (partId && pose) {
++              builtPart = { id: partId, kind: 'computer', pose, sku: sku as ComputerSku };
++            }
++            break;
++          }
++          case 'ballast': {
++            checkExactKeys(rawPart, BALLAST_PART_KEYS, pPath, diags);
++            const size = hasOwn(rawPart, 'size')
++              ? validateVec3(rawPart['size'], `${pPath}/size`, diags, [
++                  SCHEMA_LIMITS.boxMinSideM,
++                  SCHEMA_LIMITS.boxMaxSideM,
++                ])
++              : null;
++            if (partId && pose && size) {
++              builtPart = { id: partId, kind: 'ballast', pose, size };
++            }
++            break;
++          }
++          default:
++            diags.add('SCHEMA_INVALID', `${pPath}/kind`, `Unknown part kind: ${JSON.stringify(kind)}`);
++            break;
++        }
++
++        if (builtPart !== null && partId !== null) {
++          partsById.set(partId, builtPart);
++          validatedParts.push(builtPart);
++        } else if (partId !== null) {
++          // Record the ID even if another field failed so downstream duplicate-ID / ref checks remain accurate
++          partsById.set(partId, {
++            id: partId,
++            kind: kind as PartInput['kind'],
++            pose: pose ?? { p: [0, 0, 0], q: [0, 0, 0, 1] },
++          } as PartInput);
++        }
++      }
++    }
++  }
++
++  // Battery & computer cardinality checks (only when `parts` is an array; CV-12)
++  if (hasPartsArray) {
++    if (batteryCount > 1) {
++      diags.add(
++        'BATTERY_LIMIT',
++        '/parts',
++        `At most 1 battery part is allowed per machine, found ${batteryCount}`,
++        { count: batteryCount, max: 1 },
++      );
++    }
++    if (computerCount === 0) {
++      diags.add(
++        'COMPUTER_REQUIRED',
++        '/parts',
++        'Exactly 1 computer part is required per machine, found 0',
++        { count: 0, required: 1 },
++      );
++    } else if (computerCount > 1) {
++      diags.add(
++        'COMPUTER_LIMIT',
++        '/parts',
++        `Exactly 1 computer part is required per machine, found ${computerCount}`,
++        { count: computerCount, required: 1 },
++      );
++    }
++  }
++
++  // Root existence check
++  if (rootId !== '' && !partsById.has(rootId)) {
++    diags.add('REF_UNKNOWN', '/root', `root part "${rootId}" does not exist in parts`, {
++      root: rootId,
++    });
++  }
++
++  // 5. joints (0..127)
++  const jointsById = new Map<string, JointInput>();
++  const validatedJoints: JointInput[] = [];
++
++  if (hasOwn(value, 'joints')) {
++    const rawJoints = value['joints'];
++    if (!Array.isArray(rawJoints)) {
++      diags.add('SCHEMA_INVALID', '/joints', 'joints must be an array');
++    } else {
++      if (rawJoints.length > SCHEMA_LIMITS.maxJoints) {
++        diags.add(
++          'JOINT_LIMIT',
++          '/joints',
++          `joints length must be <= ${SCHEMA_LIMITS.maxJoints}, got ${rawJoints.length}`,
++          { count: rawJoints.length, max: SCHEMA_LIMITS.maxJoints },
++        );
++      }
++
++      for (let i = 0; i < rawJoints.length && !diags.full; i++) {
++        const jPath = `/joints/${i}`;
++        const rawJoint = rawJoints[i];
++        if (!isPlainRecord(rawJoint)) {
++          diags.add('SCHEMA_INVALID', jPath, 'Joint entry must be an object');
++          continue;
++        }
++
++        let jointId: string | null = null;
++        if (hasOwn(rawJoint, 'id')) {
++          if (!isValidId(rawJoint['id'])) {
++            diags.add('ID_INVALID', `${jPath}/id`, `Invalid joint id: ${JSON.stringify(rawJoint['id'])}`);
++          } else if (jointsById.has(rawJoint['id'])) {
++            diags.add('ID_DUPLICATE', `${jPath}/id`, `Duplicate joint id "${rawJoint['id']}"`, {
++              id: rawJoint['id'],
++            });
++          } else {
++            jointId = rawJoint['id'];
++          }
++        }
++
++        let partA: string | null = null;
++        if (hasOwn(rawJoint, 'a')) {
++          if (!isValidId(rawJoint['a'])) {
++            diags.add('ID_INVALID', `${jPath}/a`, `Invalid part reference a: ${JSON.stringify(rawJoint['a'])}`);
++          } else if (!partsById.has(rawJoint['a'])) {
++            diags.add('REF_UNKNOWN', `${jPath}/a`, `Joint references unknown part "${rawJoint['a']}"`, {
++              ref: rawJoint['a'],
++            });
++          } else {
++            partA = rawJoint['a'];
++          }
++        }
++
++        let partB: string | null = null;
++        if (hasOwn(rawJoint, 'b')) {
++          if (!isValidId(rawJoint['b'])) {
++            diags.add('ID_INVALID', `${jPath}/b`, `Invalid part reference b: ${JSON.stringify(rawJoint['b'])}`);
++          } else if (!partsById.has(rawJoint['b'])) {
++            diags.add('REF_UNKNOWN', `${jPath}/b`, `Joint references unknown part "${rawJoint['b']}"`, {
++              ref: rawJoint['b'],
++            });
++          } else {
++            partB = rawJoint['b'];
++          }
++        }
++
++        if (partA !== null && partB !== null && partA === partB) {
++          diags.add('SCHEMA_INVALID', jPath, `Joint cannot connect part "${partA}" to itself`, {
++            partId: partA,
++          });
++        }
++
++        const anchorA = hasOwn(rawJoint, 'anchorA')
++          ? validateVec3(rawJoint['anchorA'], `${jPath}/anchorA`, diags)
++          : null;
++        const anchorB = hasOwn(rawJoint, 'anchorB')
++          ? validateVec3(rawJoint['anchorB'], `${jPath}/anchorB`, diags)
++          : null;
++
++        const kind = rawJoint['kind'];
++        if (typeof kind !== 'string') {
++          diags.add('SCHEMA_INVALID', `${jPath}/kind`, 'Joint kind must be a string');
++          continue;
++        }
++
++        let builtJoint: JointInput | null = null;
++
++        switch (kind) {
++          case 'fixed': {
++            checkExactKeys(rawJoint, FIXED_JOINT_KEYS, jPath, diags);
++            if (jointId && partA && partB && partA !== partB && anchorA && anchorB) {
++              builtJoint = { id: jointId, kind: 'fixed', a: partA, b: partB, anchorA, anchorB };
++            }
++            break;
++          }
++          case 'hinge': {
++            checkExactKeys(rawJoint, HINGE_JOINT_KEYS, jPath, diags);
++            const axisA = hasOwn(rawJoint, 'axisA')
++              ? validateUnitVec3(rawJoint['axisA'], `${jPath}/axisA`, diags)
++              : null;
++            const axisB = hasOwn(rawJoint, 'axisB')
++              ? validateUnitVec3(rawJoint['axisB'], `${jPath}/axisB`, diags)
++              : null;
++            let limit: JointLimit | null = null;
++            let limitOk = false;
++            if (hasOwn(rawJoint, 'limit')) {
++              if (rawJoint['limit'] === null) {
++                limit = null;
++                limitOk = true;
++              } else {
++                const pair = validateJointLimitPair(
++                  rawJoint['limit'],
++                  SCHEMA_LIMITS.hingeLimitAbsRad,
++                  `${jPath}/limit`,
++                  diags,
++                );
++                if (pair !== null) {
++                  limit = pair;
++                  limitOk = true;
++                }
++              }
++            }
++            if (jointId && partA && partB && partA !== partB && anchorA && anchorB && axisA && axisB && limitOk) {
++              builtJoint = {
++                id: jointId,
++                kind: 'hinge',
++                a: partA,
++                b: partB,
++                anchorA,
++                anchorB,
++                axisA,
++                axisB,
++                limit,
++              };
++            }
++            break;
++          }
++          case 'slider': {
++            checkExactKeys(rawJoint, SLIDER_JOINT_KEYS, jPath, diags);
++            const axisA = hasOwn(rawJoint, 'axisA')
++              ? validateUnitVec3(rawJoint['axisA'], `${jPath}/axisA`, diags)
++              : null;
++            const axisB = hasOwn(rawJoint, 'axisB')
++              ? validateUnitVec3(rawJoint['axisB'], `${jPath}/axisB`, diags)
++              : null;
++            const limit = hasOwn(rawJoint, 'limit')
++              ? validateJointLimitPair(
++                  rawJoint['limit'],
++                  SCHEMA_LIMITS.sliderLimitAbsM,
++                  `${jPath}/limit`,
++                  diags,
++                )
++              : null;
++
++            let spring: SpringSpec | null = null;
++            let springOk = false;
++            if (hasOwn(rawJoint, 'spring')) {
++              const rawSpring = rawJoint['spring'];
++              const sPath = `${jPath}/spring`;
++              if (rawSpring === null) {
++                spring = null;
++                springOk = true;
++              } else if (!isPlainRecord(rawSpring)) {
++                diags.add('SCHEMA_INVALID', sPath, 'slider spring must be null or {k, c, rest}');
++              } else {
++                checkExactKeys(rawSpring, SPRING_KEYS, sPath, diags);
++                const k = hasOwn(rawSpring, 'k')
++                  ? validateFiniteNumberInRange(
++                      rawSpring['k'],
++                      SCHEMA_LIMITS.springKMin,
++                      SCHEMA_LIMITS.springKMax,
++                      `${sPath}/k`,
++                      diags,
++                    )
++                  : null;
++                const c = hasOwn(rawSpring, 'c')
++                  ? validateFiniteNumberInRange(
++                      rawSpring['c'],
++                      SCHEMA_LIMITS.springCMin,
++                      SCHEMA_LIMITS.springCMax,
++                      `${sPath}/c`,
++                      diags,
++                    )
++                  : null;
++                const rest = hasOwn(rawSpring, 'rest')
++                  ? validateFiniteNumber(rawSpring['rest'], `${sPath}/rest`, diags)
++                  : null;
++                let restOk = false;
++                if (rest !== null) {
++                  if (rest !== SCHEMA_LIMITS.springRestFixed) {
++                    diags.add(
++                      'DIMENSION_RANGE',
++                      `${sPath}/rest`,
++                      `slider spring.rest must be fixed to 0 in V1, got ${rest}`,
++                      { rest, expected: 0 },
++                    );
++                  } else {
++                    restOk = true;
++                  }
++                }
++                if (k !== null && c !== null && restOk) {
++                  spring = { k, c, rest: 0 };
++                  springOk = true;
++                }
++              }
++            }
++
++            if (jointId && partA && partB && partA !== partB && anchorA && anchorB && axisA && axisB && limit && springOk) {
++              builtJoint = {
++                id: jointId,
++                kind: 'slider',
++                a: partA,
++                b: partB,
++                anchorA,
++                anchorB,
++                axisA,
++                axisB,
++                limit,
++                spring,
++              };
++            }
++            break;
++          }
++          default:
++            diags.add('SCHEMA_INVALID', `${jPath}/kind`, `Unknown joint kind: ${JSON.stringify(kind)}`);
++            break;
++        }
++
++        if (builtJoint !== null && jointId !== null) {
++          jointsById.set(jointId, builtJoint);
++          validatedJoints.push(builtJoint);
++        } else if (jointId !== null) {
++          jointsById.set(jointId, {
++            id: jointId,
++            kind: kind as JointInput['kind'],
++            a: partA ?? '',
++            b: partB ?? '',
++            anchorA: anchorA ?? [0, 0, 0],
++            anchorB: anchorB ?? [0, 0, 0],
++          } as JointInput);
++        }
++      }
++    }
++  }
++
++  // 6. actuators (0..32)
++  const actuatorsById = new Map<string, ActuatorInput>();
++  const actuatorByJoint = new Map<string, string>();
++  const actuatorByMotor = new Map<string, string>();
++  const validatedActuators: ActuatorInput[] = [];
++
++  if (hasOwn(value, 'actuators')) {
++    const rawActuators = value['actuators'];
++    if (!Array.isArray(rawActuators)) {
++      diags.add('SCHEMA_INVALID', '/actuators', 'actuators must be an array');
++    } else {
++      if (rawActuators.length > SCHEMA_LIMITS.maxActuators) {
++        diags.add(
++          'ACTUATOR_LIMIT',
++          '/actuators',
++          `actuators length must be <= ${SCHEMA_LIMITS.maxActuators}, got ${rawActuators.length}`,
++          { count: rawActuators.length, max: SCHEMA_LIMITS.maxActuators },
++        );
++      }
++
++      for (let i = 0; i < rawActuators.length && !diags.full; i++) {
++        const aPath = `/actuators/${i}`;
++        const rawAct = rawActuators[i];
++        if (!isPlainRecord(rawAct)) {
++          diags.add('SCHEMA_INVALID', aPath, 'Actuator entry must be an object');
++          continue;
++        }
++        checkExactKeys(rawAct, ACTUATOR_KEYS, aPath, diags);
++
++        let actId: string | null = null;
++        if (hasOwn(rawAct, 'id')) {
++          if (!isValidId(rawAct['id'])) {
++            diags.add('ID_INVALID', `${aPath}/id`, `Invalid actuator id: ${JSON.stringify(rawAct['id'])}`);
++          } else if (actuatorsById.has(rawAct['id'])) {
++            diags.add('ID_DUPLICATE', `${aPath}/id`, `Duplicate actuator id "${rawAct['id']}"`, {
++              id: rawAct['id'],
++            });
++          } else {
++            actId = rawAct['id'];
++          }
++        }
++
++        let jointRef: string | null = null;
++        if (hasOwn(rawAct, 'joint')) {
++          const jRef = rawAct['joint'];
++          if (!isValidId(jRef)) {
++            diags.add('ID_INVALID', `${aPath}/joint`, `Invalid joint reference: ${JSON.stringify(jRef)}`);
++          } else {
++            const targetJoint = jointsById.get(jRef);
++            if (!targetJoint) {
++              diags.add('REF_UNKNOWN', `${aPath}/joint`, `Actuator references unknown joint "${jRef}"`, {
++                ref: jRef,
++              });
++            } else if (targetJoint.kind !== 'hinge') {
++              diags.add(
++                'REF_KIND_MISMATCH',
++                `${aPath}/joint`,
++                `Actuator joint "${jRef}" must have kind "hinge", got "${targetJoint.kind}"`,
++                { ref: jRef, actualKind: targetJoint.kind, expectedKind: 'hinge' },
++              );
++            } else if (actuatorByJoint.has(jRef)) {
++              diags.add(
++                'ACTUATOR_DUPLICATE',
++                `${aPath}/joint`,
++                `Joint "${jRef}" is already driven by actuator "${actuatorByJoint.get(jRef)}"`,
++                { joint: jRef, existingActuator: actuatorByJoint.get(jRef) },
++              );
++            } else {
++              jointRef = jRef;
++            }
++          }
++        }
++
++        let motorRef: string | null = null;
++        if (hasOwn(rawAct, 'motor')) {
++          const mRef = rawAct['motor'];
++          if (!isValidId(mRef)) {
++            diags.add('ID_INVALID', `${aPath}/motor`, `Invalid motor reference: ${JSON.stringify(mRef)}`);
++          } else {
++            const targetPart = partsById.get(mRef);
++            if (!targetPart) {
++              diags.add('REF_UNKNOWN', `${aPath}/motor`, `Actuator references unknown part "${mRef}"`, {
++                ref: mRef,
++              });
++            } else if (targetPart.kind !== 'motor') {
++              diags.add(
++                'REF_KIND_MISMATCH',
++                `${aPath}/motor`,
++                `Actuator motor "${mRef}" must have kind "motor", got "${targetPart.kind}"`,
++                { ref: mRef, actualKind: targetPart.kind, expectedKind: 'motor' },
++              );
++            } else if (actuatorByMotor.has(mRef)) {
++              diags.add(
++                'ACTUATOR_DUPLICATE',
++                `${aPath}/motor`,
++                `Motor "${mRef}" is already bound to actuator "${actuatorByMotor.get(mRef)}"`,
++                { motor: mRef, existingActuator: actuatorByMotor.get(mRef) },
++              );
++            } else {
++              motorRef = mRef;
++            }
++          }
++        }
++
++        if (jointRef !== null && actId !== null) {
++          actuatorByJoint.set(jointRef, actId);
++        }
++        if (motorRef !== null && actId !== null) {
++          actuatorByMotor.set(motorRef, actId);
++        }
++
++        if (actId !== null && jointRef !== null && motorRef !== null) {
++          const act: ActuatorInput = { id: actId, joint: jointRef, motor: motorRef };
++          actuatorsById.set(actId, act);
++          validatedActuators.push(act);
++        } else if (actId !== null) {
++          actuatorsById.set(actId, {
++            id: actId,
++            joint: jointRef ?? '',
++            motor: motorRef ?? '',
++          });
++        }
++      }
++    }
++  }
++
++  // Powered machines (any motor part or actuator) require a battery (Spec Section 3.2; CV-01)
++  if (hasPartsArray && batteryCount === 0 && (validatedActuators.length > 0 || hasMotorPart)) {
++    diags.add(
++      'BATTERY_REQUIRED',
++      '/parts',
++      'A battery part is required when motors or actuators are present',
++      { batteryCount: 0, actuatorCount: validatedActuators.length, hasMotorPart },
++    );
++  }
++
++  // Every motor part must correspond to an actuator (Spec Section 3.2)
++  for (const [partId, part] of partsById) {
++    if (diags.full) break;
++    if (part.kind === 'motor' && !actuatorByMotor.has(partId)) {
++      diags.add(
++        'MOTOR_UNATTACHED',
++        '/actuators',
++        `Motor part "${partId}" does not have a corresponding actuator`,
++        { motorId: partId },
++      );
++    }
++  }
++
++  // 7. sensors (0..32)
++  const sensorsById = new Map<string, SensorInput>();
++  const validatedSensors: SensorInput[] = [];
++
++  if (hasOwn(value, 'sensors')) {
++    const rawSensors = value['sensors'];
++    if (!Array.isArray(rawSensors)) {
++      diags.add('SCHEMA_INVALID', '/sensors', 'sensors must be an array');
++    } else {
++      if (rawSensors.length > SCHEMA_LIMITS.maxSensors) {
++        diags.add(
++          'SENSOR_LIMIT',
++          '/sensors',
++          `sensors length must be <= ${SCHEMA_LIMITS.maxSensors}, got ${rawSensors.length}`,
++          { count: rawSensors.length, max: SCHEMA_LIMITS.maxSensors },
++        );
++      }
++
++      for (let i = 0; i < rawSensors.length && !diags.full; i++) {
++        const sPath = `/sensors/${i}`;
++        const rawSensor = rawSensors[i];
++        if (!isPlainRecord(rawSensor)) {
++          diags.add('SCHEMA_INVALID', sPath, 'Sensor entry must be an object');
++          continue;
++        }
++        checkExactKeys(rawSensor, SENSOR_KEYS, sPath, diags);
++
++        let sensorId: string | null = null;
++        if (hasOwn(rawSensor, 'id')) {
++          if (!isValidId(rawSensor['id'])) {
++            diags.add('ID_INVALID', `${sPath}/id`, `Invalid sensor id: ${JSON.stringify(rawSensor['id'])}`);
++          } else if (sensorsById.has(rawSensor['id'])) {
++            diags.add('ID_DUPLICATE', `${sPath}/id`, `Duplicate sensor id "${rawSensor['id']}"`, {
++              id: rawSensor['id'],
++            });
++          } else {
++            sensorId = rawSensor['id'];
++          }
++        }
++
++        const kindRaw = rawSensor['kind'];
++        const domain = typeof kindRaw === 'string' ? SENSOR_DOMAIN_MAP.get(kindRaw) : undefined;
++        if (domain === undefined) {
++          diags.add('SENSOR_INVALID', `${sPath}/kind`, `Unknown sensor kind: ${JSON.stringify(kindRaw)}`);
++        }
++
++        let targetId: string | null = null;
++        if (hasOwn(rawSensor, 'target')) {
++          const tRaw = rawSensor['target'];
++          if (!isValidId(tRaw)) {
++            diags.add('ID_INVALID', `${sPath}/target`, `Invalid sensor target id: ${JSON.stringify(tRaw)}`);
++          } else if (domain !== undefined) {
++            switch (domain) {
++              case 'joint': {
++                const targetJoint = jointsById.get(tRaw);
++                if (!targetJoint) {
++                  diags.add('REF_UNKNOWN', `${sPath}/target`, `Sensor target joint "${tRaw}" not found`, {
++                    ref: tRaw,
++                    expectedDomain: 'joint',
++                  });
++                } else if (targetJoint.kind === 'fixed') {
++                  diags.add(
++                    'REF_KIND_MISMATCH',
++                    `${sPath}/target`,
++                    `${String(kindRaw)} sensor target "${tRaw}" must be a movable joint (hinge or slider), got "fixed"`,
++                    { ref: tRaw, actualKind: 'fixed', expectedKind: 'hinge|slider' },
++                  );
++                } else {
++                  targetId = tRaw;
++                }
++                break;
++              }
++              case 'part':
++                if (!partsById.has(tRaw)) {
++                  diags.add('REF_UNKNOWN', `${sPath}/target`, `Sensor target part "${tRaw}" not found`, {
++                    ref: tRaw,
++                    expectedDomain: 'part',
++                  });
++                } else {
++                  targetId = tRaw;
++                }
++                break;
++              case 'battery': {
++                const bat = partsById.get(tRaw);
++                if (!bat) {
++                  diags.add('REF_UNKNOWN', `${sPath}/target`, `Sensor target battery "${tRaw}" not found`, {
++                    ref: tRaw,
++                    expectedDomain: 'battery',
++                  });
++                } else if (bat.kind !== 'battery') {
++                  diags.add(
++                    'REF_KIND_MISMATCH',
++                    `${sPath}/target`,
++                    `batterySoc sensor target "${tRaw}" must be a battery part, got "${bat.kind}"`,
++                    { ref: tRaw, actualKind: bat.kind, expectedKind: 'battery' },
++                  );
++                } else {
++                  targetId = tRaw;
++                }
++                break;
++              }
++              case 'actuator':
++                if (!actuatorsById.has(tRaw)) {
++                  diags.add('REF_UNKNOWN', `${sPath}/target`, `Sensor target actuator "${tRaw}" not found`, {
++                    ref: tRaw,
++                    expectedDomain: 'actuator',
++                  });
++                } else {
++                  targetId = tRaw;
++                }
++                break;
++            }
++          }
++        }
++
++        if (sensorId !== null && domain !== undefined && targetId !== null) {
++          const sensor: SensorInput = {
++            id: sensorId,
++            kind: kindRaw as SensorKind,
++            target: targetId,
++          };
++          sensorsById.set(sensorId, sensor);
++          validatedSensors.push(sensor);
++        } else if (sensorId !== null) {
++          sensorsById.set(sensorId, {
++            id: sensorId,
++            kind: (kindRaw as SensorKind) ?? 'headingError',
++            target: targetId ?? '',
++          });
++        }
++      }
++    }
++  }
++
++  // 8. controller (registers 1..128, program 1..1024)
++  const constRawTokens = new Map<number, string>();
++  let validatedRegisters = 0;
++  const validatedProgram: ControllerInstructionInput[] = [];
++
++  const controllerAst = getAstObjectProperty(ast, 'controller');
++  const programAst = getAstObjectProperty(controllerAst, 'program');
++
++  if (hasOwn(value, 'controller')) {
++    const rawCtrl = value['controller'];
++    if (!isPlainRecord(rawCtrl)) {
++      diags.add('CONTROLLER_INVALID', '/controller', 'controller must be an object');
++    } else {
++      checkExactKeys(rawCtrl, CONTROLLER_KEYS, '/controller', diags);
++
++      if (hasOwn(rawCtrl, 'registers')) {
++        const regRaw = rawCtrl['registers'];
++        if (
++          typeof regRaw !== 'number' ||
++          !Number.isFinite(regRaw) ||
++          !Number.isInteger(regRaw) ||
++          regRaw < SCHEMA_LIMITS.minRegisters ||
++          regRaw > SCHEMA_LIMITS.maxRegisters
++        ) {
++          diags.add(
++            'CONTROLLER_INVALID',
++            '/controller/registers',
++            `controller.registers must be an integer in [${SCHEMA_LIMITS.minRegisters}, ${SCHEMA_LIMITS.maxRegisters}]`,
++            { value: regRaw },
++          );
++        } else {
++          validatedRegisters = normalizeZero(regRaw);
++        }
++      }
++
++      if (hasOwn(rawCtrl, 'program')) {
++        const rawProg = rawCtrl['program'];
++        if (!Array.isArray(rawProg)) {
++          diags.add('CONTROLLER_INVALID', '/controller/program', 'controller.program must be an array');
++        } else {
++          if (
++            rawProg.length < SCHEMA_LIMITS.minProgramLength ||
++            rawProg.length > SCHEMA_LIMITS.maxProgramLength
++          ) {
++            diags.add(
++              'CONTROLLER_INVALID',
++              '/controller/program',
++              `controller.program length must be in [${SCHEMA_LIMITS.minProgramLength}, ${SCHEMA_LIMITS.maxProgramLength}], got ${rawProg.length}`,
++              { count: rawProg.length },
++            );
++          }
++
++          const actuatorCommandSeen = new Map<string, { op: 'output' | 'brake'; index: number }>();
++
++          for (let i = 0; i < rawProg.length && !diags.full; i++) {
++            const iPath = `/controller/program/${i}`;
++            const rawInstr = rawProg[i];
++            if (!isPlainRecord(rawInstr)) {
++              diags.add('CONTROLLER_INVALID', iPath, 'Instruction must be an object');
++              continue;
++            }
++
++            const op = rawInstr['op'];
++            if (typeof op !== 'string') {
++              diags.add('CONTROLLER_INVALID', `${iPath}/op`, 'Instruction op must be a string');
++              continue;
++            }
++
++            const allowedKeys = OPCODE_EXACT_KEYS.get(op);
++            if (!allowedKeys) {
++              diags.add('CONTROLLER_INVALID', `${iPath}/op`, `Unknown controller opcode: ${JSON.stringify(op)}`);
++              continue;
++            }
++
++            checkExactKeys(rawInstr, allowedKeys, iPath, diags);
++            const regsForCheck = validatedRegisters > 0 ? validatedRegisters : SCHEMA_LIMITS.maxRegisters;
++
++            switch (op) {
++              case 'const': {
++                const d = hasOwn(rawInstr, 'd')
++                  ? validateRegisterIndex(rawInstr['d'], regsForCheck, `${iPath}/d`, diags)
++                  : null;
++                const val = hasOwn(rawInstr, 'value')
++                  ? validateFiniteNumber(rawInstr['value'], `${iPath}/value`, diags)
++                  : null;
++                if (d !== null && val !== null) {
++                  const instrAst = getAstArrayElement(programAst, i);
++                  const valAst = getAstObjectProperty(instrAst, 'value');
++                  const rawTok = getAstNumberRaw(valAst) ?? String(val);
++                  constRawTokens.set(i, rawTok);
++                  validatedProgram.push({ op: 'const', d, value: val });
++                }
++                break;
++              }
++              case 'sensor': {
++                const d = hasOwn(rawInstr, 'd')
++                  ? validateRegisterIndex(rawInstr['d'], regsForCheck, `${iPath}/d`, diags)
++                  : null;
++                const id = rawInstr['id'];
++                let idOk = false;
++                if (!isValidId(id)) {
++                  diags.add('ID_INVALID', `${iPath}/id`, `Invalid sensor id reference: ${JSON.stringify(id)}`);
++                } else if (!sensorsById.has(id)) {
++                  diags.add('REF_UNKNOWN', `${iPath}/id`, `sensor instruction references unknown sensor "${id}"`, {
++                    ref: id,
++                  });
++                } else {
++                  idOk = true;
++                }
++                if (d !== null && idOk) {
++                  validatedProgram.push({ op: 'sensor', d, id: id as string });
++                }
++                break;
++              }
++              case 'time': {
++                const d = hasOwn(rawInstr, 'd')
++                  ? validateRegisterIndex(rawInstr['d'], regsForCheck, `${iPath}/d`, diags)
++                  : null;
++                if (d !== null) {
++                  validatedProgram.push({ op: 'time', d });
++                }
++                break;
++              }
++              case 'copy':
++              case 'abs':
++              case 'neg':
++              case 'sin':
++              case 'cos':
++              case 'sqrt': {
++                const d = hasOwn(rawInstr, 'd')
++                  ? validateRegisterIndex(rawInstr['d'], regsForCheck, `${iPath}/d`, diags)
++                  : null;
++                const a = hasOwn(rawInstr, 'a')
++                  ? validateRegisterIndex(rawInstr['a'], regsForCheck, `${iPath}/a`, diags)
++                  : null;
++                if (d !== null && a !== null) {
++                  validatedProgram.push({ op, d, a });
++                }
++                break;
++              }
++              case 'add':
++              case 'sub':
++              case 'mul':
++              case 'div':
++              case 'min':
++              case 'max':
++              case 'lt':
++              case 'gt':
++              case 'mod': {
++                const d = hasOwn(rawInstr, 'd')
++                  ? validateRegisterIndex(rawInstr['d'], regsForCheck, `${iPath}/d`, diags)
++                  : null;
++                const a = hasOwn(rawInstr, 'a')
++                  ? validateRegisterIndex(rawInstr['a'], regsForCheck, `${iPath}/a`, diags)
++                  : null;
++                const b = hasOwn(rawInstr, 'b')
++                  ? validateRegisterIndex(rawInstr['b'], regsForCheck, `${iPath}/b`, diags)
++                  : null;
++                if (d !== null && a !== null && b !== null) {
++                  validatedProgram.push({ op, d, a, b });
++                }
++                break;
++              }
++              case 'select': {
++                const d = hasOwn(rawInstr, 'd')
++                  ? validateRegisterIndex(rawInstr['d'], regsForCheck, `${iPath}/d`, diags)
++                  : null;
++                const c = hasOwn(rawInstr, 'c')
++                  ? validateRegisterIndex(rawInstr['c'], regsForCheck, `${iPath}/c`, diags)
++                  : null;
++                const a = hasOwn(rawInstr, 'a')
++                  ? validateRegisterIndex(rawInstr['a'], regsForCheck, `${iPath}/a`, diags)
++                  : null;
++                const b = hasOwn(rawInstr, 'b')
++                  ? validateRegisterIndex(rawInstr['b'], regsForCheck, `${iPath}/b`, diags)
++                  : null;
++                if (d !== null && c !== null && a !== null && b !== null) {
++                  validatedProgram.push({ op: 'select', d, c, a, b });
++                }
++                break;
++              }
++              case 'output':
++              case 'brake': {
++                const a = hasOwn(rawInstr, 'a')
++                  ? validateRegisterIndex(rawInstr['a'], regsForCheck, `${iPath}/a`, diags)
++                  : null;
++                const id = rawInstr['id'];
++                let idOk = false;
++                if (!isValidId(id)) {
++                  diags.add('ID_INVALID', `${iPath}/id`, `Invalid actuator id reference: ${JSON.stringify(id)}`);
++                } else if (!actuatorsById.has(id)) {
++                  diags.add('REF_UNKNOWN', `${iPath}/id`, `${op} instruction references unknown actuator "${id}"`, {
++                    ref: id,
++                  });
++                } else {
++                  const prev = actuatorCommandSeen.get(id);
++                  if (prev !== undefined) {
++                    diags.add(
++                      'ACTUATOR_DUPLICATE',
++                      iPath,
++                      `Multiple output/brake commands targeting actuator "${id}" (previous: ${prev.op} at program[${prev.index}])`,
++                      { actuatorId: id, previousOp: prev.op, previousIndex: prev.index, currentOp: op },
++                    );
++                  } else {
++                    actuatorCommandSeen.set(id, { op, index: i });
++                    idOk = true;
++                  }
++                }
++                if (a !== null && idOk) {
++                  validatedProgram.push({ op, id: id as string, a });
++                }
++                break;
++              }
++            }
++          }
++        }
++      }
++    }
++  }
++
++  if (diags.list.length > 0) {
++    return { ok: false, diagnostics: diags.finalize() };
++  }
++
++  const machine: MachineJson = {
++    schemaVersion: MACHINE_SCHEMA_VERSION,
++    catalogVersion: CATALOG_VERSION,
++    name: validatedName,
++    root: rootId,
++    parts: validatedParts,
++    joints: validatedJoints,
++    actuators: validatedActuators,
++    sensors: validatedSensors,
++    controller: {
++      registers: validatedRegisters,
++      program: validatedProgram,
++    },
++  };
++
++  return {
++    ok: true,
++    machine,
++    constRawTokens,
++    diagnostics: diags.finalize(),
++  };
++}
+diff --git a/forge-arena/packages/protocol/src/sensor-quantize.ts b/forge-arena/packages/protocol/src/sensor-quantize.ts
+new file mode 100644
+index 0000000..3f52ec4
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/sensor-quantize.ts
+@@ -0,0 +1,309 @@
++/**
++ * Deterministic sensor quantization routines per Design Spec v1.3 Sections 3.2 & 7.
++ *
++ * - Finite check MUST happen before quantization/clamping (non-finite throws RangeError -> SIM_NUMERICAL_FAILURE).
++ * - Continuous angles (`jointPosition` on continuous hinge, `headingError`):
++ *     wrap to `[-π, π)` (canonicalizing ±π to -π) -> round to 0.001 rad half-away-from-zero
++ *     -> clamp integer mrad to `[-3141, 3141]` (never emits ±3.142).
++ * - Position: 0.001 m (exact decimal half-away-from-zero, saturated to ±10^6 m).
++ * - Velocity: 0.01 SI (exact decimal half-away-from-zero, saturated to ±10^6 SI).
++ * - Attitude components / SOC: 0.001 (exact decimal half-away-from-zero, saturated to ±10^6).
++ * - Motor current: 0.01 A (exact decimal half-away-from-zero, saturated to ±10^6 A).
++ * - Contact / headingValid: 0 or 1.
++ */
++
++import { normalizeZero } from '@forge-arena/math';
++import type { SensorKind } from './types';
++
++export type QuantizableSensorKind = SensorKind;
++
++export interface SensorQuantizeOptions {
++  /**
++   * For `jointPosition`: true when the referenced joint is a continuous hinge (`limit === null`).
++   */
++  readonly isContinuousJoint?: boolean;
++}
++
++export const ANGLE_MRAD_MIN = -3141;
++export const ANGLE_MRAD_MAX = 3141;
++
++/** Real-value saturation bound matching Controller VM ±10^6 range (Spec Section 7). */
++export const SENSOR_SATURATION_ABS = 1_000_000;
++
++const TWO_PI = 2 * Math.PI;
++const VM_FIXED_SCALE = 1_000_000n;
++
++/**
++ * Verify a raw sensor reading is a finite IEEE 754 number before any rounding/clamping.
++ * Returns the number with `-0` normalized to `+0`.
++ */
++export function assertFiniteSensorValue(value: number, label = 'sensor value'): number {
++  if (typeof value !== 'number' || !Number.isFinite(value)) {
++    throw new RangeError(`Non-finite ${label}: ${String(value)}`);
++  }
++  return normalizeZero(value);
++}
++
++/**
++ * Deterministic half-away-from-zero rounding to the nearest integer.
++ * Avoids `abs + 0.5` precision loss on `0.49999999999999994` by comparing `abs - floor >= 0.5`.
++ * Normalizes `-0` to `+0`.
++ */
++export function roundHalfAwayFromZero(value: number): number {
++  const finite = assertFiniteSensorValue(value, 'round input');
++  if (finite === 0) {
++    return 0;
++  }
++  const abs = Math.abs(finite);
++  const floor = Math.floor(abs);
++  const frac = abs - floor;
++  const absRounded = frac >= 0.5 ? floor + 1 : floor;
++  if (absRounded === 0) {
++    return 0;
++  }
++  return finite < 0 ? -absRounded : absRounded;
++}
++
++/**
++ * Parse a positive finite number's shortest decimal representation into exact
++ * integer mantissa and base-10 exponent: `absValue === mantissa * 10^exp`.
++ */
++function parsePositiveDecimalToBigInt(absValue: number): { mantissa: bigint; exp: number } {
++  const str = String(absValue);
++  const eIdx = str.indexOf('e');
++  const coefStr = eIdx === -1 ? str : str.slice(0, eIdx);
++  const expPart = eIdx === -1 ? 0 : Number.parseInt(str.slice(eIdx + 1), 10);
++
++  const dotIdx = coefStr.indexOf('.');
++  if (dotIdx === -1) {
++    return { mantissa: BigInt(coefStr), exp: expPart };
++  }
++  const fracDigits = coefStr.length - dotIdx - 1;
++  const digits = coefStr.slice(0, dotIdx) + coefStr.slice(dotIdx + 1);
++  return { mantissa: BigInt(digits), exp: expPart - fracDigits };
++}
++
++/**
++ * Scale a finite sensor reading by `10^scaleExp` using exact decimal-to-BigInt arithmetic
++ * with half-away-from-zero rounding and pre-saturation at `±SENSOR_SATURATION_ABS` (±10^6).
++ *
++ * Eliminates both float64 multiplication drift (e.g. `0.145 * 100 = 14.499999999999998`)
++ * and float64 overflow on extreme finite inputs (e.g. `1e306 * 1000 -> Infinity`).
++ */
++function quantizeDecimalScaled(value: number, scaleExp: 2 | 3, label: string): number {
++  const finite = assertFiniteSensorValue(value, label);
++  if (finite === 0) {
++    return 0;
++  }
++
++  const maxScaled = scaleExp === 3 ? SENSOR_SATURATION_ABS * 1000 : SENSOR_SATURATION_ABS * 100;
++  if (finite >= SENSOR_SATURATION_ABS) {
++    return maxScaled;
++  }
++  if (finite <= -SENSOR_SATURATION_ABS) {
++    return -maxScaled;
++  }
++
++  const abs = Math.abs(finite);
++  // Fast-path for tiny magnitudes well below half an LSB (0.5 * 10^-3 = 5e-4)
++  if (abs < 1e-9) {
++    return 0;
++  }
++
++  const { mantissa, exp } = parsePositiveDecimalToBigInt(abs);
++  const targetExp = exp + scaleExp;
++
++  let rounded: bigint;
++  if (targetExp >= 0) {
++    rounded = mantissa * (10n ** BigInt(targetExp));
++  } else {
++    const denom = 10n ** BigInt(-targetExp);
++    const q = mantissa / denom;
++    const r = mantissa % denom;
++    rounded = r * 2n >= denom ? q + 1n : q;
++  }
++
++  const maxScaledBig = BigInt(maxScaled);
++  if (rounded > maxScaledBig) {
++    rounded = maxScaledBig;
++  }
++  if (rounded === 0n) {
++    return 0;
++  }
++
++  const mag = Number(rounded);
++  return finite < 0 ? -mag : mag;
++}
++
++/**
++ * Wrap an angle in radians into `[-π, π)`, canonicalizing both `+π` and `-π` to `-π`.
++ */
++export function wrapAngleNegPiToPi(rad: number): number {
++  const finite = assertFiniteSensorValue(rad, 'angle');
++  if (finite === Math.PI || finite === -Math.PI) {
++    return -Math.PI;
++  }
++  let wrapped = (((finite + Math.PI) % TWO_PI) + TWO_PI) % TWO_PI - Math.PI;
++  if (wrapped >= Math.PI) {
++    wrapped = -Math.PI;
++  }
++  return normalizeZero(wrapped);
++}
++
++/**
++ * Quantize a continuous angle (rad) to integer milliradians in `[-3141, 3141]`.
++ * Wraps to `[-π, π)` first (with ±π -> -π), rounds half-away-from-zero to 0.001 rad,
++ * then clamps to `[-3141, 3141]` so ±3.142 is never produced.
++ */
++export function quantizeAngleMrad(rad: number): number {
++  const wrapped = wrapAngleNegPiToPi(rad);
++  const mrad = quantizeDecimalScaled(wrapped, 3, 'angle');
++  if (mrad < ANGLE_MRAD_MIN) {
++    return ANGLE_MRAD_MIN;
++  }
++  if (mrad > ANGLE_MRAD_MAX) {
++    return ANGLE_MRAD_MAX;
++  }
++  return normalizeZero(mrad);
++}
++
++/**
++ * Quantize a continuous angle (rad) to 0.001 rad in `[-3.141, 3.141]`.
++ */
++export function quantizeAngleRad(rad: number): number {
++  return normalizeZero(quantizeAngleMrad(rad) / 1000);
++}
++
++/** Quantize position (m) or bounded joint coordinate to integer 0.001 units. */
++export function quantizePositionMilli(meters: number): number {
++  return quantizeDecimalScaled(meters, 3, 'position');
++}
++
++/** Quantize position (m) to 0.001 m resolution. */
++export function quantizePositionM(meters: number): number {
++  return normalizeZero(quantizePositionMilli(meters) / 1000);
++}
++
++/** Quantize velocity (m/s or rad/s) to integer 0.01 SI units. */
++export function quantizeVelocityCenti(velSi: number): number {
++  return quantizeDecimalScaled(velSi, 2, 'velocity');
++}
++
++/** Quantize velocity (m/s or rad/s) to 0.01 SI resolution. */
++export function quantizeVelocitySi(velSi: number): number {
++  return normalizeZero(quantizeVelocityCenti(velSi) / 100);
++}
++
++/** Quantize attitude component or battery SOC to integer 0.001 units. */
++export function quantizeAttitudeOrSocMilli(val: number): number {
++  return quantizeDecimalScaled(val, 3, 'attitude/soc');
++}
++
++/** Quantize attitude component or battery SOC to 0.001 resolution. */
++export function quantizeAttitudeOrSoc(val: number): number {
++  return normalizeZero(quantizeAttitudeOrSocMilli(val) / 1000);
++}
++
++/** Quantize motor current (A) to integer 0.01 A units. */
++export function quantizeCurrentCentiA(amps: number): number {
++  return quantizeDecimalScaled(amps, 2, 'motorCurrent');
++}
++
++/** Quantize motor current (A) to 0.01 A resolution. */
++export function quantizeCurrentA(amps: number): number {
++  return normalizeZero(quantizeCurrentCentiA(amps) / 100);
++}
++
++/** Quantize contact / headingValid flag to `0` or `1` (rejecting non-finite numbers). */
++export function quantizeFlag(val: number | boolean): 0 | 1 {
++  if (typeof val === 'boolean') {
++    return val ? 1 : 0;
++  }
++  const finite = assertFiniteSensorValue(val, 'flag');
++  return finite !== 0 ? 1 : 0;
++}
++
++/**
++ * Quantize a raw sensor value according to its sensor kind (Spec Section 3.2).
++ */
++export function quantizeSensorReading(
++  kind: SensorKind,
++  value: number,
++  options?: SensorQuantizeOptions,
++): number {
++  switch (kind) {
++    case 'headingError':
++      return quantizeAngleRad(value);
++    case 'jointPosition':
++      return options?.isContinuousJoint ? quantizeAngleRad(value) : quantizePositionM(value);
++    case 'lateralError':
++      return quantizePositionM(value);
++    case 'jointVelocity':
++    case 'bodyLinearVelocityX':
++    case 'bodyLinearVelocityY':
++    case 'bodyLinearVelocityZ':
++    case 'bodyAngularVelocityX':
++    case 'bodyAngularVelocityY':
++    case 'bodyAngularVelocityZ':
++      return quantizeVelocitySi(value);
++    case 'bodyUpDot':
++    case 'bodyUpX':
++    case 'bodyUpY':
++    case 'bodyUpZ':
++    case 'bodyForwardX':
++    case 'bodyForwardY':
++    case 'bodyForwardZ':
++    case 'batterySoc':
++      return quantizeAttitudeOrSoc(value);
++    case 'motorCurrent':
++      return quantizeCurrentA(value);
++    case 'contact':
++    case 'contactNow':
++    case 'headingValid':
++      return quantizeFlag(value);
++  }
++}
++
++/**
++ * Quantize a raw sensor value directly into the Controller VM fixed-point integer (scale S = 1,000,000).
++ * Avoids intermediate float division drift.
++ */
++export function quantizeSensorToFixedPoint(
++  kind: SensorKind,
++  value: number,
++  options?: SensorQuantizeOptions,
++): bigint {
++  switch (kind) {
++    case 'headingError':
++      return BigInt(quantizeAngleMrad(value)) * 1_000n;
++    case 'jointPosition':
++      return options?.isContinuousJoint
++        ? BigInt(quantizeAngleMrad(value)) * 1_000n
++        : BigInt(quantizePositionMilli(value)) * 1_000n;
++    case 'lateralError':
++      return BigInt(quantizePositionMilli(value)) * 1_000n;
++    case 'jointVelocity':
++    case 'bodyLinearVelocityX':
++    case 'bodyLinearVelocityY':
++    case 'bodyLinearVelocityZ':
++    case 'bodyAngularVelocityX':
++    case 'bodyAngularVelocityY':
++    case 'bodyAngularVelocityZ':
++      return BigInt(quantizeVelocityCenti(value)) * 10_000n;
++    case 'bodyUpDot':
++    case 'bodyUpX':
++    case 'bodyUpY':
++    case 'bodyUpZ':
++    case 'bodyForwardX':
++    case 'bodyForwardY':
++    case 'bodyForwardZ':
++    case 'batterySoc':
++      return BigInt(quantizeAttitudeOrSocMilli(value)) * 1_000n;
++    case 'motorCurrent':
++      return BigInt(quantizeCurrentCentiA(value)) * 10_000n;
++    case 'contact':
++    case 'contactNow':
++    case 'headingValid':
++      return BigInt(quantizeFlag(value)) * VM_FIXED_SCALE;
++  }
++}
+diff --git a/forge-arena/packages/protocol/src/types.ts b/forge-arena/packages/protocol/src/types.ts
+new file mode 100644
+index 0000000..0a080fa
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/types.ts
+@@ -0,0 +1,752 @@
++/**
++ * FORGE ARENA — Protocol Core Types, Validation Error Codes, and Bounded JSON AST
++ * Conforms to FORGE_ARENA_design_v1.3.md Sections 3.1, 3.2, 4, 5, 6.3, 7, 8.1, 9, 10.4, 12.
++ * Pure deterministic module: zero dependency on DOM, Three.js, Node builtins, or wall-clock time.
++ */
++
++import type {
++  Mat3,
++  Quat,
++  ReadonlyMat3,
++  ReadonlyQuat,
++  ReadonlyVec3,
++  Vec3,
++} from '@forge-arena/math';
++
++export type { Mat3, Quat, ReadonlyMat3, ReadonlyQuat, ReadonlyVec3, Vec3 };
++
++// ============================================================================
++// Version & Normative Limit Constants (Sections 3.1, 3.2, 4, 7, 8.1, 12)
++// ============================================================================
++
++export const MACHINE_SCHEMA_VERSION = '1.0' as const;
++export type MachineSchemaVersion = typeof MACHINE_SCHEMA_VERSION;
++
++export const CATALOG_VERSION = 'ground-1.1' as const;
++export type CatalogVersion = typeof CATALOG_VERSION;
++
++/** Maximum number of diagnostics returned per validation call (Section 12). */
++export const MAX_DIAGNOSTICS = 100 as const;
++
++/** Identifier regex (Section 3.1). */
++export const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
++
++/** Bounded JSON parser limits (Sections 3.2 & 7). */
++export const BOUNDED_JSON_LIMITS = Object.freeze({
++  maxBytes: 524_288, // 512 KiB
++  maxDepth: 32,
++  maxNodes: 20_000,
++  maxNumberTokenLength: 64,
++  maxNumberExponentAbs: 100,
++} as const);
++
++/** Machine name limits after NFC normalization (Section 3.2). */
++export const NAME_LIMITS = Object.freeze({
++  minUnicodeScalars: 1,
++  maxUnicodeScalars: 80,
++  maxUtf8Bytes: 320,
++} as const);
++
++/** Schema-level structural and dimensional limits (Sections 3.1, 3.2, 4, 7). */
++export const SCHEMA_LIMITS = Object.freeze({
++  maxPoseAbsM: 2,
++  minParts: 1,
++  maxParts: 128,
++  minJoints: 0,
++  maxJoints: 127,
++  minActuators: 0,
++  maxActuators: 32,
++  minSensors: 0,
++  maxSensors: 32,
++  minRegisters: 1,
++  maxRegisters: 128,
++  minProgramLength: 1,
++  maxProgramLength: 1024,
++  boxMinSideM: 0.015,
++  boxMaxSideM: 1.5,
++  tubeMinLengthM: 0.03,
++  tubeMaxLengthM: 1.5,
++  tubeMinOuterRadiusM: 0.01,
++  tubeMaxOuterRadiusM: 0.12,
++  tubeMinWallM: 0.003,
++  hingeLimitAbsRad: Math.PI,
++  sliderLimitAbsM: 0.06,
++  springKMin: 0,
++  springKMax: 5000,
++  springCMin: 0,
++  springCMax: 300,
++  springRestFixed: 0,
++} as const);
++
++/** Default V1 terrain-open-1 ruleset limits (Section 8.1). */
++export const RULESET_OPEN_V1_LIMITS = Object.freeze({
++  maxTotalMassKg: 50,
++  maxInitialEnvelopeM: Object.freeze([1.5, 1.2, 1.8] as const), // [width X, height Y, length Z]
++  maxDynamicEnvelopeRadiusM: 1.75,
++  maxParts: 128,
++  maxDynamicBodies: 48,
++  maxColliders: 160,
++  maxMovableJoints: 47,
++  maxActuators: 16,
++  maxSensors: 32,
++  minDynamicBodyMassKg: 0.05,
++  maxJointMassRatio: 100,
++  maxMotorRatedPowerSumW: 2000,
++  maxCostCr: 1000,
++  maxJsonBytes: 524_288,
++} as const);
++
++// ============================================================================
++// Stable Validation Error Codes & Diagnostics (Section 12)
++// ============================================================================
++
++export const VALIDATION_ERROR_CODES = [
++  // Bounded JSON / encoding layer (Sections 3.2 & 7)
++  'JSON_SIZE_LIMIT',
++  'JSON_UTF8_INVALID',
++  'JSON_BOM_FORBIDDEN',
++  'JSON_SURROGATE_INVALID',
++  'JSON_DEPTH_LIMIT',
++  'JSON_NODE_LIMIT',
++  'JSON_DUPLICATE_KEY',
++  'JSON_NUMBER_LENGTH_LIMIT',
++  'JSON_NUMBER_EXPONENT_LIMIT',
++  'JSON_NUMBER_TOKEN_LIMIT',
++  'JSON_PARSE_ERROR',
++
++  // Schema / identifier / scalar layer (Sections 3.1 & 3.2)
++  'SCHEMA_INVALID',
++  'UNKNOWN_KEY',
++  'ID_INVALID',
++  'DUPLICATE_ID',
++  'ID_DUPLICATE',
++  'REF_NOT_FOUND',
++  'REF_UNKNOWN',
++  'REF_KIND_MISMATCH',
++  'NAME_INVALID',
++  'QUAT_INVALID',
++  'NON_FINITE_NUMBER',
++  'DIMENSION_RANGE',
++
++  // Component requirements (Sections 3.2, 4, 8.1)
++  'BATTERY_REQUIRED',
++  'BATTERY_LIMIT',
++  'COMPUTER_REQUIRED',
++  'COMPUTER_LIMIT',
++  'MOTOR_UNATTACHED',
++
++  // Budget / power / component / ruleset limits (Sections 3.2, 4, 7, 8.1)
++  'PART_LIMIT',
++  'BODY_LIMIT',
++  'COLLIDER_LIMIT',
++  'JOINT_LIMIT',
++  'ACTUATOR_DUPLICATE',
++  'ACTUATOR_INVALID',
++  'ACTUATOR_LIMIT',
++  'SENSOR_INVALID',
++  'SENSOR_LIMIT',
++  'CONTROLLER_INVALID',
++  'MASS_LIMIT',
++  'MIN_BODY_MASS',
++  'MASS_RATIO_LIMIT',
++  'COST_LIMIT',
++  'POWER_LIMIT',
++  'ENVELOPE_LIMIT',
++  'DYNAMIC_RADIUS_LIMIT',
++
++  // Geometry / assembly / kinematics layer (Sections 3.2, 5, 6.3)
++  'DISCONNECTED',
++  'JOINT_CYCLE',
++  'ANCHOR_MISMATCH',
++  'SURFACE_GAP',
++  'AXIS_MISMATCH',
++  'OVERLAP',
++  'S1_GEOMETRY_INVALID',
++  'S1_SWEEP_OVERLAP',
++  'SPRING_UNSTABLE',
++
++  // VM / runtime / catalog / ruleset verification failure (Sections 5, 7, 9, 12)
++  'VM_ERROR',
++  'INVALID_DESIGN',
++  'NUMERICAL_FAILURE',
++  'CATALOG_HASH_MISMATCH',
++  'RULESET_UNSUPPORTED',
++] as const;
++
++export type ValidationErrorCode = (typeof VALIDATION_ERROR_CODES)[number];
++
++export interface ValidationDiagnostic {
++  code: ValidationErrorCode;
++  path: string;
++  message: string;
++  details?: Record<string, unknown>;
++}
++
++// ============================================================================
++// Bounded JSON AST (Sections 3.2 & 7)
++// Re-exported from the canonical parser module (`./bounded-json`) so there is
++// a single source of truth for AST node and parse result types.
++// ============================================================================
++
++import type {
++  BoundedJsonArrayNode,
++  BoundedJsonAstNode,
++  BoundedJsonBooleanNode,
++  BoundedJsonNullNode,
++  BoundedJsonNumberNode,
++  BoundedJsonObjectNode,
++  BoundedJsonParseResult,
++  BoundedJsonStringNode,
++} from './bounded-json';
++
++export type {
++  BoundedJsonArrayNode,
++  BoundedJsonBooleanNode,
++  BoundedJsonNullNode,
++  BoundedJsonNumberNode,
++  BoundedJsonObjectNode,
++  BoundedJsonParseResult,
++  BoundedJsonStringNode,
++};
++
++/** Alias for the canonical `BoundedJsonAstNode` type from `./bounded-json`. */
++export type BoundedJsonNode = BoundedJsonAstNode;
++
++// ============================================================================
++// Domain Enums & Literal Unions (Sections 3.2, 4, 6.3)
++// ============================================================================
++
++export const MATERIAL_IDS = ['AL6061', 'STEEL', 'HDPE'] as const;
++export type MaterialId = (typeof MATERIAL_IDS)[number];
++
++export const PART_CONTACT_CLASSES = ['rubber', 'metal', 'polymer'] as const;
++export type PartContactClass = (typeof PART_CONTACT_CLASSES)[number];
++
++export const TERRAIN_CONTACT_CLASSES = ['asphalt', 'gravel', 'wet', 'rock'] as const;
++export type TerrainContactClass = (typeof TERRAIN_CONTACT_CLASSES)[number];
++
++export type ContactMaterialClass = PartContactClass | TerrainContactClass;
++
++export const WHEEL_SKUS = ['W090', 'W140', 'W210'] as const;
++export type WheelSku = (typeof WHEEL_SKUS)[number];
++
++export const MOTOR_SKUS = ['M200', 'M400'] as const;
++export type MotorSku = (typeof MOTOR_SKUS)[number];
++
++export const BATTERY_SKUS = ['B30', 'B50', 'B100', 'B200'] as const;
++export type BatterySku = (typeof BATTERY_SKUS)[number];
++
++export const COMPUTER_SKUS = ['C1'] as const;
++export type ComputerSku = (typeof COMPUTER_SKUS)[number];
++
++export type CatalogSku = WheelSku | MotorSku | BatterySku | ComputerSku;
++
++export const GEAR_RATIOS = [1, 3, 5, 10, 20] as const;
++export type GearRatio = (typeof GEAR_RATIOS)[number];
++
++export const PART_KINDS = [
++  'box',
++  'tube',
++  'wheel',
++  'motor',
++  'battery',
++  'computer',
++  'ballast',
++] as const;
++export type PartKind = (typeof PART_KINDS)[number];
++
++export const JOINT_KINDS = ['fixed', 'hinge', 'slider'] as const;
++export type JointKind = (typeof JOINT_KINDS)[number];
++
++// ============================================================================
++// Pose Types (Section 3.1)
++// ============================================================================
++
++export interface PoseInput {
++  p: Vec3;
++  q: Quat;
++}
++
++export interface CanonicalPose {
++  readonly p: ReadonlyVec3;
++  readonly q: ReadonlyQuat;
++}
++
++// ============================================================================
++// Part Input Discriminated Union (Section 3.2)
++// ============================================================================
++
++export interface PartBaseInput {
++  id: string;
++  pose: PoseInput;
++}
++
++export interface BoxPartInput extends PartBaseInput {
++  kind: 'box';
++  material: MaterialId;
++  size: Vec3;
++}
++
++export interface TubePartInput extends PartBaseInput {
++  kind: 'tube';
++  material: MaterialId;
++  length: number;
++  outerRadius: number;
++  wall: number;
++}
++
++export interface WheelPartInput extends PartBaseInput {
++  kind: 'wheel';
++  sku: WheelSku;
++}
++
++export interface MotorPartInput extends PartBaseInput {
++  kind: 'motor';
++  sku: MotorSku;
++  ratio: GearRatio;
++}
++
++export interface BatteryPartInput extends PartBaseInput {
++  kind: 'battery';
++  sku: BatterySku;
++}
++
++export interface ComputerPartInput extends PartBaseInput {
++  kind: 'computer';
++  sku: ComputerSku;
++}
++
++export interface BallastPartInput extends PartBaseInput {
++  kind: 'ballast';
++  size: Vec3;
++}
++
++export type PartInput =
++  | BoxPartInput
++  | TubePartInput
++  | WheelPartInput
++  | MotorPartInput
++  | BatteryPartInput
++  | ComputerPartInput
++  | BallastPartInput;
++
++// ============================================================================
++// Joint Input Discriminated Union (Section 3.2)
++// ============================================================================
++
++export type JointLimit = [number, number];
++
++export interface SpringSpec {
++  /** Spring stiffness in N/m: [0, 5000]. */
++  k: number;
++  /** Spring damping in N*s/m: [0, 300]. */
++  c: number;
++  /** Rest displacement in m: fixed to 0 in V1 (no free preload). */
++  rest: 0;
++}
++
++export interface JointBaseInput {
++  id: string;
++  a: string;
++  b: string;
++  anchorA: Vec3;
++  anchorB: Vec3;
++}
++
++export interface FixedJointInput extends JointBaseInput {
++  kind: 'fixed';
++}
++
++export interface HingeJointInput extends JointBaseInput {
++  kind: 'hinge';
++  axisA: Vec3;
++  axisB: Vec3;
++  /** null for continuous rotation, or [min, max] in rad within [-pi, pi] containing 0. */
++  limit: JointLimit | null;
++}
++
++export interface SliderJointInput extends JointBaseInput {
++  kind: 'slider';
++  axisA: Vec3;
++  axisB: Vec3;
++  /** [min, max] in m within [-0.06, 0.06] containing 0 (S1 linear unit). */
++  limit: JointLimit;
++  spring: SpringSpec | null;
++}
++
++export type JointInput = FixedJointInput | HingeJointInput | SliderJointInput;
++
++// ============================================================================
++// Actuator Input (Section 3.2)
++// ============================================================================
++
++export interface ActuatorInput {
++  id: string;
++  /** Hinge joint ID whose `a` is `motor`. */
++  joint: string;
++  /** Part ID with kind === 'motor'. */
++  motor: string;
++}
++
++// ============================================================================
++// Sensor Input — All 22 Expanded Kinds (Section 3.2)
++// ============================================================================
++
++export const SENSOR_KINDS = [
++  'jointPosition',
++  'jointVelocity',
++  'bodyLinearVelocityX',
++  'bodyLinearVelocityY',
++  'bodyLinearVelocityZ',
++  'bodyAngularVelocityX',
++  'bodyAngularVelocityY',
++  'bodyAngularVelocityZ',
++  'bodyUpDot',
++  'bodyUpX',
++  'bodyUpY',
++  'bodyUpZ',
++  'bodyForwardX',
++  'bodyForwardY',
++  'bodyForwardZ',
++  'headingError',
++  'headingValid',
++  'lateralError',
++  'batterySoc',
++  'contact',
++  'contactNow',
++  'motorCurrent',
++] as const;
++
++export type SensorKind = (typeof SENSOR_KINDS)[number];
++
++export type SensorTargetDomain = 'joint' | 'part' | 'battery' | 'actuator';
++
++/** Normative mapping from each sensor kind to its required target entity domain (Section 3.2). */
++export const SENSOR_TARGET_DOMAIN: Readonly<Record<SensorKind, SensorTargetDomain>> = Object.freeze({
++  jointPosition: 'joint',
++  jointVelocity: 'joint',
++  bodyLinearVelocityX: 'part',
++  bodyLinearVelocityY: 'part',
++  bodyLinearVelocityZ: 'part',
++  bodyAngularVelocityX: 'part',
++  bodyAngularVelocityY: 'part',
++  bodyAngularVelocityZ: 'part',
++  bodyUpDot: 'part',
++  bodyUpX: 'part',
++  bodyUpY: 'part',
++  bodyUpZ: 'part',
++  bodyForwardX: 'part',
++  bodyForwardY: 'part',
++  bodyForwardZ: 'part',
++  headingError: 'part',
++  headingValid: 'part',
++  lateralError: 'part',
++  batterySoc: 'battery',
++  contact: 'part',
++  contactNow: 'part',
++  motorCurrent: 'actuator',
++});
++
++export interface SensorInput {
++  id: string;
++  kind: SensorKind;
++  target: string;
++}
++
++// ============================================================================
++// Controller VM Input — All 21 Normative Instructions (Section 7)
++// ============================================================================
++
++export const CONTROLLER_OPCODES = [
++  'const',
++  'sensor',
++  'time',
++  'copy',
++  'add',
++  'sub',
++  'mul',
++  'div',
++  'min',
++  'max',
++  'lt',
++  'gt',
++  'abs',
++  'neg',
++  'sin',
++  'cos',
++  'sqrt',
++  'mod',
++  'select',
++  'output',
++  'brake',
++] as const;
++
++export type ControllerOpcode = (typeof CONTROLLER_OPCODES)[number];
++
++export interface ConstInstructionInput {
++  op: 'const';
++  d: number;
++  value: number;
++}
++
++export interface SensorInstructionInput {
++  op: 'sensor';
++  d: number;
++  id: string;
++}
++
++export interface TimeInstructionInput {
++  op: 'time';
++  d: number;
++}
++
++export interface CopyInstructionInput {
++  op: 'copy';
++  d: number;
++  a: number;
++}
++
++export interface AddInstructionInput {
++  op: 'add';
++  d: number;
++  a: number;
++  b: number;
++}
++
++export interface SubInstructionInput {
++  op: 'sub';
++  d: number;
++  a: number;
++  b: number;
++}
++
++export interface MulInstructionInput {
++  op: 'mul';
++  d: number;
++  a: number;
++  b: number;
++}
++
++export interface DivInstructionInput {
++  op: 'div';
++  d: number;
++  a: number;
++  b: number;
++}
++
++export interface MinInstructionInput {
++  op: 'min';
++  d: number;
++  a: number;
++  b: number;
++}
++
++export interface MaxInstructionInput {
++  op: 'max';
++  d: number;
++  a: number;
++  b: number;
++}
++
++export interface LtInstructionInput {
++  op: 'lt';
++  d: number;
++  a: number;
++  b: number;
++}
++
++export interface GtInstructionInput {
++  op: 'gt';
++  d: number;
++  a: number;
++  b: number;
++}
++
++export interface AbsInstructionInput {
++  op: 'abs';
++  d: number;
++  a: number;
++}
++
++export interface NegInstructionInput {
++  op: 'neg';
++  d: number;
++  a: number;
++}
++
++export interface SinInstructionInput {
++  op: 'sin';
++  d: number;
++  a: number;
++}
++
++export interface CosInstructionInput {
++  op: 'cos';
++  d: number;
++  a: number;
++}
++
++export interface SqrtInstructionInput {
++  op: 'sqrt';
++  d: number;
++  a: number;
++}
++
++export interface ModInstructionInput {
++  op: 'mod';
++  d: number;
++  a: number;
++  b: number;
++}
++
++export interface SelectInstructionInput {
++  op: 'select';
++  d: number;
++  c: number;
++  a: number;
++  b: number;
++}
++
++export interface OutputInstructionInput {
++  op: 'output';
++  id: string;
++  a: number;
++}
++
++export interface BrakeInstructionInput {
++  op: 'brake';
++  id: string;
++  a: number;
++}
++
++export type ControllerInstructionInput =
++  | ConstInstructionInput
++  | SensorInstructionInput
++  | TimeInstructionInput
++  | CopyInstructionInput
++  | AddInstructionInput
++  | SubInstructionInput
++  | MulInstructionInput
++  | DivInstructionInput
++  | MinInstructionInput
++  | MaxInstructionInput
++  | LtInstructionInput
++  | GtInstructionInput
++  | AbsInstructionInput
++  | NegInstructionInput
++  | SinInstructionInput
++  | CosInstructionInput
++  | SqrtInstructionInput
++  | ModInstructionInput
++  | SelectInstructionInput
++  | OutputInstructionInput
++  | BrakeInstructionInput;
++
++export interface ControllerInput {
++  registers: number;
++  program: ControllerInstructionInput[];
++}
++
++// ============================================================================
++// Raw MachineJson, Domain-Normalized Machine, and Hashes (Sections 3.2 & 9)
++// ============================================================================
++
++/** Raw machine JSON contract matching machine.schema.json. */
++export interface MachineJson {
++  schemaVersion: MachineSchemaVersion;
++  catalogVersion: CatalogVersion;
++  name: string;
++  root: string;
++  parts: PartInput[];
++  joints: JointInput[];
++  actuators: ActuatorInput[];
++  sensors: SensorInput[];
++  controller: ControllerInput;
++}
++
++/**
++ * Domain-normalized machine prior to RFC 8785 JCS serialization (Section 9):
++ * - `name` is NFC-normalized
++ * - `parts`, `joints`, `actuators`, `sensors` are sorted by ASCII `id` ascending
++ * - all quaternions are canonicalized on the 1e-12 grid with sign canonicalization
++ * - all `-0` scalars are normalized to `+0`
++ * - `controller.program` retains exact instruction order
++ */
++export interface NormalizedMachine {
++  readonly schemaVersion: MachineSchemaVersion;
++  readonly catalogVersion: CatalogVersion;
++  readonly name: string;
++  readonly root: string;
++  readonly parts: readonly PartInput[];
++  readonly joints: readonly JointInput[];
++  readonly actuators: readonly ActuatorInput[];
++  readonly sensors: readonly SensorInput[];
++  readonly controller: {
++    readonly registers: number;
++    readonly program: readonly ControllerInstructionInput[];
++  };
++}
++
++/** Physics-relevant normalized machine (excludes display-only `name`, Section 9). */
++export type PhysicsMachine = Omit<NormalizedMachine, 'name'>;
++
++/** Three-level machine SHA-256 identity (Section 9). */
++export interface MachineHashes {
++  /** SHA-256 of raw UTF-8 input bytes. */
++  readonly rawMachineHash: string;
++  /** SHA-256 of RFC 8785 JCS of `NormalizedMachine`. */
++  readonly machineHash: string;
++  /** SHA-256 of RFC 8785 JCS of `PhysicsMachine` (display `name` excluded). */
++  readonly physicsHash: string;
++}
++
++/**
++ * Bundle returned by normalization so the Controller VM can parse exact source
++ * decimal tokens for `const` instructions without polluting JCS-serialized fields.
++ */
++export interface NormalizedMachineBundle {
++  readonly machine: NormalizedMachine;
++  readonly hashes: MachineHashes;
++  /** Map from `controller.program` index -> exact raw decimal token string for `op === 'const'`. */
++  readonly constRawTokens: ReadonlyMap<number, string>;
++}
++
++// ============================================================================
++// Ruleset & Validation Summary Types (Sections 8.1, 10.4, 12)
++// ============================================================================
++
++export interface MachineRulesetLimits {
++  readonly maxTotalMassKg: number;
++  readonly maxInitialEnvelopeM: ReadonlyVec3;
++  readonly maxDynamicEnvelopeRadiusM: number;
++  readonly maxParts: number;
++  readonly maxDynamicBodies: number;
++  readonly maxColliders: number;
++  readonly maxMovableJoints: number;
++  readonly maxActuators: number;
++  readonly maxSensors: number;
++  readonly minDynamicBodyMassKg: number;
++  readonly maxJointMassRatio: number;
++  readonly maxMotorRatedPowerSumW: number;
++  readonly maxCostCr: number;
++  readonly maxJsonBytes: number;
++}
++
++export interface MachineValidationSummary {
++  readonly partCount: number;
++  readonly bodyCount: number;
++  readonly colliderCount: number;
++  readonly fixedJointCount: number;
++  readonly movableJointCount: number;
++  readonly continuousHingeCount: number;
++  readonly actuatorCount: number;
++  readonly sensorCount: number;
++  readonly totalMassKg: number;
++  readonly totalCostCr: number;
++  readonly totalMotorRatedPowerW: number;
++  readonly batteryCapacityJ: number;
++  readonly batteryMaxDischargeW: number;
++  readonly initialEnvelopeM: ReadonlyVec3;
++  readonly initialCenterOfMassM: ReadonlyVec3;
++  readonly maxDynamicRadiusM: number;
++}
+diff --git a/forge-arena/tests/conformance/cf05-cf06-cf08-cf12.test.ts b/forge-arena/tests/conformance/cf05-cf06-cf08-cf12.test.ts
+new file mode 100644
+index 0000000..141c074
+--- /dev/null
++++ b/forge-arena/tests/conformance/cf05-cf06-cf08-cf12.test.ts
+@@ -0,0 +1,567 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, expect, it } from 'vitest';
++import { canonicalizeQuat } from '@forge-arena/math';
++import {
++  MAX_JSON_BYTES,
++  MAX_JSON_DEPTH,
++  MAX_JSON_NODES,
++  parseBoundedJson,
++  validateMachineSchema,
++} from '@forge-arena/protocol';
++import { validateAndAssembleMachine } from '@forge-arena/assembly';
++import {
++  ControllerVm,
++  DIAG_DIV_ZERO,
++  DIAG_MOD_DOMAIN,
++  DIAG_SATURATED,
++  DIAG_SQRT_DOMAIN,
++  TRIG_PERIOD,
++  VM_MAX,
++  VM_MIN,
++  VM_SCALE,
++  VmError,
++  fixedCos,
++  fixedDiv,
++  fixedMod,
++  fixedMul,
++  fixedSin,
++  fixedSqrt,
++  roundDiv,
++  validateControllerProgram,
++  verifyTrigTableIntegrity,
++  type ControllerProgram,
++  type VmInstruction,
++} from '@forge-arena/controller-vm';
++
++const REPO_ROOT = process.cwd();
++
++function readFixtureText(name: string): string {
++  return fs.readFileSync(path.join(REPO_ROOT, 'fixtures/machines', name), 'utf-8');
++}
++
++interface InvalidCaseEntry {
++  id: string;
++  category: 'CF05' | 'CF06' | 'CF08' | 'CF12';
++  description: string;
++  inputKind: 'rawText' | 'machine';
++  expectedStage: 'parse' | 'schema' | 'assembly' | 'vm' | 'canonicalize';
++  expectedCodes: string[];
++  rawText?: string;
++  machine?: Record<string, unknown>;
++}
++
++interface PythonOracleData {
++  vm: {
++    arithmeticEdgeCases: Record<string, number>;
++    trigSamples: Array<{ angle: number; sin: number; cos: number }>;
++    referenceRoverSteps: Array<{
++      label: string;
++      tick: number;
++      sensors: Record<string, number>;
++      powered: boolean;
++      outputs: Record<string, number>;
++      brakes: Record<string, number>;
++      diagFlags: number;
++    }>;
++    gait12JointSteps: Array<{
++      tick: number;
++      outputs: Record<string, number>;
++      diagFlags: number;
++    }>;
++  };
++}
++
++function loadPythonOracle(): PythonOracleData {
++  return JSON.parse(
++    fs.readFileSync(path.join(REPO_ROOT, 'docs/p1/python-p1-reference.json'), 'utf-8'),
++  ) as PythonOracleData;
++}
++
++describe('CF05: Input Validation, Negative Catalog Rejection & Zero Over-Rejection on Valid Boundaries', () => {
++  it('rejects every single case in fixtures/machines/invalid-cases.json with exact expectedStage and expectedCodes', () => {
++    const catalog = JSON.parse(readFixtureText('invalid-cases.json')) as {
++      cases: InvalidCaseEntry[];
++    };
++    expect(catalog.cases.length).toBeGreaterThanOrEqual(37);
++
++    for (const c of catalog.cases) {
++      expect(
++        Array.isArray(c.expectedCodes) && c.expectedCodes.length > 0,
++        `Case ${c.id} must define non-empty expectedCodes`,
++      ).toBe(true);
++
++      const raw = c.inputKind === 'rawText' ? c.rawText! : JSON.stringify(c.machine);
++      const asmRes = validateAndAssembleMachine(raw);
++      expect(
++        asmRes.ok,
++        `Negative case ${c.id} (${c.description}) was unexpectedly accepted by validateAndAssembleMachine`,
++      ).toBe(false);
++      if (asmRes.ok) continue;
++
++      const asmReportedCodes = new Set<string>();
++      for (const err of asmRes.errors) {
++        asmReportedCodes.add(err.code);
++        const protoCode = err.details?.protocolCode;
++        if (typeof protoCode === 'string') {
++          asmReportedCodes.add(protoCode);
++        }
++      }
++      for (const expectedCode of c.expectedCodes) {
++        expect(
++          asmReportedCodes.has(expectedCode),
++          `Case ${c.id}: expected code "${expectedCode}" in validateAndAssembleMachine diagnostics, got [${[...asmReportedCodes].join(', ')}]`,
++        ).toBe(true);
++      }
++
++      const parsed = parseBoundedJson(raw);
++      if (c.expectedStage === 'parse') {
++        expect(parsed.ok, `Case ${c.id} expected failure at stage "parse"`).toBe(false);
++        if (!parsed.ok) {
++          const parseCodes = new Set<string>(parsed.diagnostics.map((d) => d.code));
++          for (const expectedCode of c.expectedCodes) {
++            expect(
++              parseCodes.has(expectedCode),
++              `Case ${c.id}: expected parse code "${expectedCode}", got [${[...parseCodes].join(', ')}]`,
++            ).toBe(true);
++          }
++        }
++        continue;
++      }
++
++      expect(parsed.ok, `Case ${c.id} should pass parse stage before failing at "${c.expectedStage}"`).toBe(true);
++      if (!parsed.ok) continue;
++
++      const schemaRes = validateMachineSchema(parsed.ast, parsed.value);
++      if (c.expectedStage === 'schema') {
++        expect(schemaRes.ok, `Case ${c.id} expected failure at stage "schema"`).toBe(false);
++        if (!schemaRes.ok) {
++          const schemaCodes = new Set<string>(schemaRes.diagnostics.map((d) => d.code));
++          for (const expectedCode of c.expectedCodes) {
++            expect(
++              schemaCodes.has(expectedCode),
++              `Case ${c.id}: expected schema code "${expectedCode}", got [${[...schemaCodes].join(', ')}]`,
++            ).toBe(true);
++          }
++        }
++        continue;
++      }
++
++      if (c.expectedStage === 'vm') {
++        // Static VM rules are enforced in schema validation and independently in validateControllerProgram
++        expect(schemaRes.ok, `Case ${c.id} expected static VM rejection in schema stage`).toBe(false);
++        if (!schemaRes.ok) {
++          const schemaCodes = new Set<string>(schemaRes.diagnostics.map((d) => d.code));
++          for (const expectedCode of c.expectedCodes) {
++            expect(
++              schemaCodes.has(expectedCode),
++              `Case ${c.id}: expected VM/schema code "${expectedCode}", got [${[...schemaCodes].join(', ')}]`,
++            ).toBe(true);
++          }
++        }
++        const m = c.machine as {
++          controller: ControllerProgram;
++          actuators: Array<{ id: string }>;
++          sensors: Array<{ id: string }>;
++        };
++        expect(
++          () =>
++            validateControllerProgram(m.controller, {
++              actuatorIds: m.actuators.map((a) => a.id),
++              sensorIds: m.sensors.map((s) => s.id),
++            }),
++          `Case ${c.id} expected validateControllerProgram to throw VmError`,
++        ).toThrow(VmError);
++        continue;
++      }
++
++      if (c.expectedStage === 'assembly') {
++        expect(
++          schemaRes.ok,
++          `Case ${c.id} should pass schema stage before failing at "assembly": ${schemaRes.ok ? '' : JSON.stringify(schemaRes.diagnostics)}`,
++        ).toBe(true);
++        const assemblyCodes = new Set<string>(asmRes.errors.map((e) => e.code));
++        for (const expectedCode of c.expectedCodes) {
++          expect(
++            assemblyCodes.has(expectedCode),
++            `Case ${c.id}: expected assembly code "${expectedCode}", got [${[...assemblyCodes].join(', ')}]`,
++          ).toBe(true);
++        }
++        // F-03 regression guard: cf05_over_mass_50kg must fail ONLY with MASS_LIMIT (no OVERLAP/SURFACE_GAP/etc.)
++        if (c.id === 'cf05_over_mass_50kg') {
++          expect([...assemblyCodes]).toEqual(['MASS_LIMIT']);
++        }
++      }
++    }
++  });
++
++  it('accepts all 6 valid boundary/diverse fixtures with zero over-rejection', () => {
++    const validNames = [
++      'reference-rover.json',
++      'walker-4leg.json',
++      'transformer-s1.json',
++      'gait-12joint-vm.json',
++      'max-scale-128.json',
++      'boundary-valid.json',
++    ];
++    for (const name of validNames) {
++      const res = validateAndAssembleMachine(readFixtureText(name));
++      expect(res.ok, `${name} over-rejected: ${res.ok ? '' : JSON.stringify(res.errors)}`).toBe(
++        true,
++      );
++    }
++  });
++
++  it('enforces exact JSON depth (32 vs 33), node count (20,000 vs 20,001), and 512 KiB size boundaries', () => {
++    // Depth 32 passes, depth 33 fails
++    const depth32 = '['.repeat(MAX_JSON_DEPTH) + ']'.repeat(MAX_JSON_DEPTH);
++    const depth33 = '['.repeat(MAX_JSON_DEPTH + 1) + ']'.repeat(MAX_JSON_DEPTH + 1);
++    expect(parseBoundedJson(depth32).ok).toBe(true);
++    expect(parseBoundedJson(depth33).ok).toBe(false);
++
++    // Node count 20,000 passes (1 root array + 19,999 elements = 20,000), 20,001 fails
++    const nodes20k = '[' + Array.from({ length: MAX_JSON_NODES - 1 }, () => '0').join(',') + ']';
++    const nodes20k1 = '[' + Array.from({ length: MAX_JSON_NODES }, () => '0').join(',') + ']';
++    expect(parseBoundedJson(nodes20k).ok).toBe(true);
++    expect(parseBoundedJson(nodes20k1).ok).toBe(false);
++
++    // Byte size > 512 KiB rejected immediately
++    const over512k = new Uint8Array(MAX_JSON_BYTES + 1);
++    over512k.fill(0x20);
++    expect(parseBoundedJson(over512k).ok).toBe(false);
++  });
++});
++
++describe('CF06: Fixed-Point VM Full Opcodes, 10^24 Intermediates, Trig/Mod/Sqrt, 1024-Instr & 12-Joint Gait', () => {
++  it('matches independent Python oracle on BigInt 10^24 intermediates, negative half-away-from-zero rounding, Euclid mod, exact nearest sqrt, and 4096-point trig table', () => {
++    const oracle = loadPythonOracle().vm;
++
++    expect(verifyTrigTableIntegrity()).toBe(true);
++
++    // Rounding & 10^24 intermediate
++    expect(roundDiv(1n, 2n)).toBe(BigInt(oracle.arithmeticEdgeCases['roundDiv_pos_half']!));
++    expect(roundDiv(-1n, 2n)).toBe(BigInt(oracle.arithmeticEdgeCases['roundDiv_neg_half']!));
++    expect(roundDiv(-3n, 2n)).toBe(BigInt(oracle.arithmeticEdgeCases['roundDiv_neg_3_2']!));
++    expect(roundDiv(1n, -2n)).toBe(BigInt(oracle.arithmeticEdgeCases['roundDiv_neg_denom']!));
++
++    const satMul = fixedMul(VM_MAX, VM_MAX);
++    expect(satMul.value).toBe(VM_MAX);
++    expect(satMul.saturated).toBe(true);
++
++    const exactMaxMul = fixedMul(1_000_000_000n, 1_000_000_000n);
++    expect(exactMaxMul.value).toBe(VM_MAX);
++    expect(exactMaxMul.saturated).toBe(false);
++
++    // Euclid mod & domain error
++    expect(fixedMod(-1_500_000n, 1_000_000n)).toEqual({
++      value: 500_000n,
++      saturated: false,
++      modDomain: false,
++    });
++    expect(fixedMod(-2_000_000n, 1_000_000n).value).toBe(0n);
++    expect(fixedMod(500_000n, 0n).modDomain).toBe(true);
++    expect(fixedMod(500_000n, -1_000_000n).modDomain).toBe(true);
++
++    // Div by zero
++    expect(fixedDiv(1_000_000n, 0n)).toEqual({ value: 0n, saturated: false, divZero: true });
++
++    // Exact nearest sqrt & negative domain error
++    expect(fixedSqrt(0n).value).toBe(0n);
++    expect(fixedSqrt(1_000_000n).value).toBe(1_000_000n);
++    expect(fixedSqrt(2_000_000n).value).toBe(1_414_214n);
++    expect(fixedSqrt(250_000n).value).toBe(500_000n);
++    expect(fixedSqrt(VM_MAX).value).toBe(1_000_000_000n);
++    expect(fixedSqrt(-1n)).toEqual({ value: 0n, saturated: false, sqrtDomain: true });
++
++    // Trig interpolation against Python oracle across all 13 test angles
++    for (const s of oracle.trigSamples) {
++      const ang = BigInt(s.angle);
++      expect(fixedSin(ang), `sin(${s.angle})`).toBe(BigInt(s.sin));
++      expect(fixedCos(ang), `cos(${s.angle})`).toBe(BigInt(s.cos));
++    }
++    expect(fixedSin(0n)).toBe(0n);
++    expect(fixedCos(0n)).toBe(VM_SCALE);
++    expect(fixedSin(TRIG_PERIOD)).toBe(0n);
++    expect(fixedCos(TRIG_PERIOD)).toBe(VM_SCALE);
++  });
++
++  it('matches Python oracle bit-for-bit on Reference Rover controller across all scenarios (including unpowered)', () => {
++    const oracle = loadPythonOracle().vm;
++    const rover = JSON.parse(readFixtureText('reference-rover.json')) as {
++      controller: ControllerProgram;
++      actuators: Array<{ id: string }>;
++      sensors: Array<{ id: string }>;
++    };
++
++    for (const stepCase of oracle.referenceRoverSteps) {
++      const vm = new ControllerVm(rover.controller, {
++        actuatorIds: rover.actuators.map((a) => a.id),
++        sensorIds: rover.sensors.map((s) => s.id),
++      });
++      const sensorsBig: Record<string, bigint> = {};
++      for (const [k, v] of Object.entries(stepCase.sensors)) {
++        sensorsBig[k] = BigInt(v);
++      }
++      const out = vm.step({
++        tick: stepCase.tick,
++        powered: stepCase.powered,
++        sensors: sensorsBig,
++      });
++
++      for (const act of rover.actuators) {
++        const expected = BigInt(stepCase.outputs[act.id] ?? 0);
++        expect(out.driveOutputs.get(act.id), `${stepCase.label}/${act.id}`).toBe(expected);
++      }
++      expect(out.lastTickDiagFlags).toBe(stepCase.diagFlags);
++    }
++  });
++
++  it('matches Python oracle bit-for-bit on 12-joint gait controller across ticks 0..120', () => {
++    const oracle = loadPythonOracle().vm;
++    const prog: VmInstruction[] = [
++      { op: 'time', d: 0 },
++      { op: 'const', d: 1, value: 120 },
++      { op: 'div', d: 2, a: 0, b: 1 },
++      { op: 'const', d: 3, value: 6.283185 },
++      { op: 'const', d: 4, value: 1.5 },
++      { op: 'mul', d: 5, a: 2, b: 4 },
++      { op: 'mul', d: 5, a: 5, b: 3 },
++      { op: 'mod', d: 5, a: 5, b: 3 },
++      { op: 'const', d: 6, value: 3.141593 },
++      { op: 'const', d: 7, value: 0.5 },
++      { op: 'const', d: 8, value: 0.35 },
++      { op: 'const', d: 9, value: 0 },
++      { op: 'const', d: 10, value: 0.25 },
++      { op: 'sqrt', d: 11, a: 10 },
++    ];
++    const actuatorIds: string[] = [];
++    for (let leg = 0; leg < 6; leg++) {
++      if (leg % 2 === 0) {
++        prog.push({ op: 'copy', d: 12, a: 5 });
++      } else {
++        prog.push({ op: 'add', d: 12, a: 5, b: 6 });
++      }
++      prog.push({ op: 'sin', d: 13, a: 12 });
++      prog.push({ op: 'cos', d: 14, a: 12 });
++      prog.push({ op: 'mul', d: 13, a: 13, b: 7 });
++      prog.push({ op: 'gt', d: 15, a: 14, b: 9 });
++      prog.push({ op: 'mul', d: 14, a: 14, b: 8 });
++      prog.push({ op: 'select', d: 14, c: 15, a: 14, b: 9 });
++      prog.push({ op: 'output', id: `hip_${leg}`, a: 13 });
++      prog.push({ op: 'output', id: `knee_${leg}`, a: 14 });
++      actuatorIds.push(`hip_${leg}`, `knee_${leg}`);
++    }
++
++    const vm = new ControllerVm({ registers: 16, program: prog }, { actuatorIds });
++    for (const s of oracle.gait12JointSteps) {
++      const out = vm.step({ tick: s.tick, powered: true, sensors: {} });
++      for (const id of actuatorIds) {
++        expect(out.driveOutputs.get(id), `tick=${s.tick}/${id}`).toBe(BigInt(s.outputs[id]!));
++      }
++      expect(out.lastTickDiagFlags).toBe(s.diagFlags);
++    }
++  });
++
++  it('executes gait-12joint-vm.json (all 21 opcodes) and max-scale-128.json (1024 instructions), verifies state persistence, power-off, diagnostics, and non-finite sensor failure', () => {
++    // 1. All-opcode gait-12joint-vm.json
++    const gait = JSON.parse(readFixtureText('gait-12joint-vm.json')) as {
++      controller: ControllerProgram;
++      actuators: Array<{ id: string }>;
++      sensors: Array<{ id: string }>;
++    };
++    const gaitVm = new ControllerVm(gait.controller, {
++      actuatorIds: gait.actuators.map((a) => a.id),
++      sensorIds: gait.sensors.map((s) => s.id),
++    });
++    const gOut = gaitVm.step({
++      tick: 24,
++      powered: true,
++      sensors: { sUp: 950_000n, sSoc: 1_000_000n, sPos0: 0n, sVel0: 0n },
++    });
++    expect(gOut.executed).toBe(true);
++    expect(gOut.brakeOutputs.get('actL4')!).toBeGreaterThanOrEqual(0n);
++    expect(gOut.brakeOutputs.get('actL4')!).toBeLessThanOrEqual(VM_SCALE);
++
++    // 2. 1024-instruction max-scale-128.json
++    const maxScale = JSON.parse(readFixtureText('max-scale-128.json')) as {
++      controller: ControllerProgram;
++      actuators: Array<{ id: string }>;
++      sensors: Array<{ id: string }>;
++    };
++    expect(maxScale.controller.program.length).toBe(1024);
++    const msVm = new ControllerVm(maxScale.controller, {
++      actuatorIds: maxScale.actuators.map((a) => a.id),
++      sensorIds: maxScale.sensors.map((s) => s.id),
++    });
++    const msOut = msVm.step({ tick: 4, powered: true, sensors: { sUp: 1_000_000n } });
++    expect(msOut.executed).toBe(true);
++
++    // 3. Register persistence across ticks + power-off behavior + diagnostics OR-accumulation
++    const persistVm = new ControllerVm(
++      {
++        registers: 6,
++        program: [
++          { op: 'const', d: 1, value: 1 },
++          { op: 'add', d: 0, a: 0, b: 1 }, // counter in r0 persists across ticks
++          { op: 'const', d: 2, value: 0 },
++          { op: 'div', d: 3, a: 1, b: 2 }, // triggers DIV_ZERO
++          { op: 'mod', d: 3, a: 1, b: 2 }, // triggers MOD_DOMAIN
++          { op: 'neg', d: 4, a: 1 },
++          { op: 'sqrt', d: 3, a: 4 }, // triggers SQRT_DOMAIN
++          { op: 'const', d: 5, value: 1000000 },
++          { op: 'add', d: 5, a: 5, b: 1 }, // triggers SATURATED
++          { op: 'output', id: 'a0', a: 0 },
++        ],
++      },
++      { actuatorIds: ['a0'], sensorIds: ['s0'] },
++    );
++
++    const t1 = persistVm.step({ tick: 0, powered: true, sensors: {} });
++    expect(persistVm.registers[0]).toBe(1_000_000n);
++    expect(t1.lastTickDiagFlags).toBe(
++      DIAG_DIV_ZERO | DIAG_MOD_DOMAIN | DIAG_SQRT_DOMAIN | DIAG_SATURATED,
++    );
++    expect(t1.driveOutputs.get('a0')).toBe(1_000_000n);
++
++    const t2 = persistVm.step({ tick: 4, powered: true, sensors: {} });
++    expect(persistVm.registers[0]).toBe(2_000_000n);
++    expect(t2.cumulativeDiagCounts.divZero).toBe(2);
++
++    // Power off: outputs cleared to 0, registers retained
++    const tOff = persistVm.step({ tick: 8, powered: false, sensors: {} });
++    expect(tOff.executed).toBe(false);
++    expect(tOff.driveOutputs.get('a0')).toBe(0n);
++    expect(persistVm.registers[0]).toBe(2_000_000n);
++
++    // Non-finite sensor must throw SIM_NUMERICAL_FAILURE
++    const sensVm = new ControllerVm(
++      { registers: 2, program: [{ op: 'sensor', d: 0, id: 's0' }] },
++      { sensorIds: ['s0'] },
++    );
++    expect(() =>
++      sensVm.step({ tick: 0, powered: true, sensors: { s0: Number.NaN } }),
++    ).toThrow(VmError);
++  });
++
++  it('R1-02 regression: validateAndAssembleMachine -> ControllerVm preserves exact decimal const precision (100000.0000005 -> 100_000_000_001n)', () => {
++    const base = JSON.parse(readFixtureText('boundary-valid.json')) as Record<string, unknown>;
++    base['controller'] = {
++      registers: 2,
++      program: [
++        { op: 'const', d: 0, value: 0 },
++        { op: 'const', d: 1, value: 0 },
++      ],
++    };
++    const rawJson = JSON.stringify(base)
++      .replace('{"op":"const","d":0,"value":0}', '{"op":"const","d":0,"value":100000.0000005}')
++      .replace('{"op":"const","d":1,"value":0}', '{"op":"const","d":1,"value":-100000.0000005}');
++
++    const assembled = validateAndAssembleMachine(rawJson);
++    expect(assembled.ok, assembled.ok ? '' : JSON.stringify(assembled.errors)).toBe(true);
++    if (!assembled.ok) return;
++
++    const ctrl = assembled.ir.controller;
++    expect(ctrl).toBeDefined();
++    if (!ctrl) return;
++    expect(ctrl.constRawTokens[0]).toBe('100000.0000005');
++    expect(ctrl.constRawTokens[1]).toBe('-100000.0000005');
++
++    const vm = new ControllerVm(ctrl, {
++      actuatorIds: assembled.ir.actuators.map((a) => a.actuatorId),
++      sensorIds: assembled.ir.sensors.map((s) => s.sensorId),
++      constRawTokens: ctrl.constRawTokens,
++    });
++    const out = vm.step({ tick: 0, powered: true, sensors: { sUp: 1_000_000n } });
++    expect(out.executed).toBe(true);
++    expect(vm.registers[0]).toBe(100_000_000_001n);
++    expect(vm.registers[1]).toBe(-100_000_000_001n);
++  });
++});
++
++describe('CF08: Hash Invariance, Unicode NFC/NFD, Bidi Rejection & Prototype Safety', () => {
++  it('keeps physicsHash identical under array reordering and display name change while varying machineHash', () => {
++    const raw = readFixtureText('reference-rover.json');
++    const a = validateAndAssembleMachine(raw);
++    expect(a.ok).toBe(true);
++    if (!a.ok) return;
++
++    const mod = JSON.parse(raw) as {
++      name: string;
++      parts: unknown[];
++      joints: unknown[];
++      actuators: unknown[];
++      sensors: unknown[];
++    };
++    mod.name = 'Renamed Reference Rover';
++    mod.parts.reverse();
++    mod.joints.reverse();
++    mod.actuators.reverse();
++    mod.sensors.reverse();
++
++    const b = validateAndAssembleMachine(JSON.stringify(mod));
++    expect(b.ok).toBe(true);
++    if (!b.ok) return;
++
++    expect(b.hashes.physicsHash).toBe(a.hashes.physicsHash);
++    expect(b.hashes.machineHash).not.toBe(a.hashes.machineHash);
++    expect(b.hashes.rawMachineHash).not.toBe(a.hashes.rawMachineHash);
++  });
++
++  it('rejects Bidi overrides, C0/C1 controls, and prototype-polluting IDs while normalizing NFC/NFD', () => {
++    const base = JSON.parse(readFixtureText('boundary-valid.json')) as Record<string, unknown>;
++
++    const nfc = { ...base, name: '\u30ac\u30ec\u30fc\u30b8' };
++    const nfd = { ...base, name: '\u30ab\u3099\u30ec\u30fc\u30b7\u3099' };
++    const rNfc = validateAndAssembleMachine(JSON.stringify(nfc));
++    const rNfd = validateAndAssembleMachine(JSON.stringify(nfd));
++    expect(rNfc.ok && rNfd.ok).toBe(true);
++    if (rNfc.ok && rNfd.ok) {
++      expect(rNfc.hashes.machineHash).toBe(rNfd.hashes.machineHash);
++      expect(rNfc.hashes.physicsHash).toBe(rNfd.hashes.physicsHash);
++    }
++
++    for (const badName of ['Bad\u202eBidi', 'Bad\u2066Isolate', 'Bad\u0000Null', 'Bad\u0085C1']) {
++      const rBad = validateAndAssembleMachine(JSON.stringify({ ...base, name: badName }));
++      expect(rBad.ok, `Expected rejection for name ${JSON.stringify(badName)}`).toBe(false);
++    }
++
++    for (const protoId of ['__proto__', 'constructor', 'prototype']) {
++      const m = structuredClone(base) as { root: string; parts: Array<{ id: string }> };
++      m.root = protoId;
++      m.parts[0]!.id = protoId;
++      const rProto = validateAndAssembleMachine(JSON.stringify(m));
++      expect(rProto.ok, `Expected rejection for ID ${protoId}`).toBe(false);
++    }
++  });
++});
++
++describe('CF12: Quaternion Sign Canonicalization (q/-q), w=0 Neighborhood, -0 & Quantization Boundaries', () => {
++  it('canonicalizes q and -q, w=0 neighborhood, and -0 identically and enforces 1e-12 grid', () => {
++    expect(canonicalizeQuat([0.5, -0.5, 0.5, 0.5])).toEqual(
++      canonicalizeQuat([-0.5, 0.5, -0.5, -0.5]),
++    );
++
++    // w near 0 within 1e-12 snaps to 0, then first non-zero in (w, x, y, z) becomes positive
++    const qNear0 = canonicalizeQuat([-0, -1, 0, -5e-13]);
++    expect(qNear0).toEqual([0, 1, 0, 0]);
++    expect(Object.is(qNear0[0], -0)).toBe(false);
++
++    // Identical physicsHash & machineHash when flipping q -> -q and injecting -0 on a full machine
++    const raw = readFixtureText('reference-rover.json');
++    const r0 = validateAndAssembleMachine(raw);
++    const mod = JSON.parse(raw) as { parts: Array<{ pose: { q: number[] } }> };
++    for (const p of mod.parts) {
++      p.pose.q = p.pose.q.map((c) => -c);
++    }
++    const r1 = validateAndAssembleMachine(JSON.stringify(mod).replace(/\[0,0,0\]/g, '[-0,-0,-0]'));
++    expect(r0.ok && r1.ok).toBe(true);
++    if (r0.ok && r1.ok) {
++      expect(r1.hashes.machineHash).toBe(r0.hashes.machineHash);
++      expect(r1.hashes.physicsHash).toBe(r0.hashes.physicsHash);
++    }
++
++    // Norm drift > 1e-5 rejected
++    expect(() => canonicalizeQuat([0, 0, 0, 1.00002])).toThrow();
++    expect(() => canonicalizeQuat([0, 0, 0, Number.NaN])).toThrow();
++  });
++});
+diff --git a/forge-arena/tests/e2e/run-browser-p1.mjs b/forge-arena/tests/e2e/run-browser-p1.mjs
+new file mode 100644
+index 0000000..70bf14d
+--- /dev/null
++++ b/forge-arena/tests/e2e/run-browser-p1.mjs
+@@ -0,0 +1,685 @@
++#!/usr/bin/env node
++/**
++ * FORGE ARENA — Browser P1 E2E Runner (Chromium + Playwright Core)
++ *
++ * Follows tests/e2e/run-browser-p0.mjs safe launch conventions:
++ * - Real Chromium (`/usr/bin/chromium`), GPU/WebGL disabled (`--disable-gpu`, `--use-gl=disabled`)
++ * - Short AF_UNIX-safe temp directory (`/tmp/fa-p1-e2e-XXXXXX`)
++ * - Production bundle served via `vite preview` (default `--mode=integrated`)
++ * - `window.isSecureContext === true` via `--unsafely-treat-insecure-origin-as-secure`
++ *
++ * Verifies inside the real integrated Browser Module Web Worker (`apps/web-worker/src/worker.ts`)
++ * via `window.__FORGE_P1_API__`:
++ * 1. All 6 official valid fixtures (`reference-rover.json`, `walker-4leg.json`,
++ *    `transformer-s1.json`, `gait-12joint-vm.json`, `max-scale-128.json`, `boundary-valid.json`)
++ *    validated AND VM-probed (`probeVmTicks: 10`) inside the real Module Web Worker
++ * 2. Invalid JSON cases: duplicate key (`JSON_DUPLICATE_KEY`), malformed syntax (`JSON_PARSE_ERROR`),
++ *    catalog hash mismatch (`CATALOG_HASH_MISMATCH`), unsupported ruleset (`RULESET_UNSUPPORTED`)
++ * 3. `getGuardStats()` discard counters (`discardedStaleRunCount`, `discardedStaleEpochCount`)
++ *    for stale `runId` discard and `workerEpoch` restart (1 -> 2) + stale-epoch discard
++ * 4. Immediate Worker error / rejection handling without hanging for full timeout
++ * 5. Writes `docs/p1/browser-p1-report.json` when `--write-report` is passed.
++ */
++
++import { spawn, spawnSync } from 'node:child_process';
++import fs from 'node:fs/promises';
++import net from 'node:net';
++import os from 'node:os';
++import path from 'node:path';
++import { fileURLToPath } from 'node:url';
++import { chromium } from 'playwright-core';
++
++const __dirname = path.dirname(fileURLToPath(import.meta.url));
++const repoRoot = path.resolve(__dirname, '../..');
++const webDir = path.join(repoRoot, 'apps/web');
++const viteBin = path.join(repoRoot, 'node_modules/vite/bin/vite.js');
++const fixturesDir = path.join(repoRoot, 'fixtures/machines');
++const reportOutPath = path.join(repoRoot, 'docs/p1/browser-p1-report.json');
++
++const PREVIEW_BIND_HOST = '127.0.0.1';
++const BROWSER_HOST = 'forge-arena.local';
++const CHROMIUM_PATH = process.env.CHROMIUM_PATH || '/usr/bin/chromium';
++
++function assert(condition, message) {
++  if (!condition) {
++    throw new Error(`P1 E2E Assertion Failed: ${message}`);
++  }
++}
++
++async function getFreePort(host) {
++  return new Promise((resolve, reject) => {
++    const srv = net.createServer();
++    srv.unref();
++    srv.on('error', reject);
++    srv.listen(0, host, () => {
++      const addr = srv.address();
++      const port = typeof addr === 'object' && addr ? addr.port : 4174;
++      srv.close(() => resolve(port));
++    });
++  });
++}
++
++async function waitForServer(url, timeoutMs = 20000) {
++  const deadline = Date.now() + timeoutMs;
++  while (Date.now() < deadline) {
++    try {
++      const res = await fetch(url);
++      if (res.ok) return;
++    } catch {
++      // retry
++    }
++    await new Promise((r) => setTimeout(r, 200));
++  }
++  throw new Error(`Timed out waiting for preview server at ${url}`);
++}
++
++async function run() {
++  const writeReport = process.argv.includes('--write-report');
++  const skipBuild = process.argv.includes('--skip-build');
++  const modeArg = process.argv.find((a) => a.startsWith('--mode='));
++  const mode = modeArg ? modeArg.split('=')[1] : 'integrated';
++
++  if (mode !== 'integrated') {
++    throw new Error(`Unsupported mode "${mode}". Integrated P1 mode (--mode=integrated) is the default and only supported mode.`);
++  }
++
++  // Short AF_UNIX-safe temp directory (< 107 bytes for Chromium SingletonSocket)
++  const shortTmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fa-p1-e2e-'));
++  const cacheDir = path.join(shortTmpDir, 'c');
++  await fs.mkdir(cacheDir, { recursive: true });
++
++  process.env.TMPDIR = shortTmpDir;
++  process.env.TEMP = shortTmpDir;
++  process.env.TMP = shortTmpDir;
++  process.env.XDG_CACHE_HOME = cacheDir;
++
++  const childEnv = {
++    ...process.env,
++    TMPDIR: shortTmpDir,
++    TEMP: shortTmpDir,
++    TMP: shortTmpDir,
++    XDG_CACHE_HOME: cacheDir,
++  };
++
++  let previewProc = null;
++  let browser = null;
++  let previewLogs = '';
++
++  try {
++    if (!skipBuild) {
++      console.log('[P1 E2E] Building integrated apps/web via npm run build:web ...');
++      const buildRes = spawnSync('npm', ['run', 'build:web'], {
++        cwd: repoRoot,
++        env: childEnv,
++        stdio: 'inherit',
++      });
++      if (buildRes.status !== 0) {
++        throw new Error(`npm run build:web failed with exit code ${buildRes.status}`);
++      }
++    }
++
++    const previewPort = await getFreePort(PREVIEW_BIND_HOST);
++    const previewArgs = [
++      viteBin,
++      'preview',
++      '--host',
++      PREVIEW_BIND_HOST,
++      '--strictPort',
++      '--port',
++      String(previewPort),
++    ];
++    const localCheckUrl = `http://${PREVIEW_BIND_HOST}:${previewPort}/`;
++    const browserOrigin = `http://${BROWSER_HOST}:${previewPort}`;
++    const browserUrl = `${browserOrigin}/`;
++
++    console.log(`[P1 E2E] Starting vite preview (${mode} mode) on ${localCheckUrl} ...`);
++    previewProc = spawn(process.execPath, previewArgs, {
++      cwd: webDir,
++      env: childEnv,
++      stdio: ['ignore', 'pipe', 'pipe'],
++    });
++    previewProc.stdout.on('data', (c) => {
++      previewLogs += c.toString();
++    });
++    previewProc.stderr.on('data', (c) => {
++      previewLogs += c.toString();
++    });
++
++    await waitForServer(localCheckUrl, 20000);
++
++    console.log(`[P1 E2E] Launching Chromium (${CHROMIUM_PATH}, WebGL disabled, secureContext=true) -> ${browserUrl}`);
++    browser = await chromium.launch({
++      executablePath: CHROMIUM_PATH,
++      headless: true,
++      env: childEnv,
++      args: [
++        '--no-sandbox',
++        '--disable-setuid-sandbox',
++        '--disable-dev-shm-usage',
++        '--disable-gpu',
++        '--use-gl=disabled',
++        `--disk-cache-dir=${cacheDir}`,
++        `--host-resolver-rules=MAP ${BROWSER_HOST} ${PREVIEW_BIND_HOST}`,
++        `--unsafely-treat-insecure-origin-as-secure=${browserOrigin}`,
++      ],
++    });
++
++    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
++    const page = await context.newPage();
++
++    const consoleErrors = [];
++    const pageErrors = [];
++    const workerUrls = [];
++
++    page.on('console', (msg) => {
++      if (msg.type() === 'error') {
++        console.error(`[p1 console.error] ${msg.text()}`);
++        consoleErrors.push(msg.text());
++      }
++    });
++    page.on('pageerror', (err) => {
++      console.error(`[p1 pageerror] ${err.message}`);
++      pageErrors.push(err.message);
++    });
++    page.on('worker', (w) => {
++      workerUrls.push(w.url());
++    });
++
++    await page.goto(browserUrl, { waitUntil: 'networkidle' });
++
++    const isSecureContext = await page.evaluate(() => window.isSecureContext);
++    assert(isSecureContext === true, `Expected window.isSecureContext === true, got ${String(isSecureContext)}`);
++    const canvasCount = await page.evaluate(() => document.querySelectorAll('canvas').length);
++    assert(canvasCount === 0, `Expected 0 <canvas> elements (WebGL-independent), got ${canvasCount}`);
++
++    // Wait for integrated Module Web Worker (Rapier + P1 validate) to reach READY
++    await page.waitForFunction(
++      () => Boolean(window.__FORGE_P0_STATE__?.ready === true && window.__FORGE_P1_API__),
++      null,
++      { timeout: 20000 },
++    );
++
++    // Load all 6 official valid fixtures from fixtures/machines/
++    const [
++      refRoverJson,
++      walkerJson,
++      transformingJson,
++      gait12Json,
++      maxScaleJson,
++      boundaryValidJson,
++    ] = await Promise.all([
++      fs.readFile(path.join(fixturesDir, 'reference-rover.json'), 'utf8'),
++      fs.readFile(path.join(fixturesDir, 'walker-4leg.json'), 'utf8'),
++      fs.readFile(path.join(fixturesDir, 'transformer-s1.json'), 'utf8'),
++      fs.readFile(path.join(fixturesDir, 'gait-12joint-vm.json'), 'utf8'),
++      fs.readFile(path.join(fixturesDir, 'max-scale-128.json'), 'utf8'),
++      fs.readFile(path.join(fixturesDir, 'boundary-valid.json'), 'utf8'),
++    ]);
++    const invalidDupKeyJson = '{"schemaVersion":"1.0","schemaVersion":"1.0"}';
++    const invalidSyntaxJson = '{"schemaVersion": "1.0", broken}';
++
++    const results = await page.evaluate(
++      async ({
++        refRoverJson: refJson,
++        walkerJson: walkJson,
++        transformingJson: transJson,
++        gait12Json: gaitJson,
++        maxScaleJson: maxJson,
++        boundaryValidJson: boundaryJson,
++        invalidDupKeyJson: dupJson,
++        invalidSyntaxJson: synJson,
++      }) => {
++        const api = window.__FORGE_P1_API__;
++        if (!api) throw new Error('window.__FORGE_P1_API__ not found on page');
++
++        const waitReadyEpoch = async (expectedEpoch, timeoutMs = 20000) => {
++          const deadline = Date.now() + timeoutMs;
++          while (Date.now() < deadline) {
++            const st = window.__FORGE_P0_STATE__;
++            if (st && st.ready === true && api.getEpoch() === expectedEpoch) {
++              return {
++                workerEpoch: st.workerEpoch,
++                rapierVersion: st.rapierVersion,
++                userAgent: navigator.userAgent,
++                hardwareConcurrency: navigator.hardwareConcurrency || 0,
++              };
++            }
++            await new Promise((r) => setTimeout(r, 50));
++          }
++          throw new Error(`Timed out waiting for worker READY at epoch ${expectedEpoch}`);
++        };
++
++        const epoch1 = api.getEpoch();
++        const ready1 = await waitReadyEpoch(epoch1);
++        const catalogHash = api.catalogHash;
++
++        // 1. Validate & probe VM (probeVmTicks: 10) inside the real Module Web Worker for all 6 valid fixtures
++        const refRover = await api.validate({
++          runId: 'p1-e2e-ref-rover',
++          machineJson: refJson,
++          rulesetId: 'terrain-open-1',
++          expectedCatalogHash: catalogHash,
++          probeVmTicks: 10,
++        });
++
++        const walker = await api.validate({
++          runId: 'p1-e2e-walker',
++          machineJson: walkJson,
++          rulesetId: 'terrain-open-1',
++          expectedCatalogHash: catalogHash,
++          probeVmTicks: 10,
++        });
++
++        const transforming = await api.validate({
++          runId: 'p1-e2e-transforming',
++          machineJson: transJson,
++          rulesetId: 'terrain-open-1',
++          expectedCatalogHash: catalogHash,
++          probeVmTicks: 10,
++        });
++
++        const gait12 = await api.validate({
++          runId: 'p1-e2e-gait-12joint',
++          machineJson: gaitJson,
++          rulesetId: 'terrain-open-1',
++          expectedCatalogHash: catalogHash,
++          probeVmTicks: 10,
++        });
++
++        const maxScale = await api.validate({
++          runId: 'p1-e2e-max-scale',
++          machineJson: maxJson,
++          rulesetId: 'terrain-open-1',
++          expectedCatalogHash: catalogHash,
++          probeVmTicks: 10,
++        });
++
++        const boundaryValid = await api.validate({
++          runId: 'p1-e2e-boundary-valid',
++          machineJson: boundaryJson,
++          rulesetId: 'terrain-open-1',
++          expectedCatalogHash: catalogHash,
++          probeVmTicks: 10,
++        });
++
++        // 2. Invalid JSON & protocol guard cases over the real Module Web Worker
++        const invalidDupKey = await api.validate({
++          runId: 'p1-e2e-invalid-dup',
++          machineJson: dupJson,
++        });
++        const invalidSyntax = await api.validate({
++          runId: 'p1-e2e-invalid-syntax',
++          machineJson: synJson,
++        });
++        const invalidCatalogHash = await api.validate({
++          runId: 'p1-e2e-invalid-cat',
++          machineJson: refJson,
++          expectedCatalogHash: 'f'.repeat(64),
++        });
++        const invalidRulesetStub = await api.validate({
++          runId: 'p1-e2e-invalid-ruleset-stub',
++          machineJson: refJson,
++          rulesetId: 'terrain-design-1',
++        });
++        const invalidRulesetUnknown = await api.validate({
++          runId: 'p1-e2e-invalid-ruleset-unknown',
++          machineJson: refJson,
++          rulesetId: 'nonexistent-ruleset-99',
++        });
++
++        // 3. Stale runId discard check + guard stats observation (F-04)
++        const guardStatsBefore = typeof api.getGuardStats === 'function' ? api.getGuardStats() : null;
++        const pStaleRun = api.validate(
++          {
++            runId: 'p1-e2e-stale-run-1',
++            machineJson: maxJson,
++            rulesetId: 'terrain-open-1',
++            expectedCatalogHash: catalogHash,
++          },
++          400,
++        );
++        const pActiveRun = api.validate(
++          {
++            runId: 'p1-e2e-active-run-2',
++            machineJson: refJson,
++            rulesetId: 'terrain-open-1',
++            expectedCatalogHash: catalogHash,
++          },
++          10000,
++        );
++        const [staleRunRes, activeRunRes] = await Promise.all([pStaleRun, pActiveRun]);
++        const guardStatsAfterStaleRun = typeof api.getGuardStats === 'function' ? api.getGuardStats() : null;
++
++        // 4. Worker restart (epoch 1 -> 2) & stale-epoch discard check + guard stats
++        api.restartWorker();
++        const ready2 = await waitReadyEpoch(epoch1 + 1);
++        const epoch2 = api.getEpoch();
++        const staleEpochAttempt = await api.validate(
++          {
++            runId: 'p1-e2e-stale-epoch',
++            workerEpoch: epoch1,
++            machineJson: refJson,
++          },
++          350,
++        );
++        // Also verify main-thread P1EpochRunGuard rejects a real epoch-1 ValidationMessage after epoch-2 restart
++        const staleEpochGuardAccepted =
++          typeof api.checkGuardResponse === 'function' ? api.checkGuardResponse(refRover) : null;
++        const guardStatsAfterStaleEpoch = typeof api.getGuardStats === 'function' ? api.getGuardStats() : null;
++
++        const postRestartRefRover = await api.validate({
++          runId: 'p1-e2e-post-restart',
++          machineJson: refJson,
++          rulesetId: 'terrain-open-1',
++          expectedCatalogHash: catalogHash,
++          probeVmTicks: 10,
++        });
++
++        return {
++          ready1,
++          ready2,
++          epoch1,
++          epoch2,
++          catalogHash,
++          refRover,
++          walker,
++          transforming,
++          gait12,
++          maxScale,
++          boundaryValid,
++          invalidDupKey,
++          invalidSyntax,
++          invalidCatalogHash,
++          invalidRulesetStub,
++          invalidRulesetUnknown,
++          guardStatsBefore,
++          staleRunRes,
++          activeRunRes,
++          guardStatsAfterStaleRun,
++          staleEpochAttempt,
++          staleEpochGuardAccepted,
++          guardStatsAfterStaleEpoch,
++          postRestartRefRover,
++        };
++      },
++      {
++        refRoverJson,
++        walkerJson,
++        transformingJson,
++        gait12Json,
++        maxScaleJson,
++        boundaryValidJson,
++        invalidDupKeyJson,
++        invalidSyntaxJson,
++      },
++    );
++
++    await context.close();
++
++    // Strict Assertions
++    assert(consoleErrors.length === 0, `Console errors: ${consoleErrors.join('; ')}`);
++    assert(pageErrors.length === 0, `Page errors: ${pageErrors.join('; ')}`);
++    assert(workerUrls.length >= 2, `Expected >= 2 Module Web Workers (initial + restart), got ${workerUrls.length}`);
++
++    const assertValidFixtureWithWorkerVm = (label, res) => {
++      assert(
++        res.status === 'OK' && res.valid === true,
++        `${label} failed validation: ${JSON.stringify(res.diagnostics)}`,
++      );
++      assert(res.catalogHash === results.catalogHash, `${label} missing/mismatched top-level catalogHash`);
++      assert(/^[0-9a-f]{64}$/.test(res.hashes.rawMachineHash), `${label} invalid rawMachineHash`);
++      assert(/^[0-9a-f]{64}$/.test(res.hashes.machineHash), `${label} invalid machineHash`);
++      assert(/^[0-9a-f]{64}$/.test(res.hashes.physicsHash), `${label} invalid physicsHash`);
++      assert(
++        Array.isArray(res.summary.initialCenterOfMassM) && res.summary.initialCenterOfMassM.length === 3,
++        `${label} missing summary.initialCenterOfMassM`,
++      );
++      assert(
++        typeof res.summary.maxDynamicRadiusM === 'number' && res.summary.maxDynamicRadiusM > 0,
++        `${label} missing/invalid summary.maxDynamicRadiusM`,
++      );
++      assert(
++        res.vmProbe && res.vmProbe.executedTicks === 10,
++        `${label} Worker-side VM probe did not run 10 ticks: ${JSON.stringify(res.vmProbe)}`,
++      );
++      assert(/^[0-9a-f]{64}$/.test(res.vmProbe.stateDigestHex), `${label} invalid VM stateDigestHex`);
++    };
++
++    // 1. All 6 valid fixtures verified inside the real Web Worker
++    assertValidFixtureWithWorkerVm('reference-rover', results.refRover);
++    assert(
++      results.refRover.summary.totalMassKg === 19.226,
++      `Expected Reference Rover mass 19.226 kg, got ${results.refRover.summary.totalMassKg}`,
++    );
++    assert(
++      results.refRover.summary.totalCostCr === 800,
++      `Expected Reference Rover cost 800 cr, got ${results.refRover.summary.totalCostCr}`,
++    );
++    assert(results.refRover.summary.rigidBodyCount === 5, `Expected 5 bodies, got ${results.refRover.summary.rigidBodyCount}`);
++    assert(results.refRover.summary.colliderCount === 11, `Expected 11 colliders, got ${results.refRover.summary.colliderCount}`);
++
++    assertValidFixtureWithWorkerVm('walker-4leg', results.walker);
++
++    assertValidFixtureWithWorkerVm('transformer-s1', results.transforming);
++    assert(
++      results.transforming.summary.colliderCount === results.transforming.summary.partCount + 4,
++      `Expected +4 S1 slider colliders on transformer-s1, got ${results.transforming.summary.colliderCount} vs ${results.transforming.summary.partCount}`,
++    );
++
++    assertValidFixtureWithWorkerVm('gait-12joint-vm', results.gait12);
++
++    assertValidFixtureWithWorkerVm('max-scale-128', results.maxScale);
++    assert(results.maxScale.summary.partCount === 128, `Expected 128 parts, got ${results.maxScale.summary.partCount}`);
++    assert(results.maxScale.summary.rigidBodyCount === 48, `Expected 48 rigid bodies, got ${results.maxScale.summary.rigidBodyCount}`);
++    assert(results.maxScale.summary.movableJointCount === 47, `Expected 47 movable joints, got ${results.maxScale.summary.movableJointCount}`);
++    assert(results.maxScale.summary.controllerInstructions === 1024, `Expected 1024 instructions, got ${results.maxScale.summary.controllerInstructions}`);
++    assert(results.maxScale.vmProbe.instructionCount === 1024, `Expected 1024 VM probe instructions, got ${results.maxScale.vmProbe.instructionCount}`);
++    assert(results.maxScale.elapsedMs < 1000, `Max-scale validate exceeded 1000ms budget: ${results.maxScale.elapsedMs}ms`);
++
++    assertValidFixtureWithWorkerVm('boundary-valid', results.boundaryValid);
++
++    // 2. Invalid JSON & protocol guard assertions
++    assert(
++      results.invalidDupKey.status === 'INVALID_INPUT' &&
++        results.invalidDupKey.diagnostics.some((d) => d.code === 'JSON_DUPLICATE_KEY'),
++      `Duplicate key was not rejected with JSON_DUPLICATE_KEY: ${JSON.stringify(results.invalidDupKey.diagnostics)}`,
++    );
++    assert(
++      results.invalidSyntax.status === 'INVALID_INPUT' &&
++        results.invalidSyntax.valid === false &&
++        results.invalidSyntax.diagnostics.some((d) => d.code === 'JSON_PARSE_ERROR'),
++      `Malformed JSON was not rejected with JSON_PARSE_ERROR: ${JSON.stringify(results.invalidSyntax.diagnostics)}`,
++    );
++    assert(
++      results.invalidCatalogHash.status === 'INVALID_INPUT' &&
++        results.invalidCatalogHash.diagnostics.some((d) => d.code === 'CATALOG_HASH_MISMATCH'),
++      'Catalog hash mismatch was not detected',
++    );
++    assert(
++      results.invalidRulesetStub.status === 'INVALID_INPUT' &&
++        results.invalidRulesetStub.diagnostics.some((d) => d.code === 'RULESET_UNSUPPORTED'),
++      `Unimplemented ruleset terrain-design-1 was not rejected with RULESET_UNSUPPORTED: ${JSON.stringify(results.invalidRulesetStub.diagnostics)}`,
++    );
++    assert(
++      results.invalidRulesetUnknown.status === 'INVALID_INPUT' &&
++        results.invalidRulesetUnknown.diagnostics.some((d) => d.code === 'RULESET_UNSUPPORTED'),
++      `Unknown ruleset was not rejected with RULESET_UNSUPPORTED: ${JSON.stringify(results.invalidRulesetUnknown.diagnostics)}`,
++    );
++
++    // 3. Epoch / RunId exclusivity, stale discard & observable guard stats assertions (F-04)
++    assert(results.guardStatsBefore !== null, 'window.__FORGE_P1_API__.getGuardStats() not available');
++    assert(results.epoch2 === results.epoch1 + 1, `Expected workerEpoch ${results.epoch1 + 1}, got ${results.epoch2}`);
++    assert(
++      results.staleRunRes.discardedByWorker === true || results.staleRunRes.code === 'RUN_ALREADY_ACTIVE',
++      `Superseded stale runId response was neither discarded nor rejected: ${JSON.stringify(results.staleRunRes)}`,
++    );
++    assert(
++      results.activeRunRes.status === 'OK' && results.activeRunRes.runId === 'p1-e2e-active-run-2',
++      'Active superseding runId did not complete cleanly',
++    );
++    assert(
++      results.guardStatsAfterStaleRun.discardedStaleRunCount > results.guardStatsBefore.discardedStaleRunCount,
++      `Expected discardedStaleRunCount to increase: before=${JSON.stringify(results.guardStatsBefore)}, after=${JSON.stringify(results.guardStatsAfterStaleRun)}`,
++    );
++    assert(results.staleEpochAttempt.discardedByWorker === true, 'Stale-epoch validate was not discarded by worker');
++    assert(results.staleEpochGuardAccepted === false, 'Main-thread P1EpochRunGuard accepted a stale epoch-1 ValidationMessage');
++    assert(
++      results.guardStatsAfterStaleEpoch.discardedStaleEpochCount > results.guardStatsAfterStaleRun.discardedStaleEpochCount,
++      `Expected discardedStaleEpochCount to increase: before=${JSON.stringify(results.guardStatsAfterStaleRun)}, after=${JSON.stringify(results.guardStatsAfterStaleEpoch)}`,
++    );
++    assert(
++      results.postRestartRefRover.status === 'OK' && results.postRestartRefRover.workerEpoch === results.epoch2,
++      'Post-restart validate failed',
++    );
++    assert(
++      results.postRestartRefRover.hashes.physicsHash === results.refRover.hashes.physicsHash,
++      'Post-restart physicsHash mismatch',
++    );
++    assert(
++      results.postRestartRefRover.vmProbe?.stateDigestHex === results.refRover.vmProbe?.stateDigestHex,
++      'Post-restart Worker VM stateDigestHex mismatch',
++    );
++
++    const report = {
++      reportVersion: '1.1',
++      suite: 'forge-arena-p1-browser',
++      mode,
++      generatedAtIso: new Date().toISOString(),
++      environment: {
++        chromiumExecutable: CHROMIUM_PATH,
++        userAgent: results.ready1.userAgent,
++        hardwareConcurrency: results.ready1.hardwareConcurrency,
++        rapierVersion: results.ready1.rapierVersion,
++        secureContext: isSecureContext,
++        webglUsed: false,
++        workerCountSpawned: workerUrls.length,
++        consoleErrorCount: consoleErrors.length,
++        pageErrorCount: pageErrors.length,
++      },
++      epochAndRunIdVerification: {
++        initialEpoch: results.epoch1,
++        restartedEpoch: results.epoch2,
++        guardStatsBefore: results.guardStatsBefore,
++        guardStatsAfterStaleRun: results.guardStatsAfterStaleRun,
++        guardStatsAfterStaleEpoch: results.guardStatsAfterStaleEpoch,
++        staleEpochDiscardedByWorker: results.staleEpochAttempt.discardedByWorker,
++        staleRunIdDiscardedByMainGuard:
++          results.guardStatsAfterStaleRun.discardedStaleRunCount > results.guardStatsBefore.discardedStaleRunCount,
++        activeRunIdAcceptedByMainGuard: results.activeRunRes.status === 'OK',
++        postRestartHashMatch:
++          results.postRestartRefRover.hashes.physicsHash === results.refRover.hashes.physicsHash,
++        postRestartVmDigestMatch:
++          results.postRestartRefRover.vmProbe?.stateDigestHex === results.refRover.vmProbe?.stateDigestHex,
++      },
++      fixtures: {
++        referenceRover: {
++          status: results.refRover.status,
++          valid: results.refRover.valid,
++          elapsedMs: results.refRover.elapsedMs,
++          catalogHash: results.refRover.catalogHash,
++          hashes: results.refRover.hashes,
++          summary: results.refRover.summary,
++          vmProbe: results.refRover.vmProbe,
++        },
++        walker: {
++          status: results.walker.status,
++          valid: results.walker.valid,
++          elapsedMs: results.walker.elapsedMs,
++          hashes: results.walker.hashes,
++          summary: results.walker.summary,
++          vmProbe: results.walker.vmProbe,
++        },
++        transforming: {
++          status: results.transforming.status,
++          valid: results.transforming.valid,
++          elapsedMs: results.transforming.elapsedMs,
++          hashes: results.transforming.hashes,
++          summary: results.transforming.summary,
++          vmProbe: results.transforming.vmProbe,
++        },
++        gait12JointVm: {
++          status: results.gait12.status,
++          valid: results.gait12.valid,
++          elapsedMs: results.gait12.elapsedMs,
++          hashes: results.gait12.hashes,
++          summary: results.gait12.summary,
++          vmProbe: results.gait12.vmProbe,
++        },
++        maxScale: {
++          status: results.maxScale.status,
++          valid: results.maxScale.valid,
++          elapsedMs: results.maxScale.elapsedMs,
++          hashes: results.maxScale.hashes,
++          summary: results.maxScale.summary,
++          vmProbe: results.maxScale.vmProbe,
++        },
++        boundaryValid: {
++          status: results.boundaryValid.status,
++          valid: results.boundaryValid.valid,
++          elapsedMs: results.boundaryValid.elapsedMs,
++          hashes: results.boundaryValid.hashes,
++          summary: results.boundaryValid.summary,
++          vmProbe: results.boundaryValid.vmProbe,
++        },
++        invalidInputs: {
++          duplicateKeyCode: results.invalidDupKey.diagnostics[0]?.code ?? null,
++          malformedSyntaxCode: results.invalidSyntax.diagnostics[0]?.code ?? null,
++          catalogHashMismatchCode: results.invalidCatalogHash.diagnostics[0]?.code ?? null,
++          rulesetStubUnsupportedCode: results.invalidRulesetStub.diagnostics[0]?.code ?? null,
++          rulesetUnknownUnsupportedCode: results.invalidRulesetUnknown.diagnostics[0]?.code ?? null,
++        },
++      },
++    };
++
++    if (writeReport) {
++      await fs.mkdir(path.dirname(reportOutPath), { recursive: true });
++      await fs.writeFile(reportOutPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
++      console.log(`[P1 E2E] Saved report to ${reportOutPath}`);
++    } else {
++      console.log('[P1 E2E] Skipping docs/p1/browser-p1-report.json write (pass --write-report to update).');
++    }
++
++    console.log('\n=== FORGE ARENA P1 Browser Worker E2E Summary ===');
++    console.log(`  Mode: ${mode} | SecureContext: ${isSecureContext} | Workers: ${workerUrls.length}`);
++    console.log(
++      `  Reference Rover: ${results.refRover.summary.totalMassKg} kg, ${results.refRover.summary.totalCostCr} cr (${results.refRover.elapsedMs.toFixed(2)} ms)`,
++    );
++    console.log(
++      `  Walker (4-leg):  ${results.walker.summary.totalMassKg} kg, ${results.walker.summary.totalCostCr} cr (${results.walker.elapsedMs.toFixed(2)} ms)`,
++    );
++    console.log(
++      `  Transforming S1: ${results.transforming.summary.totalMassKg} kg, ${results.transforming.summary.totalCostCr} cr (${results.transforming.elapsedMs.toFixed(2)} ms)`,
++    );
++    console.log(
++      `  Gait 12-Joint:   ${results.gait12.summary.totalMassKg} kg, ${results.gait12.summary.totalCostCr} cr (${results.gait12.elapsedMs.toFixed(2)} ms)`,
++    );
++    console.log(
++      `  Max-Scale 128:   ${results.maxScale.summary.partCount}p / ${results.maxScale.summary.rigidBodyCount}b / ${results.maxScale.summary.colliderCount}c (${results.maxScale.elapsedMs.toFixed(2)} ms)`,
++    );
++    console.log(
++      `  Boundary Valid:  ${results.boundaryValid.summary.totalMassKg} kg, ${results.boundaryValid.summary.totalCostCr} cr (${results.boundaryValid.elapsedMs.toFixed(2)} ms)`,
++    );
++    console.log(
++      `  Epoch/RunId:     epoch ${results.epoch1} -> ${results.epoch2}, guardStats=${JSON.stringify(results.guardStatsAfterStaleEpoch)}`,
++    );
++    console.log('[P1 E2E] ALL BROWSER P1 CHECKS PASSED.');
++  } catch (err) {
++    if (previewLogs.trim()) {
++      console.error('[P1 E2E] Preview server logs:\n', previewLogs);
++    }
++    throw err;
++  } finally {
++    if (browser) {
++      await browser.close().catch(() => {});
++    }
++    if (previewProc && !previewProc.killed) {
++      previewProc.kill('SIGTERM');
++    }
++    await fs.rm(shortTmpDir, { recursive: true, force: true }).catch(() => {});
++  }
++}
++
++run().catch((err) => {
++  console.error('[P1 E2E] FAILED:', err);
++  process.exit(1);
++});
+diff --git a/forge-arena/tests/perf/p1-benchmark.test.ts b/forge-arena/tests/perf/p1-benchmark.test.ts
+new file mode 100644
+index 0000000..1a0816f
+--- /dev/null
++++ b/forge-arena/tests/perf/p1-benchmark.test.ts
+@@ -0,0 +1,694 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, expect, it } from 'vitest';
++import {
++  DEFAULT_CATALOG_HASH,
++  DEFAULT_RULESET_ID,
++  MAX_DIAGNOSTICS,
++  MAX_MACHINE_JSON_BYTES,
++  P1EpochRunGuard,
++  PROTOCOL_VERSION,
++  evaluateEpochRunGuard,
++  handleValidateRequest,
++  validateAndProbeVm,
++  type PercentileStats,
++  type ValidateMessage,
++} from '@forge-arena/web-worker';
++
++interface NodeOsLike {
++  cpus(): { model: string }[];
++}
++
++interface NodeProcessLike {
++  version: string;
++  platform: string;
++  arch: string;
++  env?: Record<string, string | undefined>;
++  memoryUsage(): { heapUsed: number; rss: number };
++}
++
++const UTF8_ENCODER = new TextEncoder();
++function utf8ByteLength(s: string): number {
++  return UTF8_ENCODER.encode(s).byteLength;
++}
++
++const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
++const REF_ROVER_PATH = path.join(REPO_ROOT, 'fixtures/machines/reference-rover.json');
++const MAX_SCALE_FIXTURE_PATH = path.join(REPO_ROOT, 'fixtures/machines/max-scale-128.json');
++
++function computeStats(samples: readonly number[]): PercentileStats {
++  if (samples.length === 0) {
++    return { samples: 0, minMs: 0, p50Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0, meanMs: 0 };
++  }
++  const sorted = [...samples].sort((a, b) => a - b);
++  const pick = (q: number): number => {
++    const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1));
++    return Math.round(sorted[idx]! * 1e6) / 1e6;
++  };
++  let sum = 0;
++  for (const v of sorted) sum += v;
++  return {
++    samples: sorted.length,
++    minMs: Math.round(sorted[0]! * 1e6) / 1e6,
++    p50Ms: pick(0.5),
++    p95Ms: pick(0.95),
++    p99Ms: pick(0.99),
++    maxMs: Math.round(sorted[sorted.length - 1]! * 1e6) / 1e6,
++    meanMs: Math.round((sum / sorted.length) * 1e6) / 1e6,
++  };
++}
++
++/**
++ * Generates a valid 1024-instruction Spec 7 controller program exercising
++ * const, sensor, time, copy, add, sub, mul, div, min, max, lt, gt, abs, neg,
++ * sin, cos, sqrt, mod, select, and output.
++ */
++function build1024InstructionProgram(actuatorIds: readonly string[], sensorId: string): {
++  registers: number;
++  program: Array<Record<string, unknown>>;
++} {
++  const program: Array<Record<string, unknown>> = [];
++  program.push({ op: 'time', d: 0 });
++  program.push({ op: 'sensor', d: 1, id: sensorId });
++  program.push({ op: 'const', d: 2, value: 0.05 });
++  program.push({ op: 'const', d: 3, value: 3.141593 });
++  program.push({ op: 'const', d: 4, value: 1.5 });
++  program.push({ op: 'const', d: 5, value: 0.25 });
++  program.push({ op: 'const', d: 6, value: 0.75 });
++  program.push({ op: 'mul', d: 7, a: 0, b: 2 });
++
++  const ops = [
++    (i: number) => ({ op: 'sin', d: 8 + (i % 48), a: 7 }),
++    (i: number) => ({ op: 'cos', d: 8 + (i % 48), a: 7 }),
++    (i: number) => ({ op: 'add', d: 8 + (i % 48), a: 8 + ((i + 1) % 48), b: 5 }),
++    (i: number) => ({ op: 'sub', d: 8 + (i % 48), a: 8 + ((i + 2) % 48), b: 2 }),
++    (i: number) => ({ op: 'mul', d: 8 + (i % 48), a: 8 + ((i + 3) % 48), b: 6 }),
++    (i: number) => ({ op: 'div', d: 8 + (i % 48), a: 8 + ((i + 4) % 48), b: 4 }),
++    (i: number) => ({ op: 'abs', d: 8 + (i % 48), a: 8 + ((i + 5) % 48) }),
++    (i: number) => ({ op: 'sqrt', d: 8 + (i % 48), a: 8 + ((i + 5) % 48) }),
++    (i: number) => ({ op: 'mod', d: 8 + (i % 48), a: 7, b: 3 }),
++    (i: number) => ({ op: 'min', d: 8 + (i % 48), a: 8 + ((i + 6) % 48), b: 6 }),
++    (i: number) => ({ op: 'max', d: 8 + (i % 48), a: 8 + ((i + 7) % 48), b: 5 }),
++    (i: number) => ({ op: 'lt', d: 56, a: 8 + (i % 48), b: 6 }),
++    (i: number) => ({ op: 'select', d: 8 + (i % 48), c: 56, a: 6, b: 5 }),
++    (i: number) => ({ op: 'neg', d: 57, a: 8 + (i % 48) }),
++    (i: number) => ({ op: 'copy', d: 58, a: 57 }),
++    (i: number) => ({ op: 'gt', d: 59, a: 58, b: 1 }),
++  ];
++
++  const targetBeforeOutputs = 1024 - actuatorIds.length;
++  let step = 0;
++  while (program.length < targetBeforeOutputs) {
++    program.push(ops[step % ops.length]!(step));
++    step += 1;
++  }
++
++  for (const actId of actuatorIds) {
++    program.push({ op: 'output', id: actId, a: 6 });
++  }
++
++  return { registers: 64, program };
++}
++
++/**
++ * Generates a collision-free valid max-scale machine at exact Spec 8.1 upper bounds:
++ * - 128 parts (1 chassis + 1 computer + 1 battery + 78 fused AL6061 boxes + 31 hinged STEEL boxes + 16 slider-mounted STEEL boxes)
++ * - 48 rigid bodies (1 fused chassis body + 31 hinged bodies + 16 slider bodies)
++ * - 160 colliders (128 part colliders + 16 * 2 S1 slider colliders)
++ * - 47 movable joints (31 hinges + 16 S1 sliders), 80 fixed joints
++ * - Satisfies mass <= 50kg, mass ratio <= 100:1, and total cost <= 1000 cr under real @forge-arena/assembly.
++ */
++function buildMaxScale160ColliderJson(): string {
++  const parts: Array<Record<string, unknown>> = [];
++  const joints: Array<Record<string, unknown>> = [];
++
++  parts.push({
++    id: 'chassis',
++    kind: 'box',
++    pose: { p: [0, 0, 0], q: [0, 0, 0, 1] },
++    material: 'AL6061',
++    size: [0.64, 0.015, 0.64],
++  });
++
++  parts.push({
++    id: 'battery',
++    kind: 'battery',
++    pose: { p: [0, 0.0375, 0], q: [0, 0, 0, 1] },
++    sku: 'B30',
++  });
++  joints.push({
++    id: 'j_bat',
++    kind: 'fixed',
++    a: 'chassis',
++    b: 'battery',
++    anchorA: [0, 0.0075, 0],
++    anchorB: [0, -0.03, 0],
++  });
++
++  parts.push({
++    id: 'computer',
++    kind: 'computer',
++    pose: { p: [0, 0.0825, 0], q: [0, 0, 0, 1] },
++    sku: 'C1',
++  });
++  joints.push({
++    id: 'j_cpu',
++    kind: 'fixed',
++    a: 'battery',
++    b: 'computer',
++    anchorA: [0, 0.03, 0],
++    anchorB: [0, -0.015, 0],
++  });
++
++  for (let i = 0; i < 78; i += 1) {
++    const col = i % 10;
++    const row = Math.floor(i / 10);
++    const x = -0.225 + col * 0.05;
++    const z = -0.175 + row * 0.05;
++    const id = `fused_${i}`;
++    parts.push({
++      id,
++      kind: 'box',
++      pose: { p: [x, -0.015, z], q: [0, 0, 0, 1] },
++      material: 'AL6061',
++      size: [0.015, 0.015, 0.015],
++    });
++    joints.push({
++      id: `j_fix_${i}`,
++      kind: 'fixed',
++      a: 'chassis',
++      b: id,
++      anchorA: [x, -0.0075, z],
++      anchorB: [0, 0.0075, 0],
++    });
++  }
++
++  for (let i = 0; i < 31; i += 1) {
++    const side = i % 2 === 0 ? 1 : -1;
++    const idx = Math.floor(i / 2);
++    const x = side * 0.335;
++    const z = -0.3 + idx * 0.04;
++    const id = `hinge_part_${i}`;
++    parts.push({
++      id,
++      kind: 'box',
++      pose: { p: [x, 0, z], q: [0, 0, 0, 1] },
++      material: 'STEEL',
++      size: [0.03, 0.04, 0.025],
++    });
++    joints.push({
++      id: `j_hinge_${i}`,
++      kind: 'hinge',
++      a: 'chassis',
++      b: id,
++      anchorA: [side * 0.32, 0, z],
++      anchorB: [-side * 0.015, 0, 0],
++      axisA: [1, 0, 0],
++      axisB: [1, 0, 0],
++      limit: [-0.5, 0.5],
++    });
++  }
++
++  for (let i = 0; i < 16; i += 1) {
++    const row = i < 8 ? -1 : 1;
++    const col = i % 8;
++    const x = -0.28 + col * 0.08;
++    const z = row * 0.25;
++    const anchorAY = 0.0075;
++    const podCenterY = anchorAY + 0.3 + 0.015;
++    const id = `slider_part_${i}`;
++    parts.push({
++      id,
++      kind: 'box',
++      pose: { p: [x, podCenterY, z], q: [0, 0, 0, 1] },
++      material: 'STEEL',
++      size: [0.03, 0.03, 0.03],
++    });
++    joints.push({
++      id: `j_slider_${i}`,
++      kind: 'slider',
++      a: 'chassis',
++      b: id,
++      anchorA: [x, anchorAY, z],
++      anchorB: [0, -0.015, 0],
++      axisA: [0, 1, 0],
++      axisB: [0, 1, 0],
++      limit: [-0.05, 0.05],
++      spring: null,
++    });
++  }
++
++  return JSON.stringify({
++    schemaVersion: '1.0',
++    catalogVersion: 'ground-1.1',
++    name: 'Max Scale 128p 48b 160c Benchmark',
++    root: 'chassis',
++    parts,
++    joints,
++    actuators: [],
++    sensors: [{ id: 'up', kind: 'bodyUpDot', target: 'chassis' }],
++    controller: {
++      registers: 4,
++      program: [
++        { op: 'sensor', d: 0, id: 'up' },
++        { op: 'const', d: 1, value: 0 },
++        { op: 'add', d: 2, a: 0, b: 1 },
++      ],
++    },
++  });
++}
++
++/**
++ * Builds a valid machine JSON padded near the 512 KiB limit (~500 KiB) using
++ * RFC 8259 whitespace so the bounded parser must scan ~500 KiB of UTF-8 bytes.
++ */
++function buildNear512KiBValidJson(baseMachineJson: string, targetBytes = 500 * 1024): string {
++  const obj = JSON.parse(baseMachineJson) as Record<string, unknown>;
++  obj.controller = build1024InstructionProgram(
++    ['driveR', 'driveRearR', 'driveL', 'driveRearL'],
++    'heading',
++  );
++  const compact = JSON.stringify(obj, null, 2);
++  const currentBytes = utf8ByteLength(compact);
++  if (currentBytes >= targetBytes) {
++    return compact;
++  }
++  const padNeeded = Math.min(MAX_MACHINE_JSON_BYTES - 1024, targetBytes) - currentBytes;
++  const lastBrace = compact.lastIndexOf('}');
++  return `${compact.slice(0, lastBrace)}${' '.repeat(padNeeded)}\n}`;
++}
++
++describe('P1 Performance Benchmark & Spec 10.3 Budget Verification', () => {
++  it('measures Reference Rover, max-scale-128 fixture, 128p/48b/160c, near-512KiB JSON, and 1024-instruction VM (1000 ticks)', async () => {
++    const osSpec = 'node:os';
++    const os = (await import(/* @vite-ignore */ osSpec)) as NodeOsLike;
++    const proc = (globalThis as unknown as { process: NodeProcessLike }).process;
++
++    const refRoverJson = fs.readFileSync(REF_ROVER_PATH, 'utf8');
++    const maxScaleFixtureJson = fs.readFileSync(MAX_SCALE_FIXTURE_PATH, 'utf8');
++    const maxScale160Json = buildMaxScale160ColliderJson();
++    const near512KiBJson = buildNear512KiBValidJson(refRoverJson, 500 * 1024);
++    const near512KiBBytes = utf8ByteLength(near512KiBJson);
++
++    expect(near512KiBBytes).toBeGreaterThan(480 * 1024);
++    expect(near512KiBBytes).toBeLessThanOrEqual(MAX_MACHINE_JSON_BYTES);
++
++    // 1. Verify protocol guards: catalog hash mismatch, unsupported rulesets, JSON_PARSE_ERROR, epoch/runId guard & stats
++    const badCatalog = handleValidateRequest({
++      protocolVersion: PROTOCOL_VERSION,
++      workerEpoch: 1,
++      runId: 'p1-bench-cat-mismatch',
++      type: 'validate',
++      machineJson: refRoverJson,
++      rulesetId: DEFAULT_RULESET_ID,
++      expectedCatalogHash: '0'.repeat(64),
++    });
++    expect(badCatalog.status).toBe('INVALID_INPUT');
++    expect(badCatalog.valid).toBe(false);
++    expect(badCatalog.catalogHash).toBe(DEFAULT_CATALOG_HASH);
++    expect(badCatalog.diagnostics.some((d) => d.code === 'CATALOG_HASH_MISMATCH')).toBe(true);
++
++    for (const unsupportedRuleset of ['terrain-design-1', 'terrain-control-1', 'unknown-ruleset-99']) {
++      const badRuleset = handleValidateRequest({
++        protocolVersion: PROTOCOL_VERSION,
++        workerEpoch: 1,
++        runId: `p1-bench-ruleset-${unsupportedRuleset}`,
++        type: 'validate',
++        machineJson: refRoverJson,
++        rulesetId: unsupportedRuleset,
++      });
++      expect(badRuleset.status).toBe('INVALID_INPUT');
++      expect(badRuleset.diagnostics.some((d) => d.code === 'RULESET_UNSUPPORTED')).toBe(true);
++    }
++
++    const badSyntax = handleValidateRequest({
++      protocolVersion: PROTOCOL_VERSION,
++      workerEpoch: 1,
++      runId: 'p1-bench-bad-syntax',
++      type: 'validate',
++      machineJson: '{"schemaVersion":"1.0", broken}',
++    });
++    expect(badSyntax.status).toBe('INVALID_INPUT');
++    expect(badSyntax.diagnostics[0]?.code).toBe('JSON_PARSE_ERROR');
++
++    // H-05: expectedRunId === null must reject non-null msg.runId with reason 'no_active_run'
++    expect(
++      evaluateEpochRunGuard(
++        { protocolVersion: PROTOCOL_VERSION, workerEpoch: 1, runId: 'late-run' },
++        1,
++        null,
++      ),
++    ).toEqual({ accept: false, reason: 'no_active_run' });
++    expect(
++      evaluateEpochRunGuard(
++        { protocolVersion: PROTOCOL_VERSION, workerEpoch: 1, runId: null },
++        1,
++        null,
++      ),
++    ).toEqual({ accept: true });
++
++    const guard = new P1EpochRunGuard(1);
++    expect(guard.getStats()).toEqual({ discardedStaleEpochCount: 0, discardedStaleRunCount: 0 });
++    expect(guard.shouldAcceptResponse({ protocolVersion: PROTOCOL_VERSION, workerEpoch: 1, runId: 'orphan-run' })).toBe(false);
++    expect(guard.getStats().discardedStaleRunCount).toBe(1);
++    expect(guard.beginRun('run-1', 1)).toEqual({ accept: true });
++    expect(guard.beginRun('run-2', 1)).toEqual({ accept: false, reason: 'RUN_CONFLICT' });
++    expect(guard.shouldAcceptResponse({ protocolVersion: PROTOCOL_VERSION, workerEpoch: 1, runId: 'run-1' })).toBe(true);
++    expect(guard.shouldAcceptResponse({ protocolVersion: PROTOCOL_VERSION, workerEpoch: 1, runId: 'run-old' })).toBe(false);
++    expect(guard.getStats().discardedStaleRunCount).toBe(2);
++    expect(guard.advanceEpoch()).toBe(2);
++    expect(guard.shouldAcceptResponse({ protocolVersion: PROTOCOL_VERSION, workerEpoch: 1, runId: 'run-1' })).toBe(false);
++    expect(guard.getStats().discardedStaleEpochCount).toBe(1);
++
++    // R1-02: Verify exact decimal constRawTokens preservation (0.1450005 rounds to 0.145001 in exact decimal vs 0.145000 in float64)
++    const preciseObj = JSON.parse(refRoverJson) as Record<string, unknown>;
++    preciseObj.controller = {
++      registers: 2,
++      program: [
++        { op: 'const', d: 0, value: 0 },
++        { op: 'output', id: 'driveL', a: 0 },
++      ],
++    };
++    const preciseJson = JSON.stringify(preciseObj).replace(
++      '{"op":"const","d":0,"value":0}',
++      '{"op":"const","d":0,"value":0.1450005}',
++    );
++    const preciseProbe = validateAndProbeVm(
++      {
++        protocolVersion: PROTOCOL_VERSION,
++        workerEpoch: 1,
++        runId: 'p1-bench-const-raw-token',
++        type: 'validate',
++        machineJson: preciseJson,
++        rulesetId: DEFAULT_RULESET_ID,
++        expectedCatalogHash: DEFAULT_CATALOG_HASH,
++      },
++      { ticks: 1 },
++    );
++    expect(preciseProbe.validation.valid).toBe(true);
++    expect(preciseProbe.vmProbe?.finalDrives.driveL).toBe(0.145001);
++
++    // 2. Reference Rover fixture benchmark (30 runs)
++    const refSamples: number[] = [];
++    const memBeforeRef = proc.memoryUsage().heapUsed;
++    let refResult = handleValidateRequest({
++      protocolVersion: PROTOCOL_VERSION,
++      workerEpoch: 1,
++      runId: 'p1-bench-ref-warmup',
++      type: 'validate',
++      machineJson: refRoverJson,
++      rulesetId: DEFAULT_RULESET_ID,
++      expectedCatalogHash: DEFAULT_CATALOG_HASH,
++    });
++    for (let i = 0; i < 30; i += 1) {
++      const t0 = performance.now();
++      refResult = handleValidateRequest({
++        protocolVersion: PROTOCOL_VERSION,
++        workerEpoch: 1,
++        runId: `p1-bench-ref-${i}`,
++        type: 'validate',
++        machineJson: refRoverJson,
++        rulesetId: DEFAULT_RULESET_ID,
++        expectedCatalogHash: DEFAULT_CATALOG_HASH,
++      });
++      refSamples.push(performance.now() - t0);
++    }
++    const memDeltaRefBytes = proc.memoryUsage().heapUsed - memBeforeRef;
++    const refStats = computeStats(refSamples);
++
++    expect(refResult.status).toBe('OK');
++    expect(refResult.valid).toBe(true);
++    expect(refResult.catalogHash).toBe(DEFAULT_CATALOG_HASH);
++    expect(refResult.summary?.totalMassKg).toBe(19.226);
++    expect(refResult.summary?.totalCostCr).toBe(800);
++    expect(refResult.summary?.rigidBodyCount).toBe(5);
++    expect(refResult.summary?.colliderCount).toBe(11);
++    expect(refResult.summary?.continuousJointCount).toBe(4);
++    expect(refResult.summary?.initialCenterOfMassM).toHaveLength(3);
++    expect(refResult.summary?.maxDynamicRadiusM).toBeGreaterThan(0);
++
++    // 3. Official max-scale-128.json fixture benchmark (20 runs)
++    const maxFixtureSamples: number[] = [];
++    const memBeforeMaxFixture = proc.memoryUsage().heapUsed;
++    let maxFixtureRes = handleValidateRequest({
++      protocolVersion: PROTOCOL_VERSION,
++      workerEpoch: 1,
++      runId: 'p1-bench-maxfix-warmup',
++      type: 'validate',
++      machineJson: maxScaleFixtureJson,
++      rulesetId: DEFAULT_RULESET_ID,
++      expectedCatalogHash: DEFAULT_CATALOG_HASH,
++    });
++    for (let i = 0; i < 20; i += 1) {
++      const t0 = performance.now();
++      maxFixtureRes = handleValidateRequest({
++        protocolVersion: PROTOCOL_VERSION,
++        workerEpoch: 1,
++        runId: `p1-bench-maxfix-${i}`,
++        type: 'validate',
++        machineJson: maxScaleFixtureJson,
++        rulesetId: DEFAULT_RULESET_ID,
++        expectedCatalogHash: DEFAULT_CATALOG_HASH,
++      });
++      maxFixtureSamples.push(performance.now() - t0);
++    }
++    const memDeltaMaxFixtureBytes = proc.memoryUsage().heapUsed - memBeforeMaxFixture;
++    const maxFixtureStats = computeStats(maxFixtureSamples);
++
++    expect(maxFixtureRes.status).toBe('OK');
++    expect(maxFixtureRes.valid).toBe(true);
++    expect(maxFixtureRes.summary?.partCount).toBe(128);
++    expect(maxFixtureRes.summary?.rigidBodyCount).toBe(48);
++    expect(maxFixtureRes.summary?.movableJointCount).toBe(47);
++    expect(maxFixtureRes.summary?.controllerInstructions).toBe(1024);
++
++    // 4. Near-512KiB valid JSON benchmark (15 runs)
++    const largeJsonSamples: number[] = [];
++    const memBeforeLarge = proc.memoryUsage().heapUsed;
++    let largeRes = handleValidateRequest({
++      protocolVersion: PROTOCOL_VERSION,
++      workerEpoch: 1,
++      runId: 'p1-bench-512k-warmup',
++      type: 'validate',
++      machineJson: near512KiBJson,
++      rulesetId: DEFAULT_RULESET_ID,
++      expectedCatalogHash: DEFAULT_CATALOG_HASH,
++    });
++    for (let i = 0; i < 15; i += 1) {
++      const t0 = performance.now();
++      largeRes = handleValidateRequest({
++        protocolVersion: PROTOCOL_VERSION,
++        workerEpoch: 1,
++        runId: `p1-bench-512k-${i}`,
++        type: 'validate',
++        machineJson: near512KiBJson,
++        rulesetId: DEFAULT_RULESET_ID,
++        expectedCatalogHash: DEFAULT_CATALOG_HASH,
++      });
++      largeJsonSamples.push(performance.now() - t0);
++    }
++    const memDeltaLargeBytes = proc.memoryUsage().heapUsed - memBeforeLarge;
++    const largeJsonStats = computeStats(largeJsonSamples);
++
++    expect(largeRes.status).toBe('OK');
++    expect(largeRes.valid).toBe(true);
++    expect(largeRes.summary?.controllerInstructions).toBe(1024);
++
++    // 5. Max-scale 128 parts / 48 rigid bodies / 160 colliders benchmark (20 runs)
++    const maxScaleSamples: number[] = [];
++    const memBeforeMax = proc.memoryUsage().heapUsed;
++    let maxRes = handleValidateRequest({
++      protocolVersion: PROTOCOL_VERSION,
++      workerEpoch: 1,
++      runId: 'p1-bench-max160-warmup',
++      type: 'validate',
++      machineJson: maxScale160Json,
++      rulesetId: DEFAULT_RULESET_ID,
++      expectedCatalogHash: DEFAULT_CATALOG_HASH,
++    });
++    for (let i = 0; i < 20; i += 1) {
++      const t0 = performance.now();
++      maxRes = handleValidateRequest({
++        protocolVersion: PROTOCOL_VERSION,
++        workerEpoch: 1,
++        runId: `p1-bench-max160-${i}`,
++        type: 'validate',
++        machineJson: maxScale160Json,
++        rulesetId: DEFAULT_RULESET_ID,
++        expectedCatalogHash: DEFAULT_CATALOG_HASH,
++      });
++      maxScaleSamples.push(performance.now() - t0);
++    }
++    const memDeltaMaxBytes = proc.memoryUsage().heapUsed - memBeforeMax;
++    const maxScaleStats = computeStats(maxScaleSamples);
++
++    expect(maxRes.diagnostics).toEqual([]);
++    expect(maxRes.status).toBe('OK');
++    expect(maxRes.valid).toBe(true);
++    expect(maxRes.summary?.partCount).toBe(128);
++    expect(maxRes.summary?.rigidBodyCount).toBe(48);
++    expect(maxRes.summary?.colliderCount).toBe(160);
++    expect(maxRes.summary?.movableJointCount).toBe(47);
++
++    // 6. 1024-instruction VM benchmark (1000 control ticks) via real @forge-arena/controller-vm
++    const vmMsg: ValidateMessage = {
++      protocolVersion: PROTOCOL_VERSION,
++      workerEpoch: 1,
++      runId: 'p1-bench-vm-1024',
++      type: 'validate',
++      machineJson: near512KiBJson,
++      rulesetId: DEFAULT_RULESET_ID,
++      expectedCatalogHash: DEFAULT_CATALOG_HASH,
++    };
++    const memBeforeVm = proc.memoryUsage().heapUsed;
++    const vmProbe1 = validateAndProbeVm(vmMsg, {
++      ticks: 1000,
++      sensorFeed: (t) => ({ heading: (t % 20) * 0.01 - 0.1, lat: 0.05, valid: 1 }),
++    });
++    const memDeltaVmBytes = proc.memoryUsage().heapUsed - memBeforeVm;
++    const vmProbe2 = validateAndProbeVm(vmMsg, {
++      ticks: 1000,
++      sensorFeed: (t) => ({ heading: (t % 20) * 0.01 - 0.1, lat: 0.05, valid: 1 }),
++    });
++
++    expect(vmProbe1.validation.valid).toBe(true);
++    expect(vmProbe1.vmProbe).not.toBeNull();
++    expect(vmProbe1.vmProbe?.executedTicks).toBe(1000);
++    expect(vmProbe1.vmProbe?.instructionCount).toBe(1024);
++    expect(vmProbe1.vmProbe?.stateDigestHex).toBe(vmProbe2.vmProbe?.stateDigestHex);
++
++    // Also probe official max-scale-128.json (1024-instruction VM, 1000 ticks)
++    const maxFixtureVmProbe = validateAndProbeVm(
++      {
++        protocolVersion: PROTOCOL_VERSION,
++        workerEpoch: 1,
++        runId: 'p1-bench-maxfix-vm',
++        type: 'validate',
++        machineJson: maxScaleFixtureJson,
++        rulesetId: DEFAULT_RULESET_ID,
++        expectedCatalogHash: DEFAULT_CATALOG_HASH,
++      },
++      { ticks: 1000 },
++    );
++    expect(maxFixtureVmProbe.validation.valid).toBe(true);
++    expect(maxFixtureVmProbe.vmProbe?.executedTicks).toBe(1000);
++    expect(maxFixtureVmProbe.vmProbe?.instructionCount).toBe(1024);
++
++    // 7. Verify max-100 diagnostics cap with >100 intentional errors
++    const manyErrorsMachine = {
++      schemaVersion: '1.0',
++      catalogVersion: 'ground-1.1',
++      name: 'Many Errors',
++      root: 'missing_root',
