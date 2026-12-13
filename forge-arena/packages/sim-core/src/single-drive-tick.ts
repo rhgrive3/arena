@@ -3,7 +3,7 @@
  * This is a migration building block; the v1.3 live runner is unchanged until
  * the one-step physics/rules/worker integration passes its acceptance tests.
  */
-import { allocateBatteryBudget, reserveComputerEnergyForOuterTick } from './battery-budget';
+import { allocateBatteryBudget, computeSubstepPowerCap, reserveComputerEnergyForOuterTick } from './battery-budget';
 import { computeFeasibleCurrentInterval, computeGearEfficiencyFactor } from './motor-gear';
 import type { BatteryLedgerState, MotorElectricalParams } from './types';
 
@@ -14,6 +14,8 @@ export interface DriveRequest {
   readonly command: number;
   /** Predicted mean motor-shaft speed, not the joint speed. */
   readonly predictedMotorSpeedRadS: number;
+  readonly startMotorSpeedRadS?: number;
+  readonly maxCurrentA?: number;
   /** True if a sign reversal during this tick cannot be excluded. */
   readonly uncertainWorkSign: boolean;
 }
@@ -87,7 +89,9 @@ function nonnegative(value: number, label: string): number {
 export function planSingleDriveTick(
   ledger: BatteryLedgerState,
   requests: readonly DriveRequest[],
+  headroomFraction = 0,
 ): DriveTickPlan {
+  if (!Number.isFinite(headroomFraction)||headroomFraction<0||headroomFraction>=1) throw new RangeError('Invalid allocation headroom');
   nonnegative(ledger.remainingJ, 'remainingJ');
   nonnegative(ledger.maxDischargeW, 'maxDischargeW');
   // Sort a copy to ensure stable floating-point accumulation, never mutate input.
@@ -106,10 +110,16 @@ export function planSingleDriveTick(
     return reserve.powerAvailable ? u : 0;
   });
   const speeds = ordered.map(r => finite(r.predictedMotorSpeedRadS, 'predicted motor speed'));
-  const intervals = motors.map((m, i) => computeFeasibleCurrentInterval(m, commands[i]!, speeds[i]!));
+  const intervals = motors.map((m,i)=>{
+    const r=ordered[i]!, iv=computeFeasibleCurrentInterval(m,commands[i]!,speeds[i]!);
+    const start=r.startMotorSpeedRadS===undefined?iv:computeFeasibleCurrentInterval(m,commands[i]!,r.startMotorSpeedRadS);
+    const lo=Math.max(iv.lo,start.lo),hi=Math.min(iv.hi,start.hi,r.maxCurrentA===undefined?Infinity:nonnegative(r.maxCurrentA,'current limit'));
+    return {...iv,lo,hi,feasible:iv.feasible&&start.feasible&&hi>=lo&&hi>0};
+  });
+  const trueCap=computeSubstepPowerCap(ledger.maxDischargeW,reserve.motorEnergyRemainingJ,DRIVE_TICK_DT,ledger.hasBattery&&reserve.powerAvailable).pCapW;
   const allocation = allocateBatteryBudget(
     motors, commands, speeds, intervals, ledger.maxDischargeW,
-    reserve.motorEnergyRemainingJ, DRIVE_TICK_DT, ledger.hasBattery && reserve.powerAvailable,
+    Math.min(reserve.motorEnergyRemainingJ,trueCap*DRIVE_TICK_DT*(1-headroomFraction)), DRIVE_TICK_DT, ledger.hasBattery && reserve.powerAvailable,
   );
   const drives = ordered.map((r, i): PlannedDrive => {
     const currentA = allocation.currentsA[i]!;
@@ -126,7 +136,7 @@ export function planSingleDriveTick(
     initialLedger: Object.freeze({ ...ledger }),
     computerEnergyJ: reserve.computerEnergyReservedJ,
     controlPowered: reserve.powerAvailable,
-    motorCapJ: allocation.pCapW * DRIVE_TICK_DT,
+    motorCapJ: trueCap * DRIVE_TICK_DT,
     lambda: allocation.lambda,
     drives: Object.freeze(drives),
   });

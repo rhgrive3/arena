@@ -3,7 +3,8 @@
  * Official use requires calibrated limits and a fixed predictor, never per-device
  * tuning. An invalid outcome is terminal; the caller must not resume that world.
  */
-import type { ActiveContactInfo, PhysicsAdapter, TorquePairRequest } from '@forge-arena/physics-rapier';
+import { quatRotateVec3, quatConjugate, quatMultiply } from '@forge-arena/math';
+import type { ActiveContactInfo, BodyState, PhysicsAdapter, TorquePairRequest } from '@forge-arena/physics-rapier';
 import { buildMotorElectricalParams } from './motor-gear';
 import {
   applyPassiveBrakesAndBearingResistance, applySliderSpringDamperForces,
@@ -14,7 +15,7 @@ import {
   DRIVE_TICK_DT, planSingleDriveTick, settleSingleDriveTick,
   type DriveAudit, type DriveAuditLimits, type DriveRequest, type DriveSettlement,
 } from './single-drive-tick';
-import type { BatteryLedgerState, MappedMachine } from './types';
+import type { BatteryLedgerState, MappedMachine, MotorElectricalParams } from './types';
 
 export interface WorldWorkAudit {
   readonly initialMechanicalJ: number;
@@ -32,6 +33,7 @@ export interface SinglePhysicsLimits {
 export interface LocalPrediction {
   readonly motorSpeedRadS: number;
   readonly uncertainWorkSign: boolean;
+  readonly maxCurrentA?: number;
 }
 export interface SinglePhysicsTickParams {
   readonly adapter: PhysicsAdapter;
@@ -43,7 +45,7 @@ export interface SinglePhysicsTickParams {
   readonly limits: SinglePhysicsLimits;
   readonly bearingResistanceNm: number;
   readonly passiveBrakeCache?: Map<string, PassiveBrakeCacheEntry>;
-  /** Shared ruleset predictor. Default: start-speed prediction, conservative at zero/opposing work. */
+  /** Shared ruleset predictor. Default: local free-inertia prediction with preallocation headroom; not a contact bound. */
   readonly predict?: (motorRatio: number, jointSpeedRadS: number, drive: number) => LocalPrediction;
 }
 export interface SinglePhysicsTickResult {
@@ -72,6 +74,35 @@ export function predictFromStartSpeed(ratio: number, speed: number, drive: numbe
     // No sign guarantee for a reversal command or a nearly stationary joint.
     uncertainWorkSign: drive * motorSpeedRadS <= 0 || Math.abs(speed) < 0.1,
   };
+}
+
+/**
+ * Conservative *local free-motion* forecast, not a guarantee under contacts or
+ * simultaneous constraints. Use the full semi-implicit tick for the velocity
+ * change; actual displacement and power remain independently audited.
+ */
+export function predictWithLocalInertia(motor: MotorElectricalParams, jointSpeed: number,
+  command: number, inverseEffectiveInertia: number): LocalPrediction {
+  if (!Number.isFinite(inverseEffectiveInertia) || inverseEffectiveInertia < 0)
+    throw new RangeError('Invalid local inverse inertia');
+  const base = predictFromStartSpeed(motor.ratio, jointSpeed, command);
+  if (command === 0) return {...base,maxCurrentA:0};
+  const s = Math.sign(command), w = base.motorSpeedRadS;
+  const b = motor.ratio ** 2 * motor.ktNmPerA * DRIVE_TICK_DT * inverseEffectiveInertia / motor.efficiency;
+  // Candidate headroom, fixed across machines; final values require calibration.
+  const v = Math.max(0,motor.vNominalV-0.25), p = Math.max(0,motor.pRatedW-5);
+  const upperV = (v - s*motor.keVsPerRad*w)/(motor.resistanceOhm+motor.keVsPerRad*b);
+  const den = Math.abs(w)+Math.sqrt(w*w+4*b*p/motor.ktNmPerA);
+  const upperP = den>0 ? 2*p/(motor.ktNmPerA*den) : Infinity;
+  const maxCurrentA = Math.max(0,Math.min(Math.abs(command)*motor.tauMaxNm/motor.ktNmPerA,upperV,upperP));
+  return {motorSpeedRadS:w+s*b*maxCurrentA,maxCurrentA,
+    uncertainWorkSign:base.uncertainWorkSign || Math.abs(w)<=b*maxCurrentA};
+}
+function inverseInertiaAlongAxis(body:BodyState, axis:readonly [number,number,number]):number {
+  const a = quatRotateVec3(quatConjugate(quatMultiply(body.rotation,body.inertiaFrame)),axis);
+  const i = body.principalInertia;
+  if (i.some(x=>!Number.isFinite(x)||x<=0)) throw new RangeError('Invalid principal inertia');
+  return a[0]*a[0]/i[0]+a[1]*a[1]/i[1]+a[2]*a[2]/i[2];
 }
 
 function finite(values: readonly number[]): boolean { return values.every(Number.isFinite); }
@@ -116,6 +147,8 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
     const energyBefore = computeMechanicalAndSpringEnergy(p.adapter, p.mapped).totalMechanicalEnergyJ;
     const before = new Map<string, number>();
     const requests: DriveRequest[] = [];
+    const bodyCache = new Map<string,BodyState>();
+    const bodyState=(id:string):BodyState=>{const found=bodyCache.get(id);if(found)return found;const state=p.adapter.getBodyState(id);bodyCache.set(id,state);return state;};
     for (const actuator of p.mapped.actuators) {
       const joint = p.adapter.getJointState(actuator.jointId);
       // Continuous hinge accounting must never substitute a wrapped angle.
@@ -123,14 +156,18 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
       before.set(actuator.actuatorId, joint.unwrapAngleRad);
       const command = p.commands.get(actuator.actuatorId);
       const drive = command?.mode === 'drive' ? command.drive ?? 0 : 0;
-      const prediction = (p.predict ?? predictFromStartSpeed)(actuator.ratio, joint.velocity, drive);
+      const motor = buildMotorElectricalParams(actuator);
+      const prediction = p.predict ? p.predict(actuator.ratio,joint.velocity,drive) : predictWithLocalInertia(motor,joint.velocity,drive,
+        inverseInertiaAlongAxis(bodyState(actuator.bodyA),joint.worldAxis)+inverseInertiaAlongAxis(bodyState(actuator.bodyB),joint.worldAxis));
       requests.push({
-        motor: buildMotorElectricalParams(actuator), command: drive,
+        motor, command: drive,
+        startMotorSpeedRadS: actuator.ratio*joint.velocity,
+        maxCurrentA:prediction.maxCurrentA,
         predictedMotorSpeedRadS: prediction.motorSpeedRadS,
         uncertainWorkSign: prediction.uncertainWorkSign,
       });
     }
-    const plan = planSingleDriveTick(p.battery, requests);
+    const plan = planSingleDriveTick(p.battery, requests, p.predict ? 0 : 0.05);
     p.adapter.clearForcesAndTorques();
     applyPassiveBrakesAndBearingResistance(p.adapter, p.mapped, p.commands,
       plan.controlPowered, p.bearingResistanceNm, p.passiveBrakeCache);
