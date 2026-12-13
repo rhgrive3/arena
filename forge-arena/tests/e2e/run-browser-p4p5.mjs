@@ -926,7 +926,7 @@ async function run() {
       // v1.4 is the real single-step route, not the legacy replay/fixture worker.
       await livePage.getByRole('button', { name: 'v1.4 リアルタイム走行', exact: true }).click();
       await livePage.waitForFunction(() => document.querySelector('#forge-v14-status')?.textContent?.includes('v1.4 走行中'), null, {timeout:60000});
-      await livePage.getByRole('button', { name: 'v1.4 中断', exact: true }).click();
+      await livePage.getByRole('button', { name: 'v1.4 走行中断', exact: true }).click();
       await livePage.waitForFunction(() => document.querySelector('#forge-v14-status')?.textContent?.includes('HOST_ABORT'), null, {timeout:10000});
       // Exercise the actual real-time path before running the existing batch replay test.
       await livePage.getByRole('button', { name: '現在機体をキューに追加' }).click();
