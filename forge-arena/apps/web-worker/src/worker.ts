@@ -570,7 +570,7 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
             return live;
           } : undefined,
           shouldAbort: aborted,
-          snapshotEveryNTicks: 4,
+          snapshotEveryNTicks: msg.realtimePace === true ? 2 : 4,
           onSnapshot: msg.stream ? (snap) => {
             if (!stillOwned() || snap.phase !== 1) return;
             if (!bufferPool) bufferPool = new TransferableBufferPool(runEpoch);
@@ -597,14 +597,16 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
         try {
           const pace = msg.realtimePace === true;
           const speed = typeof msg.playbackSpeed === 'number' && Number.isFinite(msg.playbackSpeed) && msg.playbackSpeed > 0 ? msg.playbackSpeed : 1;
+          let deadline = performance.now();
           for (;;) {
             if (!stillOwned()) return;
             if (control.paused && control.stepBudget === 0 && !aborted()) {
               await new Promise<void>((resolve) => setTimeout(resolve, 16));
+              deadline = performance.now();
               continue;
             }
-            const started = performance.now();
-            const chunk = control.paused ? Math.min(12, Math.max(1, control.stepBudget)) : 12;
+            const chunkLimit = pace ? 2 : 12;
+            const chunk = control.paused ? Math.min(chunkLimit, Math.max(1, control.stepBudget)) : chunkLimit;
             let finished = false;
             for (let i = 0; i < chunk; i++) {
               const next = iterator.next();
@@ -612,7 +614,16 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
               if (control.paused && control.stepBudget > 0) control.stepBudget--;
             }
             if (finished) break;
-            const delay = pace && !control.paused && !aborted() ? Math.max(0, chunk * 1000 / (120 * speed) - (performance.now() - started)) : 0;
+            let delay = 0;
+            const now = performance.now();
+            if (pace && !control.paused && !aborted()) {
+              deadline += chunk * 1000 / (120 * speed);
+              // Bound catch-up backlog without dropping or changing simulation ticks.
+              if (now - deadline > 250) deadline = now;
+              delay = Math.max(0, deadline - now);
+            } else {
+              deadline = now;
+            }
             await new Promise<void>((resolve) => setTimeout(resolve, delay));
           }
         } finally {
