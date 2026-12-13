@@ -40,6 +40,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Install P2 oracle dependencies
+        if: matrix.phase == 'p2'
+        run: python -m pip install numpy==1.26.4 scipy==1.13.1
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
