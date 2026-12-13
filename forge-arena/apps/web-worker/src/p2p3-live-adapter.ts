@@ -57,7 +57,7 @@ export class LiveP2PhysicsAdapter implements P2PhysicsStepAdapter {
     if (this.rootBodyIndex < 0) throw new Error('Missing root body');
     this.continuousJointIndices = ir.movableJoints.flatMap((j, i) => j.kind === 'hinge' && j.limit === null ? [i] : []);
     this.replayBodyMap = ir.bodies.map((b, bodyIndex) => ({
-      bodyIndex, rootPartId: b.isRoot ? ir.rootPartId : b.canonicalKey,
+      bodyIndex, rootPartId: b.isRoot ? ir.rootPartId : b.canonicalKey, bodyId: b.bodyId, isRoot: b.isRoot,
       parts: [
         ...b.parts.map((p) => ({ partId: p.partId, localPos: p.localPosition, localQuat: p.localRotation })),
         ...b.colliders.filter((c) => c.ownerKind !== 'part').map((c) => ({ partId: c.colliderId, localPos: c.localPosition, localQuat: c.localRotation, auxiliaryShape: true })),

@@ -454,6 +454,7 @@ export function* runHeadlessSimulationSteps(params: HeadlessSimulationParams): G
       buildDefaultJointMap(adapter.continuousJointIndices, lastBodies.length);
     recorder = new ReplayRecorder(
       {
+        ...(adapter.isRealPhysics ? { rawMachineHash: hashes.rawMachineHash, machineHash: hashes.machineHash } : {}),
         physicsHash: hashes.physicsHash,
         rulesetHash: hashes.rulesetHash,
         catalogHash: hashes.catalogHash,

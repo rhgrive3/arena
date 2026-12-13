@@ -105,6 +105,8 @@ export interface ReplayBodyPartRef {
 export interface ReplayBodyMapEntry {
   readonly bodyIndex: number;
   readonly rootPartId: string;
+  readonly bodyId?: string;
+  readonly isRoot?: boolean;
   readonly parts: readonly ReplayBodyPartRef[];
 }
 
@@ -144,6 +146,8 @@ export interface ReplayDiagnosticEvent {
  * Canonical JSON header metadata embedded in Replay v2 files.
  */
 export interface ReplayHeaderMetadata {
+  readonly rawMachineHash?: string;
+  readonly machineHash?: string;
   readonly physicsHash: string;
   readonly rulesetHash: string;
   readonly catalogHash: string;
@@ -168,6 +172,8 @@ export interface ReplayHeaderMetadata {
  * (truncation/diagnostic flags are managed automatically by the recorder).
  */
 export interface ReplayRecorderHeaderInput {
+  readonly rawMachineHash?: string;
+  readonly machineHash?: string;
   readonly physicsHash: string;
   readonly rulesetHash: string;
   readonly catalogHash: string;

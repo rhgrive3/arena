@@ -541,6 +541,8 @@ export class ReplayRecorder {
     includeDiagnostics: boolean,
   ): ReplayHeaderMetadata {
     const base: ReplayHeaderMetadata = {
+      ...(this.baseHeader.rawMachineHash !== undefined ? { rawMachineHash: this.baseHeader.rawMachineHash } : {}),
+      ...(this.baseHeader.machineHash !== undefined ? { machineHash: this.baseHeader.machineHash } : {}),
       physicsHash: this.baseHeader.physicsHash,
       rulesetHash: this.baseHeader.rulesetHash,
       catalogHash: this.baseHeader.catalogHash,
@@ -812,6 +814,10 @@ function validateHeaderSchema(raw: unknown): ReplayHeaderMetadata | null {
     }
   }
 
+  for (const key of ['rawMachineHash', 'machineHash'] as const) {
+    const value = raw[key];
+    if (value !== undefined && (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value))) return null;
+  }
   const bodyCount = raw['bodyCount'];
   const continuousJointCount = raw['continuousJointCount'];
   if (
@@ -904,7 +910,12 @@ function validateHeaderSchema(raw: unknown): ReplayHeaderMetadata | null {
         ...(part['auxiliaryShape'] !== undefined ? { auxiliaryShape: part['auxiliaryShape'] } : {}),
       });
     }
-    bodyMap.push({ bodyIndex, rootPartId, parts });
+    if (entry['bodyId'] !== undefined && typeof entry['bodyId'] !== 'string') return null;
+    if (entry['isRoot'] !== undefined && typeof entry['isRoot'] !== 'boolean') return null;
+    bodyMap.push({ bodyIndex, rootPartId, parts,
+      ...(entry['bodyId'] !== undefined ? { bodyId: entry['bodyId'] } : {}),
+      ...(entry['isRoot'] !== undefined ? { isRoot: entry['isRoot'] } : {}),
+    });
   }
 
   const jointMap: ReplayJointMapEntry[] = [];
@@ -1040,6 +1051,8 @@ function validateHeaderSchema(raw: unknown): ReplayHeaderMetadata | null {
   }
 
   return {
+    ...(typeof raw['rawMachineHash'] === 'string' ? { rawMachineHash: raw['rawMachineHash'] } : {}),
+    ...(typeof raw['machineHash'] === 'string' ? { machineHash: raw['machineHash'] } : {}),
     physicsHash: raw['physicsHash'] as string,
     rulesetHash: raw['rulesetHash'] as string,
     catalogHash: raw['catalogHash'] as string,

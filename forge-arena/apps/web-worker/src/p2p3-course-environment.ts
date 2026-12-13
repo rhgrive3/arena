@@ -3,7 +3,7 @@
  * Keep this bridge in the worker workspace: neither deterministic core needs
  * to depend on the other. Course geometry is never regenerated here.
  */
-import { bundleCourse, createLabCourse, LAB_COURSE_IDS, type CourseBundle, type LabCourseId } from '@forge-arena/tracks';
+import { bundleCourse, createLabCourse, LAB_COURSE_IDS, createPractice01Course, generateCompetitionCourseSet, buildCompetitionCourseFromParams, COMPETITION_COURSE_IDS, type CompetitionCourseId, type CourseBundle, type LabCourseId } from '@forge-arena/tracks';
 import { TERRAIN_OPEN_1_RULESET, TERRAIN_OPEN_1_RULESET_HASH } from '@forge-arena/catalog';
 import { sha256Hex } from '@forge-arena/math';
 import { serializeJcs } from '@forge-arena/protocol';
@@ -67,4 +67,20 @@ export function createP2CourseEnvironment(bundle: CourseBundle): EnvironmentSpec
     startArea: { minX: -course.terrain.halfWidthM, maxX: course.terrain.halfWidthM, minZ: -4, maxZ: 0 },
     colliders,
   };
+}
+
+/** Shared canonical course selector for the worker and renderer. */
+export function resolveCourseForRun(courseId: string, seed?: number): CourseBundle {
+  if (courseId === 'practice-01') {
+    if (seed !== undefined) throw new Error('Fixed practice course cannot use seed');
+    return createPractice01Course();
+  }
+  if (LAB_COURSE_IDS.includes(courseId as LabCourseId)) {
+    if (seed !== undefined) throw new Error('Fixed LAB course cannot use seed');
+    return createLabCourse(courseId as LabCourseId);
+  }
+  if (!COMPETITION_COURSE_IDS.includes(courseId as CompetitionCourseId)) throw new Error('Unknown course: ' + courseId);
+  const bundle = generateCompetitionCourseSet(seed ?? 101, buildCompetitionCourseFromParams).courses.find((c) => c.course.id === courseId);
+  if (!bundle) throw new Error('Competition course not generated: ' + courseId);
+  return bundle;
 }
