@@ -8,6 +8,8 @@
  */
 
 import { validateAndAssembleMachine } from '@forge-arena/assembly';
+import type { CourseBundle } from '@forge-arena/tracks';
+import { createP2CourseEnvironment } from './p2p3-course-environment';
 import {
   HeadlessSimulation,
   SIM_SNAPSHOT_EVERY_TICKS,
@@ -39,6 +41,8 @@ export interface LoadSimMessage extends MessageEnvelope {
   runId: string;
   machineJsonBytes: Uint8Array | string;
   environment?: EnvironmentSpec;
+  /** Canonical P3 course; mutually exclusive with standalone P2 environments. */
+  course?: CourseBundle;
   config?: SimulationConfig;
 }
 
@@ -144,7 +148,10 @@ export class P2WorkerSimSession {
       );
     }
 
-    const env = msg.environment ?? createFlatAsphaltEnvironment();
+    if (msg.environment && msg.course) {
+      throw new Error('INVALID_INPUT: supply either a course or an environment, not both');
+    }
+    const env = msg.course ? createP2CourseEnvironment(msg.course) : (msg.environment ?? createFlatAsphaltEnvironment());
     const sim = new HeadlessSimulation(assembled.ir, env, msg.config);
     const layout = sim.getSnapshotLayout();
     const poolGeneration = pool.configure(layout.bodyCount, layout.continuousJointCount, msg.runId);
