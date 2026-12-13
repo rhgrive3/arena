@@ -52,6 +52,8 @@ interface BrowserP0Report {
   performance: {
     smallFixtureStepMs: { p95Ms: number };
     maxFixtureStepMs: { p95Ms: number };
+    snapshotSmallMs: { p95Ms: number };
+    snapshotMaxMs: { p95Ms: number };
     restoreSmallMs: { p95Ms: number };
     restoreMaxMs: { p95Ms: number };
     wasmMemoryBytes: number;
@@ -84,6 +86,11 @@ interface PerfBaseline {
       snapshotBytes: number;
       takeSnapshotStats: { p95Ms: number };
       restoreSnapshotStats: { p50Ms: number; p95Ms: number; p99Ms: number };
+    };
+    abComparison: {
+      baselineMedianP95Ms: number;
+      optimizedMedianP95Ms: number;
+      p95ImprovementPct: number;
     };
   };
 }
@@ -143,6 +150,10 @@ describe('Docs-to-JSON Synchronization Checks (Req #7, Kilo U14 & U15)', () => {
     expect(containsNumber(adrDoc, perfBaseline.representativeRover.snapshotRestore.restoreComparison.p95ImprovementPct, 1)).toBe(true);
     expect(containsNumber(adrDoc, perfBaseline.maxScalePH14.snapshotRestore.restoreSnapshotStats.p50Ms, 3)).toBe(true);
     expect(containsNumber(adrDoc, perfBaseline.maxScalePH14.snapshotRestore.restoreSnapshotStats.p99Ms, 3)).toBe(true);
+    // P2-02: A/B comparison p95 figures in ADR 0001
+    expect(containsNumber(adrDoc, perfBaseline.maxScalePH14.abComparison.baselineMedianP95Ms, 3)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.maxScalePH14.abComparison.optimizedMedianP95Ms, 3)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.maxScalePH14.abComparison.p95ImprovementPct, 2)).toBe(true);
 
     // Must not cite known stale browser numbers (1371.2 / 58.6)
     expect(adrDoc).not.toMatch(/1,?371\.2/);
@@ -152,8 +163,19 @@ describe('Docs-to-JSON Synchronization Checks (Req #7, Kilo U14 & U15)', () => {
   it('docs/p0/p1-p2-handoff.md matches perf-baseline.json and browser-p0-report.json restore p95', () => {
     expect(containsNumber(handoffDoc, expectedRepRestoreP95, 3)).toBe(true);
     expect(containsNumber(handoffDoc, expectedMaxRestoreP95, 3)).toBe(true);
-    expect(containsNumber(handoffDoc, browserReport.performance.restoreSmallMs.p95Ms, 1)).toBe(true);
-    expect(containsNumber(handoffDoc, browserReport.performance.restoreMaxMs.p95Ms, 1)).toBe(true);
+    // P2-01: Verify EVERY line in p1-p2-handoff.md citing browser snapshot/restore p95 matches browser-p0-report.json
+    const browserRestoreLines = handoffDoc
+      .split('\n')
+      .filter((line) => /Chromium Web Worker.*take\/restore p95|Browser restore p95/.test(line));
+    expect(browserRestoreLines.length).toBeGreaterThanOrEqual(2);
+    for (const line of browserRestoreLines) {
+      expect(containsNumber(line, browserReport.performance.restoreSmallMs.p95Ms, 1)).toBe(true);
+      expect(containsNumber(line, browserReport.performance.restoreMaxMs.p95Ms, 1)).toBe(true);
+      if (line.includes('take/restore p95')) {
+        expect(containsNumber(line, browserReport.performance.snapshotSmallMs.p95Ms, 1)).toBe(true);
+        expect(containsNumber(line, browserReport.performance.snapshotMaxMs.p95Ms, 1)).toBe(true);
+      }
+    }
 
     // Must not contain stale restore p95 values from earlier runs
     expect(handoffDoc).not.toMatch(/0\.444\s*ms|0\.643\s*ms|0\.5284\s*ms|0\.6460\s*ms/);

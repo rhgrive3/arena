@@ -79,7 +79,7 @@ FORGE ARENA の P0 物理エンジンとして **`@dimforge/rapier3d-determinist
   - **Snapshot / Restore（100 回連続, 再利用 `SerializationPipeline` + `raw.free()` vs レガシー `World.restoreSnapshot()`）:**
     - 代表機体（`299,438 B`）: take p95 **`0.311 ms`**、restore p95 **`0.431 ms`**（p50 `0.247 ms`, p99 `0.626 ms`；レガシー `2.426 ms` から **`82.2%` 改善**、WASM メモリ増分 `0 B` vs レガシー `+196,608 B`）。
     - 最大規模（`522,016 B`）: take p95 **`0.484 ms`**、restore p95 **`0.668 ms`**（p50 `0.472 ms`, p99 `1.537 ms`；WASM メモリ増分 `0 B` vs レガシー `+196,608 B`）、復元後ハンドル再取得・継続実行ビット完全一致。
-  - **A/B 交互比較（5 ラウンド × 600 ticks）:** 代表機体・最大規模（最大規模 p95 `1.219 → 1.185 ms`, `2.76%` 改善）ともに全ラウンド `bitExactStateMatch = true`（`maxStateAbsDiff = 0`, `snapshotBytesIdentical = true`）。
+  - **A/B 交互比較（5 ラウンド × 600 ticks）:** 代表機体・最大規模（最大規模 p95 `1.263 → 1.210 ms`, `4.22%` 改善）ともに全ラウンド `bitExactStateMatch = true`（`maxStateAbsDiff = 0`, `snapshotBytesIdentical = true`）。
 
 ---
 

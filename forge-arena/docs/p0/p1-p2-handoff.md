@@ -64,7 +64,7 @@ P0 の `packages/math/src/{quaternion,inertia}.ts` は Python `eigh` 参照値�
 P0 の `PROBE_IMPLICIT_DRIVE`（M400 `ratio=20`, 60 substep）では全 60 substep 受理・最大残差 `9.3345e-4 rad/s`・最大電圧 `23.998001 V` で成立を実証済みだが、以下の **2 つの性能・物理制約** を P2 で解決する必要がある：
 
 1. **フルスナップショット復元コストの最適化（H-02 / `perf-baseline.json`・`browser-p0-report.json` 同期済み）:**
-   - 再利用 `SerializationPipeline` + `raw.free()` により WASM メモリリークは `0 B` へ解消済みで、Node 実測の単発 restore p95 は代表機体 **`0.431 ms`**（take `0.311 ms`, `299,438 B`）、最大規模 **`0.668 ms`**（take `0.484 ms`, `522,016 B`）。Chromium Web Worker 実測では代表機体 take/restore p95 **`0.5 / 0.3 ms`**（`299,482 B`）、最大規模 **`0.9 / 0.9 ms`**（`539,628 B`）。
+   - 再利用 `SerializationPipeline` + `raw.free()` により WASM メモリリークは `0 B` へ解消済みで、Node 実測の単発 restore p95 は代表機体 **`0.431 ms`**（take `0.311 ms`, `299,438 B`）、最大規模 **`0.668 ms`**（take `0.484 ms`, `522,016 B`）。Chromium Web Worker 実測では代表機体 take/restore p95 **`0.5 / 0.4 ms`**（`299,482 B`）、最大規模 **`1.1 / 1.1 ms`**（`539,628 B`）。
    - しかし最大規模で 1 内部 substep あたり複数回試行すると `restore + step` で 10.3 節の `4 ms` p95 予算を超過し得る。
    - **推奨設計:**
      - (a) まず 6.2.1–6.2.3 の純粋関数（`python-reference-values.json` の 8 動作点・2kW/1kW 配分と一致確認）と参照結合ソルバーを実装。
