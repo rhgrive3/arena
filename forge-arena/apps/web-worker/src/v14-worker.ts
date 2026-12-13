@@ -1,6 +1,6 @@
 /** Dedicated candidate worker: wall-clock pacing and transferable poses only; physics dt is immutable. */
 import type {V14WorkerRequest,V14WorkerResponse,V14Timing} from './v14-contract';
-import {V14CourseRun} from './v14-course-runner';
+import type {V14CourseRun} from './v14-course-runner';
 const ctx=self as unknown as DedicatedWorkerGlobalScope;
 type Active={id:string;paused:boolean;aborted:boolean;buffer:ArrayBuffer|null;inFlight:boolean;bodyCount:number};
 let active:Active|null=null;
@@ -14,6 +14,8 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
   const times:number[]=[];
   let activeWallMs=0,competitionSteps=0,totalSteps=0;
   try{
+    // Register message listeners before asynchronous WASM/module evaluation.
+    const {V14CourseRun}=await import('./v14-course-runner');
     runner=new V14CourseRun(msg.machineJson,msg.courseId,msg.seed);
     a.bodyCount=runner.bodyCount;a.buffer=new ArrayBuffer(a.bodyCount*28);
     let deadline=performance.now();

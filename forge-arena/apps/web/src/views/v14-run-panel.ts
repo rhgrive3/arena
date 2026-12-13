@@ -101,7 +101,7 @@ export function mountV14RunPanel(container:HTMLElement,ctx:Context){
           lastResult={result:msg.result,timing:msg.timing};download.disabled=false;progress.value=msg.result.progress;
           status.textContent='v1.4 終了: '+msg.result.reason+' / score='+(msg.result.score?.toFixed(2)??'N/A')+
             ' / '+msg.result.ticks+' ticks / 平均 '+(msg.timing.meanTickMs?.toFixed(2)??'N/A')+' ms / P95 '+(msg.timing.p95TickMs?.toFixed(2)??'N/A')+
-            ' ms / 実時間倍率 '+(msg.timing.realTimeFactor?.toFixed(2)??'N/A')+'x（暫定）';
+            ' ms / 実時間倍率 '+(msg.timing.realTimeFactor?.toFixed(2)??'N/A')+'x（暫定）'+(msg.result.detail?' / '+msg.result.detail:'');
           finish();
         }else if(msg.type==='error')fail(msg.message);
       });

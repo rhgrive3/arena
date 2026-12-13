@@ -17,6 +17,7 @@ export class V14CourseRun {
   private readonly courseHash:string;
   private readonly lab:boolean;
   private reason:V14ResultReason|null=null;
+  private detail:string|null=null;
   private tick=0;
   private readonly rootIndex:number;
 
@@ -58,6 +59,7 @@ export class V14CourseRun {
     const out=this.sim.stepOuterTick();
     if(!out.committed||!out.readback){
       this.reason=out.reason??'SIM_NUMERICAL_FAILURE';
+      this.detail='Physics rejected '+out.phase+' tick '+out.tick+'; audit='+JSON.stringify(this.sim.getEnergyAudit());
       return;
     }
     const read=out.readback;
@@ -79,6 +81,7 @@ export class V14CourseRun {
     const result=this.evaluator.evaluateOuterTick(out.phase==='SETTLING'?0:1,[sample]);
     if(result.terminationReason!==null){
       this.reason=result.terminationReason==='VM_ERROR'?'SIM_NUMERICAL_FAILURE':result.terminationReason;
+      this.detail=result.terminationDetail;
     }else if(out.reason!==null)this.reason=out.reason;
   }
   abort():void{if(!this.done)this.reason='HOST_ABORT';}
@@ -107,7 +110,7 @@ export class V14CourseRun {
       courseId:this.courseId,machineHash:this.sim.machine.machineHash,courseHash:this.courseHash,
       ticks:this.tick,timeS:this.tick/120,progress:this.progress,energyJ:battery.cumulativeEnergyJ,
       energyAudit:this.sim.getEnergyAudit(),massKg:metrics.totalMassKg,costCr:metrics.totalCostCr,
-      score,reason:this.reason,labMetrics:this.evaluator.getLabMetrics()};
+      score,reason:this.reason,detail:this.detail,labMetrics:this.evaluator.getLabMetrics()};
   }
   dispose():void{this.sim.dispose();}
 }

@@ -924,8 +924,17 @@ async function run() {
       await livePage.waitForFunction(() => document.querySelector('.lab-readout-grid')?.innerText.includes('IDLE'), null, { timeout: 10000 });
       await livePage.click('#nav-tab-arena');
       // v1.4 is the real single-step route, not the legacy replay/fixture worker.
+      await livePage.bringToFront();
       await livePage.getByRole('button', { name: 'v1.4 リアルタイム走行', exact: true }).click();
-      await livePage.waitForFunction(() => document.querySelector('#forge-v14-status')?.textContent?.includes('v1.4 走行中'), null, {timeout:60000});
+      try {
+        await livePage.waitForFunction(() => /v1\.4 (走行中|終了|エラー|検証エラー)/.test(document.querySelector('#forge-v14-status')?.textContent??''), null, {timeout:60000});
+      } catch (error) {
+        console.error('v1.4 browser diagnostics:', await livePage.locator('#forge-v14-status').innerText(), await livePage.evaluate(()=>document.visibilityState),liveErrors);
+        throw error;
+      }
+      const v14Status=await livePage.locator('#forge-v14-status').innerText();
+      assertE2E(v14Status.includes('v1.4 走行中'),'v1.4 powered browser run failed: '+v14Status);
+      console.log('[P4/P5 E2E] v1.4 powered browser run:',v14Status);
       await livePage.getByRole('button', { name: 'v1.4 走行中断', exact: true }).click();
       await livePage.waitForFunction(() => document.querySelector('#forge-v14-status')?.textContent?.includes('HOST_ABORT'), null, {timeout:10000});
       // Exercise the actual real-time path before running the existing batch replay test.

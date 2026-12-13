@@ -21,6 +21,7 @@ export interface V14Result {
   readonly costCr:number;
   readonly score:number|null;
   readonly reason:V14ResultReason;
+  readonly detail:string|null;
   readonly labMetrics?:LabRunMetrics;
 }
 export interface V14Telemetry {

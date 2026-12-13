@@ -25,4 +25,17 @@ describe('v1.4 candidate course runner',()=>{
       expect(result).not.toHaveProperty('replayHash');
     }finally{run.dispose();}
   });
+  it('runs the actual practice course through settling and 60 powered ticks',()=>{
+    const run=new V14CourseRun(raw,'practice-01');
+    try{
+      for(let i=0;i<420;i++){
+        run.step();
+        if(run.done)throw new Error('Unexpected termination: '+JSON.stringify(run.result()));
+      }
+      expect(run.competitionTick).toBe(60);
+      expect(run.telemetry().energyJ).toBeGreaterThan(1);
+      run.abort();
+      expect(run.result().reason).toBe('HOST_ABORT');
+    }finally{run.dispose();}
+  });
 });
