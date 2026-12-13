@@ -1,0 +1,2732 @@
++  fixedMul,
++  fixedNeg,
++  fixedSin,
++  fixedSqrt,
++  fixedSub,
++  isqrtFloor,
++  parseDecimalToFixed,
++  quantizeFiniteNumberToFixed,
++  roundDiv,
++  saturateFixed,
++  validateControllerProgram,
++  verifyTrigTableIntegrity,
++  type ControllerProgram,
++  type VmInstruction,
++} from '@forge-arena/controller-vm';
++
++describe('P1 Agent 7: Fixed-Point BigInt Arithmetic', () => {
++  it('verifies constants and saturation bounds', () => {
++    expect(VM_SCALE).toBe(1_000_000n);
++    expect(VM_MIN).toBe(-1_000_000_000_000n);
++    expect(VM_MAX).toBe(1_000_000_000_000n);
++
++    expect(saturateFixed(0n)).toEqual({ value: 0n, saturated: false });
++    expect(saturateFixed(VM_MAX)).toEqual({ value: VM_MAX, saturated: false });
++    expect(saturateFixed(VM_MIN)).toEqual({ value: VM_MIN, saturated: false });
++    expect(saturateFixed(VM_MAX + 1n)).toEqual({ value: VM_MAX, saturated: true });
++    expect(saturateFixed(VM_MIN - 1n)).toEqual({ value: VM_MIN, saturated: true });
++  });
++
++  it('implements exact half-away-from-zero roundDiv including negative signs and 10^24 intermediates', () => {
++    // Ties round away from zero
++    expect(roundDiv(1n, 2n)).toBe(1n);
++    expect(roundDiv(-1n, 2n)).toBe(-1n);
++    expect(roundDiv(3n, 2n)).toBe(2n);
++    expect(roundDiv(-3n, 2n)).toBe(-2n);
++    expect(roundDiv(5n, 2n)).toBe(3n);
++    expect(roundDiv(-5n, 2n)).toBe(-3n);
++
++    // Negative divisors normalized to d > 0
++    expect(roundDiv(1n, -2n)).toBe(-1n);
++    expect(roundDiv(-1n, -2n)).toBe(1n);
++    expect(roundDiv(3n, -2n)).toBe(-2n);
++    expect(roundDiv(-3n, -2n)).toBe(2n);
++    expect(roundDiv(0n, -7n)).toBe(0n);
++
++    // Just below / above half
++    expect(roundDiv(499_999n, 1_000_000n)).toBe(0n);
++    expect(roundDiv(500_000n, 1_000_000n)).toBe(1n);
++    expect(roundDiv(-499_999n, 1_000_000n)).toBe(0n);
++    expect(roundDiv(-500_000n, 1_000_000n)).toBe(-1n);
++
++    // 10^24 intermediate precision without BigInt overflow
++    const ten24 = 10n ** 24n;
++    expect(roundDiv(ten24 + 500_000n, VM_SCALE)).toBe(10n ** 18n + 1n);
++    expect(roundDiv(-(ten24 + 500_000n), VM_SCALE)).toBe(-(10n ** 18n + 1n));
++    expect(roundDiv(ten24 + 499_999n, VM_SCALE)).toBe(10n ** 18n);
++
++    expect(() => roundDiv(1n, 0n)).toThrow(RangeError);
++  });
++
++  it('parses raw JSON decimal tokens without float64 drift and enforces limits', () => {
++    // Exact decimal tokens
++    expect(parseDecimalToFixed('0')).toEqual({ value: 0n, saturated: false });
++    expect(parseDecimalToFixed('-0')).toEqual({ value: 0n, saturated: false });
++    expect(parseDecimalToFixed('-0.0000000')).toEqual({ value: 0n, saturated: false });
++    expect(parseDecimalToFixed('-0e100')).toEqual({ value: 0n, saturated: false });
++    expect(parseDecimalToFixed('0.65')).toEqual({ value: 650_000n, saturated: false });
++    expect(parseDecimalToFixed('-0.3')).toEqual({ value: -300_000n, saturated: false });
++    expect(parseDecimalToFixed('1.2345675')).toEqual({ value: 1_234_568n, saturated: false });
++    expect(parseDecimalToFixed('-1.2345675')).toEqual({ value: -1_234_568n, saturated: false });
++    expect(parseDecimalToFixed('1.2345674999999999999999999')).toEqual({
++      value: 1_234_567n,
++      saturated: false,
++    });
++
++    // Scientific notation
++    expect(parseDecimalToFixed('5e-7')).toEqual({ value: 1n, saturated: false });
++    expect(parseDecimalToFixed('-5E-7')).toEqual({ value: -1n, saturated: false });
++    expect(parseDecimalToFixed('4.999999999999999999999e-7')).toEqual({
++      value: 0n,
++      saturated: false,
++    });
++    expect(parseDecimalToFixed('1e6')).toEqual({ value: VM_MAX, saturated: false });
++    expect(parseDecimalToFixed('-1e6')).toEqual({ value: VM_MIN, saturated: false });
++    expect(parseDecimalToFixed('1e7')).toEqual({ value: VM_MAX, saturated: true });
++    expect(parseDecimalToFixed('-1e100')).toEqual({ value: VM_MIN, saturated: true });
++    expect(parseDecimalToFixed('1e-100')).toEqual({ value: 0n, saturated: false });
++
++    // Token length boundary (64 ok, 65 rejected)
++    const tok64 = '0.' + '0'.repeat(61) + '1';
++    expect(tok64.length).toBe(64);
++    expect(parseDecimalToFixed(tok64)).toEqual({ value: 0n, saturated: false });
++    const tok65 = '0.' + '0'.repeat(62) + '1';
++    expect(tok65.length).toBe(65);
++    expect(() => parseDecimalToFixed(tok65)).toThrow();
++
++    // Exponent |exp| <= 100 boundary
++    expect(() => parseDecimalToFixed('1e101')).toThrow();
++    expect(() => parseDecimalToFixed('1e-101')).toThrow();
++    expect(() => parseDecimalToFixed('1e999999')).toThrow();
++
++    // Malformed / non-JSON tokens rejected
++    for (const bad of ['', ' ', 'NaN', 'Infinity', '-Infinity', '+1', '01', '.5', '5.', '1e', ' 1']) {
++      expect(() => parseDecimalToFixed(bad)).toThrow();
++    }
++  });
++
++  it('handles fixedAdd, fixedSub, fixedMul (10^24 intermediates), fixedDiv, fixedAbs, fixedNeg', () => {
++    expect(fixedAdd(VM_MAX, 1n)).toEqual({ value: VM_MAX, saturated: true });
++    expect(fixedSub(VM_MIN, 1n)).toEqual({ value: VM_MIN, saturated: true });
++
++    // 10^12 * 10^12 = 10^24 intermediate in fixedMul -> saturates cleanly to VM_MAX
++    expect(fixedMul(VM_MAX, VM_MAX)).toEqual({ value: VM_MAX, saturated: true });
++    expect(fixedMul(VM_MAX, VM_MIN)).toEqual({ value: VM_MIN, saturated: true });
++    expect(fixedMul(VM_MAX, VM_SCALE)).toEqual({ value: VM_MAX, saturated: false });
++    expect(fixedMul(1_500_000n, -2_000_000n)).toEqual({ value: -3_000_000n, saturated: false });
++
++    // fixedDiv including divZero and saturation
++    expect(fixedDiv(1_000_000n, 0n)).toEqual({ value: 0n, divZero: true, saturated: false });
++    expect(fixedDiv(1_000_000n, 3_000_000n)).toEqual({
++      value: 333_333n,
++      divZero: false,
++      saturated: false,
++    });
++    expect(fixedDiv(-2_000_000n, 3_000_000n)).toEqual({
++      value: -666_667n,
++      divZero: false,
++      saturated: false,
++    });
++    expect(fixedDiv(VM_MAX, 1n)).toEqual({ value: VM_MAX, divZero: false, saturated: true });
++
++    expect(fixedAbs(-42n)).toEqual({ value: 42n, saturated: false });
++    expect(fixedAbs(VM_MIN)).toEqual({ value: VM_MAX, saturated: false });
++    expect(fixedNeg(42n)).toEqual({ value: -42n, saturated: false });
++    expect(fixedNeg(VM_MIN)).toEqual({ value: VM_MAX, saturated: false });
++  });
++
++  it('handles Euclidean fixedMod and domain errors (b <= 0)', () => {
++    expect(fixedMod(7_000_000n, 3_000_000n)).toEqual({
++      value: 1_000_000n,
++      modDomain: false,
++      saturated: false,
++    });
++    // Negative dividend -> Euclidean result in [0, b)
++    expect(fixedMod(-1_000_000n, 3_000_000n)).toEqual({
++      value: 2_000_000n,
++      modDomain: false,
++      saturated: false,
++    });
++    expect(fixedMod(-6_000_000n, 3_000_000n)).toEqual({
++      value: 0n,
++      modDomain: false,
++      saturated: false,
++    });
++    expect(fixedMod(-7_000_000n, 3_000_000n)).toEqual({
++      value: 2_000_000n,
++      modDomain: false,
++      saturated: false,
++    });
++
++    // Domain errors: b === 0 and b < 0
++    expect(fixedMod(5_000_000n, 0n)).toEqual({ value: 0n, modDomain: true, saturated: false });
++    expect(fixedMod(5_000_000n, -3_000_000n)).toEqual({
++      value: 0n,
++      modDomain: true,
++      saturated: false,
++    });
++  });
++
++  it('handles fixedSqrt domain errors, exact squares, boundaries, and nearest-integer rounding', () => {
++    expect(fixedSqrt(-1n)).toEqual({ value: 0n, sqrtDomain: true, saturated: false });
++    expect(fixedSqrt(VM_MIN)).toEqual({ value: 0n, sqrtDomain: true, saturated: false });
++    expect(fixedSqrt(0n)).toEqual({ value: 0n, sqrtDomain: false, saturated: false });
++
++    // Exact squares
++    expect(fixedSqrt(1_000_000n)).toEqual({ value: 1_000_000n, sqrtDomain: false, saturated: false });
++    expect(fixedSqrt(4_000_000n)).toEqual({ value: 2_000_000n, sqrtDomain: false, saturated: false });
++    expect(fixedSqrt(1n)).toEqual({ value: 1_000n, sqrtDomain: false, saturated: false }); // sqrt(1e-6) = 1e-3 = 1000
++    expect(fixedSqrt(VM_MAX)).toEqual({
++      value: 1_000_000_000n,
++      sqrtDomain: false,
++      saturated: false,
++    }); // sqrt(10^6) = 10^3 -> 10^9
++
++    // sqrt(2) = 1.41421356237... -> rounds up to 1_414_214n
++    expect(fixedSqrt(2_000_000n)).toEqual({
++      value: 1_414_214n,
++      sqrtDomain: false,
++      saturated: false,
++    });
++    // sqrt(3) = 1.73205080757... -> rounds up to 1_732_051n
++    expect(fixedSqrt(3_000_000n)).toEqual({
++      value: 1_732_051n,
++      sqrtDomain: false,
++      saturated: false,
++    });
++
++    // Verify threshold (r + 0.5)^2 <= N <-> 4*r^2 + 4*r + 1 <= 4*N across boundary cases
++    // For a = 2n: N = 2_000_000, sqrt(2_000_000) = 1414.2135... -> 1414n
++    expect(fixedSqrt(2n).value).toBe(1414n);
++    // For a = 5n: N = 5_000_000, sqrt(5_000_000) = 2236.0679... -> 2236n
++    expect(fixedSqrt(5n).value).toBe(2236n);
++    // For a = 7n: N = 7_000_000, sqrt(7_000_000) = 2645.7513... -> 2646n (rounds up!)
++    expect(fixedSqrt(7n).value).toBe(2646n);
++
++    // Direct isqrtFloor check
++    expect(isqrtFloor(0n)).toBe(0n);
++    expect(isqrtFloor(1n)).toBe(1n);
++    expect(isqrtFloor(10n ** 18n)).toBe(10n ** 9n);
++    expect(isqrtFloor(10n ** 18n - 1n)).toBe(10n ** 9n - 1n);
++  });
++
++  it('quantizes finite numbers accurately and rejects non-finite numbers', () => {
++    expect(quantizeFiniteNumberToFixed(-0)).toEqual({ value: 0n, saturated: false });
++    expect(quantizeFiniteNumberToFixed(1e-200)).toEqual({ value: 0n, saturated: false });
++    expect(quantizeFiniteNumberToFixed(1e200)).toEqual({ value: VM_MAX, saturated: true });
++    expect(quantizeFiniteNumberToFixed(-1e200)).toEqual({ value: VM_MIN, saturated: true });
++    expect(() => quantizeFiniteNumberToFixed(Number.NaN)).toThrow(RangeError);
++    expect(() => quantizeFiniteNumberToFixed(Number.POSITIVE_INFINITY)).toThrow(RangeError);
++    expect(() => quantizeFiniteNumberToFixed(Number.NEGATIVE_INFINITY)).toThrow(RangeError);
++  });
++});
++
++describe('P1 Agent 7: 4096-Point Trig Table, Periodicity, Quarter Shift & SHA-256 Pin', () => {
++  it('verifies pinned SHA-256 hash and exact quadrant symmetries of SIN_TABLE_4096', () => {
++    expect(SIN_TABLE_4096.length).toBe(TRIG_TABLE_SIZE);
++    expect(TRIG_TABLE_SIZE).toBe(4096);
++    expect(TRIG_PERIOD).toBe(6_283_185n);
++    expect(TRIG_PI).toBe(3_141_593n);
++
++    expect(verifyTrigTableIntegrity()).toBe(true);
++    expect(computeTrigTableSha256(SIN_TABLE_4096)).toBe(TRIG_TABLE_SHA256);
++
++    expect(SIN_TABLE_4096[0]).toBe(0n);
++    expect(SIN_TABLE_4096[1024]).toBe(1_000_000n);
++    expect(SIN_TABLE_4096[2048]).toBe(0n);
++    expect(SIN_TABLE_4096[3072]).toBe(-1_000_000n);
++
++    for (let i = 1; i < 2048; i++) {
++      expect(SIN_TABLE_4096[2048 - i]).toBe(SIN_TABLE_4096[i]);
++    }
++    for (let i = 1; i < 4096; i++) {
++      expect(SIN_TABLE_4096[4096 - i]).toBe(-SIN_TABLE_4096[i]!);
++    }
++  });
++
++  it('verifies exact periodicity, boundaries, and 1/4-period cosine shift', () => {
++    expect(fixedSin(0n)).toBe(0n);
++    expect(fixedCos(0n)).toBe(1_000_000n);
++
++    // Exact periodicity across positive, negative, and extreme angles
++    const samples = [0n, 1n, 123_456n, 1_570_796n, 3_141_593n, 4_712_389n, TRIG_PERIOD - 1n];
++    for (const x of samples) {
++      expect(fixedSin(x + TRIG_PERIOD)).toBe(fixedSin(x));
++      expect(fixedSin(x - TRIG_PERIOD)).toBe(fixedSin(x));
++      expect(fixedSin(x + 100_000n * TRIG_PERIOD)).toBe(fixedSin(x));
++      expect(fixedSin(x - 100_000n * TRIG_PERIOD)).toBe(fixedSin(x));
++      expect(fixedCos(x + TRIG_PERIOD)).toBe(fixedCos(x));
++      expect(fixedCos(x - TRIG_PERIOD)).toBe(fixedCos(x));
++      expect(fixedCos(x + 100_000n * TRIG_PERIOD)).toBe(fixedCos(x));
++      expect(fixedCos(x - 100_000n * TRIG_PERIOD)).toBe(fixedCos(x));
++    }
++
++    // Pythagorean identity sin^2 + cos^2 ~= 1 within tight fixed-point tolerance
++    for (let k = 0; k < 64; k++) {
++      const x = (TRIG_PERIOD * BigInt(k)) / 64n;
++      const s = fixedSin(x);
++      const c = fixedCos(x);
++      const normSq = fixedAdd(fixedMul(s, s).value, fixedMul(c, c).value).value;
++      expect(normSq >= 999_990n && normSq <= 1_000_010n).toBe(true);
++    }
++
++    // Extreme VM_MIN / VM_MAX inputs do not overflow
++    const sMax = fixedSin(VM_MAX);
++    const cMin = fixedCos(VM_MIN);
++    expect(sMax >= -VM_SCALE && sMax <= VM_SCALE).toBe(true);
++    expect(cMin >= -VM_SCALE && cMin <= VM_SCALE).toBe(true);
++  });
++});
++
++describe('P1 Agent 7: ControllerVm All Opcodes, Diagnostics, Power-Off & Rollback', () => {
++  it('executes every opcode in VM_OPCODES accurately', () => {
++    expect(VM_OPCODES.length).toBe(21);
++
++    const program: ControllerProgram = {
++      registers: 24,
++      program: [
++        { op: 'const', d: 0, value: '2.5' }, // r0 = 2.5
++        { op: 'sensor', d: 1, id: 's1' }, // r1 = -1.25
++        { op: 'time', d: 2 }, // r2 = tick * S
++        { op: 'copy', d: 3, a: 0 }, // r3 = 2.5
++        { op: 'add', d: 4, a: 0, b: 1 }, // r4 = 1.25
++        { op: 'sub', d: 5, a: 0, b: 1 }, // r5 = 3.75
++        { op: 'mul', d: 6, a: 0, b: 1 }, // r6 = -3.125
++        { op: 'div', d: 7, a: 0, b: 1 }, // r7 = -2.0
++        { op: 'min', d: 8, a: 0, b: 1 }, // r8 = -1.25
++        { op: 'max', d: 9, a: 0, b: 1 }, // r9 = 2.5
++        { op: 'lt', d: 10, a: 1, b: 0 }, // r10 = 1.0 (true)
++        { op: 'gt', d: 11, a: 1, b: 0 }, // r11 = 0.0 (false)
++        { op: 'abs', d: 12, a: 1 }, // r12 = 1.25
++        { op: 'neg', d: 13, a: 0 }, // r13 = -2.5
++        { op: 'sin', d: 14, a: 11 }, // r14 = sin(0) = 0
++        { op: 'cos', d: 15, a: 11 }, // r15 = cos(0) = 1.0
++        { op: 'sqrt', d: 16, a: 15 }, // r16 = sqrt(1) = 1.0
++        { op: 'mod', d: 17, a: 1, b: 0 }, // r17 = (-1.25 mod 2.5) = 1.25
++        { op: 'select', d: 18, c: 10, a: 4, b: 5 }, // c != 0 -> r4 = 1.25
++        { op: 'select', d: 19, c: 11, a: 4, b: 5 }, // c == 0 -> r5 = 3.75
++        { op: 'output', id: 'actDrive', a: 0 }, // 2.5 clamped to +1.0
++        { op: 'brake', id: 'actBrake', a: 1 }, // -1.25 clamped to 0.0
++      ],
++    };
++
++    const vm = new ControllerVm(program, {
++      actuatorIds: ['actDrive', 'actBrake', 'actUnused'],
++      sensorIds: ['s1'],
++    });
++    const out = vm.step({ tick: 42, powered: true, sensors: { s1: -1.25 } });
++
++    expect(out.executed).toBe(true);
++    expect(out.lastTickDiagFlags).toBe(0);
++    expect(vm.registers[0]).toBe(2_500_000n);
++    expect(vm.registers[1]).toBe(-1_250_000n);
++    expect(vm.registers[2]).toBe(42_000_000n);
++    expect(vm.registers[3]).toBe(2_500_000n);
++    expect(vm.registers[4]).toBe(1_250_000n);
++    expect(vm.registers[5]).toBe(3_750_000n);
++    expect(vm.registers[6]).toBe(-3_125_000n);
++    expect(vm.registers[7]).toBe(-2_000_000n);
++    expect(vm.registers[8]).toBe(-1_250_000n);
++    expect(vm.registers[9]).toBe(2_500_000n);
++    expect(vm.registers[10]).toBe(VM_SCALE);
++    expect(vm.registers[11]).toBe(0n);
++    expect(vm.registers[12]).toBe(1_250_000n);
++    expect(vm.registers[13]).toBe(-2_500_000n);
++    expect(vm.registers[14]).toBe(0n);
++    expect(vm.registers[15]).toBe(VM_SCALE);
++    expect(vm.registers[16]).toBe(VM_SCALE);
++    expect(vm.registers[17]).toBe(1_250_000n);
++    expect(vm.registers[18]).toBe(1_250_000n);
++    expect(vm.registers[19]).toBe(3_750_000n);
++
++    expect(out.driveOutputs.get('actDrive')).toBe(VM_SCALE);
++    expect(out.brakeOutputs.get('actDrive')).toBe(0n);
++    expect(out.driveOutputs.get('actBrake')).toBe(0n);
++    expect(out.brakeOutputs.get('actBrake')).toBe(0n);
++    expect(out.driveOutputs.get('actUnused')).toBe(0n);
++    expect(out.brakeOutputs.get('actUnused')).toBe(0n);
++  });
++
++  it('tracks per-tick diagnostic bitflags and cumulative counters across ticks', () => {
++    const program: ControllerProgram = {
++      registers: 8,
++      program: [
++        { op: 'sensor', d: 0, id: 'trigger' }, // > 0 triggers all 4 diagnostics
++        { op: 'const', d: 1, value: 0 },
++        { op: 'const', d: 2, value: -1 },
++        { op: 'const', d: 3, value: '1000000' }, // VM_MAX
++        // Conditionally divide by 0 when trigger != 0
++        { op: 'select', d: 4, c: 0, a: 1, b: 3 },
++        { op: 'div', d: 5, a: 3, b: 4 },
++        // Conditionally mod by -1
++        { op: 'select', d: 4, c: 0, a: 2, b: 3 },
++        { op: 'mod', d: 5, a: 3, b: 4 },
++        // Conditionally sqrt(-1)
++        { op: 'select', d: 4, c: 0, a: 2, b: 3 },
++        { op: 'sqrt', d: 5, a: 4 },
++        // Conditionally saturate VM_MAX + VM_MAX
++        { op: 'select', d: 4, c: 0, a: 3, b: 1 },
++        { op: 'add', d: 5, a: 3, b: 4 },
++      ],
++    };
++
++    const vm = new ControllerVm(program);
++
++    // Tick 0: trigger all 4 diagnostics
++    const t0 = vm.step({ tick: 0, powered: true, sensors: { trigger: 1 } });
++    expect(t0.lastTickDiagFlags).toBe(
++      DIAG_DIV_ZERO | DIAG_MOD_DOMAIN | DIAG_SQRT_DOMAIN | DIAG_SATURATED,
++    );
++    expect(t0.cumulativeDiagCounts).toEqual({
++      divZero: 1,
++      modDomain: 1,
++      sqrtDomain: 1,
++      saturated: 1,
++    });
++
++    // Tick 1: clean tick clears lastTickDiagFlags to 0 while keeping cumulative counts
++    const t1 = vm.step({ tick: 1, powered: true, sensors: { trigger: 0 } });
++    expect(t1.lastTickDiagFlags).toBe(0);
++    expect(t1.cumulativeDiagCounts).toEqual({
++      divZero: 1,
++      modDomain: 1,
++      sqrtDomain: 1,
++      saturated: 1,
++    });
++
++    // Tick 2: trigger again -> cumulative counts reach 2
++    const t2 = vm.step({ tick: 2, powered: true, sensors: { trigger: 1 } });
++    expect(t2.lastTickDiagFlags).toBe(
++      DIAG_DIV_ZERO | DIAG_MOD_DOMAIN | DIAG_SQRT_DOMAIN | DIAG_SATURATED,
++    );
++    expect(t2.cumulativeDiagCounts).toEqual({
++      divZero: 2,
++      modDomain: 2,
++      sqrtDomain: 2,
++      saturated: 2,
++    });
++  });
++
++  it('rejects non-finite sensor inputs with SIM_NUMERICAL_FAILURE without mutating state', () => {
++    const vm = new ControllerVm({
++      registers: 2,
++      program: [
++        { op: 'sensor', d: 0, id: 's' },
++        { op: 'output', id: 'm', a: 0 },
++      ],
++    });
++
++    vm.step({ tick: 0, powered: true, sensors: { s: 0.5 } });
++    const digestBefore = computeVmStateDigest(vm);
++
++    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
++      let caught: unknown;
++      try {
++        vm.step({ tick: 1, powered: true, sensors: { s: bad } });
++      } catch (e) {
++        caught = e;
++      }
++      expect(caught).toBeInstanceOf(VmError);
++      expect((caught as VmError).code).toBe('SIM_NUMERICAL_FAILURE');
++      expect(computeVmStateDigest(vm)).toBe(digestBefore);
++    }
++  });
++
++  it('clears outputs and preserves registers when powered === false', () => {
++    // Accumulator program: r0 = r0 + 1, drive = r0 * 0.1
++    const vm = new ControllerVm(
++      {
++        registers: 3,
++        program: [
++          { op: 'const', d: 1, value: 1 },
++          { op: 'add', d: 0, a: 0, b: 1 },
++          { op: 'const', d: 2, value: 0.1 },
++          { op: 'mul', d: 2, a: 0, b: 2 },
++          { op: 'output', id: 'wheel', a: 2 },
++        ],
++      },
++      { actuatorIds: ['wheel'] },
++    );
++
++    vm.step({ tick: 0, powered: true, sensors: {} });
++    vm.step({ tick: 1, powered: true, sensors: {} });
++    expect(vm.registers[0]).toBe(2_000_000n);
++    expect(vm.driveOutputs.get('wheel')).toBe(200_000n);
++
++    // Power off: outputs cleared to 0n, registers preserved!
++    const offOut = vm.step({ tick: 2, powered: false, sensors: {} });
++    expect(offOut.executed).toBe(false);
++    expect(offOut.driveOutputs.get('wheel')).toBe(0n);
++    expect(offOut.brakeOutputs.get('wheel')).toBe(0n);
++    expect(vm.registers[0]).toBe(2_000_000n);
++
++    // Power back on: resumes from r0 = 2 -> r0 = 3
++    const onOut = vm.step({ tick: 3, powered: true, sensors: {} });
++    expect(onOut.executed).toBe(true);
++    expect(vm.registers[0]).toBe(3_000_000n);
++    expect(onOut.driveOutputs.get('wheel')).toBe(300_000n);
++  });
++
++  it('enforces static INVALID_DESIGN constraints (registers, program length, duplicate output/brake, unknown ids)', () => {
++    const expectInvalid = (fn: () => void) => {
++      let caught: unknown;
++      try {
++        fn();
++      } catch (e) {
++        caught = e;
++      }
++      expect(caught).toBeInstanceOf(VmError);
++      expect((caught as VmError).code).toBe('INVALID_DESIGN');
++    };
++
++    expectInvalid(() => validateControllerProgram({ registers: 0, program: [{ op: 'time', d: 0 }] }));
++    expectInvalid(() =>
++      validateControllerProgram({ registers: VM_MAX_REGISTERS + 1, program: [{ op: 'time', d: 0 }] }),
++    );
++    expectInvalid(() => validateControllerProgram({ registers: 1, program: [] }));
++    expectInvalid(() =>
++      validateControllerProgram({
++        registers: 1,
++        program: Array.from({ length: VM_MAX_PROGRAM_LENGTH + 1 }, () => ({ op: 'time' as const, d: 0 })),
++      }),
++    );
++    expectInvalid(() => validateControllerProgram({ registers: 2, program: [{ op: 'time', d: 2 }] }));
++    // Duplicate output on same actuator
++    expectInvalid(() =>
++      validateControllerProgram({
++        registers: 1,
++        program: [
++          { op: 'output', id: 'm1', a: 0 },
++          { op: 'output', id: 'm1', a: 0 },
++        ],
++      }),
++    );
++    // Mixed output + brake on same actuator
++    expectInvalid(() =>
++      validateControllerProgram({
++        registers: 1,
++        program: [
++          { op: 'output', id: 'm1', a: 0 },
++          { op: 'brake', id: 'm1', a: 0 },
++        ],
++      }),
++    );
++    // Unknown actuator / sensor when allowlist provided
++    expectInvalid(() =>
++      validateControllerProgram(
++        { registers: 1, program: [{ op: 'output', id: 'badAct', a: 0 }] },
++        { actuatorIds: ['m1'] },
++      ),
++    );
++    expectInvalid(() =>
++      validateControllerProgram(
++        { registers: 1, program: [{ op: 'sensor', d: 0, id: 'badSens' }] },
++        { sensorIds: ['s1'] },
++      ),
++    );
++  });
++
++  it('performs exact snapshot/restore rollback and Spec 9.1 Tag 4 binary codec roundtrip', () => {
++    const vm = new ControllerVm(
++      {
++        registers: 4,
++        program: [
++          { op: 'const', d: 1, value: 1 },
++          { op: 'add', d: 0, a: 0, b: 1 },
++          { op: 'const', d: 2, value: 0 },
++          { op: 'div', d: 3, a: 0, b: 2 }, // triggers divZero every tick
++          { op: 'output', id: 'mL', a: 0 },
++          { op: 'brake', id: 'mR', a: 1 },
++        ],
++      },
++      { actuatorIds: ['mL', 'mR'] },
++    );
++
++    vm.step({ tick: 0, powered: true, sensors: {} });
++    vm.step({ tick: 1, powered: true, sensors: {} });
++
++    const snap = vm.snapshot();
++    const digestAtTick1 = computeVmStateDigest(vm);
++    const section = encodeVmStateSection(vm);
++    const decoded = decodeVmStateSection(section);
++
++    expect(decoded.tag).toBe(STATE_TAG_CONTROLLER_VM);
++    expect(Array.from(decoded.registers)).toEqual(Array.from(vm.registers));
++    expect(decoded.actuatorOutputs).toEqual([
++      { drive: VM_SCALE, brake: 0n },
++      { drive: 0n, brake: VM_SCALE },
++    ]);
++    expect(decoded.lastTickDiagFlags).toBe(DIAG_DIV_ZERO);
++    expect(decoded.cumulativeDiagCounts).toEqual({
++      divZero: 2,
++      modDomain: 0,
++      sqrtDomain: 0,
++      saturated: 0,
++    });
++    expect(computeVmStateDigest(snap)).toBe(digestAtTick1);
++
++    // Advance 5 more ticks, then roll back to tick 1
++    for (let t = 2; t <= 6; t++) {
++      vm.step({ tick: t, powered: true, sensors: {} });
++    }
++    expect(computeVmStateDigest(vm)).not.toBe(digestAtTick1);
++    expect(vm.cumulativeDiagCounts.divZero).toBe(7);
++
++    vm.restore(snap);
++    expect(computeVmStateDigest(vm)).toBe(digestAtTick1);
++    expect(vm.registers[0]).toBe(2_000_000n);
++    expect(vm.cumulativeDiagCounts.divZero).toBe(2);
++    expect(vm.lastTickDiagFlags).toBe(DIAG_DIV_ZERO);
++    expect(vm.driveOutputs.get('mL')).toBe(VM_SCALE);
++    expect(vm.brakeOutputs.get('mR')).toBe(VM_SCALE);
++  });
++});
++
++describe('P1 Agent 7: Reference Rover & CF06 1024-Instruction / 12-Joint Gait Tests', () => {
++  it('executes Section 13 Reference Rover controller program with exact fixed-point outputs', () => {
++    const referenceRoverController: ControllerProgram = {
++      registers: 10,
++      program: [
++        { op: 'sensor', d: 0, id: 'heading' },
++        { op: 'sensor', d: 1, id: 'lat' },
++        { op: 'sensor', d: 2, id: 'valid' },
++        { op: 'const', d: 3, value: 0.65 },
++        { op: 'const', d: 4, value: 0.3 },
++        { op: 'mul', d: 0, a: 0, b: 3 },
++        { op: 'mul', d: 1, a: 1, b: 4 },
++        { op: 'add', d: 5, a: 0, b: 1 },
++        { op: 'const', d: 6, value: 0 },
++        { op: 'select', d: 5, c: 2, a: 5, b: 6 },
++        { op: 'const', d: 7, value: 0.25 },
++        { op: 'min', d: 5, a: 5, b: 7 },
++        { op: 'neg', d: 7, a: 7 },
++        { op: 'max', d: 5, a: 5, b: 7 },
++        { op: 'const', d: 7, value: 0.75 },
++        { op: 'add', d: 8, a: 7, b: 5 },
++        { op: 'sub', d: 9, a: 7, b: 5 },
++        { op: 'neg', d: 8, a: 8 },
++        { op: 'output', id: 'driveR', a: 8 },
++        { op: 'output', id: 'driveRearR', a: 8 },
++        { op: 'output', id: 'driveL', a: 9 },
++        { op: 'output', id: 'driveRearL', a: 9 },
++      ],
++    };
++
++    const vm = new ControllerVm(referenceRoverController, {
++      actuatorIds: ['driveR', 'driveRearR', 'driveL', 'driveRearL'],
++      sensorIds: ['heading', 'lat', 'valid'],
++    });
++
++    // Case 1: valid=1, heading=0.2, lat=0.1 -> steer = 0.2*0.65 + 0.1*0.3 = 0.13 + 0.03 = 0.16
++    // right = -(0.75 + 0.16) = -0.91, left = 0.75 - 0.16 = 0.59
++    const r1 = vm.step({ tick: 0, powered: true, sensors: { heading: 0.2, lat: 0.1, valid: 1 } });
++    expect(r1.driveOutputs.get('driveR')).toBe(-910_000n);
++    expect(r1.driveOutputs.get('driveRearR')).toBe(-910_000n);
++    expect(r1.driveOutputs.get('driveL')).toBe(590_000n);
++    expect(r1.driveOutputs.get('driveRearL')).toBe(590_000n);
++    expect(r1.lastTickDiagFlags).toBe(0);
++
++    // Case 2: valid=1, large heading=1.0, lat=1.0 -> steer clamped to +0.25
++    // right = -(0.75 + 0.25) = -1.0, left = 0.75 - 0.25 = 0.50
++    const r2 = vm.step({ tick: 1, powered: true, sensors: { heading: 1.0, lat: 1.0, valid: 1 } });
++    expect(r2.driveOutputs.get('driveR')).toBe(-1_000_000n);
++    expect(r2.driveOutputs.get('driveL')).toBe(500_000n);
++
++    // Case 3: valid=0 -> steer bypassed to 0 -> straight at 0.75
++    const r3 = vm.step({ tick: 2, powered: true, sensors: { heading: 1.0, lat: 1.0, valid: 0 } });
++    expect(r3.driveOutputs.get('driveR')).toBe(-750_000n);
++    expect(r3.driveOutputs.get('driveRearR')).toBe(-750_000n);
++    expect(r3.driveOutputs.get('driveL')).toBe(750_000n);
++    expect(r3.driveOutputs.get('driveRearL')).toBe(750_000n);
++  });
++
++  it('executes a 1024-instruction program and a 12-joint walking gait deterministically (CF06)', () => {
++    // 1. 12-joint gait fixture (4 legs x 3 joints = 12 actuators)
++    const jointIds = Array.from({ length: 12 }, (_, i) => `joint_${i}`);
++    const gaitInsts: VmInstruction[] = [
++      { op: 'time', d: 0 }, // tick * S
++      { op: 'const', d: 1, value: '0.052359877' }, // ~2*pi/120 rad/tick
++      { op: 'mul', d: 2, a: 0, b: 1 }, // base phase
++      { op: 'const', d: 3, value: '0.6' }, // amplitude
++    ];
++
++    for (let j = 0; j < 12; j++) {
++      const phaseOffset = ((j * 3.141593) / 6).toFixed(6);
++      gaitInsts.push(
++        { op: 'const', d: 4, value: phaseOffset },
++        { op: 'add', d: 5, a: 2, b: 4 },
++        j % 2 === 0 ? { op: 'sin', d: 6, a: 5 } : { op: 'cos', d: 6, a: 5 },
++        { op: 'mul', d: 6, a: 6, b: 3 },
++        { op: 'output', id: jointIds[j]!, a: 6 },
++      );
++    }
++
++    const gaitProgram: ControllerProgram = { registers: 8, program: gaitInsts };
++    const vmA = new ControllerVm(gaitProgram, { actuatorIds: jointIds });
++    const vmB = new ControllerVm(gaitProgram, { actuatorIds: jointIds });
++
++    for (let tick = 0; tick < 120; tick++) {
++      vmA.step({ tick, powered: true, sensors: {} });
++      vmB.step({ tick, powered: true, sensors: {} });
++      expect(computeVmStateDigest(vmA)).toBe(computeVmStateDigest(vmB));
++    }
++    // Verify outputs are bounded in [-0.6, +0.6]
++    for (const id of jointIds) {
++      const v = vmA.driveOutputs.get(id)!;
++      expect(v >= -600_000n && v <= 600_000n).toBe(true);
++    }
++
++    // 2. Maximum-length 1024-instruction program
++    const maxInsts: VmInstruction[] = [
++      { op: 'time', d: 0 },
++      { op: 'const', d: 1, value: '0.01' },
++      { op: 'mul', d: 2, a: 0, b: 1 },
++    ];
++    while (maxInsts.length < VM_MAX_PROGRAM_LENGTH - 1) {
++      const idx = maxInsts.length;
++      const d = 3 + (idx % 60);
++      if (idx % 4 === 0) {
++        maxInsts.push({ op: 'sin', d, a: 2 });
++      } else if (idx % 4 === 1) {
++        maxInsts.push({ op: 'cos', d, a: 2 });
++      } else if (idx % 4 === 2) {
++        maxInsts.push({ op: 'add', d, a: d, b: 1 });
++      } else {
++        maxInsts.push({ op: 'mul', d, a: d, b: 1 });
++      }
++    }
++    maxInsts.push({ op: 'output', id: 'drive0', a: 3 });
++    expect(maxInsts.length).toBe(1024);
++
++    const vmMax1 = new ControllerVm({ registers: 64, program: maxInsts }, { actuatorIds: ['drive0'] });
++    const vmMax2 = new ControllerVm({ registers: 64, program: maxInsts }, { actuatorIds: ['drive0'] });
++    for (let tick = 0; tick < 60; tick++) {
++      vmMax1.step({ tick, powered: true, sensors: {} });
++      vmMax2.step({ tick, powered: true, sensors: {} });
++    }
++    expect(computeVmStateDigest(vmMax1)).toBe(computeVmStateDigest(vmMax2));
++  });
++
++  it('contains zero forbidden platform or non-deterministic APIs in packages/controller-vm/src', () => {
++    const srcDir = path.resolve(
++      path.dirname(new URL(import.meta.url).pathname),
++      '../../packages/controller-vm/src',
++    );
++    const files = fs.readdirSync(srcDir).filter((f) => f.endsWith('.ts'));
++    expect(files.sort()).toEqual(['fixed-point.ts', 'index.ts', 'state-codec.ts', 'trig-table.ts', 'vm.ts']);
++
++    const forbidden = [
++      /\bwindow\b/,
++      /\bdocument\b/,
++      /['"]three['"]/,
++      /['"]node:/,
++      /\bDate\.now\b/,
++      /\bperformance\.now\b/,
++      /\bMath\.random\b/,
++      /\bMath\.sin\b/,
++      /\bMath\.cos\b/,
++    ];
++
++    for (const file of files) {
++      const content = fs.readFileSync(path.join(srcDir, file), 'utf-8');
++      for (const re of forbidden) {
++        expect(re.test(content), `${file} matched forbidden pattern ${re}`).toBe(false);
++      }
++    }
++  });
++});
++
++describe('P1 Agent 7 Round 1 Remediation: Security, Contract, Encapsulation & Raw Tokens', () => {
++  it('matches docs/p1/state-layout-p1.json Tag 4 binary contract (field lengths, offsets, base 28B)', () => {
++    const layoutPath = path.resolve(
++      path.dirname(new URL(import.meta.url).pathname),
++      '../../docs/p1/state-layout-p1.json',
++    );
++    const layout = JSON.parse(fs.readFileSync(layoutPath, 'utf-8')) as {
++      layoutId: string;
++      phase: string;
++      p0RevisionAdr: { adrId: string; p0FrozenContractUntouched: boolean };
++      sections: Array<{
++        tag: number;
++        name: string;
++        sectionHeaderByteLength?: number;
++        basePayloadByteLength?: number;
++        limits?: {
++          maxRegisters: number;
++          maxActuators: number;
++          registerMin: number;
++          registerMax: number;
++          driveMin: number;
++          driveMax: number;
++          brakeMin: number;
++          brakeMax: number;
++          diagFlagsValidMask: number;
++        };
++        fields?: Array<{
++          name: string;
++          countBytes?: number;
++          elementByteLength?: number;
++          bytes?: number;
++        }>;
++      }>;
++    };
++
++    expect(layout.layoutId).toBe('forge-state-layout-p1');
++    expect(layout.phase).toBe('P1');
++    expect(layout.p0RevisionAdr.p0FrozenContractUntouched).toBe(true);
++
++    const tag4 = layout.sections.find((s) => s.tag === STATE_TAG_CONTROLLER_VM);
++    expect(tag4).toBeDefined();
++    expect(tag4!.name).toBe('controller_vm');
++    expect(tag4!.sectionHeaderByteLength).toBe(STATE_TAG4_HEADER_BYTES);
++    expect(tag4!.basePayloadByteLength).toBe(STATE_TAG4_BASE_PAYLOAD_BYTES);
++    expect(tag4!.basePayloadByteLength).toBe(28);
++    expect(tag4!.limits!.maxRegisters).toBe(VM_MAX_REGISTERS);
++    expect(tag4!.limits!.maxActuators).toBe(VM_MAX_ACTUATORS);
++    expect(BigInt(tag4!.limits!.registerMin)).toBe(VM_MIN);
++    expect(BigInt(tag4!.limits!.registerMax)).toBe(VM_MAX);
++    expect(BigInt(tag4!.limits!.driveMin)).toBe(-VM_SCALE);
++    expect(BigInt(tag4!.limits!.driveMax)).toBe(VM_SCALE);
++    expect(BigInt(tag4!.limits!.brakeMin)).toBe(0n);
++    expect(BigInt(tag4!.limits!.brakeMax)).toBe(VM_SCALE);
++    expect(tag4!.limits!.diagFlagsValidMask).toBe(0x0f);
++
++    // Verify field byte sum equals basePayloadByteLength (4 + 4 + 4 + 16 = 28)
++    const fields = tag4!.fields!;
++    const baseSum =
++      fields[0]!.countBytes! +
++      fields[1]!.countBytes! +
++      fields[2]!.bytes! +
++      fields[3]!.bytes!;
++    expect(baseSum).toBe(28);
++
++    // Verify actual encoded section header, payload length, and field offsets
++    const vm = new ControllerVm(
++      {
++        registers: 3,
++        program: [
++          { op: 'const', d: 0, value: 1.5 },
++          { op: 'const', d: 1, value: -0.5 },
++          { op: 'const', d: 2, value: 0.25 },
++          { op: 'output', id: 'a0', a: 1 },
++          { op: 'brake', id: 'a1', a: 2 },
++        ],
++      },
++      { actuatorIds: ['a0', 'a1'] },
++    );
++    vm.step({ tick: 0, powered: true, sensors: {} });
++    const bytes = encodeVmStateSection(vm);
++    const expectedPayloadLen = 28 + 3 * 8 + 2 * 16; // 84
++    expect(bytes.byteLength).toBe(6 + expectedPayloadLen);
++
++    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++    expect(view.getUint16(0, true)).toBe(4);
++    expect(view.getUint32(2, true)).toBe(expectedPayloadLen);
++    expect(view.getUint32(6, true)).toBe(3); // regCount
++    expect(view.getBigInt64(10, true)).toBe(1_500_000n);
++    expect(view.getBigInt64(18, true)).toBe(-500_000n);
++    expect(view.getBigInt64(26, true)).toBe(250_000n);
++    expect(view.getUint32(34, true)).toBe(2); // actCount
++    expect(view.getBigInt64(38, true)).toBe(-500_000n); // a0.drive
++    expect(view.getBigInt64(46, true)).toBe(0n); // a0.brake
++    expect(view.getBigInt64(54, true)).toBe(0n); // a1.drive
++    expect(view.getBigInt64(62, true)).toBe(250_000n); // a1.brake
++    expect(view.getUint32(70, true)).toBe(0); // lastTickDiagFlags
++  });
++
++  it('rejects crafted 34-byte Tag 4 input (regCount = 0xFFFFFFFF) without OOM and rejects invalid decoded ranges', () => {
++    const expectVmError = (fn: () => void) => {
++      let caught: unknown;
++      try {
++        fn();
++      } catch (e) {
++        caught = e;
++      }
++      expect(caught).toBeInstanceOf(VmError);
++      expect((caught as VmError).code).toBe('VM_ERROR');
++    };
++
++    // Crafted 34-byte payload with regCount = 0xFFFFFFFF
++    const crafted = new Uint8Array(34);
++    const cv = new DataView(crafted.buffer);
++    cv.setUint16(0, STATE_TAG_CONTROLLER_VM, true);
++    cv.setUint32(2, 28, true);
++    cv.setUint32(6, 0xffffffff, true);
++    expectVmError(() => decodeVmStateSection(crafted));
++
++    // Crafted actCount = 33 (> VM_MAX_ACTUATORS)
++    const craftedAct = new Uint8Array(34);
++    const av = new DataView(craftedAct.buffer);
++    av.setUint16(0, STATE_TAG_CONTROLLER_VM, true);
++    av.setUint32(2, 28, true);
++    av.setUint32(6, 0, true);
++    av.setUint32(10, 33, true);
++    expectVmError(() => decodeVmStateSection(craftedAct));
++
++    // Valid section tampered with out-of-range register, drive, brake, or diagFlags upper bits
++    const vm = new ControllerVm(
++      { registers: 1, program: [{ op: 'const', d: 0, value: 0.5 }, { op: 'output', id: 'm0', a: 0 }] },
++      { actuatorIds: ['m0'] },
++    );
++    vm.step({ tick: 0, powered: true, sensors: {} });
++    const baseBytes = encodeVmStateSection(vm);
++
++    // Out-of-range register (VM_MAX + 1n)
++    const badReg = new Uint8Array(baseBytes);
++    new DataView(badReg.buffer).setBigInt64(10, VM_MAX + 1n, true);
++    expectVmError(() => decodeVmStateSection(badReg));
++
++    // Out-of-range drive (VM_SCALE + 1n)
++    const badDrive = new Uint8Array(baseBytes);
++    new DataView(badDrive.buffer).setBigInt64(22, VM_SCALE + 1n, true);
++    expectVmError(() => decodeVmStateSection(badDrive));
++
++    // Out-of-range brake (-1n)
++    const badBrake = new Uint8Array(baseBytes);
++    new DataView(badBrake.buffer).setBigInt64(30, -1n, true);
++    expectVmError(() => decodeVmStateSection(badBrake));
++
++    // Invalid upper bits in lastTickDiagFlags (0x10)
++    const badFlags = new Uint8Array(baseBytes);
++    new DataView(badFlags.buffer).setUint32(38, 0x10, true);
++    expectVmError(() => decodeVmStateSection(badFlags));
++
++    // Duplicate actuatorOrder in encodeVmStateSection
++    expectVmError(() => encodeVmStateSection(vm, ['m0', 'm0']));
++  });
++
++  it('verifies both i64 LE and i32 LE SHA-256 hashes of SIN_TABLE_4096', () => {
++    expect(TRIG_TABLE_I32_SHA256).toBe(
++      '0cb98c4525df284dea8a57d7600078d9ea640c246e248112d340a7b7e41e6b44',
++    );
++    expect(computeTrigTableI32Sha256(SIN_TABLE_4096)).toBe(TRIG_TABLE_I32_SHA256);
++    expect(verifyTrigTableIntegrity()).toBe(true);
++  });
++
++  it('uses constRawTokens to preserve exact decimal precision (100000.0000005 -> 100_000_000_001n)', () => {
++    const program: ControllerProgram = {
++      registers: 1,
++      program: [{ op: 'const', d: 0, value: 100000.0000005 }],
++    };
++
++    // Map form
++    const vmMap = new ControllerVm(program, {
++      constRawTokens: new Map([[0, '100000.0000005']]),
++    });
++    vmMap.step({ tick: 0, powered: true, sensors: {} });
++    expect(vmMap.getRegisters()[0]).toBe(100_000_000_001n);
++
++    // Record form + compileController
++    const compiled = compileController(program, {
++      constRawTokens: { 0: '100000.0000005' },
++    });
++    expect(compiled.compiled[0]).toEqual({
++      op: 'const',
++      d: 0,
++      value: 100_000_000_001n,
++      saturated: false,
++    });
++  });
++
++  it('returns defensive copies from step() and getters so consecutive steps or caller mutations never corrupt state', () => {
++    const vm = new ControllerVm(
++      {
++        registers: 2,
++        program: [
++          { op: 'sensor', d: 0, id: 's' },
++          { op: 'output', id: 'm0', a: 0 },
++        ],
++      },
++      { actuatorIds: ['m0'], sensorIds: ['s'] },
++    );
++
++    const out0 = vm.step({ tick: 0, powered: true, sensors: { s: 0.25 } });
++    expect(out0.driveOutputs.get('m0')).toBe(250_000n);
++
++    const out1 = vm.step({ tick: 1, powered: true, sensors: { s: 0.75 } });
++    expect(out1.driveOutputs.get('m0')).toBe(750_000n);
++    // out0 must remain intact after subsequent step()!
++    expect(out0.driveOutputs.get('m0')).toBe(250_000n);
++
++    // Mutating returned register copy must not affect VM internal registers
++    const regsCopy = vm.registers;
++    regsCopy[0] = -999_999n;
++    expect(vm.registers[0]).toBe(750_000n);
++    expect(vm.getRegisters()[0]).toBe(750_000n);
++  });
++
++  it('rejects unknown instruction properties in compileController and non-safe-integer ticks (e.g. 1e20) in step()', () => {
++    const badProgram = {
++      registers: 2,
++      program: [{ op: 'time', d: 0, unknownProp: 123 }],
++    } as unknown as ControllerProgram;
++
++    let caughtCompile: unknown;
++    try {
++      compileController(badProgram);
++    } catch (e) {
++      caughtCompile = e;
++    }
++    expect(caughtCompile).toBeInstanceOf(VmError);
++    expect((caughtCompile as VmError).code).toBe('INVALID_DESIGN');
++
++    const vm = new ControllerVm({ registers: 1, program: [{ op: 'time', d: 0 }] });
++    for (const badTick of [1e20, Number.MAX_SAFE_INTEGER + 1, -1, 1.5, Number.NaN]) {
++      let caughtStep: unknown;
++      try {
++        vm.step({ tick: badTick, powered: true, sensors: {} });
++      } catch (e) {
++        caughtStep = e;
++      }
++      expect(caughtStep).toBeInstanceOf(VmError);
++      expect((caughtStep as VmError).code).toBe('SIM_NUMERICAL_FAILURE');
++    }
++  });
++
++  it('rejects invalid snapshots in restore() atomically without mutating VM state', () => {
++    const vm = new ControllerVm(
++      {
++        registers: 2,
++        program: [
++          { op: 'const', d: 0, value: 0.4 },
++          { op: 'output', id: 'm0', a: 0 },
++        ],
++      },
++      { actuatorIds: ['m0'] },
++    );
++    vm.step({ tick: 0, powered: true, sensors: {} });
++    const validSnap = vm.snapshot();
++    const digestBefore = computeVmStateDigest(vm);
++
++    const expectRestoreReject = (badSnap: typeof validSnap) => {
++      let caught: unknown;
++      try {
++        vm.restore(badSnap);
++      } catch (e) {
++        caught = e;
++      }
++      expect(caught).toBeInstanceOf(VmError);
++      expect((caught as VmError).code).toBe('VM_ERROR');
++      expect(computeVmStateDigest(vm)).toBe(digestBefore);
++    };
++
++    // Out-of-range register
++    expectRestoreReject({
++      ...validSnap,
++      registers: new BigInt64Array([VM_MAX + 1n, 0n]),
++    });
++
++    // Mismatched actuator set (missing m0 / unknown m1)
++    expectRestoreReject({
++      ...validSnap,
++      driveOutputs: [['m1', 0n]],
++    });
++
++    // Out-of-range drive
++    expectRestoreReject({
++      ...validSnap,
++      driveOutputs: [['m0', VM_SCALE + 1n]],
++    });
++
++    // Out-of-range brake
++    expectRestoreReject({
++      ...validSnap,
++      brakeOutputs: [['m0', -1n]],
++    });
++
++    // Invalid lastTickDiagFlags upper bits
++    expectRestoreReject({
++      ...validSnap,
++      lastTickDiagFlags: 0x10,
++    });
++
++    // Negative cumulativeDiagCounts
++    expectRestoreReject({
++      ...validSnap,
++      cumulativeDiagCounts: { divZero: -1, modDomain: 0, sqrtDomain: 0, saturated: 0 },
++    });
++
++    // Non-safe-integer cumulativeDiagCounts
++    expectRestoreReject({
++      ...validSnap,
++      cumulativeDiagCounts: { divZero: 1e20, modDomain: 0, sqrtDomain: 0, saturated: 0 },
++    });
++  });
++});
+diff --git a/forge-arena/tests/unit/p1-independent-review.test.ts b/forge-arena/tests/unit/p1-independent-review.test.ts
+new file mode 100644
+index 0000000..550fb09
+--- /dev/null
++++ b/forge-arena/tests/unit/p1-independent-review.test.ts
+@@ -0,0 +1,96 @@
++import { describe, expect, it } from 'vitest';
++import { readFileSync } from 'node:fs';
++import path from 'node:path';
++import { deterministicHypot, canonicalVmConstant, computeMachineHashes, normalizeMachine, parseBoundedJson, validateMachineSchema } from '@forge-arena/protocol';
++import { ControllerVm, parseDecimalToFixed, computeVmStateDigest, encodeVmStateSection, decodeVmStateSection, VM_MAX } from '@forge-arena/controller-vm';
++import { handleValidateRequest, MAX_VM_PROBE_TICKS, validateAndProbeVm } from '../../apps/web-worker/src/p1-validate-handler';
++import { PROTOCOL_VERSION } from '../../apps/web-worker/src/protocol';
++
++const reference = readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../fixtures/machines/reference-rover.json'), 'utf8');
++function normalized(rawConst: string) {
++  const source = JSON.stringify({ ...JSON.parse(reference), controller: { registers: 1, program: [{ op: 'const', d: 0, value: 0.5 }] } }).replace('"value":0.5', `"value":${rawConst}`);
++  const parsed = parseBoundedJson(source);
++  if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
++  const validated = validateMachineSchema(parsed.ast, parsed.value);
++  if (!validated.ok) throw new Error(JSON.stringify(validated.diagnostics));
++  const n = normalizeMachine(validated.machine, validated.constRawTokens);
++  const hashes = computeMachineHashes(parsed.rawBytes, n);
++  const original = new ControllerVm(validated.machine.controller, { constRawTokens: validated.constRawTokens });
++  const canonical = new ControllerVm(n.controller);
++  for (const vm of [original, canonical]) vm.step({ tick: 0, powered: true, sensors: {} });
++  expect(computeVmStateDigest(original)).toBe(computeVmStateDigest(canonical));
++  return { hashes, digest: computeVmStateDigest(canonical) };
++}
++describe('Independent review regressions', () => {
++  it('separates exact decimal boundary values lost by Float64 and preserves saturation diagnostics', () => {
++    for (const [a,b] of [['0.0000004999999999999999999999','0.0000005'], ['-0.0000004999999999999999999999','-0.0000005'], ['1000000.0000004999999999999999999','1000000.0000005'], ['-1000000.0000004999999999999999999','-1000000.0000005']]) {
++      const x = normalized(a!), y = normalized(b!);
++      expect(x.hashes.physicsHash).not.toBe(y.hashes.physicsHash);
++      expect(x.hashes.machineHash).not.toBe(y.hashes.machineHash);
++      expect(x.digest).not.toBe(y.digest);
++    }
++    expect(normalized('0.5000').hashes.physicsHash).toBe(normalized('5e-1').hashes.physicsHash);
++    expect(normalized('1000001').hashes.physicsHash).toBe(normalized('1e100').hashes.physicsHash);
++  });
++  it('canonical representatives round trip exact fixed value AND saturation flag', () => {
++    for (const token of ['0','-0','1e-100','1e100','-1e100','0.0000005','-0.0000005','999999.999999','1000000','1000000.0000005','-1000000.0000005']) {
++      expect(parseDecimalToFixed(String(canonicalVmConstant(token)))).toEqual(parseDecimalToFixed(token));
++    }
++  });
++  it('rejects malformed snapshots consistently and preserves valid u32 boundary states', () => {
++    const vm = new ControllerVm({ registers: 1, program: [{ op: 'const', d: 0, value: 1 }] }, { actuatorIds: ['a'] });
++    const valid = vm.snapshot();
++    const before = computeVmStateDigest(vm);
++    for (const invalid of [
++      { ...valid, lastTickDiagFlags: 2 ** 32 },
++      { ...valid, cumulativeDiagCounts: { ...valid.cumulativeDiagCounts, saturated: 2 ** 32 } },
++      { ...valid, registers: new BigInt64Array([VM_MAX + 1n]) },
++      { ...valid, driveOutputs: [['a', 1000001n]] as const },
++      { ...valid, brakeOutputs: [] },
++      { ...valid, driveOutputs: [['a', 0n], ['a', 0n]] as const },
++    ]) {
++      expect(() => vm.restore(invalid)).toThrow();
++      expect(() => encodeVmStateSection(invalid)).toThrow();
++      expect(computeVmStateDigest(vm)).toBe(before);
++    }
++    const boundary = { ...valid, cumulativeDiagCounts: { ...valid.cumulativeDiagCounts, saturated: 0xffff_ffff } };
++    vm.restore(boundary);
++    expect(decodeVmStateSection(encodeVmStateSection(vm)).cumulativeDiagCounts.saturated).toBe(0xffff_ffff);
++    const boundaryDigest = computeVmStateDigest(vm);
++    expect(() => vm.step({ tick: 0, powered: true, sensors: {} })).toThrow();
++    expect(computeVmStateDigest(vm)).toBe(boundaryDigest);
++  });
++  it('rejects invalid probe lengths before assembly and allocation, including direct helper calls', () => {
++    const msg = { type: 'validate' as const, protocolVersion: PROTOCOL_VERSION, workerEpoch: 1, runId: 'review', machineJson: reference };
++    for (const ticks of [0, -1, 0.5, NaN, Infinity, MAX_VM_PROBE_TICKS + 1]) {
++      const a = handleValidateRequest({ ...msg, probeVmTicks: ticks });
++      expect(a.valid).toBe(false);
++      expect(a.diagnostics[0]?.path).toBe('/probeVmTicks');
++      expect(validateAndProbeVm(msg, { ticks }).vmProbe).toBeNull();
++    }
++    expect(validateAndProbeVm(msg, { ticks: 1 }).vmProbe?.executedTicks).toBe(1);
++  });
++});
++
++
++describe('Fixed-order geometry length', () => {
++  it('uses one arithmetic order and keeps scale boundaries finite', () => {
++    expect(deterministicHypot(3, 4)).toBe(5);
++    expect(deterministicHypot(0, -0, 0)).toBe(0);
++    expect(Math.abs(deterministicHypot(1e308, 1e308) / 1e308 - Math.SQRT2)).toBeLessThanOrEqual(2 * Number.EPSILON);
++    expect(deterministicHypot(1e-300, 0)).toBe(1e-300);
++    expect(Number.isNaN(deterministicHypot(NaN, 0))).toBe(true);
++    expect(Number.isNaN(deterministicHypot(0, Infinity))).toBe(true);
++    let seed = 1729;
++    for (let i = 0; i < 2000; i++) {
++      const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2**32 * 4 - 2; };
++      const x = next(), y = next(), z = next();
++      const expected = Math.hypot(x, y, z);
++      expect(Math.abs(deterministicHypot(x, y, z) - expected)).toBeLessThanOrEqual(4 * Number.EPSILON * Math.max(expected, 1));
++    }
++  });
++  it('rejects oversized register snapshots before encoding', () => {
++    const vm = new ControllerVm({ registers: 1, program: [{ op: 'const', d: 0, value: 1 }] });
++    expect(() => encodeVmStateSection({ ...vm.snapshot(), registers: new BigInt64Array(129) })).toThrow();
++  });
++});
+diff --git a/forge-arena/tests/unit/p1-interference-s1.test.ts b/forge-arena/tests/unit/p1-interference-s1.test.ts
+new file mode 100644
+index 0000000..9cee2fb
+--- /dev/null
++++ b/forge-arena/tests/unit/p1-interference-s1.test.ts
+@@ -0,0 +1,762 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, expect, it } from 'vitest';
++
++import { TERRAIN_OPEN_1_RULESET } from '@forge-arena/catalog';
++import {
++  QUAT_IDENTITY,
++  quatMultiply,
++  quatNormalize,
++  type Quat,
++  type Vec3,
++} from '@forge-arena/math';
++
++import {
++  MAX_ALLOWED_PENETRATION_M,
++  MAX_ALLOWED_VOLUME_RATIO,
++  S1_ROD_LENGTH_M,
++  S1_ROD_MASS_KG,
++  S1_ROD_RADIUS_M,
++  S1_SLEEVE_INNER_RADIUS_M,
++  S1_SLEEVE_LENGTH_M,
++  S1_SLEEVE_MASS_KG,
++  S1_SLEEVE_OUTER_RADIUS_M,
++  checkInitialInterference,
++  computeColliderVolume,
++  computePairSeparation,
++  deriveCollisionExclusions,
++  detSinCos,
++  evaluateHingePairExclusion,
++  evaluatePairInterference,
++  validateAndAssembleMachine,
++  validateAndBuildS1Unit,
++  type InterferenceCollider,
++} from '@forge-arena/assembly';
++
++const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
++
++function makeBox(
++  id: string,
++  size: Vec3,
++  center: Vec3,
++  rotation: Quat = [0, 0, 0, 1],
++): InterferenceCollider {
++  return {
++    id,
++    partId: id,
++    shape: {
++      kind: 'box',
++      halfExtents: [size[0] * 0.5, size[1] * 0.5, size[2] * 0.5],
++    },
++    worldCenter: center,
++    worldRotation: rotation,
++  };
++}
++
++function makeCylinderX(
++  id: string,
++  length: number,
++  radius: number,
++  center: Vec3,
++  rotation: Quat = [0, 0, 0, 1],
++): InterferenceCollider {
++  return {
++    id,
++    partId: id,
++    shape: {
++      kind: 'cylinderX',
++      halfLength: length * 0.5,
++      radius,
++    },
++    worldCenter: center,
++    worldRotation: rotation,
++  };
++}
++
++function quatAxisAngle(axis: Vec3, angleRad: number): Quat {
++  const s = Math.sin(angleRad * 0.5);
++  const c = Math.cos(angleRad * 0.5);
++  return quatNormalize([axis[0] * s, axis[1] * s, axis[2] * s, c]);
++}
++
++function quatZ(angleRad: number): Quat {
++  return quatAxisAngle([0, 0, 1], angleRad);
++}
++
++describe('P1 Initial Volume Interference (Section 5 #3)', () => {
++  it('accepts flush touching box-box, motor-chassis, and wheel-motor contacts with zero false rejections', () => {
++    // 1. Flush box-box
++    const boxA = makeBox('boxA', [0.3, 0.015, 0.64], [0, 0, 0]);
++    const boxB = makeBox('boxB', [0.12, 0.08, 0.16], [0, 0.0475, 0]);
++    const resBoxBox = evaluatePairInterference(boxA, boxB);
++    expect(resBoxBox.allowed).toBe(true);
++    expect(resBoxBox.penetrationDepth).toBe(0);
++
++    // 2. Flush motor-chassis
++    const motorR = makeBox('motorR', [0.1, 0.06, 0.08], [0.2, 0, -0.22]);
++    const resMotorChassis = evaluatePairInterference(boxA, motorR);
++    expect(resMotorChassis.allowed).toBe(true);
++    expect(resMotorChassis.penetrationDepth).toBe(0);
++
++    // 3. Flush wheel-motor
++    const wheelR = makeCylinderX('frontR', 0.11, 0.21, [0.305, 0, -0.22]);
++    const resWheelMotor = evaluatePairInterference(motorR, wheelR);
++    expect(resWheelMotor.allowed).toBe(true);
++    expect(resWheelMotor.penetrationDepth).toBe(0);
++
++    // 4. Rotated 45-degree flush box-box
++    const q45 = quatZ(Math.PI / 4);
++    const rotA = makeBox('rotA', [0.2, 0.2, 0.2], [0, 0, 0], q45);
++    const c = Math.SQRT1_2;
++    const rotB = makeBox('rotB', [0.2, 0.2, 0.2], [0.2 * c, 0.2 * c, 0], q45);
++    const resRot = evaluatePairInterference(rotA, rotB);
++    expect(resRot.allowed).toBe(true);
++    expect(resRot.penetrationDepth).toBe(0);
++
++    // 5. Flush cylinderX-cylinderX end-to-end and side-to-side
++    const cyl1 = makeCylinderX('cyl1', 0.2, 0.05, [0, 0, 0]);
++    const cyl2 = makeCylinderX('cyl2', 0.2, 0.05, [0.2, 0, 0]);
++    const cyl3 = makeCylinderX('cyl3', 0.2, 0.05, [0, 0.1, 0]);
++    expect(evaluatePairInterference(cyl1, cyl2).allowed).toBe(true);
++    expect(evaluatePairInterference(cyl1, cyl3).allowed).toBe(true);
++  });
++
++  it('H-01 regression: tilted OBB and cylinder in close edge-vs-cap-rim non-intersecting proximity produces zero false OVERLAP', () => {
++    // Tilt an OBB by 35 deg around Z and 25 deg around X, and place a tilted cylinder
++    // near its edge/cap-rim with a small ~2mm clearance (AABBs overlap, shapes do NOT!)
++    const qBox = quatMultiply(quatAxisAngle([1, 0, 0], 0.43), quatAxisAngle([0, 0, 1], 0.61));
++    const qCyl = quatMultiply(quatAxisAngle([0, 1, 0], 0.52), quatAxisAngle([0, 0, 1], -0.78));
++
++    // OBB [0.2, 0.2, 0.2] at origin; max radius from origin along [1,1,0]/sqrt(2) is ~0.1414
++    const box = makeBox('tiltedBox', [0.2, 0.2, 0.2], [0, 0, 0], qBox);
++    // Cylinder halfLength=0.10, radius=0.06 placed near (+X,+Y) corner with small real clearance
++    // while world AABBs clearly overlap!
++    const cyl = makeCylinderX('tiltedCyl', 0.2, 0.06, [0.165, 0.155, 0.02], qCyl);
++
++    const sep = computePairSeparation(box, cyl);
++    expect(sep.penetrationDepth).toBe(0);
++    expect(sep.signedSeparation).toBeGreaterThan(0);
++
++    const res = evaluatePairInterference(box, cyl);
++    expect(res.allowed).toBe(true);
++    expect(res.separated).toBe(true);
++    expect(res.penetrationDepth).toBe(0);
++
++    // Also test two tilted cylinders in close non-intersecting rim-to-rim proximity
++    const cylA = makeCylinderX('cylA', 0.2, 0.05, [0, 0, 0], quatZ(0.6));
++    const cylB = makeCylinderX('cylB', 0.2, 0.05, [0.16, 0.11, 0], quatZ(-0.6));
++    const resCylCyl = evaluatePairInterference(cylA, cylB);
++    expect(resCylCyl.allowed).toBe(true);
++    expect(resCylCyl.penetrationDepth).toBe(0);
++    expect(resCylCyl.signedSeparation).toBeGreaterThan(0);
++  });
++
++  it('L-03 regression: broadphase AABB rejection returns actual AABB separation lower bound instead of 1', () => {
++    const a = makeBox('a', [0.1, 0.1, 0.1], [0, 0, 0]);
++    const b = makeBox('b', [0.1, 0.1, 0.1], [0.25, 0, 0]); // gap = 0.25 - 0.10 = 0.15m
++    const res = evaluatePairInterference(a, b);
++    expect(res.allowed).toBe(true);
++    expect(res.separated).toBe(true);
++    expect(res.signedSeparation).toBeCloseTo(0.15, 9);
++  });
++
++  it('allows tiny numerical overlap of 0.4 mm with 0.05% volume ratio', () => {
++    const a = makeBox('a', [0.2, 0.2, 0.2], [0, 0, 0]);
++    const b = makeBox('b', [0.2, 0.2, 0.2], [0.2 - 0.0004, 0.1, 0.1]);
++
++    const res = evaluatePairInterference(a, b);
++    expect(res.penetrationDepth).toBeCloseTo(0.0004, 6);
++    expect(res.penetrationDepth).toBeLessThanOrEqual(MAX_ALLOWED_PENETRATION_M);
++    expect(res.volumeRatioUpper).toBeLessThanOrEqual(MAX_ALLOWED_VOLUME_RATIO);
++    expect(res.volumeRatioUpper).toBeCloseTo(0.0005, 5);
++    expect(res.allowed).toBe(true);
++  });
++
++  it('rejects 0.6 mm penetration even when overlap volume ratio is tiny (< 0.1%)', () => {
++    const a = makeBox('a', [0.2, 0.2, 0.2], [0, 0, 0]);
++    const b = makeBox('b', [0.2, 0.2, 0.2], [0.2 - 0.0006, 0.18, 0.18]);
++
++    const res = evaluatePairInterference(a, b);
++    expect(res.penetrationDepth).toBeCloseTo(0.0006, 6);
++    expect(res.allowed).toBe(false);
++    expect(res.rejectReason).toBe('penetration_exceeded');
++  });
++
++  it('rejects 0.4 mm penetration when overlap volume ratio exceeds 0.1%', () => {
++    const thin = makeBox('thin', [0.02, 0.2, 0.2], [0, 0, 0]);
++    const thick = makeBox('thick', [0.2, 0.2, 0.2], [0.11 - 0.0004, 0, 0]);
++
++    const res = evaluatePairInterference(thin, thick);
++    expect(res.penetrationDepth).toBeCloseTo(0.0004, 6);
++    expect(res.volumeRatioLower).toBeGreaterThan(MAX_ALLOWED_VOLUME_RATIO);
++    expect(res.allowed).toBe(false);
++    expect(res.rejectReason).toBe('volume_ratio_exceeded');
++  });
++
++  it('rejects inserting a part inside a tube bore (tube uses outer cylinder)', () => {
++    const tubeOuter = makeCylinderX('tube1', 0.4, 0.05, [0, 0, 0]);
++    const innerRod = makeCylinderX('innerRod', 0.3, 0.01, [0, 0, 0]);
++
++    const res = evaluatePairInterference(tubeOuter, innerRod);
++    expect(res.allowed).toBe(false);
++    expect(res.penetrationDepth).toBeGreaterThan(0.05);
++  });
++
++  it('rejects motor housing overlap (no exemption for motors)', () => {
++    const chassis = makeBox('chassis', [0.3, 0.05, 0.4], [0, 0, 0]);
++    const motor = makeBox('motorR', [0.1, 0.06, 0.08], [0.195, 0, 0]);
++
++    const report = checkInitialInterference([chassis, motor]);
++    expect(report.violations.length).toBe(1);
++    expect(report.violations[0]!.allowed).toBe(false);
++    expect(report.violations[0]!.penetrationDepth).toBeCloseTo(0.005, 5);
++  });
++});
++
++describe('P1 S1 Linear Slider Unit (Sections 3.2, 4, 5)', () => {
++  const hostA = makeBox('hostA', [0.2, 0.04, 0.2], [0, 0, 0]);
++  const hostB = makeBox('hostB', [0.2, 0.04, 0.2], [0, 0.34, 0]);
++
++  it('validates a compliant S1 unit and verifies all normative geometry & clearances', () => {
++    const res = validateAndBuildS1Unit({
++      jointId: 'susp1',
++      hostA,
++      hostB,
++      anchorALocal: [0, 0.02, 0],
++      anchorBLocal: [0, -0.02, 0],
++      axisALocal: [0, 1, 0],
++      axisBLocal: [0, 1, 0],
++      limit: [-0.06, 0.06],
++      spring: { k: 1200, c: 40, rest: 0 },
++    });
++
++    expect(res.ok).toBe(true);
++    expect(res.issues).toHaveLength(0);
++    expect(res.unit).not.toBeNull();
++
++    const u = res.unit!;
++    expect(u.initialSeparationM).toBeCloseTo(0.3, 9);
++    expect(u.axialErrorM).toBeLessThan(1e-9);
++    expect(u.lateralErrorM).toBeLessThan(1e-9);
++    expect(u.initialInsertionM).toBeCloseTo(0.09, 9);
++    expect(u.minInsertionM).toBeCloseTo(0.03, 9);
++    expect(u.maxInsertionM).toBeCloseTo(0.15, 9);
++    expect(u.minSleeveToHostBClearanceM).toBeCloseTo(0.04, 9);
++    expect(u.minRodToHostAClearanceM).toBeCloseTo(0.05, 9);
++
++    expect(u.sleeve.lengthM).toBe(S1_SLEEVE_LENGTH_M);
++    expect(u.sleeve.outerRadiusM).toBe(S1_SLEEVE_OUTER_RADIUS_M);
++    expect(u.sleeve.innerRadiusM).toBe(S1_SLEEVE_INNER_RADIUS_M);
++    expect(u.sleeve.massKg).toBe(S1_SLEEVE_MASS_KG);
++    expect(u.sleeve.collider.worldCenter[0]).toBeCloseTo(0, 9);
++    expect(u.sleeve.collider.worldCenter[1]).toBeCloseTo(0.12, 9);
++    expect(u.sleeve.collider.worldCenter[2]).toBeCloseTo(0, 9);
++
++    expect(u.rod.lengthM).toBe(S1_ROD_LENGTH_M);
++    expect(u.rod.outerRadiusM).toBe(S1_ROD_RADIUS_M);
++    expect(u.rod.massKg).toBe(S1_ROD_MASS_KG);
++    expect(u.rod.collider.worldCenter[0]).toBeCloseTo(0, 9);
++    expect(u.rod.collider.worldCenter[1]).toBeCloseTo(0.225, 9);
++    expect(u.rod.collider.worldCenter[2]).toBeCloseTo(0, 9);
++
++    const report = checkInitialInterference([hostA, hostB, u.sleeve.collider, u.rod.collider]);
++    expect(report.violations).toHaveLength(0);
++    expect(report.exemptedPairs).toHaveLength(1);
++    expect(report.exemptedPairs[0]!.exemptReason).toBe('s1_nested_pair');
++  });
++
++  it('rejects S1 axis misalignment, axial/lateral anchor errors, out-of-range stroke, and non-zero rest', () => {
++    const tilt = (2 * Math.PI) / 180;
++    const badAxis = validateAndBuildS1Unit({
++      jointId: 's1_bad_axis',
++      hostA,
++      hostB,
++      anchorALocal: [0, 0.02, 0],
++      anchorBLocal: [0, -0.02, 0],
++      axisALocal: [0, 1, 0],
++      axisBLocal: [Math.sin(tilt), Math.cos(tilt), 0],
++      limit: [-0.06, 0.06],
++      spring: null,
++    });
++    expect(badAxis.ok).toBe(false);
++    expect(badAxis.issues.some((i) => i.code === 'S1_AXIS_MISMATCH')).toBe(true);
++
++    const hostBFar = makeBox('hostBFar', [0.2, 0.04, 0.2], [0, 0.345, 0]);
++    const badSep = validateAndBuildS1Unit({
++      jointId: 's1_bad_sep',
++      hostA,
++      hostB: hostBFar,
++      anchorALocal: [0, 0.02, 0],
++      anchorBLocal: [0, -0.02, 0],
++      axisALocal: [0, 1, 0],
++      axisBLocal: [0, 1, 0],
++      limit: [-0.06, 0.06],
++      spring: null,
++    });
++    expect(badSep.ok).toBe(false);
++    expect(badSep.issues.some((i) => i.code === 'S1_SEPARATION_ERROR')).toBe(true);
++
++    const badLat = validateAndBuildS1Unit({
++      jointId: 's1_bad_lat',
++      hostA,
++      hostB,
++      anchorALocal: [0, 0.02, 0],
++      anchorBLocal: [0.003, -0.02, 0],
++      axisALocal: [0, 1, 0],
++      axisBLocal: [0, 1, 0],
++      limit: [-0.06, 0.06],
++      spring: null,
++    });
++    expect(badLat.ok).toBe(false);
++    expect(badLat.issues.some((i) => i.code === 'S1_SEPARATION_ERROR')).toBe(true);
++
++    const badLimit = validateAndBuildS1Unit({
++      jointId: 's1_bad_limit',
++      hostA,
++      hostB,
++      anchorALocal: [0, 0.02, 0],
++      anchorBLocal: [0, -0.02, 0],
++      axisALocal: [0, 1, 0],
++      axisBLocal: [0, 1, 0],
++      limit: [-0.08, 0.06],
++      spring: null,
++    });
++    expect(badLimit.ok).toBe(false);
++    expect(badLimit.issues.some((i) => i.code === 'S1_INVALID_LIMIT')).toBe(true);
++
++    const badRest = validateAndBuildS1Unit({
++      jointId: 's1_bad_rest',
++      hostA,
++      hostB,
++      anchorALocal: [0, 0.02, 0],
++      anchorBLocal: [0, -0.02, 0],
++      axisALocal: [0, 1, 0],
++      axisBLocal: [0, 1, 0],
++      limit: [-0.06, 0.06],
++      spring: { k: 500, c: 20, rest: 0.01 },
++    });
++    expect(badRest.ok).toBe(false);
++    expect(badRest.issues.some((i) => i.code === 'S1_INVALID_SPRING')).toBe(true);
++  });
++
++  it('rejects third-part interference with S1 sleeve/rod', () => {
++    const s1 = validateAndBuildS1Unit({
++      jointId: 'susp1',
++      hostA,
++      hostB,
++      anchorALocal: [0, 0.02, 0],
++      anchorBLocal: [0, -0.02, 0],
++      axisALocal: [0, 1, 0],
++      axisBLocal: [0, 1, 0],
++      limit: [-0.06, 0.06],
++      spring: null,
++    });
++    expect(s1.ok).toBe(true);
++    const u = s1.unit!;
++
++    const thirdPart = makeBox('blocker', [0.05, 0.05, 0.05], [0.02, 0.15, 0]);
++    const report = checkInitialInterference([
++      hostA,
++      hostB,
++      u.sleeve.collider,
++      u.rod.collider,
++      thirdPart,
++    ]);
++    expect(report.violations.length).toBeGreaterThanOrEqual(1);
++    expect(
++      report.violations.some(
++        (v) =>
++          (v.partA === 'blocker' || v.partB === 'blocker') &&
++          (v.colliderA === u.sleeve.collider.id || v.colliderB === u.sleeve.collider.id),
++      ),
++    ).toBe(true);
++  });
++
++  it('rejects host interference during full-stroke compression sweep', () => {
++    const hostAFlat = makeBox('hostA', [0.2, 0.04, 0.2], [0, 0, 0]);
++    const hostBHanging = makeBox('hostBHanging', [0.2, 0.14, 0.2], [0.1, 0.32, 0]);
++
++    const res = validateAndBuildS1Unit({
++      jointId: 's1_host_hit',
++      hostA: hostAFlat,
++      hostB: hostBHanging,
++      anchorALocal: [0, 0.02, 0],
++      anchorBLocal: [-0.1, 0, 0],
++      axisALocal: [0, 1, 0],
++      axisBLocal: [0, 1, 0],
++      limit: [-0.06, 0.06],
++      spring: null,
++    });
++
++    expect(res.ok).toBe(false);
++    expect(res.issues.some((i) => i.code === 'S1_SWEEP_INTERFERENCE')).toBe(true);
++  });
++});
++
++describe('P1 Pair-Limited Collision Exclusion (Section 5 #7)', () => {
++  it('excludes motor-wheel hinge via analytical axial separating plane even for continuous rotation', () => {
++    const motorR = makeBox('part:motorR', [0.1, 0.06, 0.08], [0.2, 0, -0.22]);
++    const wheelR = makeCylinderX('part:frontR', 0.11, 0.21, [0.305, 0, -0.22]);
++
++    const evalRes = evaluateHingePairExclusion({
++      jointId: 'driveFR',
++      bodyA: 'body_chassis',
++      bodyB: 'body_frontR',
++      colliderA: motorR,
++      colliderB: wheelR,
++      worldAnchor: [0.25, 0, -0.22],
++      worldAxis: [1, 0, 0],
++      limit: null,
++    });
++
++    expect(evalRes.excluded).toBe(true);
++    expect(evalRes.proofMethod).toBe('axial_separating_plane');
++  });
++
++  it('R1-03 regression: hinge pair with -0.4 mm axial overlap is NOT excluded (bypasses Proof 1 and fails Proof 2)', () => {
++    // motorR +X face at 0.2500; wheelR shifted -0.4mm so its -X face is at 0.2496 (axialGap = -0.0004m)
++    const motorR = makeBox('part:motorR', [0.1, 0.06, 0.08], [0.2, 0, -0.22]);
++    const wheelOverlapped = makeCylinderX('part:frontR', 0.11, 0.21, [0.3046, 0, -0.22]);
++
++    const evalRes = evaluateHingePairExclusion({
++      jointId: 'driveFR_overlap',
++      bodyA: 'body_chassis',
++      bodyB: 'body_frontR',
++      colliderA: motorR,
++      colliderB: wheelOverlapped,
++      worldAnchor: [0.25, 0, -0.22],
++      worldAxis: [1, 0, 0],
++      limit: null,
++    });
++
++    expect(evalRes.excluded).toBe(false);
++    expect(evalRes.proofMethod).toBe('not_proven_collision_kept');
++  });
++
++  it('excludes cleared limited-range hinge via conservative swept-angle proof', () => {
++    const base = makeBox('part:base', [0.1, 0.1, 0.1], [-0.05, 0, 0]);
++    const arm = makeBox('part:arm', [0.2, 0.02, 0.02], [0.12, 0, 0]);
++
++    const evalRes = evaluateHingePairExclusion({
++      jointId: 'armHinge',
++      bodyA: 'body_base',
++      bodyB: 'body_arm',
++      colliderA: base,
++      colliderB: arm,
++      worldAnchor: [0.01, 0, 0],
++      worldAxis: [0, 0, 1],
++      limit: [-0.4, 0.4],
++    });
++
++    expect(evalRes.excluded).toBe(true);
++    expect(evalRes.proofMethod).toBe('conservative_swept_angle');
++    expect(evalRes.minSignedSeparationM).toBeGreaterThanOrEqual(evalRes.safetyMarginM);
++  });
++
++  it('keeps collision enabled when hinge non-intersection cannot be proven', () => {
++    const base = makeBox('part:base', [0.1, 0.1, 0.1], [-0.05, 0, 0]);
++    const arm = makeBox('part:arm', [0.2, 0.04, 0.04], [0.1, 0, 0]);
++
++    const evalLimited = evaluateHingePairExclusion({
++      jointId: 'digHinge',
++      bodyA: 'body_base',
++      bodyB: 'body_arm',
++      colliderA: base,
++      colliderB: arm,
++      worldAnchor: [0, 0, 0],
++      worldAxis: [0, 0, 1],
++      limit: [-0.5, 0.5],
++    });
++
++    expect(evalLimited.excluded).toBe(false);
++    expect(evalLimited.proofMethod).toBe('not_proven_collision_kept');
++
++    const evalContinuous = evaluateHingePairExclusion({
++      jointId: 'sweepThrough',
++      bodyA: 'body_base',
++      bodyB: 'body_arm',
++      colliderA: base,
++      colliderB: makeBox('part:armClear', [0.2, 0.02, 0.02], [0.12, 0, 0]),
++      worldAnchor: [0.01, 0, 0],
++      worldAxis: [0, 0, 1],
++      limit: null,
++    });
++
++    expect(evalContinuous.excluded).toBe(false);
++    expect(evalContinuous.proofMethod).toBe('not_proven_collision_kept');
++  });
++
++  it('registers S1 nested pairs and skips same-body pairs deterministically', () => {
++    const hostA = makeBox('part:hostA', [0.2, 0.04, 0.2], [0, 0, 0]);
++    const hostB = makeBox('part:hostB', [0.2, 0.04, 0.2], [0, 0.34, 0]);
++    const s1 = validateAndBuildS1Unit({
++      jointId: 'susp1',
++      hostA,
++      hostB,
++      anchorALocal: [0, 0.02, 0],
++      anchorBLocal: [0, -0.02, 0],
++      axisALocal: [0, 1, 0],
++      axisBLocal: [0, 1, 0],
++      limit: [-0.06, 0.06],
++      spring: null,
++    });
++    expect(s1.ok).toBe(true);
++
++    const result = deriveCollisionExclusions(
++      [
++        { unit: s1.unit!, bodyA: 'body_0', bodyB: 'body_1' },
++        { unit: s1.unit!, bodyA: 'body_0', bodyB: 'body_0' },
++      ],
++      [],
++    );
++
++    expect(result.excludedPairs).toHaveLength(1);
++    expect(result.excludedPairs[0]).toEqual({
++      colliderA: 's1_barrel:susp1',
++      colliderB: 's1_rod:susp1',
++      jointId: 'susp1',
++      reason: 's1_nested_pair',
++      proofMethod: 's1_nested_exemption',
++    });
++  });
++
++  it('verifies detSinCos matches Math.sin/Math.cos to < 1e-13 across [-2pi, 2pi]', () => {
++    for (let i = -36; i <= 36; i++) {
++      const a = (i * Math.PI) / 18;
++      const [s, c] = detSinCos(a);
++      expect(Math.abs(s - Math.sin(a))).toBeLessThan(1e-13);
++      expect(Math.abs(c - Math.cos(a))).toBeLessThan(1e-13);
++    }
++  });
++});
++
++describe('P1 End-to-End validateAndAssembleMachine Pipeline', () => {
++  it('assembles fixtures/machines/reference-rover.json with zero errors, hinge_proven_non_intersecting, and constRawTokens', () => {
++    const roverPath = path.join(REPO_ROOT, 'fixtures/machines/reference-rover.json');
++    const rawBytes = fs.readFileSync(roverPath);
++    const res = validateAndAssembleMachine(rawBytes);
++
++    expect(res.ok, res.ok ? '' : JSON.stringify(res.errors, null, 2)).toBe(true);
++    if (!res.ok) return;
++
++    expect(res.ir.rootPartId).toBe('chassis');
++    expect(res.ir.bodies.length).toBe(5);
++    expect(res.ir.movableJoints.length).toBe(4);
++    expect(res.ir.actuators.length).toBe(4);
++    expect(res.ir.excludedColliderPairs.length).toBe(4);
++    for (const pair of res.ir.excludedColliderPairs) {
++      expect(pair.reason).toBe('hinge_proven_non_intersecting');
++    }
++    expect(res.constRawTokens.size).toBeGreaterThan(0);
++    expect(res.ir.controller).toBeDefined();
++    expect(Object.keys(res.ir.controller!.constRawTokens).length).toBe(res.constRawTokens.size);
++    expect(res.hashes.rawMachineHash).toMatch(/^[0-9a-f]{64}$/);
++    expect(res.hashes.machineHash).toMatch(/^[0-9a-f]{64}$/);
++    expect(res.hashes.physicsHash).toMatch(/^[0-9a-f]{64}$/);
++  });
++
++  it('assembles a valid S1 slider machine end-to-end and propagates constRawTokens losslessly', () => {
++    const machine = {
++      schemaVersion: '1.0',
++      catalogVersion: 'ground-1.1',
++      name: 'S1 Slider Test Rig',
++      root: 'base',
++      parts: [
++        {
++          id: 'base',
++          kind: 'box',
++          pose: { p: [0, 0, 0], q: [0, 0, 0, 1] },
++          material: 'AL6061',
++          size: [0.2, 0.04, 0.2],
++        },
++        {
++          id: 'comp',
++          kind: 'computer',
++          pose: { p: [0, -0.035, 0], q: [0, 0, 0, 1] },
++          sku: 'C1',
++        },
++        {
++          id: 'topPlate',
++          kind: 'box',
++          pose: { p: [0, 0.34, 0], q: [0, 0, 0, 1] },
++          material: 'AL6061',
++          size: [0.2, 0.04, 0.2],
++        },
++      ],
++      joints: [
++        {
++          id: 'compFix',
++          kind: 'fixed',
++          a: 'base',
++          b: 'comp',
++          anchorA: [0, -0.02, 0],
++          anchorB: [0, 0.015, 0],
++        },
++        {
++          id: 'susp1',
++          kind: 'slider',
++          a: 'base',
++          b: 'topPlate',
++          anchorA: [0, 0.02, 0],
++          anchorB: [0, -0.02, 0],
++          axisA: [0, 1, 0],
++          axisB: [0, 1, 0],
++          limit: [-0.06, 0.06],
++          spring: { k: 400, c: 20, rest: 0 },
++        },
++      ],
++      actuators: [],
++      sensors: [],
++      controller: {
++        registers: 4,
++        program: [{ op: 'const', d: 0, value: 0.125 }],
++      },
++    };
++
++    const res = validateAndAssembleMachine(JSON.stringify(machine));
++    expect(res.ok, res.ok ? '' : JSON.stringify(res.errors, null, 2)).toBe(true);
++    if (!res.ok) return;
++
++    expect(res.ir.bodies.length).toBe(2);
++    expect(res.ir.metrics.colliderCount).toBe(5);
++    expect(res.ir.excludedColliderPairs).toContainEqual({
++      colliderA: 's1_barrel:susp1',
++      colliderB: 's1_rod:susp1',
++      jointId: 'susp1',
++      reason: 's1_unit_internal',
++    });
++    expect(res.ir.controller?.constRawTokens[0]).toBe('0.125');
++    expect(res.constRawTokens.get(0)).toBe('0.125');
++  });
++
++  it('passes protocol bounded-JSON and schema error codes through without compression (R1-06)', () => {
++    // UTF-8 BOM must preserve JSON_BOM_FORBIDDEN verbatim
++    const bomBytes = new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d]);
++    const bomRes = validateAndAssembleMachine(bomBytes);
++    expect(bomRes.ok).toBe(false);
++    if (!bomRes.ok) {
++      expect(bomRes.errors.some((e) => e.code === 'JSON_BOM_FORBIDDEN')).toBe(true);
++    }
++
++    // Unknown top-level key must preserve UNKNOWN_KEY verbatim
++    const unknownRes = validateAndAssembleMachine(JSON.stringify({ extraKey: 1 }));
++    expect(unknownRes.ok).toBe(false);
++    if (!unknownRes.ok) {
++      expect(unknownRes.errors.some((e) => e.code === 'UNKNOWN_KEY')).toBe(true);
++    }
++  });
++
++  it('rejects overlapping parts in full pipeline with OVERLAP error', () => {
++    const roverPath = path.join(REPO_ROOT, 'fixtures/machines/reference-rover.json');
++    const rover = JSON.parse(fs.readFileSync(roverPath, 'utf-8')) as {
++      parts: Array<{ id: string; pose: { p: number[] } }>;
++    };
++    const motorR = rover.parts.find((p) => p.id === 'motorR')!;
++    motorR.pose.p[0] = 0.195;
++
++    const res = validateAndAssembleMachine(JSON.stringify(rover));
++    expect(res.ok).toBe(false);
++    if (res.ok) return;
++    expect(res.errors.some((e) => e.code === 'OVERLAP')).toBe(true);
++  });
++
++  it('R2-01: emits single non-duplicate MIN_BODY_MASS & MASS_RATIO_LIMIT under default ruleset and honors custom ruleset thresholds', () => {
++    const bvPath = path.join(REPO_ROOT, 'fixtures/machines/boundary-valid.json');
++    const machine = JSON.parse(fs.readFileSync(bvPath, 'utf-8')) as {
++      parts: Array<{ id: string; material?: string }>;
++    };
++    // Make minMassLink lighter than 0.05kg (HDPE: 0.007125kg + 0.03kg hinge fastener = 0.037125kg)
++    // and make frame STEEL (~12.06kg) so joint mass ratio (~340:1) exceeds 100:1 while total mass stays < 20kg.
++    machine.parts.find((part) => part.id === 'minMassLink')!.material = 'HDPE';
++    machine.parts.find((part) => part.id === 'frame')!.material = 'STEEL';
++
++    const defaultRes = validateAndAssembleMachine(JSON.stringify(machine));
++    expect(defaultRes.ok).toBe(false);
++    if (!defaultRes.ok) {
++      const minMassErrors = defaultRes.errors.filter((e) => e.code === 'MIN_BODY_MASS');
++      const massRatioErrors = defaultRes.errors.filter((e) => e.code === 'MASS_RATIO_LIMIT');
++      expect(minMassErrors).toHaveLength(1);
++      expect(massRatioErrors).toHaveLength(1);
++    }
++
++    // Custom ruleset with relaxed minDynamicBodyMassKg and maxJointMassRatio must pass
++    const customRes = validateAndAssembleMachine(JSON.stringify(machine), {
++      ruleset: {
++        ...TERRAIN_OPEN_1_RULESET,
++        minDynamicBodyMassKg: 0.01,
++        maxJointMassRatio: 400,
++      },
++    });
++    expect(customRes.ok).toBe(true);
++  });
++
++  it('R2-02: emits no duplicate surface-anchor diagnostic when an S1 slider anchor is 1mm off host exterior surface', () => {
++    const s1Path = path.join(REPO_ROOT, 'fixtures/machines/transformer-s1.json');
++    const machine = JSON.parse(fs.readFileSync(s1Path, 'utf-8')) as {
++      parts: Array<{ id: string; pose: { p: [number, number, number] } }>;
++      joints: Array<{ id: string; anchorA: [number, number, number] }>;
++    };
++
++    // Shift sliderR anchorA by +1mm off core's +X exterior face (0.12 -> 0.121)
++    // and shift podR / motR / wheelR by +1mm so initial separation remains exact 0.30m.
++    const sliderR = machine.joints.find((j) => j.id === 'sliderR')!;
++    sliderR.anchorA[0] += 0.001;
++    for (const partId of ['podR', 'motR', 'wheelR']) {
++      const part = machine.parts.find((part) => part.id === partId)!;
++      part.pose.p[0] += 0.001;
++    }
++
++    const res = validateAndAssembleMachine(JSON.stringify(machine));
++    expect(res.ok).toBe(false);
++    if (res.ok) return;
++    const anchorErrors = res.errors.filter((e) => e.code === 'ANCHOR_MISMATCH');
++    expect(anchorErrors).toHaveLength(1);
++    expect(anchorErrors[0]?.path).toMatch(/^\/joints\/\d+\/anchorA$/);
++    expect(anchorErrors[0]?.details?.jointId).toBe('sliderR');
++  });
++
++  it('R1-04 & hygiene: zero forbidden runtime APIs and zero Math trig calls in Agent 6 assembly modules', () => {
++    const assemblyDir = path.join(REPO_ROOT, 'packages/assembly/src');
++    const agent6Files = [
++      's1-unit.ts',
++      'interference.ts',
++      'collision-exclusion.ts',
++      'assemble.ts',
++      'index.ts',
++    ];
++
++    const forbidden = [
++      /\bwindow\b/,
++      /\bdocument\b/,
++      /['"]three['"]/,
++      /['"]node:/,
++      /\bDate\.now\b/,
++      /\bperformance\.now\b/,
++      /\bMath\.random\b/,
++      /\bMath\.(?:sin|cos|tan|asin|acos|atan|atan2)\b/,
++      /['"]\.\.\/\.\.\//,
++    ];
++
++    for (const file of agent6Files) {
++      const raw = fs.readFileSync(path.join(assemblyDir, file), 'utf-8');
++      const stripped = raw
++        .replace(/\/\*[\s\S]*?\*\//g, '')
++        .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
++      for (const re of forbidden) {
++        expect(re.test(stripped), `Forbidden pattern ${re} found in ${file}`).toBe(false);
++      }
++    }
++
++    const s = computePairSeparation(
++      makeBox('a', [0.1, 0.1, 0.1], [0, 0, 0], [0, 0, 0, 1]),
++      makeBox('b', [0.1, 0.1, 0.1], [0.2, 0, 0], [0, 0, 0, 1]),
++    );
++    expect(s.signedSeparation).toBeCloseTo(0.1, 9);
++    expect(s.penetrationDepth).toBe(0);
++    expect(computeColliderVolume(makeBox('a', [0.1, 0.2, 0.3], [0, 0, 0]).shape)).toBeCloseTo(
++      0.006,
++      12,
++    );
++    expect(QUAT_IDENTITY).toEqual([0, 0, 0, 1]);
++  });
++});
+diff --git a/forge-arena/tests/unit/p1-protocol-jcs.test.ts b/forge-arena/tests/unit/p1-protocol-jcs.test.ts
+new file mode 100644
+index 0000000..66d4102
+--- /dev/null
++++ b/forge-arena/tests/unit/p1-protocol-jcs.test.ts
+@@ -0,0 +1,735 @@
++import { describe, expect, it } from 'vitest';
++import {
++  ANGLE_MRAD_MAX,
++  ANGLE_MRAD_MIN,
++  PRNG_ZERO_FALLBACK_STATE,
++  Xorshift32,
++  compareUtf16CodeUnits,
++  computeMachineHashes,
++  createCoursePrng,
++  isValidId,
++  mixSeed32,
++  normalizeMachine,
++  parseBoundedJson,
++  quantizeAngleMrad,
++  quantizeAngleRad,
++  quantizeAttitudeOrSoc,
++  quantizeCurrentA,
++  quantizeFlag,
++  quantizePositionM,
++  quantizeSensorReading,
++  quantizeSensorToFixedPoint,
++  quantizeVelocitySi,
++  roundHalfAwayFromZero,
++  serializeJcs,
++  toPhysicsMachine,
++  validateMachineName,
++  validateMachineSchema,
++  wrapAngleNegPiToPi,
++  type MachineJson,
++} from '@forge-arena/protocol';
++
++function makeValidMachine(): MachineJson {
++  return {
++    schemaVersion: '1.0',
++    catalogVersion: 'ground-1.1',
++    name: 'Reference Rover',
++    root: 'chassis',
++    parts: [
++      {
++        id: 'chassis',
++        kind: 'box',
++        pose: { p: [0, 0, 0], q: [0, 0, 0, 1] },
++        material: 'AL6061',
++        size: [0.3, 0.04, 0.5],
++      },
++      {
++        id: 'comp',
++        kind: 'computer',
++        pose: { p: [0, 0.035, 0], q: [0, 0, 0, 1] },
++        sku: 'C1',
++      },
++      {
++        id: 'bat',
++        kind: 'battery',
++        pose: { p: [0, 0.06, 0.1], q: [0, 0, 0, 1] },
++        sku: 'B50',
++      },
++      {
++        id: 'motorR',
++        kind: 'motor',
++        pose: { p: [0.2, 0, -0.2], q: [0, 0, 0, 1] },
++        sku: 'M200',
++        ratio: 10,
++      },
++      {
++        id: 'wheelR',
++        kind: 'wheel',
++        pose: { p: [0.3, 0, -0.2], q: [0, 0, 0, 1] },
++        sku: 'W140',
++      },
++      {
++        id: 'bar',
++        kind: 'tube',
++        pose: { p: [0, 0.1, -0.1], q: [0, 0, 0, 1] },
++        material: 'STEEL',
++        length: 0.2,
++        outerRadius: 0.02,
++        wall: 0.004,
++      },
++      {
++        id: 'weight',
++        kind: 'ballast',
++        pose: { p: [0, -0.04, 0.1], q: [0, 0, 0, 1] },
++        size: [0.05, 0.04, 0.05],
++      },
++    ],
++    joints: [
++      {
++        id: 'jComp',
++        kind: 'fixed',
++        a: 'chassis',
++        b: 'comp',
++        anchorA: [0, 0.02, 0],
++        anchorB: [0, -0.015, 0],
++      },
++      {
++        id: 'jBat',
++        kind: 'fixed',
++        a: 'chassis',
++        b: 'bat',
++        anchorA: [0, 0.02, 0.1],
++        anchorB: [0, -0.04, 0],
++      },
++      {
++        id: 'jMotorR',
++        kind: 'fixed',
++        a: 'chassis',
++        b: 'motorR',
++        anchorA: [0.15, 0, -0.2],
++        anchorB: [-0.04, 0, 0],
++      },
++      {
++        id: 'axleR',
++        kind: 'hinge',
++        a: 'motorR',
++        b: 'wheelR',
++        anchorA: [0.04, 0, 0],
++        anchorB: [-0.04, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++      {
++        id: 'slideBar',
++        kind: 'slider',
++        a: 'chassis',
++        b: 'bar',
++        anchorA: [0, 0.02, -0.1],
++        anchorB: [0, -0.02, 0],
++        axisA: [0, 1, 0],
++        axisB: [0, 1, 0],
++        limit: [-0.04, 0.04],
++        spring: { k: 500, c: 25, rest: 0 },
++      },
++    ],
++    actuators: [
++      {
++        id: 'driveR',
++        joint: 'axleR',
++        motor: 'motorR',
++      },
++    ],
++    sensors: [
++      { id: 'sHeading', kind: 'headingError', target: 'chassis' },
++      { id: 'sSoc', kind: 'batterySoc', target: 'bat' },
++      { id: 'sCur', kind: 'motorCurrent', target: 'driveR' },
++      { id: 'sPos', kind: 'jointPosition', target: 'axleR' },
++    ],
++    controller: {
++      registers: 8,
++      program: [
++        { op: 'sensor', d: 0, id: 'sHeading' },
++        { op: 'const', d: 1, value: 0.5 },
++        { op: 'mul', d: 2, a: 0, b: 1 },
++        { op: 'time', d: 3 },
++        { op: 'output', id: 'driveR', a: 2 },
++      ],
++    },
++  };
++}
++
++function encodeUtf8(str: string): Uint8Array {
++  return new TextEncoder().encode(str);
++}
++
++// ============================================================================
++// 1. RFC 8785 JCS Serializer
++// ============================================================================
++
++describe('RFC 8785 JCS serializer', () => {
++  it('sorts object keys by UTF-16 code unit order (RFC 8785 Section 3.2.3)', () => {
++    const obj: Record<string, number> = {
++      '\uFB33': 5,
++      '\uD83D\uDE00': 4, // U+1F600 😀 -> UTF-16 0xD83D 0xDE00 (< 0xFB33!)
++      '\u20AC': 3, // €
++      '1': 2,
++      '\r': 1,
++    };
++    expect(serializeJcs(obj)).toBe('{"\\r":1,"1":2,"€":3,"😀":4,"\uFB33":5}');
++    expect(compareUtf16CodeUnits('\uD83D\uDE00', '\uFB33')).toBeLessThan(0);
++  });
++
++  it('normalizes -0 to 0 and uses ES2015+ shortest number representation', () => {
++    expect(serializeJcs(-0)).toBe('0');
++    expect(serializeJcs([-0, 0, 1e20, 1e21, 0.000001, 1e-7])).toBe(
++      '[0,0,100000000000000000000,1e+21,0.000001,1e-7]',
++    );
++  });
++
++  it('rejects NaN, Infinity, -Infinity, lone surrogates, and circular refs', () => {
++    expect(() => serializeJcs(Number.NaN)).toThrow(RangeError);
++    expect(() => serializeJcs(Number.POSITIVE_INFINITY)).toThrow(RangeError);
++    expect(() => serializeJcs(Number.NEGATIVE_INFINITY)).toThrow(RangeError);
++    expect(() => serializeJcs('\uD800')).toThrow(RangeError);
++    expect(() => serializeJcs('\uDC00')).toThrow(RangeError);
++
++    const cyclic: Record<string, unknown> = {};
++    cyclic['self'] = cyclic;
++    expect(() => serializeJcs(cyclic)).toThrow(TypeError);
++  });
++
++  it('escapes control characters with lowercase hex and leaves / and non-ASCII unescaped', () => {
++    expect(serializeJcs('a/b\b\t\n\f\r"\\\u0000\u000b\u001f日本語')).toBe(
++      '"a/b\\b\\t\\n\\f\\r\\"\\\\\\u0000\\u000b\\u001f日本語"',
++    );
++  });
++
++  it('serializes own enumerable properties only (ignores prototype chain)', () => {
++    const proto = { inherited: 123 };
++    const child = Object.create(proto) as Record<string, unknown>;
++    child['b'] = 2;
++    child['a'] = 1;
++    expect(serializeJcs(child)).toBe('{"a":1,"b":2}');
++  });
++});
++
++// ============================================================================
++// 2. Machine Name, ID, Schema & Controller Static Validation
++// ============================================================================
++
++describe('Machine schema validator (CF05, CF08)', () => {
++  it('accepts a valid machine with all part/joint/actuator/sensor kinds and preserves const raw tokens', () => {
++    const rawJson = JSON.stringify(makeValidMachine()).replace('"value":0.5', '"value":0.50000');
++    const parsed = parseBoundedJson(rawJson);
++    expect(parsed.ok).toBe(true);
++    if (!parsed.ok) return;
++
++    const res = validateMachineSchema(parsed.ast, parsed.value);
++    expect(res.ok).toBe(true);
++    if (!res.ok) return;
++    expect(res.diagnostics).toHaveLength(0);
++    expect(res.constRawTokens.get(1)).toBe('0.50000');
++  });
++
++  it('validates Unicode name rules: NFC/NFD, scalar count 1-80, UTF-8 <= 320B, C0/DEL/C1/Bidi/surrogate', () => {
++    expect(validateMachineName('Caf\u00E9').ok).toBe(true);
++    expect(validateMachineName('Cafe\u0301').ok).toBe(true);
++    expect(validateMachineName('Cafe\u0301').nfc).toBe('Caf\u00E9');
++
++    // 80 scalars of 4-byte emoji = 320 UTF-8 bytes -> exact boundary pass
++    expect(validateMachineName('😀'.repeat(80)).ok).toBe(true);
++    // 81 scalars -> fail
++    expect(validateMachineName('a'.repeat(81)).ok).toBe(false);
++    // Empty -> fail
++    expect(validateMachineName('').ok).toBe(false);
++
++    // Forbidden C0, DEL, C1, Bidi, lone surrogate
++    const forbidden = [
++      'a\u0000b',
++      'a\nb',
++      'a\u001Fb',
++      'a\u007Fb',
++      'a\u0080b',
++      'a\u009Fb',
++      'a\u061Cb',
++      'a\u200Eb',
++      'a\u200Fb',
++      'a\u202Ab',
++      'a\u202Eb',
++      'a\u2066b',
++      'a\u2069b',
++      'a\uD800b',
++      'a\uDFFFb',
++    ];
++    for (const bad of forbidden) {
++      expect(validateMachineName(bad).ok).toBe(false);
++    }
++  });
++
++  it('handles prototype-like IDs safely with Map (constructor/toString allowed, __proto__ rejected by regex)', () => {
++    expect(isValidId('__proto__')).toBe(false);
++    expect(isValidId('constructor')).toBe(true);
++    expect(isValidId('toString')).toBe(true);
++    expect(isValidId('a'.repeat(32))).toBe(true);
++    expect(isValidId('a'.repeat(33))).toBe(false);
++    expect(isValidId('1abc')).toBe(false);
++
++    // Reference to unpopulated prototype key "toString" must fail as REF_UNKNOWN (never match Object.prototype.toString)
++    const m = makeValidMachine();
++    m.root = 'toString';
++    const res = validateMachineSchema(null, m);
++    expect(res.ok).toBe(false);
++    if (!res.ok) {
++      expect(res.diagnostics.some((d) => d.code === 'REF_UNKNOWN' && d.path === '/root')).toBe(true);
++    }
++
++    // Using "constructor" and "valueOf" as actual valid part IDs must work cleanly
++    const m2 = makeValidMachine();
++    m2.root = 'constructor';
++    m2.parts[0]!.id = 'constructor';
++    m2.joints = m2.joints.map((j) => ({
++      ...j,
++      a: j.a === 'chassis' ? 'constructor' : j.a,
++      b: j.b === 'chassis' ? 'constructor' : j.b,
++    }));
++    m2.sensors = m2.sensors.map((s) => ({
++      ...s,
++      target: s.target === 'chassis' ? 'constructor' : s.target,
++    }));
++    const res2 = validateMachineSchema(null, m2);
++    expect(res2.ok).toBe(true);
++  });
++
++  it('rejects unknown keys, missing required keys, bad versions, and invalid ranges', () => {
++    const m = makeValidMachine() as unknown as Record<string, unknown>;
++    m['extraField'] = 42;
++    m['schemaVersion'] = '2.0';
++    m['catalogVersion'] = 'ground-9.9';
++    const res = validateMachineSchema(null, m);
++    expect(res.ok).toBe(false);
++    if (!res.ok) {
++      expect(res.diagnostics.some((d) => d.code === 'UNKNOWN_KEY')).toBe(true);
++      expect(res.diagnostics.some((d) => d.path === '/schemaVersion')).toBe(true);
++      expect(res.diagnostics.some((d) => d.path === '/catalogVersion')).toBe(true);
++    }
++  });
++
++  it('rejects duplicate IDs, self-joints, unattached motors, and duplicate actuator output/brake', () => {
++    const m = makeValidMachine();
++    // Self-joint
++    m.joints.push({
++      id: 'selfJ',
++      kind: 'fixed',
++      a: 'chassis',
++      b: 'chassis',
++      anchorA: [0, 0, 0],
++      anchorB: [0, 0, 0],
++    });
++    // Unattached motor
++    m.parts.push({
++      id: 'spareMotor',
++      kind: 'motor',
++      pose: { p: [0, 0.2, 0], q: [0, 0, 0, 1] },
++      sku: 'M400',
++      ratio: 5,
++    });
++    // Mixed output + brake on same actuator
++    m.controller.program.push({ op: 'brake', id: 'driveR', a: 2 });
++
++    const res = validateMachineSchema(null, m);
++    expect(res.ok).toBe(false);
++    if (!res.ok) {
++      expect(res.diagnostics.some((d) => d.path === '/joints/5')).toBe(true);
++      expect(res.diagnostics.some((d) => d.code === 'MOTOR_UNATTACHED')).toBe(true);
++      expect(res.diagnostics.some((d) => d.code === 'ACTUATOR_DUPLICATE')).toBe(true);
++    }
++  });
++
++  it('rejects bad quaternion norm, slider rest !== 0, and caps diagnostics at 100', () => {
++    const m = makeValidMachine();
++    m.parts[0]!.pose.q = [0, 0, 0, 1.001]; // norm error 1e-3 > 1e-5
++    const slider = m.joints.find((j) => j.kind === 'slider');
++    if (slider && slider.kind === 'slider') {
++      slider.spring = { k: 100, c: 10, rest: 0.01 as 0 };
++    }
++    const res = validateMachineSchema(null, m);
++    expect(res.ok).toBe(false);
++    if (!res.ok) {
++      expect(res.diagnostics.some((d) => d.code === 'QUAT_INVALID')).toBe(true);
++      expect(res.diagnostics.some((d) => d.path.endsWith('/spring/rest'))).toBe(true);
++    }
++
++    // Diagnostic cap test (>100 errors in program)
++    const mMany = makeValidMachine();
++    mMany.controller.program = Array.from({ length: 150 }, () => ({
++      op: 'time' as const,
++      d: 999,
++    }));
++    const resMany = validateMachineSchema(null, mMany);
++    expect(resMany.ok).toBe(false);
++    if (!resMany.ok) {
++      expect(resMany.diagnostics.length).toBe(100);
++    }
++  });
++});
++
++// ============================================================================
++// 3. Domain Normalization & 3-Level Hashing (CF08, CF12)
++// ============================================================================
++
++describe('Domain normalization and machine hashing (CF08, CF12)', () => {
++  it('produces identical machineHash and physicsHash under parts/joints/actuators/sensors permutation', () => {
++    const m1 = makeValidMachine();
++    const m2 = makeValidMachine();
++    m2.parts.reverse();
++    m2.joints.reverse();
++    m2.actuators.reverse();
++    m2.sensors.reverse();
++
++    const raw1 = encodeUtf8(JSON.stringify(m1));
++    const raw2 = encodeUtf8(JSON.stringify(m2));
++    const h1 = computeMachineHashes(raw1, normalizeMachine(m1));
++    const h2 = computeMachineHashes(raw2, normalizeMachine(m2));
++
++    expect(h1.rawMachineHash).not.toBe(h2.rawMachineHash);
++    expect(h1.machineHash).toBe(h2.machineHash);
++    expect(h1.physicsHash).toBe(h2.physicsHash);
++  });
++
++  it('keeps physicsHash identical when display name changes, and both hashes identical for NFC vs NFD', () => {
++    const mA = makeValidMachine();
++    mA.name = 'Caf\u00E9 Rover';
++    const mB = makeValidMachine();
++    mB.name = 'Different Display Name';
++    const mNfd = makeValidMachine();
++    mNfd.name = 'Cafe\u0301 Rover';
++
++    const hA = computeMachineHashes(encodeUtf8(JSON.stringify(mA)), normalizeMachine(mA));
++    const hB = computeMachineHashes(encodeUtf8(JSON.stringify(mB)), normalizeMachine(mB));
++    const hNfd = computeMachineHashes(encodeUtf8(JSON.stringify(mNfd)), normalizeMachine(mNfd));
++
++    // Name change: physicsHash identical, machineHash differs
++    expect(hA.physicsHash).toBe(hB.physicsHash);
++    expect(hA.machineHash).not.toBe(hB.machineHash);
++
++    // NFC vs NFD: raw differs, machineHash & physicsHash identical
++    expect(hA.rawMachineHash).not.toBe(hNfd.rawMachineHash);
++    expect(hA.machineHash).toBe(hNfd.machineHash);
++    expect(hA.physicsHash).toBe(hNfd.physicsHash);
++    expect('name' in toPhysicsMachine(normalizeMachine(mA))).toBe(false);
++  });
++
++  it('preserves controller.program order (reordering instructions changes hashes)', () => {
++    const m1 = makeValidMachine();
++    const m2 = makeValidMachine();
++    const tmp = m2.controller.program[0]!;
++    m2.controller.program[0] = m2.controller.program[1]!;
++    m2.controller.program[1] = tmp;
++
++    const h1 = computeMachineHashes(encodeUtf8(JSON.stringify(m1)), normalizeMachine(m1));
++    const h2 = computeMachineHashes(encodeUtf8(JSON.stringify(m2)), normalizeMachine(m2));
++    expect(h1.machineHash).not.toBe(h2.machineHash);
++    expect(h1.physicsHash).not.toBe(h2.physicsHash);
++  });
++
++  it('canonicalizes q vs -q, w=0 near-zero noise, and -0 vs +0 (CF12)', () => {
++    const m1 = makeValidMachine();
++    m1.parts[0]!.pose.q = [0, 1, 0, 0];
++    m1.parts[0]!.pose.p = [0, 0, 0];
++
++    const m2 = makeValidMachine();
++    m2.parts[0]!.pose.q = [0, -1, 0, -1e-13]; // -q with tiny w=0 noise (<1e-12)
++    m2.parts[0]!.pose.p = [-0, -0, -0];
++
++    const norm1 = normalizeMachine(m1);
++    const norm2 = normalizeMachine(m2);
++    const h1 = computeMachineHashes(encodeUtf8('1'), norm1);
++    const h2 = computeMachineHashes(encodeUtf8('2'), norm2);
++
++    expect(h1.machineHash).toBe(h2.machineHash);
++    expect(h1.physicsHash).toBe(h2.physicsHash);
++    expect(Object.is(norm2.parts[0]!.pose.p[0], 0)).toBe(true);
++  });
++});
++
++// ============================================================================
++// 4. Sensor Quantization (Spec 3.2, CF12)
++// ============================================================================
++
++describe('Sensor quantization (Spec 3.2, CF12)', () => {
++  it('rejects non-finite values before quantization', () => {
++    expect(() => quantizeAngleRad(Number.NaN)).toThrow(RangeError);
++    expect(() => quantizeAngleRad(Number.POSITIVE_INFINITY)).toThrow(RangeError);
++    expect(() => quantizePositionM(Number.NEGATIVE_INFINITY)).toThrow(RangeError);
++    expect(() => quantizeVelocitySi(Number.NaN)).toThrow(RangeError);
++    expect(() => quantizeAttitudeOrSoc(Number.NaN)).toThrow(RangeError);
++    expect(() => quantizeCurrentA(Number.POSITIVE_INFINITY)).toThrow(RangeError);
++    expect(() => quantizeFlag(Number.NaN)).toThrow(RangeError);
++  });
++
++  it('wraps and clamps angle boundaries: ±π -> -3.141, ±3.1415 -> ±3.141, never ±3.142', () => {
++    // ±π canonicalize identically to -π -> -3141 mrad (-3.141 rad)
++    expect(wrapAngleNegPiToPi(Math.PI)).toBe(-Math.PI);
++    expect(wrapAngleNegPiToPi(-Math.PI)).toBe(-Math.PI);
++    expect(quantizeAngleMrad(Math.PI)).toBe(ANGLE_MRAD_MIN);
++    expect(quantizeAngleMrad(-Math.PI)).toBe(ANGLE_MRAD_MIN);
++    expect(quantizeAngleRad(Math.PI)).toBe(-3.141);
++    expect(quantizeAngleRad(-Math.PI)).toBe(-3.141);
++
++    // ±3.1415 rounds half-away-from-zero to ±3142 then clamps to ±3141
++    expect(quantizeAngleMrad(3.1415)).toBe(ANGLE_MRAD_MAX);
++    expect(quantizeAngleMrad(-3.1415)).toBe(ANGLE_MRAD_MIN);
++    expect(quantizeAngleRad(3.1415)).toBe(3.141);
++    expect(quantizeAngleRad(-3.1415)).toBe(-3.141);
++
++    // Multi-turn wrapping
++    expect(quantizeAngleRad(2 * Math.PI)).toBe(0);
++    expect(quantizeAngleRad(3 * Math.PI)).toBe(-3.141);
++    expect(quantizeAngleRad(-3 * Math.PI)).toBe(-3.141);
++  });
++
++  it('uses half-away-from-zero rounding and normalizes -0 to +0', () => {
++    expect(roundHalfAwayFromZero(0.5)).toBe(1);
++    expect(roundHalfAwayFromZero(-0.5)).toBe(-1);
++    expect(roundHalfAwayFromZero(1.5)).toBe(2);
++    expect(roundHalfAwayFromZero(-1.5)).toBe(-2);
++    expect(Object.is(roundHalfAwayFromZero(-0), 0)).toBe(true);
++    expect(Object.is(roundHalfAwayFromZero(-0.4), 0)).toBe(true);
++
++    expect(quantizePositionM(0.0005)).toBe(0.001);
++    expect(quantizePositionM(-0.0005)).toBe(-0.001);
++    expect(quantizeVelocitySi(0.005)).toBe(0.01);
++    expect(quantizeVelocitySi(-0.005)).toBe(-0.01);
++    expect(quantizeAttitudeOrSoc(0.9995)).toBe(1);
++    expect(quantizeCurrentA(-12.345)).toBe(-12.35);
++    expect(quantizeFlag(0)).toBe(0);
++    expect(quantizeFlag(-0)).toBe(0);
++    expect(quantizeFlag(0.1)).toBe(1);
++    expect(quantizeFlag(true)).toBe(1);
++    expect(quantizeFlag(false)).toBe(0);
++
++    // Unified dispatcher & VM fixed-point integer output
++    expect(quantizeSensorReading('headingError', Math.PI)).toBe(-3.141);
++    expect(quantizeSensorToFixedPoint('headingError', Math.PI)).toBe(-3_141_000n);
++    expect(quantizeSensorToFixedPoint('motorCurrent', 12.345)).toBe(12_350_000n);
++    expect(quantizeSensorToFixedPoint('contact', 1)).toBe(1_000_000n);
++  });
++});
++
++// ============================================================================
++// 5. Course PRNG (xorshift32, Spec 9)
++// ============================================================================
++
++describe('Course PRNG xorshift32 (Spec 9)', () => {
++  it('rejects seed=0, negative, non-integer, and > 0xffffffff seeds', () => {
++    expect(() => mixSeed32(0)).toThrow(RangeError);
++    expect(() => mixSeed32(-1)).toThrow(RangeError);
++    expect(() => mixSeed32(1.5)).toThrow(RangeError);
++    expect(() => mixSeed32(0x1_0000_0000)).toThrow(RangeError);
++    expect(() => createCoursePrng(0)).toThrow(RangeError);
++    expect(PRNG_ZERO_FALLBACK_STATE).toBe(0x6d2b79f5);
++  });
++
++  it('produces exact bit-reproducible sequences matching Spec 9 Murmur3 + xorshift32', () => {
++    const seed = 123456789;
++    // Reference Murmur3 fmix32
++    let expected = seed >>> 0;
++    expected = (expected ^ (expected >>> 16)) >>> 0;
++    expected = Math.imul(expected, 0x7feb352d) >>> 0;
++    expected = (expected ^ (expected >>> 15)) >>> 0;
++    expected = Math.imul(expected, 0x846ca68b) >>> 0;
++    expected = (expected ^ (expected >>> 16)) >>> 0;
++
++    const a = new Xorshift32(seed);
++    const b = createCoursePrng(seed);
++    expect(a.getState()).toBe(expected);
++    expect(b.getState()).toBe(expected);
++
++    for (let i = 0; i < 64; i++) {
++      expected = (expected ^ (expected << 13)) >>> 0;
++      expected = (expected ^ (expected >>> 17)) >>> 0;
++      expected = (expected ^ (expected << 5)) >>> 0;
++      const va = a.nextU32();
++      const vb = b.nextU32();
++      expect(va).toBe(expected);
++      expect(vb).toBe(expected);
++      expect(va).toBeGreaterThanOrEqual(1);
++      expect(va).toBeLessThanOrEqual(0xffffffff);
++    }
++  });
++
++  it('supports rejection-sampled nextInt(lo, hi) with exact bounds and determinism', () => {
++    const p1 = createCoursePrng(42);
++    const p2 = createCoursePrng(42);
++
++    expect(p1.nextInt(7, 7)).toBe(7);
++    expect(p2.nextInt(7, 7)).toBe(7);
++
++    const counts = new Map<number, number>();
++    for (let i = 0; i < 500; i++) {
++      const v1 = p1.nextInt(-3, 3);
++      const v2 = p2.nextInt(-3, 3);
++      expect(v1).toBe(v2);
++      expect(v1).toBeGreaterThanOrEqual(-3);
++      expect(v1).toBeLessThanOrEqual(3);
++      counts.set(v1, (counts.get(v1) ?? 0) + 1);
++    }
++    // All 7 buckets [-3..3] should be hit in 500 draws
++    expect(counts.size).toBe(7);
++
++    expect(() => p1.nextInt(5, 4)).toThrow(RangeError);
++    expect(() => p1.nextInt(0.5, 2)).toThrow(RangeError);
++  });
++});
++
++// ============================================================================
++// 6. Round 1 Fundamental Fix Regression Tests (CV-01, CV-02, CV-08, CV-09, CV-11, CV-12)
++// ============================================================================
++
++describe('Round 1 regression tests', () => {
++  it('CV-01: emits BATTERY_REQUIRED when motors/actuators exist without a battery', () => {
++    const m = makeValidMachine();
++    // Remove battery part and references to it
++    m.parts = m.parts.filter((p) => p.kind !== 'battery');
++    m.joints = m.joints.filter((j) => j.a !== 'bat' && j.b !== 'bat');
++    m.sensors = m.sensors.filter((s) => s.target !== 'bat');
++
++    const res = validateMachineSchema(null, m);
++    expect(res.ok).toBe(false);
++    if (!res.ok) {
++      expect(res.diagnostics.some((d) => d.code === 'BATTERY_REQUIRED' && d.path === '/parts')).toBe(
++        true,
++      );
++    }
++  });
++
++  it('CV-12: does not emit spurious COMPUTER_REQUIRED or BATTERY_REQUIRED when parts is not an array', () => {
++    const m = makeValidMachine() as unknown as Record<string, unknown>;
++    m['parts'] = { notAnArray: true };
++    const res = validateMachineSchema(null, m);
++    expect(res.ok).toBe(false);
++    if (!res.ok) {
++      expect(res.diagnostics.some((d) => d.code === 'SCHEMA_INVALID' && d.path === '/parts')).toBe(
++        true,
++      );
++      expect(res.diagnostics.some((d) => d.code === 'COMPUTER_REQUIRED')).toBe(false);
++      expect(res.diagnostics.some((d) => d.code === 'BATTERY_REQUIRED')).toBe(false);
++    }
++  });
++
++  it('CV-02: sorts diagnostics deterministically by (path, code, message) before truncating to 100', () => {
++    const m1 = makeValidMachine() as unknown as Record<string, unknown>;
++    m1['zUnknown'] = 1;
++    m1['aUnknown'] = 2;
++    m1['mUnknown'] = 3;
++
++    const m2 = makeValidMachine() as unknown as Record<string, unknown>;
++    m2['aUnknown'] = 2;
++    m2['mUnknown'] = 3;
++    m2['zUnknown'] = 1;
++
++    const r1 = validateMachineSchema(null, m1);
++    const r2 = validateMachineSchema(null, m2);
++    expect(r1.ok).toBe(false);
++    expect(r2.ok).toBe(false);
++    if (!r1.ok && !r2.ok) {
++      expect(r1.diagnostics).toEqual(r2.diagnostics);
++      const paths = r1.diagnostics.map((d) => d.path);
++      expect(paths).toEqual(['/aUnknown', '/mUnknown', '/zUnknown']);
++    }
++
++    // Verify sorting occurs BEFORE 100-item truncation
++    const mMany = makeValidMachine() as unknown as Record<string, unknown>;
++    const ctrl = mMany['controller'] as { registers: number; program: Array<{ op: 'time'; d: number }> };
++    ctrl.program = Array.from({ length: 150 }, () => ({ op: 'time' as const, d: 999 }));
++    mMany['aaUnknown'] = 1; // '/aaUnknown' sorts before '/controller/program/...'
++    const rMany = validateMachineSchema(null, mMany);
++    expect(rMany.ok).toBe(false);
++    if (!rMany.ok) {
++      expect(rMany.diagnostics.length).toBe(100);
++      expect(rMany.diagnostics[0]!.path).toBe('/aaUnknown');
++    }
++  });
++
++  it('CV-08: rejects jointPosition/jointVelocity sensors targeting fixed joints and degenerate limits [0, 0]', () => {
++    const m = makeValidMachine();
++    m.sensors.push(
++      { id: 'sFixedPos', kind: 'jointPosition', target: 'jComp' },
++      { id: 'sFixedVel', kind: 'jointVelocity', target: 'jBat' },
++    );
++    const slider = m.joints.find((j) => j.kind === 'slider');
++    if (slider && slider.kind === 'slider') {
++      slider.limit = [0, 0];
++    }
++
++    const res = validateMachineSchema(null, m);
++    expect(res.ok).toBe(false);
++    if (!res.ok) {
++      expect(
++        res.diagnostics.some(
++          (d) => d.code === 'REF_KIND_MISMATCH' && d.path === '/sensors/4/target',
++        ),
++      ).toBe(true);
++      expect(
++        res.diagnostics.some(
++          (d) => d.code === 'REF_KIND_MISMATCH' && d.path === '/sensors/5/target',
++        ),
++      ).toBe(true);
++      expect(
++        res.diagnostics.some((d) => d.code === 'DIMENSION_RANGE' && d.path === '/joints/4/limit'),
++      ).toBe(true);
++    }
++  });
++
++  it('R1-10(1)/CV-09: fixes 0.49999999999999994, 0.145 drift, and 1e306 saturation without overflow', () => {
++    expect(roundHalfAwayFromZero(0.49999999999999994)).toBe(0);
++    expect(Object.is(roundHalfAwayFromZero(-0.49999999999999994), 0)).toBe(true);
++    expect(roundHalfAwayFromZero(0.5)).toBe(1);
++    expect(roundHalfAwayFromZero(-0.5)).toBe(-1);
++
++    // 0.145 * 100 === 14.499999999999998 in float64; exact decimal scaling must yield 0.15 / 150000n
++    expect(quantizeVelocitySi(0.145)).toBe(0.15);
++    expect(quantizeVelocitySi(-0.145)).toBe(-0.15);
++    expect(quantizeSensorToFixedPoint('jointVelocity', 0.145)).toBe(150_000n);
++    expect(quantizeCurrentA(0.145)).toBe(0.15);
++    expect(quantizeSensorToFixedPoint('motorCurrent', -0.145)).toBe(-150_000n);
++
++    // Extreme finite values saturate deterministically without Infinity or RangeError
++    expect(quantizePositionM(1e306)).toBe(1_000_000);
++    expect(quantizePositionM(-1e306)).toBe(-1_000_000);
++    expect(quantizeSensorToFixedPoint('lateralError', 1e306)).toBe(1_000_000_000_000n);
++    expect(quantizeVelocitySi(1e306)).toBe(1_000_000);
++    expect(quantizeSensorToFixedPoint('jointVelocity', -1e306)).toBe(-1_000_000_000_000n);
++    expect(Number.isFinite(quantizeAngleRad(1e306))).toBe(true);
++
++    // Non-finite values still throw RangeError
++    expect(() => quantizePositionM(Number.POSITIVE_INFINITY)).toThrow(RangeError);
++    expect(() => quantizeVelocitySi(Number.NaN)).toThrow(RangeError);
++  });
++
++  it('CV-11: rejects non-plain objects and excessive nesting depth in serializeJcs', () => {
++    const nonPlainValues: unknown[] = [
++      new Date(0),
++      new Map([['a', 1]]),
++      new Set([1, 2]),
++      /abc/,
++      new Uint8Array([1, 2, 3]),
++      new Float64Array([1.5]),
++      new Number(1),
++      new String('x'),
++      new Boolean(true),
++    ];
++    for (const bad of nonPlainValues) {
++      expect(() => serializeJcs(bad)).toThrow(TypeError);
++      expect(() => serializeJcs({ wrapped: bad })).toThrow(TypeError);
++    }
++
++    // Nesting depth > 128 rejected with RangeError
++    let deep: Record<string, unknown> = { leaf: 1 };
++    for (let i = 0; i < 130; i++) {
++      deep = { child: deep };
++    }
++    expect(() => serializeJcs(deep)).toThrow(RangeError);
++  });
++});
+diff --git a/forge-arena/tsconfig.json b/forge-arena/tsconfig.json
+index c0ef814..2891341 100644
+--- a/forge-arena/tsconfig.json
++++ b/forge-arena/tsconfig.json
+@@ -4,10 +4,30 @@
+     "noEmit": true,
+     "baseUrl": ".",
+     "paths": {
+-      "@forge-arena/math": ["packages/math/src/index.ts"],
+-      "@forge-arena/physics-rapier": ["packages/physics-rapier/src/index.ts"],
+-      "@forge-arena/physics-probes": ["packages/physics-probes/src/index.ts"],
+-      "@forge-arena/web-worker": ["apps/web-worker/src/index.ts"]
++      "@forge-arena/math": [
++        "packages/math/src/index.ts"
++      ],
++      "@forge-arena/protocol": [
++        "packages/protocol/src/index.ts"
++      ],
++      "@forge-arena/catalog": [
++        "packages/catalog/src/index.ts"
++      ],
++      "@forge-arena/assembly": [
++        "packages/assembly/src/index.ts"
++      ],
++      "@forge-arena/controller-vm": [
++        "packages/controller-vm/src/index.ts"
++      ],
++      "@forge-arena/physics-rapier": [
++        "packages/physics-rapier/src/index.ts"
++      ],
++      "@forge-arena/physics-probes": [
++        "packages/physics-probes/src/index.ts"
++      ],
++      "@forge-arena/web-worker": [
++        "apps/web-worker/src/index.ts"
++      ]
+     }
+   },
+   "include": [
+diff --git a/forge-arena/vitest.config.ts b/forge-arena/vitest.config.ts
+index 6880973..d00740f 100644
+--- a/forge-arena/vitest.config.ts
++++ b/forge-arena/vitest.config.ts
+@@ -20,6 +20,22 @@ export default defineConfig({
+         find: '@forge-arena/math',
+         replacement: path.resolve(__dirname, 'packages/math/src/index.ts'),
+       },
++      {
++        find: '@forge-arena/protocol',
++        replacement: path.resolve(__dirname, 'packages/protocol/src/index.ts'),
++      },
++      {
++        find: '@forge-arena/catalog',
++        replacement: path.resolve(__dirname, 'packages/catalog/src/index.ts'),
++      },
++      {
++        find: '@forge-arena/assembly',
++        replacement: path.resolve(__dirname, 'packages/assembly/src/index.ts'),
++      },
++      {
++        find: '@forge-arena/controller-vm',
++        replacement: path.resolve(__dirname, 'packages/controller-vm/src/index.ts'),
++      },
+       {
+         find: '@forge-arena/physics-rapier',
+         replacement: path.resolve(__dirname, 'packages/physics-rapier/src/index.ts'),
