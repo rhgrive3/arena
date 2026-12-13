@@ -1,0 +1,5000 @@
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.003
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.0875,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.015,
++              0.02,
++              0.025
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.41,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
++            "kind": "hinge",
++            "a": "frame",
++            "b": "minMassLink",
++            "anchorA": [
++              -0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              0.0075,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -3.14159,
++              3.14159
++            ]
++          },
++          {
++            "id": "jS1Max",
++            "kind": "slider",
++            "a": "frame",
++            "b": "s1Pod",
++            "anchorA": [
++              0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -0.06,
++              0.06
++            ],
++            "spring": {
++              "k": 100,
++              "c": 5,
++              "rest": 0
++            }
++          }
++        ],
++        "actuators": [],
++        "sensors": [
++          {
++            "id": "sUp",
++            "kind": "bodyUpDot",
++            "target": "frame"
++          }
++        ],
++        "controller": {
++          "registers": 1,
++          "program": [
++            {
++              "op": "const",
++              "d": 0,
++              "value": 0
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "COMPUTER_REQUIRED"
++      ]
++    },
++    {
++      "id": "cf05_box_below_min_dim",
++      "category": "CF05",
++      "description": "Box dimension < 0.015m",
++      "inputKind": "machine",
++      "expectedStage": "schema",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Boundary Valid Reference",
++        "root": "frame",
++        "parts": [
++          {
++            "id": "frame",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.16,
++              0.06,
++              0.16
++            ]
++          },
++          {
++            "id": "comp",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.045,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "minBox",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.06,
++                0.0375,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.014,
++              0.015,
++              0.015
++            ]
++          },
++          {
++            "id": "minTube",
++            "kind": "tube",
++            "pose": {
++              "p": [
++                0.06,
++                0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.003
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.0875,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.015,
++              0.02,
++              0.025
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.41,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jComp",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "comp",
++            "anchorA": [
++              0,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
++            "kind": "hinge",
++            "a": "frame",
++            "b": "minMassLink",
++            "anchorA": [
++              -0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              0.0075,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -3.14159,
++              3.14159
++            ]
++          },
++          {
++            "id": "jS1Max",
++            "kind": "slider",
++            "a": "frame",
++            "b": "s1Pod",
++            "anchorA": [
++              0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -0.06,
++              0.06
++            ],
++            "spring": {
++              "k": 100,
++              "c": 5,
++              "rest": 0
++            }
++          }
++        ],
++        "actuators": [],
++        "sensors": [
++          {
++            "id": "sUp",
++            "kind": "bodyUpDot",
++            "target": "frame"
++          }
++        ],
++        "controller": {
++          "registers": 1,
++          "program": [
++            {
++              "op": "const",
++              "d": 0,
++              "value": 0
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "DIMENSION_RANGE"
++      ]
++    },
++    {
++      "id": "cf05_tube_below_min_wall",
++      "category": "CF05",
++      "description": "Tube wall < 0.003m",
++      "inputKind": "machine",
++      "expectedStage": "schema",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Boundary Valid Reference",
++        "root": "frame",
++        "parts": [
++          {
++            "id": "frame",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.16,
++              0.06,
++              0.16
++            ]
++          },
++          {
++            "id": "comp",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.045,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "minBox",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.06,
++                0.0375,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.015,
++              0.015,
++              0.015
++            ]
++          },
++          {
++            "id": "minTube",
++            "kind": "tube",
++            "pose": {
++              "p": [
++                0.06,
++                0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.0029
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.0875,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.015,
++              0.02,
++              0.025
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.41,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jComp",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "comp",
++            "anchorA": [
++              0,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
++            "kind": "hinge",
++            "a": "frame",
++            "b": "minMassLink",
++            "anchorA": [
++              -0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              0.0075,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -3.14159,
++              3.14159
++            ]
++          },
++          {
++            "id": "jS1Max",
++            "kind": "slider",
++            "a": "frame",
++            "b": "s1Pod",
++            "anchorA": [
++              0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -0.06,
++              0.06
++            ],
++            "spring": {
++              "k": 100,
++              "c": 5,
++              "rest": 0
++            }
++          }
++        ],
++        "actuators": [],
++        "sensors": [
++          {
++            "id": "sUp",
++            "kind": "bodyUpDot",
++            "target": "frame"
++          }
++        ],
++        "controller": {
++          "registers": 1,
++          "program": [
++            {
++              "op": "const",
++              "d": 0,
++              "value": 0
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "DIMENSION_RANGE"
++      ]
++    },
++    {
++      "id": "cf05_part_interference",
++      "category": "CF05",
++      "description": "Substantial 3D volume overlap between two parts",
++      "inputKind": "machine",
++      "expectedStage": "assembly",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Boundary Valid Reference",
++        "root": "frame",
++        "parts": [
++          {
++            "id": "frame",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.16,
++              0.06,
++              0.16
++            ]
++          },
++          {
++            "id": "comp",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.045,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "minBox",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.015,
++              0.015,
++              0.015
++            ]
++          },
++          {
++            "id": "minTube",
++            "kind": "tube",
++            "pose": {
++              "p": [
++                0.06,
++                0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.003
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.0875,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.015,
++              0.02,
++              0.025
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.41,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jComp",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "comp",
++            "anchorA": [
++              0,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
++            "kind": "hinge",
++            "a": "frame",
++            "b": "minMassLink",
++            "anchorA": [
++              -0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              0.0075,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -3.14159,
++              3.14159
++            ]
++          },
++          {
++            "id": "jS1Max",
++            "kind": "slider",
++            "a": "frame",
++            "b": "s1Pod",
++            "anchorA": [
++              0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -0.06,
++              0.06
++            ],
++            "spring": {
++              "k": 100,
++              "c": 5,
++              "rest": 0
++            }
++          }
++        ],
++        "actuators": [],
++        "sensors": [
++          {
++            "id": "sUp",
++            "kind": "bodyUpDot",
++            "target": "frame"
++          }
++        ],
++        "controller": {
++          "registers": 1,
++          "program": [
++            {
++              "op": "const",
++              "d": 0,
++              "value": 0
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "OVERLAP"
++      ]
++    },
++    {
++      "id": "cf05_fixed_gap_in_air",
++      "category": "CF05",
++      "description": "Fixed joint connecting parts separated by air gap > 1mm",
++      "inputKind": "machine",
++      "expectedStage": "assembly",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Boundary Valid Reference",
++        "root": "frame",
++        "parts": [
++          {
++            "id": "frame",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.16,
++              0.06,
++              0.16
++            ]
++          },
++          {
++            "id": "comp",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.045,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "minBox",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.06,
++                0.05,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.015,
++              0.015,
++              0.015
++            ]
++          },
++          {
++            "id": "minTube",
++            "kind": "tube",
++            "pose": {
++              "p": [
++                0.06,
++                0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.003
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.0875,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.015,
++              0.02,
++              0.025
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.41,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jComp",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "comp",
++            "anchorA": [
++              0,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
++            "kind": "hinge",
++            "a": "frame",
++            "b": "minMassLink",
++            "anchorA": [
++              -0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              0.0075,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -3.14159,
++              3.14159
++            ]
++          },
++          {
++            "id": "jS1Max",
++            "kind": "slider",
++            "a": "frame",
++            "b": "s1Pod",
++            "anchorA": [
++              0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -0.06,
++              0.06
++            ],
++            "spring": {
++              "k": 100,
++              "c": 5,
++              "rest": 0
++            }
++          }
++        ],
++        "actuators": [],
++        "sensors": [
++          {
++            "id": "sUp",
++            "kind": "bodyUpDot",
++            "target": "frame"
++          }
++        ],
++        "controller": {
++          "registers": 1,
++          "program": [
++            {
++              "op": "const",
++              "d": 0,
++              "value": 0
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "SURFACE_GAP"
++      ]
++    },
++    {
++      "id": "cf05_s1_bad_separation",
++      "category": "CF05",
++      "description": "S1 slider initial separation != 0.30m",
++      "inputKind": "machine",
++      "expectedStage": "assembly",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Boundary Valid Reference",
++        "root": "frame",
++        "parts": [
++          {
++            "id": "frame",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.16,
++              0.06,
++              0.16
++            ]
++          },
++          {
++            "id": "comp",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.045,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "minBox",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.06,
++                0.0375,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.015,
++              0.015,
++              0.015
++            ]
++          },
++          {
++            "id": "minTube",
++            "kind": "tube",
++            "pose": {
++              "p": [
++                0.06,
++                0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.003
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.0875,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.015,
++              0.02,
++              0.025
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.45,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jComp",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "comp",
++            "anchorA": [
++              0,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
++            "kind": "hinge",
++            "a": "frame",
++            "b": "minMassLink",
++            "anchorA": [
++              -0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              0.0075,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -3.14159,
++              3.14159
++            ]
++          },
++          {
++            "id": "jS1Max",
++            "kind": "slider",
++            "a": "frame",
++            "b": "s1Pod",
++            "anchorA": [
++              0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -0.06,
++              0.06
++            ],
++            "spring": {
++              "k": 100,
++              "c": 5,
++              "rest": 0
++            }
++          }
++        ],
++        "actuators": [],
++        "sensors": [
++          {
++            "id": "sUp",
++            "kind": "bodyUpDot",
++            "target": "frame"
++          }
++        ],
++        "controller": {
++          "registers": 1,
++          "program": [
++            {
++              "op": "const",
++              "d": 0,
++              "value": 0
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "ANCHOR_MISMATCH"
++      ]
++    },
++    {
++      "id": "cf05_s1_limit_exceeded",
++      "category": "CF05",
++      "description": "S1 slider limit exceeds ±0.06m",
++      "inputKind": "machine",
++      "expectedStage": "schema",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Boundary Valid Reference",
++        "root": "frame",
++        "parts": [
++          {
++            "id": "frame",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.16,
++              0.06,
++              0.16
++            ]
++          },
++          {
++            "id": "comp",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.045,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "minBox",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.06,
++                0.0375,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.015,
++              0.015,
++              0.015
++            ]
++          },
++          {
++            "id": "minTube",
++            "kind": "tube",
++            "pose": {
++              "p": [
++                0.06,
++                0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.003
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.0875,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.015,
++              0.02,
++              0.025
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.41,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jComp",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "comp",
++            "anchorA": [
++              0,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
++            "kind": "hinge",
++            "a": "frame",
++            "b": "minMassLink",
++            "anchorA": [
++              -0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              0.0075,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -3.14159,
++              3.14159
++            ]
++          },
++          {
++            "id": "jS1Max",
++            "kind": "slider",
++            "a": "frame",
++            "b": "s1Pod",
++            "anchorA": [
++              0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -0.07,
++              0.07
++            ],
++            "spring": {
++              "k": 100,
++              "c": 5,
++              "rest": 0
++            }
++          }
++        ],
++        "actuators": [],
++        "sensors": [
++          {
++            "id": "sUp",
++            "kind": "bodyUpDot",
++            "target": "frame"
++          }
++        ],
++        "controller": {
++          "registers": 1,
++          "program": [
++            {
++              "op": "const",
++              "d": 0,
++              "value": 0
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "DIMENSION_RANGE"
++      ]
++    },
++    {
++      "id": "cf05_s1_nonzero_rest",
++      "category": "CF05",
++      "description": "S1 spring rest != 0 (free preload forbidden)",
++      "inputKind": "machine",
++      "expectedStage": "schema",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Boundary Valid Reference",
++        "root": "frame",
++        "parts": [
++          {
++            "id": "frame",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.16,
++              0.06,
++              0.16
++            ]
++          },
++          {
++            "id": "comp",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.045,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "minBox",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.06,
++                0.0375,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.015,
++              0.015,
++              0.015
++            ]
++          },
++          {
++            "id": "minTube",
++            "kind": "tube",
++            "pose": {
++              "p": [
++                0.06,
++                0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.003
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.0875,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.015,
++              0.02,
++              0.025
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.41,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jComp",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "comp",
++            "anchorA": [
++              0,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
++            "kind": "hinge",
++            "a": "frame",
++            "b": "minMassLink",
++            "anchorA": [
++              -0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              0.0075,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -3.14159,
++              3.14159
++            ]
++          },
++          {
++            "id": "jS1Max",
++            "kind": "slider",
++            "a": "frame",
++            "b": "s1Pod",
++            "anchorA": [
++              0.08,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -0.06,
++              0.06
++            ],
++            "spring": {
++              "k": 100,
++              "c": 5,
++              "rest": 0.01
++            }
++          }
++        ],
++        "actuators": [],
++        "sensors": [
++          {
++            "id": "sUp",
++            "kind": "bodyUpDot",
++            "target": "frame"
++          }
++        ],
++        "controller": {
++          "registers": 1,
++          "program": [
++            {
++              "op": "const",
++              "d": 0,
++              "value": 0
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "DIMENSION_RANGE"
++      ]
++    },
++    {
++      "id": "cf05_over_mass_50kg",
++      "category": "CF05",
++      "description": "Total machine mass > 50kg",
++      "inputKind": "machine",
++      "expectedStage": "assembly",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Boundary Valid Reference",
++        "root": "frame",
++        "parts": [
++          {
++            "id": "frame",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "STEEL",
++            "size": [
++              0.5,
++              0.2,
++              0.1
++            ]
++          },
++          {
++            "id": "comp",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.115,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "minBox",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.1,
++                0.1075,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.015,
++              0.015,
++              0.015
++            ]
++          },
++          {
++            "id": "minTube",
++            "kind": "tube",
++            "pose": {
++              "p": [
++                0.1,
++                0.11,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.003
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.11,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.28,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "STEEL",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.58,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "STEEL",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jComp",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "comp",
++            "anchorA": [
++              0,
++              0.1,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.1,
++              0.1,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.1,
++              0.1,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.1,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
++            "kind": "hinge",
++            "a": "frame",
++            "b": "minMassLink",
++            "anchorA": [
++              -0.25,
++              0,
++              0
++            ],
++            "anchorB": [
++              0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -3.14159,
++              3.14159
++            ]
++          },
++          {
++            "id": "jS1Max",
++            "kind": "slider",
++            "a": "frame",
++            "b": "s1Pod",
++            "anchorA": [
++              0.25,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.03,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": [
++              -0.06,
++              0.06
++            ],
++            "spring": {
++              "k": 100,
++              "c": 5,
++              "rest": 0
++            }
++          }
++        ],
++        "actuators": [],
++        "sensors": [
++          {
++            "id": "sUp",
++            "kind": "bodyUpDot",
++            "target": "frame"
++          }
++        ],
++        "controller": {
++          "registers": 1,
++          "program": [
++            {
++              "op": "const",
++              "d": 0,
++              "value": 0
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "MASS_LIMIT"
++      ]
++    },
++    {
++      "id": "cf05_over_budget_1000cr",
++      "category": "CF05",
++      "description": "Total machine cost > 1000cr",
++      "inputKind": "machine",
++      "expectedStage": "assembly",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Reference Rover",
++        "root": "chassis",
++        "parts": [
++          {
++            "id": "chassis",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.3,
++              0.015,
++              0.64
++            ]
++          },
++          {
++            "id": "battery",
++            "kind": "battery",
++            "pose": {
++              "p": [
++                0,
++                0.0475,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "B50"
++          },
++          {
++            "id": "computer",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.1025,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "motorR",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                0.2,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "frontR",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                0.305,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "rearMountR",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                0.2,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "rearR",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                0.305,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "motorL",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                -0.2,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "frontL",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                -0.305,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "rearMountL",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                -0.2,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "rearL",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                -0.305,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "extraBox1",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0.2,
++                0.2
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.2,
++              0.1,
++              0.2
++            ]
++          },
++          {
++            "id": "extraBox2",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0.3,
++                0.2
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.2,
++              0.1,
++              0.2
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "batteryMount",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "battery",
++            "anchorA": [
++              0,
++              0.0075,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.04,
++              0
++            ]
++          },
++          {
++            "id": "computerMount",
++            "kind": "fixed",
++            "a": "battery",
++            "b": "computer",
++            "anchorA": [
++              0,
++              0.04,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "motorMountR",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "motorR",
++            "anchorA": [
++              0.15,
++              0,
++              -0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "frontAxleR",
++            "kind": "hinge",
++            "a": "motorR",
++            "b": "frontR",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "rearFixR",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "rearMountR",
++            "anchorA": [
++              0.15,
++              0,
++              0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "rearAxleR",
++            "kind": "hinge",
++            "a": "rearMountR",
++            "b": "rearR",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "motorMountL",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "motorL",
++            "anchorA": [
++              -0.15,
++              0,
++              -0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "frontAxleL",
++            "kind": "hinge",
++            "a": "motorL",
++            "b": "frontL",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "rearFixL",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "rearMountL",
++            "anchorA": [
++              -0.15,
++              0,
++              0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "rearAxleL",
++            "kind": "hinge",
++            "a": "rearMountL",
++            "b": "rearL",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "jExtra1",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "extraBox1",
++            "anchorA": [
++              0,
++              0.0075,
++              0.2
++            ],
++            "anchorB": [
++              0,
++              -0.05,
++              0
++            ]
++          },
++          {
++            "id": "jExtra2",
++            "kind": "fixed",
++            "a": "extraBox1",
++            "b": "extraBox2",
++            "anchorA": [
++              0,
++              0.05,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.05,
++              0
++            ]
++          }
++        ],
++        "actuators": [
++          {
++            "id": "driveR",
++            "joint": "frontAxleR",
++            "motor": "motorR"
++          },
++          {
++            "id": "driveL",
++            "joint": "frontAxleL",
++            "motor": "motorL"
++          },
++          {
++            "id": "driveRearR",
++            "joint": "rearAxleR",
++            "motor": "rearMountR"
++          },
++          {
++            "id": "driveRearL",
++            "joint": "rearAxleL",
++            "motor": "rearMountL"
++          }
++        ],
++        "sensors": [
++          {
++            "id": "heading",
++            "kind": "headingError",
++            "target": "chassis"
++          },
++          {
++            "id": "lat",
++            "kind": "lateralError",
++            "target": "chassis"
++          },
++          {
++            "id": "valid",
++            "kind": "headingValid",
++            "target": "chassis"
++          }
++        ],
++        "controller": {
++          "registers": 10,
++          "program": [
++            {
++              "op": "sensor",
++              "d": 0,
++              "id": "heading"
++            },
++            {
++              "op": "sensor",
++              "d": 1,
++              "id": "lat"
++            },
++            {
++              "op": "sensor",
++              "d": 2,
++              "id": "valid"
++            },
++            {
++              "op": "const",
++              "d": 3,
++              "value": 0.65
++            },
++            {
++              "op": "const",
++              "d": 4,
++              "value": 0.3
++            },
++            {
++              "op": "mul",
++              "d": 0,
++              "a": 0,
++              "b": 3
++            },
++            {
++              "op": "mul",
++              "d": 1,
++              "a": 1,
++              "b": 4
++            },
++            {
++              "op": "add",
++              "d": 5,
++              "a": 0,
++              "b": 1
++            },
++            {
++              "op": "const",
++              "d": 6,
++              "value": 0
++            },
++            {
++              "op": "select",
++              "d": 5,
++              "c": 2,
++              "a": 5,
++              "b": 6
++            },
++            {
++              "op": "const",
++              "d": 7,
++              "value": 0.25
++            },
++            {
++              "op": "min",
++              "d": 5,
++              "a": 5,
++              "b": 7
++            },
++            {
++              "op": "neg",
++              "d": 7,
++              "a": 7
++            },
++            {
++              "op": "max",
++              "d": 5,
++              "a": 5,
++              "b": 7
++            },
++            {
++              "op": "const",
++              "d": 7,
++              "value": 0.75
++            },
++            {
++              "op": "add",
++              "d": 8,
++              "a": 7,
++              "b": 5
++            },
++            {
++              "op": "sub",
++              "d": 9,
++              "a": 7,
++              "b": 5
++            },
++            {
++              "op": "neg",
++              "d": 8,
++              "a": 8
++            },
++            {
++              "op": "output",
++              "id": "driveR",
++              "a": 8
++            },
++            {
++              "op": "output",
++              "id": "driveRearR",
++              "a": 8
++            },
++            {
++              "op": "output",
++              "id": "driveL",
++              "a": 9
++            },
++            {
++              "op": "output",
++              "id": "driveRearL",
++              "a": 9
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "COST_LIMIT"
++      ]
++    },
++    {
++      "id": "cf05_over_motor_power_2000w",
++      "category": "CF05",
++      "description": "Total motor rated power > 2000W (6x M400 = 2400W)",
++      "inputKind": "machine",
++      "expectedStage": "assembly",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Reference Rover",
++        "root": "chassis",
++        "parts": [
++          {
++            "id": "chassis",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.3,
++              0.015,
++              0.64
++            ]
++          },
++          {
++            "id": "battery",
++            "kind": "battery",
++            "pose": {
++              "p": [
++                0,
++                0.0475,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "B50"
++          },
++          {
++            "id": "computer",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.1025,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "motorR",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                0.2,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "frontR",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                0.305,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "rearMountR",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                0.2,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "rearR",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                0.305,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "motorL",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                -0.2,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "frontL",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                -0.305,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "rearMountL",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                -0.2,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "rearL",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                -0.305,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "motorExtra1",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                0.2,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "wheelExtra1",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                0.305,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "W090"
++          },
++          {
++            "id": "motorExtra2",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                -0.2,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "wheelExtra2",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                -0.305,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "W090"
++          }
++        ],
++        "joints": [
++          {
++            "id": "batteryMount",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "battery",
++            "anchorA": [
++              0,
++              0.0075,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.04,
++              0
++            ]
++          },
++          {
++            "id": "computerMount",
++            "kind": "fixed",
++            "a": "battery",
++            "b": "computer",
++            "anchorA": [
++              0,
++              0.04,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "motorMountR",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "motorR",
++            "anchorA": [
++              0.15,
++              0,
++              -0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "frontAxleR",
++            "kind": "hinge",
++            "a": "motorR",
++            "b": "frontR",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "rearFixR",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "rearMountR",
++            "anchorA": [
++              0.15,
++              0,
++              0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "rearAxleR",
++            "kind": "hinge",
++            "a": "rearMountR",
++            "b": "rearR",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "motorMountL",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "motorL",
++            "anchorA": [
++              -0.15,
++              0,
++              -0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "frontAxleL",
++            "kind": "hinge",
++            "a": "motorL",
++            "b": "frontL",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "rearFixL",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "rearMountL",
++            "anchorA": [
++              -0.15,
++              0,
++              0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "rearAxleL",
++            "kind": "hinge",
++            "a": "rearMountL",
++            "b": "rearL",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "jMotE1",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "motorExtra1",
++            "anchorA": [
++              0.15,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "jAxE1",
++            "kind": "hinge",
++            "a": "motorExtra1",
++            "b": "wheelExtra1",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.0275,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "jMotE2",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "motorExtra2",
++            "anchorA": [
++              -0.15,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "jAxE2",
++            "kind": "hinge",
++            "a": "motorExtra2",
++            "b": "wheelExtra2",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.0275,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          }
++        ],
++        "actuators": [
++          {
++            "id": "driveR",
++            "joint": "frontAxleR",
++            "motor": "motorR"
++          },
++          {
++            "id": "driveL",
++            "joint": "frontAxleL",
++            "motor": "motorL"
++          },
++          {
++            "id": "driveRearR",
++            "joint": "rearAxleR",
++            "motor": "rearMountR"
++          },
++          {
++            "id": "driveRearL",
++            "joint": "rearAxleL",
++            "motor": "rearMountL"
++          },
++          {
++            "id": "driveE1",
++            "joint": "jAxE1",
++            "motor": "motorExtra1"
++          },
++          {
++            "id": "driveE2",
++            "joint": "jAxE2",
++            "motor": "motorExtra2"
++          }
++        ],
++        "sensors": [
++          {
++            "id": "heading",
++            "kind": "headingError",
++            "target": "chassis"
++          },
++          {
++            "id": "lat",
++            "kind": "lateralError",
++            "target": "chassis"
++          },
++          {
++            "id": "valid",
++            "kind": "headingValid",
++            "target": "chassis"
++          }
++        ],
++        "controller": {
++          "registers": 10,
++          "program": [
++            {
++              "op": "sensor",
++              "d": 0,
++              "id": "heading"
++            },
++            {
++              "op": "sensor",
++              "d": 1,
++              "id": "lat"
++            },
++            {
++              "op": "sensor",
++              "d": 2,
++              "id": "valid"
++            },
++            {
++              "op": "const",
++              "d": 3,
++              "value": 0.65
++            },
++            {
++              "op": "const",
++              "d": 4,
++              "value": 0.3
++            },
++            {
++              "op": "mul",
++              "d": 0,
++              "a": 0,
++              "b": 3
++            },
++            {
++              "op": "mul",
++              "d": 1,
++              "a": 1,
++              "b": 4
++            },
++            {
++              "op": "add",
++              "d": 5,
++              "a": 0,
++              "b": 1
++            },
++            {
++              "op": "const",
++              "d": 6,
++              "value": 0
++            },
++            {
++              "op": "select",
++              "d": 5,
++              "c": 2,
++              "a": 5,
++              "b": 6
++            },
++            {
++              "op": "const",
++              "d": 7,
++              "value": 0.25
++            },
++            {
++              "op": "min",
++              "d": 5,
++              "a": 5,
++              "b": 7
++            },
++            {
++              "op": "neg",
++              "d": 7,
++              "a": 7
++            },
++            {
++              "op": "max",
++              "d": 5,
++              "a": 5,
++              "b": 7
++            },
++            {
++              "op": "const",
++              "d": 7,
++              "value": 0.75
++            },
++            {
++              "op": "add",
++              "d": 8,
++              "a": 7,
++              "b": 5
++            },
++            {
++              "op": "sub",
++              "d": 9,
++              "a": 7,
++              "b": 5
++            },
++            {
++              "op": "neg",
++              "d": 8,
++              "a": 8
++            },
++            {
++              "op": "output",
++              "id": "driveR",
++              "a": 8
++            },
++            {
++              "op": "output",
++              "id": "driveRearR",
++              "a": 8
++            },
++            {
++              "op": "output",
++              "id": "driveL",
++              "a": 9
++            },
++            {
++              "op": "output",
++              "id": "driveRearL",
++              "a": 9
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "POWER_LIMIT"
++      ]
++    },
++    {
++      "id": "cf05_actuator_without_battery",
++      "category": "CF05",
++      "description": "Actuator present without battery",
++      "inputKind": "machine",
++      "expectedStage": "schema",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Reference Rover",
++        "root": "chassis",
++        "parts": [
++          {
++            "id": "chassis",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.3,
++              0.015,
++              0.64
++            ]
++          },
++          {
++            "id": "computer",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.0225,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "motorR",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                0.2,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "frontR",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                0.305,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "rearMountR",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                0.2,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "rearR",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                0.305,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "motorL",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                -0.2,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "frontL",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                -0.305,
++                0,
++                -0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "W210"
++          },
++          {
++            "id": "rearMountL",
++            "kind": "motor",
++            "pose": {
++              "p": [
++                -0.2,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "M400",
++            "ratio": 10
++          },
++          {
++            "id": "rearL",
++            "kind": "wheel",
++            "pose": {
++              "p": [
++                -0.305,
++                0,
++                0.22
++              ],
++              "q": [
++                0,
++                1,
++                0,
++                0
++              ]
++            },
++            "sku": "W210"
++          }
++        ],
++        "joints": [
++          {
++            "id": "computerMount",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "computer",
++            "anchorA": [
++              0,
++              0.0075,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "motorMountR",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "motorR",
++            "anchorA": [
++              0.15,
++              0,
++              -0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "frontAxleR",
++            "kind": "hinge",
++            "a": "motorR",
++            "b": "frontR",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "rearFixR",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "rearMountR",
++            "anchorA": [
++              0.15,
++              0,
++              0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "rearAxleR",
++            "kind": "hinge",
++            "a": "rearMountR",
++            "b": "rearR",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "motorMountL",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "motorL",
++            "anchorA": [
++              -0.15,
++              0,
++              -0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "frontAxleL",
++            "kind": "hinge",
++            "a": "motorL",
++            "b": "frontL",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          },
++          {
++            "id": "rearFixL",
++            "kind": "fixed",
++            "a": "chassis",
++            "b": "rearMountL",
++            "anchorA": [
++              -0.15,
++              0,
++              0.22
++            ],
++            "anchorB": [
++              -0.05,
++              0,
++              0
++            ]
++          },
++          {
++            "id": "rearAxleL",
++            "kind": "hinge",
++            "a": "rearMountL",
++            "b": "rearL",
++            "anchorA": [
++              0.05,
++              0,
++              0
++            ],
++            "anchorB": [
++              -0.055,
++              0,
++              0
++            ],
++            "axisA": [
++              1,
++              0,
++              0
++            ],
++            "axisB": [
++              1,
++              0,
++              0
++            ],
++            "limit": null
++          }
++        ],
++        "actuators": [
++          {
++            "id": "driveR",
++            "joint": "frontAxleR",
++            "motor": "motorR"
++          },
++          {
++            "id": "driveL",
++            "joint": "frontAxleL",
++            "motor": "motorL"
++          },
++          {
++            "id": "driveRearR",
++            "joint": "rearAxleR",
++            "motor": "rearMountR"
++          },
++          {
++            "id": "driveRearL",
++            "joint": "rearAxleL",
++            "motor": "rearMountL"
++          }
++        ],
++        "sensors": [
++          {
++            "id": "heading",
++            "kind": "headingError",
++            "target": "chassis"
++          },
++          {
++            "id": "lat",
++            "kind": "lateralError",
++            "target": "chassis"
++          },
++          {
++            "id": "valid",
++            "kind": "headingValid",
++            "target": "chassis"
++          }
++        ],
++        "controller": {
++          "registers": 10,
++          "program": [
++            {
++              "op": "sensor",
++              "d": 0,
++              "id": "heading"
++            },
++            {
++              "op": "sensor",
++              "d": 1,
++              "id": "lat"
++            },
++            {
++              "op": "sensor",
++              "d": 2,
++              "id": "valid"
++            },
++            {
++              "op": "const",
++              "d": 3,
++              "value": 0.65
++            },
++            {
++              "op": "const",
++              "d": 4,
++              "value": 0.3
++            },
++            {
++              "op": "mul",
++              "d": 0,
++              "a": 0,
++              "b": 3
++            },
++            {
++              "op": "mul",
++              "d": 1,
++              "a": 1,
++              "b": 4
++            },
++            {
++              "op": "add",
++              "d": 5,
++              "a": 0,
++              "b": 1
++            },
++            {
++              "op": "const",
++              "d": 6,
++              "value": 0
++            },
++            {
++              "op": "select",
++              "d": 5,
++              "c": 2,
++              "a": 5,
++              "b": 6
++            },
++            {
++              "op": "const",
++              "d": 7,
++              "value": 0.25
++            },
++            {
++              "op": "min",
++              "d": 5,
++              "a": 5,
++              "b": 7
++            },
++            {
++              "op": "neg",
++              "d": 7,
++              "a": 7
++            },
++            {
++              "op": "max",
++              "d": 5,
++              "a": 5,
++              "b": 7
++            },
++            {
++              "op": "const",
++              "d": 7,
++              "value": 0.75
++            },
++            {
++              "op": "add",
++              "d": 8,
++              "a": 7,
++              "b": 5
++            },
++            {
++              "op": "sub",
++              "d": 9,
++              "a": 7,
++              "b": 5
++            },
++            {
++              "op": "neg",
++              "d": 8,
++              "a": 8
++            },
++            {
++              "op": "output",
++              "id": "driveR",
++              "a": 8
++            },
++            {
++              "op": "output",
++              "id": "driveRearR",
++              "a": 8
++            },
++            {
++              "op": "output",
++              "id": "driveL",
++              "a": 9
++            },
++            {
++              "op": "output",
++              "id": "driveRearL",
++              "a": 9
++            }
++          ]
++        }
++      },
++      "expectedCodes": [
++        "BATTERY_REQUIRED"
++      ]
++    },
++    {
++      "id": "cf05_movable_loop",
++      "category": "CF05",
++      "description": "Closed movable joint loop forbidden in V1",
++      "inputKind": "machine",
++      "expectedStage": "assembly",
++      "machine": {
++        "schemaVersion": "1.0",
++        "catalogVersion": "ground-1.1",
++        "name": "Boundary Valid Reference",
++        "root": "frame",
++        "parts": [
++          {
++            "id": "frame",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.16,
++              0.06,
++              0.16
++            ]
++          },
++          {
++            "id": "comp",
++            "kind": "computer",
++            "pose": {
++              "p": [
++                0,
++                0.045,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "sku": "C1"
++          },
++          {
++            "id": "minBox",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.06,
++                0.0375,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "HDPE",
++            "size": [
++              0.015,
++              0.015,
++              0.015
++            ]
++          },
++          {
++            "id": "minTube",
++            "kind": "tube",
++            "pose": {
++              "p": [
++                0.06,
++                0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "length": 0.03,
++            "outerRadius": 0.01,
++            "wall": 0.003
++          },
++          {
++            "id": "ballast0",
++            "kind": "ballast",
++            "pose": {
++              "p": [
++                0,
++                -0.04,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "size": [
++              0.02,
++              0.02,
++              0.02
++            ]
++          },
++          {
++            "id": "minMassLink",
++            "kind": "box",
++            "pose": {
++              "p": [
++                -0.0875,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.015,
++              0.02,
++              0.025
++            ]
++          },
++          {
++            "id": "s1Pod",
++            "kind": "box",
++            "pose": {
++              "p": [
++                0.41,
++                0,
++                0
++              ],
++              "q": [
++                0,
++                0,
++                0,
++                1
++              ]
++            },
++            "material": "AL6061",
++            "size": [
++              0.06,
++              0.06,
++              0.06
++            ]
++          }
++        ],
++        "joints": [
++          {
++            "id": "jComp",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "comp",
++            "anchorA": [
++              0,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.015,
++              0
++            ]
++          },
++          {
++            "id": "jMinBox",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minBox",
++            "anchorA": [
++              -0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.0075,
++              0
++            ]
++          },
++          {
++            "id": "jMinTube",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "minTube",
++            "anchorA": [
++              0.06,
++              0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              -0.01,
++              0
++            ]
++          },
++          {
++            "id": "jBallast",
++            "kind": "fixed",
++            "a": "frame",
++            "b": "ballast0",
++            "anchorA": [
++              0,
++              -0.03,
++              0
++            ],
++            "anchorB": [
++              0,
++              0.01,
++              0
++            ]
++          },
++          {
++            "id": "jMinHinge",
