@@ -13,6 +13,9 @@ const WORKSPACE_DIRS = [
   'packages/controller-vm',
   'packages/physics-rapier',
   'packages/physics-probes',
+  'packages/tracks',
+  'packages/replay',
+  'packages/telemetry',
   'apps/web-worker',
   'apps/web',
 ] as const;
@@ -37,6 +40,17 @@ const ALLOWED_WORKSPACE_DEPS: Record<string, ReadonlySet<string>> = {
   '@forge-arena/controller-vm': new Set(['@forge-arena/math', '@forge-arena/protocol']),
   '@forge-arena/physics-rapier': new Set(['@forge-arena/math']),
   '@forge-arena/physics-probes': new Set(['@forge-arena/math', '@forge-arena/physics-rapier']),
+  '@forge-arena/tracks': new Set(['@forge-arena/math', '@forge-arena/protocol', '@forge-arena/catalog']),
+  '@forge-arena/replay': new Set(['@forge-arena/math', '@forge-arena/protocol']),
+  '@forge-arena/telemetry': new Set([
+    '@forge-arena/math',
+    '@forge-arena/protocol',
+    '@forge-arena/catalog',
+    '@forge-arena/assembly',
+    '@forge-arena/controller-vm',
+    '@forge-arena/tracks',
+    '@forge-arena/replay',
+  ]),
   '@forge-arena/web-worker': new Set([
     '@forge-arena/math',
     '@forge-arena/protocol',
@@ -45,6 +59,9 @@ const ALLOWED_WORKSPACE_DEPS: Record<string, ReadonlySet<string>> = {
     '@forge-arena/controller-vm',
     '@forge-arena/physics-rapier',
     '@forge-arena/physics-probes',
+    '@forge-arena/tracks',
+    '@forge-arena/replay',
+    '@forge-arena/telemetry',
   ]),
   '@forge-arena/web': new Set(['@forge-arena/web-worker']),
 };
@@ -517,6 +534,9 @@ describe('P0 Architecture & Dependency Integrity', () => {
       path.join(REPO_ROOT, 'packages/assembly/src'),
       path.join(REPO_ROOT, 'packages/controller-vm/src'),
       path.join(REPO_ROOT, 'packages/physics-rapier/src'),
+      path.join(REPO_ROOT, 'packages/tracks/src'),
+      path.join(REPO_ROOT, 'packages/replay/src'),
+      path.join(REPO_ROOT, 'packages/telemetry/src'),
     ];
     const probeTarget = path.join(REPO_ROOT, 'packages/physics-probes/src');
 
@@ -609,6 +629,8 @@ describe('P0 Architecture & Dependency Integrity', () => {
       path.join(REPO_ROOT, 'packages/catalog/src'),
       path.join(REPO_ROOT, 'packages/assembly/src'),
       path.join(REPO_ROOT, 'packages/controller-vm/src'),
+      path.join(REPO_ROOT, 'packages/tracks/src'),
+      path.join(REPO_ROOT, 'packages/telemetry/src'),
     ];
     const trigViolations: ForbiddenViolation[] = [];
     for (const dir of p1CoreDirs) {

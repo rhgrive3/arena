@@ -1,0 +1,915 @@
+/**
+ * FORGE ARENA — Stateful Deterministic Course Rules, Gate, Progress & DQ Evaluator
+ * (Design Spec v1.3 Sections 8.1, 8.2, 9, 9.1, PH23, state-layout-p1.json Tag 6)
+ *
+ * Strictly deterministic:
+ * - ZERO DOM, Three.js, Node builtins, wall-clock time, Math.random, or JS transcendentals.
+ */
+
+import { normalizeZero, type ReadonlyVec3 } from '@forge-arena/math';
+import type { CourseJson, CourseLimits, GateSpec } from '@forge-arena/tracks';
+import {
+  computeMachineWorldSupport,
+  evaluateSweptInterval,
+  tryComputeMachineCom,
+  type SweptIntervalEvaluation,
+} from './envelope-sweep';
+import type {
+  CourseProgressState,
+  EvaluatorColliderSpec,
+  LabRunMetrics,
+  SimulationPhase,
+  SubstepOutcome,
+  TerminationReason,
+} from './types';
+
+/** Spec Section 9 same-tick termination priority (lower rank = higher priority). */
+export const TERMINATION_PRIORITY_ORDER: readonly TerminationReason[] = [
+  'SIM_NUMERICAL_FAILURE',
+  'VM_ERROR',
+  'HOST_ABORT',
+  'INVALID_DESIGN',
+  'ENVELOPE_LIMIT',
+  'OUT_OF_BOUNDS',
+  'FINISHED',
+  'TIME_LIMIT',
+] as const;
+
+const TERMINATION_PRIORITY_RANK: Readonly<Record<TerminationReason, number>> = {
+  SIM_NUMERICAL_FAILURE: 0,
+  VM_ERROR: 1,
+  HOST_ABORT: 2,
+  INVALID_DESIGN: 3,
+  ENVELOPE_LIMIT: 4,
+  OUT_OF_BOUNDS: 5,
+  FINISHED: 6,
+  TIME_LIMIT: 7,
+};
+
+export const FORGE_STATE_TAG_COURSE_PROGRESS = 6;
+const ENDURANCE_FORWARD_TARGET_S_M = 36;
+const ENDURANCE_REVERSE_TARGET_S_M = 4;
+const DEFAULT_CONTACT_STEP_END_S_M = 12.8;
+const GATE_PROGRESS_EPSILON_M = 1e-6;
+const UNFINISHED_PROGRESS_CAP = 1 - 1e-9;
+export const DEFAULT_MAX_SETTLING_LIN_VEL_MS = 0.05;
+export const DEFAULT_MAX_SETTLING_ANG_VEL_RAD_S = 0.1;
+
+export interface CourseEvaluationLimits extends CourseLimits {
+  readonly maxSettlingLinVelMS?: number;
+  readonly maxSettlingAngVelRadS?: number;
+}
+
+export interface OuterTickEvaluationResult {
+  readonly phase: SimulationPhase;
+  readonly tickInPhase: number;
+  readonly tickIsLegal: boolean;
+  readonly progress: number;
+  readonly progressDistanceM: number;
+  readonly confirmedGateIndex: number;
+  readonly pendingGate: boolean;
+  readonly outOfBoundsTicks: number;
+  readonly envelopeViolated: boolean;
+  readonly airborneSubsteps: number;
+  readonly maxDynamicRadiusM: number;
+  readonly terminationReason: TerminationReason | null;
+  readonly terminationDetail: string | null;
+  readonly newlyConfirmedGateIndices: readonly number[];
+  readonly sweeps: readonly [SweptIntervalEvaluation | null, SweptIntervalEvaluation | null];
+}
+
+interface EvaluatorInternalState {
+  phase: SimulationPhase;
+  settlingTicksCompleted: number;
+  competitionTicksCompleted: number;
+  originM: number;
+  maxProjectionM: number;
+  progressDistanceM: number;
+  progress: number;
+  confirmedGateIndex: number;
+  nextGateCursor: number;
+  pendingGate: boolean;
+  outOfBoundsTicks: number;
+  envelopeViolated: boolean;
+  terminationReason: TerminationReason | null;
+  terminationDetail: string | null;
+  maxDynamicRadiusObservedM: number;
+  airborneSubsteps: number;
+  contactStepTouched: boolean;
+  contactStepCleared: boolean;
+  enduranceNextTarget: 'forward36' | 'reverse4';
+  enduranceShuttleCount: number;
+  enduranceDistanceM: number;
+  enduranceDepletionTick: number | null;
+  enduranceLastBatteryRemainingJ: number;
+  enduranceCumulativeEnergyJ: number;
+}
+
+/**
+ * Pick the highest-priority termination reason per Spec Section 9.
+ */
+export function selectHighestPriorityTerminationReason(
+  candidates: readonly TerminationReason[],
+): TerminationReason | null {
+  let winner: TerminationReason | null = null;
+  let winnerRank = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i]!;
+    const rank = TERMINATION_PRIORITY_RANK[candidate];
+    if (rank < winnerRank) {
+      winner = candidate;
+      winnerRank = rank;
+    }
+  }
+  return winner;
+}
+
+/**
+ * Pure deterministic UTF-8 encoder (zero DOM TextEncoder dependency).
+ */
+function encodeUtf8Bytes(input: string): Uint8Array {
+  const bytes: number[] = [];
+  for (let i = 0; i < input.length; i++) {
+    let codePoint = input.charCodeAt(i);
+    if (codePoint >= 0xd800 && codePoint <= 0xdbff && i + 1 < input.length) {
+      const next = input.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        codePoint = ((codePoint - 0xd800) << 10) + (next - 0xdc00) + 0x10000;
+        i += 1;
+      }
+    }
+    if (codePoint <= 0x7f) {
+      bytes.push(codePoint);
+    } else if (codePoint <= 0x7ff) {
+      bytes.push(0xc0 | (codePoint >> 6), 0x80 | (codePoint & 0x3f));
+    } else if (codePoint <= 0xffff) {
+      bytes.push(
+        0xe0 | (codePoint >> 12),
+        0x80 | ((codePoint >> 6) & 0x3f),
+        0x80 | (codePoint & 0x3f),
+      );
+    } else {
+      bytes.push(
+        0xf0 | (codePoint >> 18),
+        0x80 | ((codePoint >> 12) & 0x3f),
+        0x80 | ((codePoint >> 6) & 0x3f),
+        0x80 | (codePoint & 0x3f),
+      );
+    }
+  }
+  return Uint8Array.from(bytes);
+}
+
+/**
+ * Encode FORGE-STATE-1 Tag 6 payload bytes per `docs/p1/state-layout-p1.json`:
+ *   f64 progressDistanceM (8)
+ *   f64 originM (8)
+ *   f64 maxProjectionM (8)
+ *   i32 confirmedGateIndex (4)
+ *   u8  pendingGate (1)
+ *   u32 outOfBoundsTicks (4)
+ *   u8  envelopeViolated (1)
+ *   u32 terminationReasonByteLength (4) + utf8 bytes
+ */
+export function encodeTag6Payload(state: CourseProgressState): Uint8Array {
+  if (
+    !Number.isFinite(state.progressDistanceM) ||
+    !Number.isFinite(state.originM) ||
+    !Number.isFinite(state.maxProjectionM)
+  ) {
+    throw new RangeError('Tag 6 f64 fields must be finite');
+  }
+
+  const reasonBytes = encodeUtf8Bytes(state.terminationReason);
+  const totalBytes = 38 + reasonBytes.length;
+  const buffer = new ArrayBuffer(totalBytes);
+  const view = new DataView(buffer);
+  const out = new Uint8Array(buffer);
+
+  let offset = 0;
+  view.setFloat64(offset, normalizeZero(state.progressDistanceM), true);
+  offset += 8;
+  view.setFloat64(offset, normalizeZero(state.originM), true);
+  offset += 8;
+  view.setFloat64(offset, normalizeZero(state.maxProjectionM), true);
+  offset += 8;
+  view.setInt32(offset, state.confirmedGateIndex | 0, true);
+  offset += 4;
+  view.setUint8(offset, state.pendingGate ? 1 : 0);
+  offset += 1;
+  view.setUint32(offset, state.outOfBoundsTicks >>> 0, true);
+  offset += 4;
+  view.setUint8(offset, state.envelopeViolated ? 1 : 0);
+  offset += 1;
+  view.setUint32(offset, reasonBytes.length >>> 0, true);
+  offset += 4;
+  out.set(reasonBytes, offset);
+
+  return out;
+}
+
+/**
+ * Encode full FORGE-STATE-1 Tag 6 section envelope:
+ *   u16 tag (6) + u32 byteLength + payload
+ */
+export function encodeTag6Section(state: CourseProgressState): Uint8Array {
+  const payload = encodeTag6Payload(state);
+  const buffer = new ArrayBuffer(6 + payload.length);
+  const view = new DataView(buffer);
+  const out = new Uint8Array(buffer);
+  view.setUint16(0, FORGE_STATE_TAG_COURSE_PROGRESS, true);
+  view.setUint32(2, payload.length >>> 0, true);
+  out.set(payload, 6);
+  return out;
+}
+
+function resolveContactStepEndSM(course: CourseJson): number {
+  for (let i = 0; i < course.obstacles.length; i++) {
+    const obs = course.obstacles[i]!;
+    if (obs.id === 'step') {
+      return normalizeZero(obs.sM + obs.depthM / 2);
+    }
+  }
+  return DEFAULT_CONTACT_STEP_END_S_M;
+}
+
+function isGateWindowValid(gate: GateSpec, xCross: number, yCross: number): boolean {
+  if (Math.abs(xCross) > gate.widthM / 2) {
+    return false;
+  }
+  if (yCross < gate.minHeightM) {
+    return false;
+  }
+  if (gate.maxHeightM !== null && yCross > gate.maxHeightM) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Stateful deterministic evaluator for settling, competition gates, progress,
+ * swept envelope / bounds DQ, same-tick termination priority, LAB metrics,
+ * and FORGE-STATE-1 Tag 6 serialization.
+ */
+export class CourseRulesEvaluator {
+  readonly course: CourseJson;
+  readonly colliders: readonly EvaluatorColliderSpec[];
+  private readonly sortedGates: readonly GateSpec[];
+  private readonly isEnduranceLab: boolean;
+  private readonly isContactStepLab: boolean;
+  private readonly contactStepEndSM: number;
+  private state: EvaluatorInternalState;
+
+  constructor(
+    course: CourseJson,
+    colliders: readonly EvaluatorColliderSpec[],
+    initialState?: EvaluatorInternalState,
+  ) {
+    this.course = course;
+    this.colliders = colliders;
+    this.sortedGates = [...course.gates].sort((a, b) =>
+      a.sM !== b.sM ? a.sM - b.sM : a.index - b.index,
+    );
+    this.isEnduranceLab = course.kind === 'lab' && course.labMode === 'endurance';
+    this.isContactStepLab = course.kind === 'lab' && course.labMode === 'contact-step';
+    this.contactStepEndSM = resolveContactStepEndSM(course);
+
+    if (initialState !== undefined) {
+      this.state = { ...initialState };
+    } else {
+      const spawnS = normalizeZero(course.startPose.spawnSM);
+      this.state = {
+        phase: course.limits.settlingTicks > 0 ? 0 : 1,
+        settlingTicksCompleted: 0,
+        competitionTicksCompleted: 0,
+        originM: spawnS,
+        maxProjectionM: spawnS,
+        progressDistanceM: 0,
+        progress: 0,
+        confirmedGateIndex: -1,
+        nextGateCursor: 0,
+        pendingGate: false,
+        outOfBoundsTicks: 0,
+        envelopeViolated: false,
+        terminationReason: null,
+        terminationDetail: null,
+        maxDynamicRadiusObservedM: 0,
+        airborneSubsteps: 0,
+        contactStepTouched: false,
+        contactStepCleared: false,
+        enduranceNextTarget: 'forward36',
+        enduranceShuttleCount: 0,
+        enduranceDistanceM: 0,
+        enduranceDepletionTick: null,
+        enduranceLastBatteryRemainingJ: 0,
+        enduranceCumulativeEnergyJ: 0,
+      };
+    }
+  }
+
+  get phase(): SimulationPhase {
+    return this.state.phase;
+  }
+
+  get settlingTicksCompleted(): number {
+    return this.state.settlingTicksCompleted;
+  }
+
+  get competitionTicksCompleted(): number {
+    return this.state.competitionTicksCompleted;
+  }
+
+  get progress(): number {
+    return this.state.progress;
+  }
+
+  get terminationReason(): TerminationReason | null {
+    return this.state.terminationReason;
+  }
+
+  get terminationDetail(): string | null {
+    return this.state.terminationDetail;
+  }
+
+  get isTerminated(): boolean {
+    return this.state.terminationReason !== null;
+  }
+
+  /**
+   * Deep clone for deterministic checkpointing and rollback.
+   */
+  clone(): CourseRulesEvaluator {
+    return new CourseRulesEvaluator(this.course, this.colliders, { ...this.state });
+  }
+
+  /**
+   * Record an external HOST_ABORT respecting Spec 9 priority.
+   */
+  recordHostAbort(detail = 'Host aborted simulation'): void {
+    const current = this.state.terminationReason;
+    if (
+      current === null ||
+      TERMINATION_PRIORITY_RANK['HOST_ABORT'] < TERMINATION_PRIORITY_RANK[current]
+    ) {
+      this.state.terminationReason = 'HOST_ABORT';
+      this.state.terminationDetail = detail;
+    }
+  }
+
+  /**
+   * Snapshot of FORGE-STATE-1 Tag 6 fields (`CourseProgressState`).
+   */
+  getCourseProgressState(): CourseProgressState {
+    return {
+      progressDistanceM: normalizeZero(this.state.progressDistanceM),
+      originM: normalizeZero(this.state.originM),
+      maxProjectionM: normalizeZero(this.state.maxProjectionM),
+      confirmedGateIndex: this.state.confirmedGateIndex,
+      pendingGate: this.state.pendingGate,
+      outOfBoundsTicks: this.state.outOfBoundsTicks,
+      envelopeViolated: this.state.envelopeViolated,
+      terminationReason: this.state.terminationReason ?? '',
+    };
+  }
+
+  /**
+   * Serialize Tag 6 payload bytes matching `docs/p1/state-layout-p1.json`.
+   */
+  serializeTag6(): Uint8Array {
+    return encodeTag6Payload(this.getCourseProgressState());
+  }
+
+  /**
+   * Serialize full Tag 6 section envelope (u16 tag + u32 byteLength + payload).
+   */
+  serializeTag6Section(): Uint8Array {
+    return encodeTag6Section(this.getCourseProgressState());
+  }
+
+  /**
+   * Return LAB metrics for LAB courses, or undefined for practice/competition courses.
+   */
+  getLabMetrics(): LabRunMetrics | undefined {
+    if (this.course.kind !== 'lab' || this.course.labMode === undefined) {
+      return undefined;
+    }
+    const mode = this.course.labMode;
+    if (mode === 'contact-step') {
+      const touched = this.state.contactStepTouched;
+      const cleared = this.state.contactStepCleared;
+      return {
+        labMode: 'contact-step',
+        contactStepTouched: touched,
+        contactStepCleared: cleared,
+        contactStepValidContactPass: touched && cleared,
+      };
+    }
+    if (mode === 'endurance') {
+      const distM = normalizeZero(this.state.enduranceDistanceM);
+      const whPerKm =
+        distM > 0
+          ? normalizeZero((this.state.enduranceCumulativeEnergyJ / 3600) / (distM / 1000))
+          : null;
+      return {
+        labMode: 'endurance',
+        enduranceDistanceM: distM,
+        enduranceShuttleCount: this.state.enduranceShuttleCount,
+        enduranceWhPerKm: whPerKm,
+        enduranceBatteryRemainingJ: normalizeZero(this.state.enduranceLastBatteryRemainingJ),
+        enduranceDepletionTick: this.state.enduranceDepletionTick,
+      };
+    }
+    return { labMode: mode };
+  }
+
+  private static findNonFiniteSubstepDetail(sub: SubstepOutcome, subLabel: string): string | null {
+    for (const [bodiesLabel, bodies] of [
+      ['bodiesStart', sub.bodiesStart],
+      ['bodiesEnd', sub.bodiesEnd],
+    ] as const) {
+      for (let i = 0; i < bodies.length; i++) {
+        const body = bodies[i]!;
+        const [qx, qy, qz, qw] = body.rotation;
+        if (
+          !Number.isFinite(qx) ||
+          !Number.isFinite(qy) ||
+          !Number.isFinite(qz) ||
+          !Number.isFinite(qw)
+        ) {
+          return `Non-finite rotation quaternion on body ${body.bodyIndex} (${subLabel}.${bodiesLabel})`;
+        }
+        const rotNormSq = qx * qx + qy * qy + qz * qz + qw * qw;
+        if (!Number.isFinite(rotNormSq) || rotNormSq <= 0) {
+          return `Zero-norm rotation quaternion on body ${body.bodyIndex} (${subLabel}.${bodiesLabel})`;
+        }
+        const [vx, vy, vz] = body.linvel;
+        if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) {
+          return `Non-finite linear velocity on body ${body.bodyIndex} (${subLabel}.${bodiesLabel})`;
+        }
+        const [wx, wy, wz] = body.angvel;
+        if (!Number.isFinite(wx) || !Number.isFinite(wy) || !Number.isFinite(wz)) {
+          return `Non-finite angular velocity on body ${body.bodyIndex} (${subLabel}.${bodiesLabel})`;
+        }
+      }
+    }
+
+    for (let i = 0; i < sub.jointsEnd.length; i++) {
+      const joint = sub.jointsEnd[i]!;
+      if (
+        !Number.isFinite(joint.positionOrAngle) ||
+        !Number.isFinite(joint.velocity) ||
+        !Number.isFinite(joint.unwrappedAngle)
+      ) {
+        return `Non-finite joint state on joint ${joint.jointIndex} (${subLabel}.jointsEnd)`;
+      }
+    }
+
+    for (let i = 0; i < sub.powerEnd.actuators.length; i++) {
+      const actuator = sub.powerEnd.actuators[i]!;
+      if (
+        !Number.isFinite(actuator.command) ||
+        !Number.isFinite(actuator.actualCurrentA) ||
+        !Number.isFinite(actuator.passiveBrake)
+      ) {
+        return `Non-finite actuator power state at index ${i} (${subLabel}.powerEnd.actuators)`;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Evaluate one outer tick (pair of 240Hz substeps `[sub0, sub1]`) in the given phase.
+   */
+  evaluateOuterTick(
+    phase: SimulationPhase,
+    substeps: readonly [SubstepOutcome, SubstepOutcome],
+  ): OuterTickEvaluationResult {
+    if (this.state.terminationReason !== null) {
+      return this.buildResult(phase, false, [], [null, null]);
+    }
+
+    const [sub0, sub1] = substeps;
+    const candidateDetails = new Map<TerminationReason, string | null>();
+    const setCandidate = (reason: TerminationReason, msg: string | null): void => {
+      if (!candidateDetails.has(reason)) {
+        candidateDetails.set(reason, msg);
+      } else if (candidateDetails.get(reason) === null && msg !== null) {
+        candidateDetails.set(reason, msg);
+      }
+    };
+
+    // 1. Highest priority: numerical failure / VM error / non-finite state checks.
+    const numFail = sub0.numericalFailureReason ?? sub1.numericalFailureReason;
+    if (numFail !== null) {
+      setCandidate('SIM_NUMERICAL_FAILURE', numFail);
+    }
+    const vmErr = sub0.vmErrorReason ?? sub1.vmErrorReason;
+    if (vmErr !== null) {
+      setCandidate('VM_ERROR', vmErr);
+    }
+
+    const com0StartRes = tryComputeMachineCom(sub0.bodiesStart);
+    const com0EndRes = tryComputeMachineCom(sub0.bodiesEnd);
+    const com1StartRes = tryComputeMachineCom(sub1.bodiesStart);
+    const com1EndRes = tryComputeMachineCom(sub1.bodiesEnd);
+
+    if (!com0StartRes.ok || !com0EndRes.ok || !com1StartRes.ok || !com1EndRes.ok) {
+      const badReason = !com0StartRes.ok
+        ? com0StartRes.reason
+        : !com0EndRes.ok
+          ? com0EndRes.reason
+          : !com1StartRes.ok
+            ? com1StartRes.reason
+            : !com1EndRes.ok
+              ? com1EndRes.reason
+              : 'Non-finite COM';
+      setCandidate('SIM_NUMERICAL_FAILURE', badReason);
+    }
+
+    if (
+      !Number.isFinite(sub0.powerEnd.batteryRemainingJ) ||
+      !Number.isFinite(sub0.powerEnd.cumulativeEnergyJ) ||
+      !Number.isFinite(sub1.powerEnd.batteryRemainingJ) ||
+      !Number.isFinite(sub1.powerEnd.cumulativeEnergyJ)
+    ) {
+      setCandidate('SIM_NUMERICAL_FAILURE', 'Non-finite power/energy state');
+    }
+
+    const nonFiniteSubstepDetail =
+      CourseRulesEvaluator.findNonFiniteSubstepDetail(sub0, 'sub0') ??
+      CourseRulesEvaluator.findNonFiniteSubstepDetail(sub1, 'sub1');
+    if (nonFiniteSubstepDetail !== null) {
+      setCandidate('SIM_NUMERICAL_FAILURE', nonFiniteSubstepDetail);
+    }
+
+    // Short-circuit on anomalous numerical / VM failures before geometric sweep.
+    const earlyWinner = selectHighestPriorityTerminationReason(Array.from(candidateDetails.keys()));
+    if (earlyWinner !== null) {
+      this.state.terminationReason = earlyWinner;
+      this.state.terminationDetail = candidateDetails.get(earlyWinner) ?? null;
+      return this.buildResult(phase, false, [], [null, null]);
+    }
+
+    // 2. Swept interval evaluation for both substeps.
+    let sweep0: SweptIntervalEvaluation;
+    let sweep1: SweptIntervalEvaluation;
+    try {
+      sweep0 = evaluateSweptInterval(
+        sub0.bodiesStart,
+        sub0.bodiesEnd,
+        this.colliders,
+        this.course.limits,
+      );
+      sweep1 = evaluateSweptInterval(
+        sub1.bodiesStart,
+        sub1.bodiesEnd,
+        this.colliders,
+        this.course.limits,
+      );
+    } catch (err) {
+      this.state.terminationReason = 'SIM_NUMERICAL_FAILURE';
+      this.state.terminationDetail = err instanceof Error ? err.message : String(err);
+      return this.buildResult(phase, false, [], [null, null]);
+    }
+
+    const maxRad = Math.max(sweep0.maxDynamicRadiusM, sweep1.maxDynamicRadiusM);
+    if (maxRad > this.state.maxDynamicRadiusObservedM) {
+      this.state.maxDynamicRadiusObservedM = maxRad;
+    }
+
+    const tickEnvelopeViolated = sweep0.envelopeViolated || sweep1.envelopeViolated;
+    const tickOutOfBounds = sweep0.outOfBounds || sweep1.outOfBounds;
+    const tickFellBelowPlane = sweep0.fellBelowPlane || sweep1.fellBelowPlane;
+
+    // Update airborne substep counter across both substeps.
+    this.state.airborneSubsteps = sub0.hasExternalContact ? 0 : this.state.airborneSubsteps + 1;
+    this.state.airborneSubsteps = sub1.hasExternalContact ? 0 : this.state.airborneSubsteps + 1;
+
+    // 3. SETTLING PHASE (phase === 0)
+    if (phase === 0) {
+      if (tickEnvelopeViolated) {
+        this.state.envelopeViolated = true;
+        setCandidate('INVALID_DESIGN', 'Dynamic envelope exceeded during settling');
+      }
+      if (tickFellBelowPlane) {
+        setCandidate('INVALID_DESIGN', 'Fell below fall plane during settling');
+      }
+      if (tickOutOfBounds) {
+        setCandidate('INVALID_DESIGN', 'Out of bounds during settling');
+      }
+
+      const nextSettlingTicks = this.state.settlingTicksCompleted + 1;
+      const comEnd = (com1EndRes as { readonly ok: true; readonly com: ReadonlyVec3 }).com;
+      const comS = normalizeZero(-comEnd[2]);
+      const comX = normalizeZero(comEnd[0]);
+
+      if (nextSettlingTicks >= this.course.limits.settlingTicks) {
+        const dx = comX - this.course.startPose.spawnXM;
+        const ds = comS - this.course.startPose.spawnSM;
+        const driftM = Math.sqrt(dx * dx + ds * ds);
+        if (driftM > this.course.limits.maxSettlingDriftM) {
+          setCandidate(
+            'INVALID_DESIGN',
+            `Settling horizontal drift ${driftM}m exceeds limit ${this.course.limits.maxSettlingDriftM}m`,
+          );
+        }
+
+        const evalLimits = this.course.limits as CourseEvaluationLimits;
+        const maxSettlingLinVelMS =
+          evalLimits.maxSettlingLinVelMS ?? DEFAULT_MAX_SETTLING_LIN_VEL_MS;
+        const maxSettlingAngVelRadS =
+          evalLimits.maxSettlingAngVelRadS ?? DEFAULT_MAX_SETTLING_ANG_VEL_RAD_S;
+        for (let bIdx = 0; bIdx < sub1.bodiesEnd.length; bIdx++) {
+          const body = sub1.bodiesEnd[bIdx]!;
+          const [vx, vy, vz] = body.linvel;
+          const [wx, wy, wz] = body.angvel;
+          if (
+            !Number.isFinite(vx) ||
+            !Number.isFinite(vy) ||
+            !Number.isFinite(vz) ||
+            !Number.isFinite(wx) ||
+            !Number.isFinite(wy) ||
+            !Number.isFinite(wz)
+          ) {
+            setCandidate(
+              'SIM_NUMERICAL_FAILURE',
+              `Non-finite residual velocity on body ${body.bodyIndex} at settling end`,
+            );
+            break;
+          }
+          const linSpeed = Math.hypot(vx, vy, vz);
+          if (linSpeed > maxSettlingLinVelMS) {
+            setCandidate(
+              'INVALID_DESIGN',
+              `Settling residual linear velocity ${linSpeed}m/s on body ${body.bodyIndex} exceeds limit ${maxSettlingLinVelMS}m/s`,
+            );
+          }
+          const angSpeed = Math.hypot(wx, wy, wz);
+          if (angSpeed > maxSettlingAngVelRadS) {
+            setCandidate(
+              'INVALID_DESIGN',
+              `Settling residual angular velocity ${angSpeed}rad/s on body ${body.bodyIndex} exceeds limit ${maxSettlingAngVelRadS}rad/s`,
+            );
+          }
+        }
+      }
+
+      const hasAbnormalFailure =
+        candidateDetails.has('SIM_NUMERICAL_FAILURE') ||
+        candidateDetails.has('VM_ERROR') ||
+        candidateDetails.has('HOST_ABORT');
+
+      if (!hasAbnormalFailure) {
+        this.state.settlingTicksCompleted = nextSettlingTicks;
+        if (this.state.settlingTicksCompleted >= this.course.limits.settlingTicks) {
+          this.state.originM = comS;
+          this.state.maxProjectionM = comS;
+          this.state.progressDistanceM = 0;
+          this.state.progress = 0;
+          if (candidateDetails.size === 0) {
+            this.state.phase = 1;
+          }
+        }
+      }
+
+      const winner = selectHighestPriorityTerminationReason(Array.from(candidateDetails.keys()));
+      if (winner !== null) {
+        this.state.terminationReason = winner;
+        this.state.terminationDetail = candidateDetails.get(winner) ?? null;
+      }
+
+      const tickIsLegal = !tickEnvelopeViolated && !tickOutOfBounds && !tickFellBelowPlane;
+      return this.buildResult(0, tickIsLegal, [], [sweep0, sweep1]);
+    }
+
+    // 4. COMPETITION PHASE (phase === 1)
+    this.state.phase = 1;
+
+    if (tickEnvelopeViolated) {
+      this.state.envelopeViolated = true;
+      setCandidate('ENVELOPE_LIMIT', 'Dynamic envelope limit exceeded');
+    }
+
+    if (tickOutOfBounds) {
+      this.state.outOfBoundsTicks += 1;
+      if (this.state.outOfBoundsTicks >= this.course.limits.maxOutOfBoundsTicks) {
+        setCandidate(
+          'OUT_OF_BOUNDS',
+          `Cumulative out-of-bounds ticks reached ${this.state.outOfBoundsTicks}`,
+        );
+      }
+    }
+
+    if (tickFellBelowPlane) {
+      setCandidate('OUT_OF_BOUNDS', 'All colliders fell below fall plane');
+    }
+
+    const tickIsLegal = !tickEnvelopeViolated && !tickOutOfBounds && !tickFellBelowPlane;
+    const newlyConfirmedGateIndices: number[] = [];
+
+    if (!tickIsLegal && this.state.pendingGate) {
+      // Spec 8.2: OOB or envelope violation while pending resets pendingGate and requires re-crossing.
+      this.state.pendingGate = false;
+    }
+
+    this.state.competitionTicksCompleted += 1;
+
+    // Endurance battery/energy telemetry tracking.
+    this.state.enduranceLastBatteryRemainingJ = normalizeZero(sub1.powerEnd.batteryRemainingJ);
+    this.state.enduranceCumulativeEnergyJ = normalizeZero(sub1.powerEnd.cumulativeEnergyJ);
+    if (
+      this.isEnduranceLab &&
+      this.state.enduranceDepletionTick === null &&
+      sub1.powerEnd.batteryRemainingJ <= 0
+    ) {
+      this.state.enduranceDepletionTick = this.state.competitionTicksCompleted;
+    }
+
+    let finishedThisTick = false;
+
+    if (tickIsLegal) {
+      const substepComPairs: readonly (readonly [
+        SubstepOutcome,
+        ReadonlyVec3,
+        ReadonlyVec3,
+      ])[] = [
+        [
+          sub0,
+          (com0StartRes as { readonly ok: true; readonly com: ReadonlyVec3 }).com,
+          (com0EndRes as { readonly ok: true; readonly com: ReadonlyVec3 }).com,
+        ],
+        [
+          sub1,
+          (com1StartRes as { readonly ok: true; readonly com: ReadonlyVec3 }).com,
+          (com1EndRes as { readonly ok: true; readonly com: ReadonlyVec3 }).com,
+        ],
+      ];
+
+      for (let sIdx = 0; sIdx < substepComPairs.length; sIdx++) {
+        const [sub, comStart, comEnd] = substepComPairs[sIdx]!;
+        const sStart = normalizeZero(-comStart[2]);
+        const sEnd = normalizeZero(-comEnd[2]);
+        const endSupport = computeMachineWorldSupport(sub.bodiesEnd, this.colliders);
+        const trailingMinS = endSupport.minS;
+
+        if (this.isContactStepLab) {
+          if (sub.touchedStepCollider) {
+            this.state.contactStepTouched = true;
+          }
+          if (trailingMinS >= this.contactStepEndSM) {
+            this.state.contactStepCleared = true;
+          }
+        }
+
+        if (this.isEnduranceLab) {
+          // Legal XZ COM displacement accumulation.
+          const dx = comEnd[0] - comStart[0];
+          const dz = comEnd[2] - comStart[2];
+          this.state.enduranceDistanceM = normalizeZero(
+            this.state.enduranceDistanceM + Math.sqrt(dx * dx + dz * dz),
+          );
+          this.state.progressDistanceM = this.state.enduranceDistanceM;
+          const maxSubS = Math.max(sStart, sEnd);
+          if (maxSubS > this.state.maxProjectionM) {
+            this.state.maxProjectionM = normalizeZero(maxSubS);
+          }
+
+          // Alternating forward (s < 36 -> s >= 36) then reverse (s > 4 -> s <= 4)
+          // legal crossing transitions (re-entering in-bounds past the plane does not credit).
+          if (this.state.enduranceNextTarget === 'forward36') {
+            if (sStart < ENDURANCE_FORWARD_TARGET_S_M && sEnd >= ENDURANCE_FORWARD_TARGET_S_M) {
+              this.state.enduranceShuttleCount += 1;
+              this.state.enduranceNextTarget = 'reverse4';
+            }
+          } else {
+            if (sStart > ENDURANCE_REVERSE_TARGET_S_M && sEnd <= ENDURANCE_REVERSE_TARGET_S_M) {
+              this.state.enduranceShuttleCount += 1;
+              this.state.enduranceNextTarget = 'forward36';
+            }
+          }
+          continue;
+        }
+
+        // Standard / Practice / Non-Endurance LAB Gate State Machine (ascending sM order).
+        while (this.state.nextGateCursor < this.sortedGates.length) {
+          const gate = this.sortedGates[this.state.nextGateCursor]!;
+
+          if (this.state.pendingGate) {
+            if (sEnd < gate.sM) {
+              // COM crossed backward behind gate plane -> cancel pending and require re-crossing.
+              this.state.pendingGate = false;
+              break;
+            }
+          } else {
+            // Check forward COM crossing of gate plane s = gate.sM.
+            if (sStart < gate.sM && sEnd >= gate.sM) {
+              const ds = sEnd - sStart;
+              const alpha = ds > 0 ? (gate.sM - sStart) / ds : 1;
+              const xCross = comStart[0] + alpha * (comEnd[0] - comStart[0]);
+              const yCross = comStart[1] + alpha * (comEnd[1] - comStart[1]);
+              if (isGateWindowValid(gate, xCross, yCross)) {
+                this.state.pendingGate = true;
+              } else {
+                break;
+              }
+            } else if (sStart === gate.sM && sEnd > gate.sM) {
+              if (isGateWindowValid(gate, comStart[0], comStart[1])) {
+                this.state.pendingGate = true;
+              } else {
+                break;
+              }
+            } else {
+              break;
+            }
+          }
+
+          // Trailing-edge confirmation (allowed on the same substep/tick as COM crossing).
+          if (this.state.pendingGate) {
+            if (trailingMinS >= gate.sM) {
+              this.state.confirmedGateIndex = gate.index;
+              this.state.pendingGate = false;
+              this.state.nextGateCursor += 1;
+              newlyConfirmedGateIndices.push(gate.index);
+              if (gate.isGoal) {
+                finishedThisTick = true;
+                setCandidate('FINISHED', null);
+                break;
+              }
+            } else {
+              break;
+            }
+          }
+        }
+
+        // Progress update on legal substep (clamped below next unconfirmed gate).
+        const maxSubS = Math.max(sStart, sEnd);
+        if (finishedThisTick) {
+          const finishProj = Math.max(this.course.lengthM, maxSubS);
+          if (finishProj > this.state.maxProjectionM) {
+            this.state.maxProjectionM = normalizeZero(finishProj);
+          }
+          this.state.progressDistanceM = normalizeZero(
+            Math.max(0, this.course.lengthM - this.state.originM),
+          );
+          this.state.progress = 1;
+          break;
+        } else {
+          const nextGate = this.sortedGates[this.state.nextGateCursor];
+          const clampedSubS =
+            nextGate !== undefined
+              ? Math.min(maxSubS, nextGate.sM - GATE_PROGRESS_EPSILON_M)
+              : maxSubS;
+          if (clampedSubS > this.state.maxProjectionM) {
+            this.state.maxProjectionM = normalizeZero(clampedSubS);
+          }
+          const denom = this.course.lengthM - this.state.originM;
+          const distM = Math.max(0, this.state.maxProjectionM - this.state.originM);
+          this.state.progressDistanceM = normalizeZero(distM);
+          const rawP = denom > 0 ? distM / denom : 0;
+          this.state.progress = normalizeZero(
+            Math.min(UNFINISHED_PROGRESS_CAP, Math.max(0, rawP)),
+          );
+        }
+      }
+    }
+
+    if (this.state.competitionTicksCompleted >= this.course.limits.maxRunTicks) {
+      setCandidate('TIME_LIMIT', 'Maximum run ticks reached');
+    }
+
+    const winner = selectHighestPriorityTerminationReason(Array.from(candidateDetails.keys()));
+    if (winner !== null) {
+      this.state.terminationReason = winner;
+      this.state.terminationDetail = candidateDetails.get(winner) ?? null;
+    }
+
+    return this.buildResult(1, tickIsLegal, newlyConfirmedGateIndices, [sweep0, sweep1]);
+  }
+
+  private buildResult(
+    phase: SimulationPhase,
+    tickIsLegal: boolean,
+    newlyConfirmedGateIndices: readonly number[],
+    sweeps: readonly [SweptIntervalEvaluation | null, SweptIntervalEvaluation | null],
+  ): OuterTickEvaluationResult {
+    return {
+      phase,
+      tickInPhase:
+        phase === 0 ? this.state.settlingTicksCompleted : this.state.competitionTicksCompleted,
+      tickIsLegal,
+      progress: this.state.progress,
+      progressDistanceM: this.state.progressDistanceM,
+      confirmedGateIndex: this.state.confirmedGateIndex,
+      pendingGate: this.state.pendingGate,
+      outOfBoundsTicks: this.state.outOfBoundsTicks,
+      envelopeViolated: this.state.envelopeViolated,
+      airborneSubsteps: this.state.airborneSubsteps,
+      maxDynamicRadiusM: this.state.maxDynamicRadiusObservedM,
+      terminationReason: this.state.terminationReason,
+      terminationDetail: this.state.terminationDetail,
+      newlyConfirmedGateIndices,
+      sweeps,
+    };
+  }
+}

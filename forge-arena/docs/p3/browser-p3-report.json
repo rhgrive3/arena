@@ -1,0 +1,106 @@
+{
+  "reportVersion": "1.0",
+  "suite": "forge-arena-p3-browser",
+  "mode": "integrated",
+  "generatedAtIso": "2026-12-13T07:17:34.007Z",
+  "environment": {
+    "chromiumExecutable": "/usr/bin/chromium",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "hardwareConcurrency": 2,
+    "rapierVersion": "0.21.0",
+    "workerEpoch": 1,
+    "secureContext": true,
+    "webglUsed": false,
+    "workerCountSpawned": 1,
+    "consoleErrorCount": 0,
+    "pageErrorCount": 0
+  },
+  "provenance": {
+    "officialPhysicsConnected": false,
+    "physicsBackend": "P3_TYPED_FIXTURE",
+    "verified": false,
+    "physicsIntegrationStatus": {
+      "p2Connected": false,
+      "mode": "TYPED_FIXTURE_DECOUPLED"
+    }
+  },
+  "courseGeneration": {
+    "practice01Hash": "08a1019eab5b37773e9f0f4f99a69954a2219ea05900152b01b882137e12bb38",
+    "practice01Deterministic": true,
+    "competitionSeed1SetHash": "0801b2828e2bfe2a7b12d7f51d2d2f02a0d3c1d3bc725c0ccfd79e90b62743f8",
+    "competitionSeed1Deterministic": true,
+    "competitionSeed1CourseIds": [
+      "hill",
+      "step",
+      "grip",
+      "offset",
+      "mixed"
+    ],
+    "competitionSeed1CourseHashes": [
+      "49ca4e73830d3c601741548a13d8fc0d4887f1ff63787306ec7bc0020d0c0cb5",
+      "67489acaf1f317866be43b936efe5cb7111ba9b3daa38f042ddef36c151a03a0",
+      "9188a4aff9fbb5a2372248765d7ff4845fe50dd443b07e57f15e03fc34628865",
+      "63ff5aa81ccb64fffc7b28bbfaebe25c1cda2aca7bb4b5773bbddadad6e12a9e",
+      "64d931909727d29dac6d2c77637db3d6ba8e9924cb52006bcf995c1185ca9637"
+    ]
+  },
+  "cf01Determinism": {
+    "consecutiveRuns": 10,
+    "allBitIdentical": true,
+    "reason": "FINISHED",
+    "ticks": 460,
+    "score": 79.05884818662294,
+    "stateDigest": "eee5c63aed996c3fc861ec8f0304924cabdcc82f7aee73cd92137371b21ac3cb",
+    "replayHash": "3b3befdfdebf019f6431ca7b3facc78673e9477e798939d743dd862e78243829",
+    "replayByteLength": 144497,
+    "avgRunElapsedMs": 771.79
+  },
+  "replayVerification": {
+    "valid": {
+      "status": "OK",
+      "valid": true,
+      "hashMatches": true,
+      "replayHash": "3b3befdfdebf019f6431ca7b3facc78673e9477e798939d743dd862e78243829",
+      "chunkCount": 2,
+      "error": null
+    },
+    "cleanFinishValid": {
+      "status": "OK",
+      "valid": true,
+      "hashMatches": true,
+      "replayHash": "f36384e12c1f634bf5e5317bef20085310fe45053f969f357c0cf8161c18409d",
+      "chunkCount": 3,
+      "error": null
+    },
+    "corruptedFooter": {
+      "status": "INVALID_INPUT",
+      "valid": false,
+      "error": {
+        "code": "INVALID_FOOTER_MAGIC",
+        "message": "Invalid footer magic: 0xcd4c5052",
+        "byteOffset": 144493
+      }
+    },
+    "corruptedPayload": {
+      "status": "INVALID_INPUT",
+      "valid": false,
+      "error": {
+        "code": "CHUNK_CRC_MISMATCH",
+        "message": "Chunk 0 CRC32 mismatch: expected 0x6a73bdf3, got 0x1b973460",
+        "chunkIndex": 0,
+        "byteOffset": 16456
+      }
+    }
+  },
+  "cf12FixedCourseSeedRejection": {
+    "practiceGenReject": {
+      "status": "INVALID_INPUT",
+      "error": "Fixed course \"practice-01\" must not receive a seed argument (received: 1)"
+    },
+    "fixedRunReject": {
+      "status": "INVALID_INPUT",
+      "result": null,
+      "error": "Fixed course \"practice-01\" must not receive a seed argument (received: 42)"
+    }
+  }
+}

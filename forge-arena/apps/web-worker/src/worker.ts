@@ -13,6 +13,7 @@ import {
   type WorkerToMainMessage,
 } from './protocol';
 import { handleValidateRequest } from './p1-validate-handler';
+import { handleP3GenerateCourse, handleP3Run, handleP3VerifyReplay } from './p3-headless-handler';
 import type { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 import type { RapierApi } from './p0-browser-suite';
 
@@ -220,6 +221,99 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
         if (currentEpoch === validateEpoch && activeRunId === validateRunId) {
           activeRunId = null;
         }
+      }
+      break;
+    }
+
+
+    case 'p3_generate_course': {
+      const reqEpoch = currentEpoch;
+      try {
+        const response = handleP3GenerateCourse(msg);
+        if (currentEpoch !== reqEpoch || disposed) return;
+        post(response);
+      } catch (err) {
+        if (currentEpoch !== reqEpoch || disposed) return;
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: reqEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'P3_GENERATE_COURSE_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+      break;
+    }
+
+    case 'p3_run': {
+      if (activeRunId !== null) {
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: currentEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'RUN_ALREADY_ACTIVE',
+          message: `Run ${activeRunId} is already in progress.`,
+        });
+        return;
+      }
+      const runEpoch = currentEpoch;
+      const runId = msg.runId;
+      activeRunId = runId;
+      abortRequested = false;
+      try {
+        const response = handleP3Run(msg, {
+          shouldAbort: () => abortRequested || currentEpoch !== runEpoch || disposed,
+        });
+        if (currentEpoch !== runEpoch || disposed) return;
+        const transfer: Transferable[] = [];
+        if (response.replayBytes && response.replayBytes.byteLength > 0) {
+          transfer.push(response.replayBytes.buffer);
+        }
+        post(response, transfer);
+      } catch (err) {
+        if (currentEpoch !== runEpoch || disposed) return;
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: runEpoch,
+          runId,
+          requestId: msg.requestId,
+          status: 'NUMERICAL_FAILURE',
+          code: 'P3_RUN_EXECUTION_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        if (currentEpoch === runEpoch && activeRunId === runId) {
+          activeRunId = null;
+        }
+      }
+      break;
+    }
+
+    case 'p3_verify_replay': {
+      const reqEpoch = currentEpoch;
+      try {
+        const response = handleP3VerifyReplay(msg);
+        if (currentEpoch !== reqEpoch || disposed) return;
+        post(response);
+      } catch (err) {
+        if (currentEpoch !== reqEpoch || disposed) return;
+        post({
+          type: 'error',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: reqEpoch,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          status: 'INVALID_INPUT',
+          code: 'P3_VERIFY_REPLAY_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        });
       }
       break;
     }

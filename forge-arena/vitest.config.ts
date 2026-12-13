@@ -45,6 +45,18 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'packages/physics-probes/src/index.ts'),
       },
       {
+        find: '@forge-arena/tracks',
+        replacement: path.resolve(__dirname, 'packages/tracks/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/replay',
+        replacement: path.resolve(__dirname, 'packages/replay/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/telemetry',
+        replacement: path.resolve(__dirname, 'packages/telemetry/src/index.ts'),
+      },
+      {
         find: '@forge-arena/web-worker',
         replacement: path.resolve(__dirname, 'apps/web-worker/src/index.ts'),
       },

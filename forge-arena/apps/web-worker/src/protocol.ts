@@ -154,6 +154,23 @@ import type {
   MachineHashes,
   ValidationIrSummary,
 } from './p1-validate-handler';
+import type {
+  P3GenerateCourseMessage,
+  P3CourseGeneratedMessage,
+  P3RunMessage,
+  P3RunResultMessage,
+  P3VerifyReplayMessage,
+  P3ReplayVerifiedMessage,
+} from './p3-headless-handler';
+export type {
+  P3GenerateCourseMessage,
+  P3CourseGeneratedMessage,
+  P3RunMessage,
+  P3RunResultMessage,
+  P3VerifyReplayMessage,
+  P3ReplayVerifiedMessage,
+};
+
 export type {
   ValidateMessage,
   ValidationMessage,
@@ -165,6 +182,9 @@ export type {
 export type MainToWorkerMessage =
   | InitMessage
   | ValidateMessage
+  | P3GenerateCourseMessage
+  | P3RunMessage
+  | P3VerifyReplayMessage
   | BenchMessage
   | AbortMessage
   | DisposeMessage
@@ -227,6 +247,9 @@ export interface DisposedMessage extends MessageEnvelope {
 export type WorkerToMainMessage =
   | ReadyMessage
   | ValidationMessage
+  | P3CourseGeneratedMessage
+  | P3RunResultMessage
+  | P3ReplayVerifiedMessage
   | ProgressMessage
   | BenchResultMessage
   | SnapshotMessage
