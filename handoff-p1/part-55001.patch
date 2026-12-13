@@ -1,0 +1,5000 @@
++      parts: Array.from({ length: 120 }, (_, i) => ({
++        id: `p_${i}`,
++        kind: 'box',
++        pose: { p: [0, 0, 0], q: [0, 0, 0, 1] },
++        material: 'UNKNOWN_MAT',
++        size: [0.001, 0.001, 0.001],
++      })),
++      joints: [],
++      actuators: [],
++      sensors: [],
++      controller: { registers: 1, program: [{ op: 'const', d: 0, value: 0 }] },
++    };
++    const manyErrRes = handleValidateRequest({
++      protocolVersion: PROTOCOL_VERSION,
++      workerEpoch: 1,
++      runId: 'p1-bench-100-cap',
++      type: 'validate',
++      machineJson: JSON.stringify(manyErrorsMachine),
++    });
++    expect(manyErrRes.status).toBe('INVALID_INPUT');
++    expect(manyErrRes.diagnostics.length).toBeLessThanOrEqual(MAX_DIAGNOSTICS);
++    expect(manyErrRes.diagnostics.length).toBe(MAX_DIAGNOSTICS);
++
++    // 8. Build structured benchmark report & assert Spec 10.3 budgets
++    const BUDGET_IMPORT_READY_MS = 1000;
++    const BUDGET_VM_TICK_P95_MS = 1.0;
++
++    const vmTickStats = vmProbe1.vmProbe!.tickTimingMs;
++    const maxFixtureVmStats = maxFixtureVmProbe.vmProbe!.tickTimingMs;
++    const report = {
++      schemaVersion: 'p1-perf-baseline-1.0',
++      generatedAt: new Date().toISOString(),
++      environment: {
++        runtime: `node ${proc.version}`,
++        platform: proc.platform,
++        arch: proc.arch,
++        cpuModel: os.cpus()[0]?.model ?? 'unknown',
++        cpuCores: os.cpus().length,
++      },
++      budgetsSection10_3: {
++        importToReadyBudgetMs: BUDGET_IMPORT_READY_MS,
++        vm1024TickP95BudgetMs: BUDGET_VM_TICK_P95_MS,
++        referenceRoverP95Ms: refStats.p95Ms,
++        referenceRoverWithinBudget: refStats.p95Ms < BUDGET_IMPORT_READY_MS,
++        maxScaleFixtureP95Ms: maxFixtureStats.p95Ms,
++        maxScaleFixtureWithinBudget: maxFixtureStats.p95Ms < BUDGET_IMPORT_READY_MS,
++        near512KiBP95Ms: largeJsonStats.p95Ms,
++        near512KiBWithinBudget: largeJsonStats.p95Ms < BUDGET_IMPORT_READY_MS,
++        maxScale128p48b160cP95Ms: maxScaleStats.p95Ms,
++        maxScaleWithinBudget: maxScaleStats.p95Ms < BUDGET_IMPORT_READY_MS,
++        vm1024TickP95Ms: vmTickStats.p95Ms,
++        vm1024WithinBudget: vmTickStats.p95Ms < BUDGET_VM_TICK_P95_MS,
++        maxScaleFixtureVmTickP95Ms: maxFixtureVmStats.p95Ms,
++        maxScaleFixtureVmWithinBudget: maxFixtureVmStats.p95Ms < BUDGET_VM_TICK_P95_MS,
++      },
++      benchmarks: {
++        referenceRover: {
++          byteLength: utf8ByteLength(refRoverJson),
++          massKg: refResult.summary?.totalMassKg,
++          costCr: refResult.summary?.totalCostCr,
++          latencyMs: refStats,
++          heapDeltaBytes: memDeltaRefBytes,
++        },
++        maxScale128Fixture: {
++          byteLength: utf8ByteLength(maxScaleFixtureJson),
++          summary: maxFixtureRes.summary,
++          latencyMs: maxFixtureStats,
++          heapDeltaBytes: memDeltaMaxFixtureBytes,
++        },
++        near512KiBJson: {
++          byteLength: near512KiBBytes,
++          latencyMs: largeJsonStats,
++          heapDeltaBytes: memDeltaLargeBytes,
++        },
++        maxScale128p48b160c: {
++          byteLength: utf8ByteLength(maxScale160Json),
++          summary: maxRes.summary,
++          latencyMs: maxScaleStats,
++          heapDeltaBytes: memDeltaMaxBytes,
++        },
++        vm1024Instructions1000Ticks: {
++          executedTicks: vmProbe1.vmProbe!.executedTicks,
++          instructionCount: vmProbe1.vmProbe!.instructionCount,
++          tickLatencyMs: vmTickStats,
++          heapDeltaBytes: memDeltaVmBytes,
++          deterministicDigestMatch:
++            vmProbe1.vmProbe!.stateDigestHex === vmProbe2.vmProbe!.stateDigestHex,
++        },
++        maxScale128FixtureVm1000Ticks: {
++          executedTicks: maxFixtureVmProbe.vmProbe!.executedTicks,
++          instructionCount: maxFixtureVmProbe.vmProbe!.instructionCount,
++          tickLatencyMs: maxFixtureVmStats,
++        },
++      },
++    };
++
++    if (proc.env?.WRITE_PERF_BASELINE === '1') {
++      const outPath = path.join(REPO_ROOT, 'docs/p1/perf-p1-baseline.json');
++      fs.mkdirSync(path.dirname(outPath), { recursive: true });
++      fs.writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
++      expect(fs.existsSync(outPath)).toBe(true);
++    }
++
++    // Spec 10.3 budget assertions
++    expect(report.budgetsSection10_3.referenceRoverWithinBudget).toBe(true);
++    expect(report.budgetsSection10_3.maxScaleFixtureWithinBudget).toBe(true);
++    expect(report.budgetsSection10_3.near512KiBWithinBudget).toBe(true);
++    expect(report.budgetsSection10_3.maxScaleWithinBudget).toBe(true);
++    expect(report.budgetsSection10_3.vm1024WithinBudget).toBe(true);
++    expect(report.budgetsSection10_3.maxScaleFixtureVmWithinBudget).toBe(true);
++  }, 60000);
++});
+diff --git a/forge-arena/tests/physics/ph03-fixed-merge.test.ts b/forge-arena/tests/physics/ph03-fixed-merge.test.ts
+new file mode 100644
+index 0000000..308070d
+--- /dev/null
++++ b/forge-arena/tests/physics/ph03-fixed-merge.test.ts
+@@ -0,0 +1,370 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, expect, it } from 'vitest';
++import { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
++import {
++  mat3FrobeniusDiff,
++  mat3FrobeniusNorm,
++  reconstructInertiaTensor,
++  vec3Norm,
++  vec3Sub,
++  type Mat3,
++  type Vec3,
++} from '@forge-arena/math';
++import {
++  validateAndAssembleMachine,
++  type MachineIR,
++  type RigidBodyIR,
++} from '@forge-arena/assembly';
++
++const REPO_ROOT = process.cwd();
++
++function readFixtureText(name: string): string {
++  return fs.readFileSync(path.join(REPO_ROOT, 'fixtures/machines', name), 'utf-8');
++}
++
++function loadPythonOracle(): {
++  referenceRover: {
++    totalMassKg: number;
++    totalCostCr: number;
++    bodyCount: number;
++    boundingBox: { size: [number, number, number] };
++    bodies: Record<
++      string,
++      {
++        bodyId: string;
++        partIds: string[];
++        massKg: number;
++        comWorld: [number, number, number];
++        inertiaTensorWorld: [[number, number, number], [number, number, number], [number, number, number]];
++        principalInertia: [number, number, number];
++        principalAxesQuat: [number, number, number, number];
++      }
++    >;
++    hashes: {
++      rawMachineHash: string;
++      machineHash: string;
++      physicsHash: string;
++    };
++  };
++} {
++  return JSON.parse(
++    fs.readFileSync(path.join(REPO_ROOT, 'docs/p1/python-p1-reference.json'), 'utf-8'),
++  );
++}
++
++function flatten3x3(m: readonly (readonly number[])[]): Mat3 {
++  return [
++    m[0]![0]!, m[0]![1]!, m[0]![2]!,
++    m[1]![0]!, m[1]![1]!, m[1]![2]!,
++    m[2]![0]!, m[2]![1]!, m[2]![2]!,
++  ];
++}
++
++function loadMachineIntoAdapter(
++  adapter: RapierPhysicsAdapter,
++  ir: Pick<MachineIR, 'bodies' | 'movableJoints'>,
++  yOffset = 0,
++): void {
++  for (const body of ir.bodies) {
++    adapter.createBody({
++      id: body.bodyId,
++      type: 'dynamic',
++      translation: [
++        body.centerOfMass[0],
++        body.centerOfMass[1] + yOffset,
++        body.centerOfMass[2],
++      ],
++      rotation: [0, 0, 0, 1],
++      linearDamping: 0,
++      angularDamping: 0,
++      canSleep: false,
++      explicitMassProperties: {
++        mass: body.massKg,
++        centerOfMass: [0, 0, 0],
++        principalAngularInertia: [...body.principalInertia],
++        angularInertiaLocalFrame: [...body.principalAxesQuat],
++      },
++    });
++
++    for (const col of body.colliders) {
++      const shape =
++        col.shape.kind === 'box'
++          ? ({
++              kind: 'box' as const,
++              halfExtents: [
++                col.shape.size[0] / 2,
++                col.shape.size[1] / 2,
++                col.shape.size[2] / 2,
++              ] as [number, number, number],
++            })
++          : ({
++              kind: 'cylinderX' as const,
++              halfLength: col.shape.length / 2,
++              radius: col.shape.radius,
++            });
++      const frictionMu =
++        col.contactMaterial === 'rubber'
++          ? 0.95
++          : col.contactMaterial === 'metal'
++            ? 0.35
++            : 0.3;
++      adapter.createCollider({
++        id: col.colliderId,
++        bodyId: body.bodyId,
++        shape,
++        localTranslation: [...col.localPosition],
++        localRotation: [...col.localRotation],
++        frictionMu,
++        restitution: 0.05,
++        density: 0,
++      });
++    }
++  }
++
++  for (const joint of ir.movableJoints) {
++    if (joint.kind === 'hinge') {
++      adapter.createJoint({
++        id: joint.jointId,
++        kind: 'revolute',
++        bodyA: joint.bodyA,
++        bodyB: joint.bodyB,
++        anchorA: [...joint.anchorA],
++        anchorB: [...joint.anchorB],
++        axisA: [...joint.axisA],
++        axisB: [...joint.axisB],
++        limits: joint.limit ? [joint.limit[0], joint.limit[1]] : undefined,
++        contactsEnabled: true,
++      });
++    } else if (joint.kind === 'slider') {
++      adapter.createJoint({
++        id: joint.jointId,
++        kind: 'prismatic',
++        bodyA: joint.bodyA,
++        bodyB: joint.bodyB,
++        anchorA: [...joint.anchorA],
++        anchorB: [...joint.anchorB],
++        axis: [...joint.axisA],
++        zeroOffsetM: joint.s1?.initialSeparationM ?? 0,
++        limits: joint.limit ? [joint.limit[0], joint.limit[1]] : undefined,
++        contactsEnabled: false,
++      });
++    }
++  }
++}
++
++describe('PH03 + PH02: Fixed-Merge Mass/Inertia/Collider Equivalence & P1->Rapier P2 Handshake', () => {
++  it('matches independent Python oracle on Reference Rover mass, cost, envelope, hashes, and every merged body inertia (relFrob <= 1e-5)', () => {
++    const oracle = loadPythonOracle().referenceRover;
++    const raw = readFixtureText('reference-rover.json');
++    const res = validateAndAssembleMachine(raw);
++
++    expect(res.ok, res.ok ? '' : JSON.stringify(res.errors)).toBe(true);
++    if (!res.ok) return;
++
++    const { ir, hashes } = res;
++
++    // Exact match against Python oracle static totals & 3-level SHA-256 hashes
++    expect(ir.metrics.totalMassKg).toBeCloseTo(oracle.totalMassKg, 9);
++    expect(ir.metrics.totalCostCr).toBe(oracle.totalCostCr);
++    expect(ir.bodies.length).toBe(oracle.bodyCount);
++    expect(ir.metrics.envelopeM[0]).toBeCloseTo(oracle.boundingBox.size[0], 6);
++    expect(ir.metrics.envelopeM[1]).toBeCloseTo(oracle.boundingBox.size[1], 6);
++    expect(ir.metrics.envelopeM[2]).toBeCloseTo(oracle.boundingBox.size[2], 6);
++
++    expect(hashes.rawMachineHash).toBe(oracle.hashes.rawMachineHash);
++    expect(hashes.machineHash).toBe(oracle.hashes.machineHash);
++    expect(hashes.physicsHash).toBe(oracle.hashes.physicsHash);
++
++    // Match each merged rigid body by its sorted partIds set
++    const oracleBodies = Object.values(oracle.bodies);
++    expect(ir.bodies.length).toBe(oracleBodies.length);
++
++    for (const body of ir.bodies) {
++      const key = [...body.partIds].sort().join(',');
++      const refBody = oracleBodies.find((b) => [...b.partIds].sort().join(',') === key);
++      expect(refBody, `Missing oracle body for parts [${key}]`).toBeDefined();
++      if (!refBody) continue;
++
++      const massRelErr = Math.abs(body.massKg - refBody.massKg) / refBody.massKg;
++      expect(massRelErr).toBeLessThanOrEqual(1e-5);
++
++      const comErr = vec3Norm(vec3Sub(body.centerOfMass, refBody.comWorld));
++      expect(comErr).toBeLessThanOrEqual(1e-6);
++
++      const refTensor = flatten3x3(refBody.inertiaTensorWorld);
++      const relFrob = mat3FrobeniusDiff(body.inertiaTensor, refTensor) / mat3FrobeniusNorm(refTensor);
++      expect(relFrob).toBeLessThanOrEqual(1e-5);
++
++      // Every collider must have density === 0 to prevent double-counting
++      for (const col of body.colliders) {
++        expect(col.density).toBe(0);
++      }
++    }
++  });
++
++  it('PH03: preserves external collision shapes and exact mass/COM/inertia across fixed merge of asymmetric L-bracket', () => {
++    const lMachine = {
++      schemaVersion: '1.0',
++      catalogVersion: 'ground-1.1',
++      name: 'PH03 L-Bracket Fixed Merge',
++      root: 'armA',
++      parts: [
++        {
++          id: 'armA',
++          kind: 'box',
++          pose: { p: [0, 0, 0], q: [0, 0, 0, 1] },
++          material: 'AL6061',
++          size: [0.4, 0.06, 0.06],
++        },
++        {
++          id: 'armB',
++          kind: 'box',
++          pose: { p: [0.17, 0.13, 0], q: [0, 0, 0, 1] },
++          material: 'STEEL',
++          size: [0.06, 0.2, 0.06],
++        },
++        {
++          id: 'comp',
++          kind: 'computer',
++          pose: { p: [-0.1, 0.045, 0], q: [0, 0, 0, 1] },
++          sku: 'C1',
++        },
++      ],
++      joints: [
++        {
++          id: 'jAB',
++          kind: 'fixed',
++          a: 'armA',
++          b: 'armB',
++          anchorA: [0.17, 0.03, 0],
++          anchorB: [0, -0.1, 0],
++        },
++        {
++          id: 'jComp',
++          kind: 'fixed',
++          a: 'armA',
++          b: 'comp',
++          anchorA: [-0.1, 0.03, 0],
++          anchorB: [0, -0.015, 0],
++        },
++      ],
++      actuators: [],
++      sensors: [],
++      controller: { registers: 1, program: [{ op: 'const', d: 0, value: 0 }] },
++    };
++
++    const res = validateAndAssembleMachine(JSON.stringify(lMachine));
++    expect(res.ok, res.ok ? '' : JSON.stringify(res.errors)).toBe(true);
++    if (!res.ok) return;
++
++    // All 3 parts merged into 1 rigid body with 3 external colliders preserved
++    expect(res.ir.bodies.length).toBe(1);
++    const body = res.ir.bodies[0]!;
++    expect(body.colliders.length).toBe(3);
++
++    // Off-diagonal Ixy must be non-zero for asymmetric L-shape
++    expect(Math.abs(body.inertiaTensor[1])).toBeGreaterThan(1e-3);
++
++    // Verify collider world positions still match original part poses
++    for (const part of lMachine.parts) {
++      const col = body.colliders.find((c) => c.partId === part.id);
++      expect(col).toBeDefined();
++      if (!col) continue;
++      const worldPos: Vec3 = [
++        body.centerOfMass[0] + col.localPosition[0],
++        body.centerOfMass[1] + col.localPosition[1],
++        body.centerOfMass[2] + col.localPosition[2],
++      ];
++      expect(vec3Norm(vec3Sub(worldPos, part.pose.p as Vec3))).toBeLessThan(1e-9);
++    }
++  });
++
++  it('PH02 via P1 Assembly: RapierPhysicsAdapter readback matches MachineIR inertia (relFrob <= 1e-5) for all bodies of Reference Rover, Walker, and Transformer S1', () => {
++    for (const fixtureName of ['reference-rover.json', 'walker-4leg.json', 'transformer-s1.json']) {
++      const res = validateAndAssembleMachine(readFixtureText(fixtureName));
++      expect(res.ok, `${fixtureName}: ${res.ok ? '' : JSON.stringify(res.errors)}`).toBe(true);
++      if (!res.ok) continue;
++
++      const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
++      try {
++        loadMachineIntoAdapter(adapter, res.ir, 1.0);
++
++        for (const body of res.ir.bodies) {
++          const st = adapter.getBodyState(body.bodyId);
++          const massRelErr = Math.abs(st.mass - body.massKg) / body.massKg;
++          expect(massRelErr, `${fixtureName}/${body.bodyId} mass relErr`).toBeLessThanOrEqual(1e-5);
++
++          const rbTensor = reconstructInertiaTensor(st.principalInertia, st.inertiaFrame);
++          const relFrob =
++            mat3FrobeniusDiff(rbTensor, body.inertiaTensor) / mat3FrobeniusNorm(body.inertiaTensor);
++          expect(relFrob, `${fixtureName}/${body.bodyId} Rapier readback relFrob`).toBeLessThanOrEqual(
++            1e-5,
++          );
++        }
++      } finally {
++        adapter.dispose();
++      }
++    }
++  });
++
++  it('P2 handshake: steps assembled Reference Rover and Transformer S1 in RapierPhysicsAdapter with finite state and deterministic checkpoint/restore', () => {
++    for (const fixtureName of ['reference-rover.json', 'transformer-s1.json']) {
++      const res = validateAndAssembleMachine(readFixtureText(fixtureName));
++      expect(res.ok, `${fixtureName}: ${res.ok ? '' : JSON.stringify(res.errors)}`).toBe(true);
++      if (!res.ok) continue;
++
++      const adapter = new RapierPhysicsAdapter({ gravity: [0, -9.80665, 0] });
++      try {
++        // Static ground plane at y = 0 (top surface)
++        adapter.createBody({
++          id: 'ground',
++          type: 'fixed',
++          translation: [0, -0.5, 0],
++        });
++        adapter.createCollider({
++          id: 'ground_col',
++          bodyId: 'ground',
++          shape: { kind: 'box', halfExtents: [20, 0.5, 20] },
++          frictionMu: 0.85,
++          restitution: 0.05,
++        });
++
++        // Place lowest point 5mm above ground (Section 5 #8)
++        const yOffset = -res.ir.metrics.envelopeMin[1] + 0.005;
++        loadMachineIntoAdapter(adapter, res.ir, yOffset);
++
++        // Step 20 external ticks (40 substeps), take checkpoint at tick 10, verify exact restore
++        for (let t = 0; t < 10; t++) {
++          adapter.stepSubstep();
++          adapter.stepSubstep();
++        }
++        const ckpt = adapter.takeCheckpoint();
++        for (let t = 10; t < 20; t++) {
++          adapter.stepSubstep();
++          adapter.stepSubstep();
++        }
++        const statesAfterRun1 = res.ir.bodies.map((b: RigidBodyIR) => adapter.getBodyState(b.bodyId));
++
++        // Verify all body poses/velocities are finite and haven't exploded
++        for (const st of statesAfterRun1) {
++          for (const v of [...st.translation, ...st.rotation, ...st.linvel, ...st.angvel]) {
++            expect(Number.isFinite(v)).toBe(true);
++          }
++          expect(Math.abs(st.translation[1])).toBeLessThan(5.0);
++        }
++
++        // Restore checkpoint and re-run 10 ticks -> must match bit-for-bit
++        adapter.restoreCheckpoint(ckpt);
++        for (let t = 10; t < 20; t++) {
++          adapter.stepSubstep();
++          adapter.stepSubstep();
++        }
++        const statesAfterRun2 = res.ir.bodies.map((b: RigidBodyIR) => adapter.getBodyState(b.bodyId));
++        expect(statesAfterRun2).toEqual(statesAfterRun1);
++      } finally {
++        adapter.dispose();
++      }
++    }
++  });
++});
+diff --git a/forge-arena/tests/property/p1-metamorphic-fuzz.test.ts b/forge-arena/tests/property/p1-metamorphic-fuzz.test.ts
+new file mode 100644
+index 0000000..745fdc7
+--- /dev/null
++++ b/forge-arena/tests/property/p1-metamorphic-fuzz.test.ts
+@@ -0,0 +1,292 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, expect, it } from 'vitest';
++import { validateAndAssembleMachine } from '@forge-arena/assembly';
++import { createCoursePrng, parseBoundedJson } from '@forge-arena/protocol';
++
++const REPO_ROOT = process.cwd();
++
++const VALID_FIXTURES = [
++  'reference-rover.json',
++  'walker-4leg.json',
++  'transformer-s1.json',
++  'gait-12joint-vm.json',
++  'max-scale-128.json',
++  'boundary-valid.json',
++] as const;
++
++function readFixtureText(name: string): string {
++  return fs.readFileSync(path.join(REPO_ROOT, 'fixtures/machines', name), 'utf-8');
++}
++
++function deterministicShuffle<T>(arr: readonly T[], rng: ReturnType<typeof createCoursePrng>): T[] {
++  const out = [...arr];
++  for (let i = out.length - 1; i > 0; i--) {
++    const j = rng.nextInt(0, i);
++    const tmp = out[i]!;
++    out[i] = out[j]!;
++    out[j] = tmp;
++  }
++  return out;
++}
++
++describe('P1 Metamorphic & Deterministic Fuzz Properties', () => {
++  it('all 6 valid P1 fixtures assemble cleanly with zero errors', () => {
++    for (const fname of VALID_FIXTURES) {
++      const res = validateAndAssembleMachine(readFixtureText(fname));
++      expect(res.ok, `${fname} failed: ${res.ok ? '' : JSON.stringify(res.errors)}`).toBe(true);
++    }
++  });
++
++  it('metamorphic: array shuffling, display name changes, q -> -q sign flips, and -0 injection preserve physicsHash and assembled metrics across all 6 valid fixtures', () => {
++    const rng = createCoursePrng(0x5eed1234);
++
++    for (const fname of VALID_FIXTURES) {
++      const raw = readFixtureText(fname);
++      const baseline = validateAndAssembleMachine(raw);
++      expect(baseline.ok, `${fname} baseline failed`).toBe(true);
++      if (!baseline.ok) continue;
++
++      const parsed = JSON.parse(raw) as Record<string, unknown>;
++
++      for (let trial = 0; trial < 5; trial++) {
++        const mutated = structuredClone(parsed) as {
++          name: string;
++          parts: Array<{ pose: { p: number[]; q: number[] }; [k: string]: unknown }>;
++          joints: unknown[];
++          actuators: unknown[];
++          sensors: unknown[];
++        };
++
++        // 1. Shuffle parts, joints, actuators, sensors
++        mutated.parts = deterministicShuffle(mutated.parts, rng);
++        mutated.joints = deterministicShuffle(mutated.joints, rng);
++        mutated.actuators = deterministicShuffle(mutated.actuators, rng);
++        mutated.sensors = deterministicShuffle(mutated.sensors, rng);
++
++        // 2. Flip quaternion signs q -> -q on random subset of parts
++        for (const p of mutated.parts) {
++          if (rng.nextInt(0, 1) === 1) {
++            p.pose.q = p.pose.q.map((c) => -c);
++          }
++        }
++
++        // 3. Change display name
++        mutated.name = `Metamorphic Variant ${fname} #${trial}`;
++
++        // 4. Inject -0 into JSON text for zero coordinates
++        let jsonText = JSON.stringify(mutated);
++        if (trial % 2 === 0) {
++          jsonText = jsonText.replace(/\[0,0,0\]/g, '[-0,-0,-0]');
++        }
++
++        const res = validateAndAssembleMachine(jsonText);
++        expect(res.ok, `${fname} trial ${trial}: ${res.ok ? '' : JSON.stringify(res.errors)}`).toBe(
++          true,
++        );
++        if (!res.ok) continue;
++
++        // physicsHash MUST be bit-for-bit identical
++        expect(res.hashes.physicsHash).toBe(baseline.hashes.physicsHash);
++        // machineHash MUST differ because display name changed
++        expect(res.hashes.machineHash).not.toBe(baseline.hashes.machineHash);
++        // Metrics and rigid body properties MUST match
++        expect(res.ir.metrics.totalMassKg).toBeCloseTo(baseline.ir.metrics.totalMassKg, 12);
++        expect(res.ir.metrics.totalCostCr).toBe(baseline.ir.metrics.totalCostCr);
++        expect(res.ir.bodies.length).toBe(baseline.ir.bodies.length);
++        for (let b = 0; b < baseline.ir.bodies.length; b++) {
++          expect(res.ir.bodies[b]!.bodyId).toBe(baseline.ir.bodies[b]!.bodyId);
++          expect(res.ir.bodies[b]!.massKg).toBeCloseTo(baseline.ir.bodies[b]!.massKg, 12);
++          expect(res.ir.bodies[b]!.principalInertia).toEqual(baseline.ir.bodies[b]!.principalInertia);
++        }
++      }
++    }
++  });
++
++  it('metamorphic: Unicode NFC vs NFD equivalent display names produce identical machineHash and physicsHash', () => {
++    const raw = readFixtureText('reference-rover.json');
++    const objNfc = JSON.parse(raw) as { name: string };
++    const objNfd = JSON.parse(raw) as { name: string };
++    objNfc.name = 'Caf\u00e9 Rover'; // NFC é
++    objNfd.name = 'Cafe\u0301 Rover'; // NFD e + combining acute
++
++    const r1 = validateAndAssembleMachine(JSON.stringify(objNfc));
++    const r2 = validateAndAssembleMachine(JSON.stringify(objNfd));
++    expect(r1.ok).toBe(true);
++    expect(r2.ok).toBe(true);
++    if (!r1.ok || !r2.ok) return;
++
++    expect(r1.hashes.machineHash).toBe(r2.hashes.machineHash);
++    expect(r1.hashes.physicsHash).toBe(r2.hashes.physicsHash);
++  });
++
++  it('deterministic fuzz: bounded JSON parser never crashes on 150 adversarial byte/string mutations', () => {
++    const rng = createCoursePrng(0xdeadbeef);
++    const seedTexts = [
++      readFixtureText('boundary-valid.json'),
++      '{"a":1,"b":[true,false,null,"hello\\u0020world"]}',
++      '{"x":1e-99,"y":-0.000001}',
++    ];
++    const adversarialTokens = [
++      '\\uD800',
++      '\\uDFFF',
++      '{"k":1,"k":2}',
++      '1e101',
++      '1.' + '0'.repeat(70),
++      '['.repeat(40) + ']'.repeat(40),
++      '\uFEFF{}',
++      '\x00',
++      'NaN',
++      'Infinity',
++      '__proto__',
++    ];
++
++    for (let i = 0; i < 150; i++) {
++      let sample: string;
++      if (i < adversarialTokens.length) {
++        sample = adversarialTokens[i]!;
++      } else {
++        const base = seedTexts[rng.nextInt(0, seedTexts.length - 1)]!;
++        const op = rng.nextInt(0, 4);
++        const pos = rng.nextInt(0, Math.max(0, base.length - 1));
++        if (op === 0) {
++          // Truncate
++          sample = base.slice(0, pos);
++        } else if (op === 1) {
++          // Splice adversarial token
++          const tok = adversarialTokens[rng.nextInt(0, adversarialTokens.length - 1)]!;
++          sample = base.slice(0, pos) + tok + base.slice(pos);
++        } else if (op === 2) {
++          // Delete slice
++          const end = Math.min(base.length, pos + rng.nextInt(1, 20));
++          sample = base.slice(0, pos) + base.slice(end);
++        } else if (op === 3) {
++          // Random ASCII mutation
++          const ch = String.fromCharCode(rng.nextInt(0, 127));
++          sample = base.slice(0, pos) + ch + base.slice(pos + 1);
++        } else {
++          // Invalid UTF-8 bytes check
++          const badBytes = new Uint8Array([0xff, 0xfe, 0x80, 0xc0, 0xaf]);
++          const resBytes = parseBoundedJson(badBytes);
++          expect(resBytes.ok).toBe(false);
++          continue;
++        }
++      }
++
++      const res = parseBoundedJson(sample);
++      expect(typeof res.ok).toBe('boolean');
++      if (!res.ok) {
++        expect(res.diagnostics.length).toBeGreaterThan(0);
++      }
++    }
++  });
++
++  it('deterministic fuzz: validateAndAssembleMachine never throws uncaught exceptions on 120 structural mutations', () => {
++    const rng = createCoursePrng(0x1337c0de);
++    const baseRover = JSON.parse(readFixtureText('reference-rover.json')) as Record<string, unknown>;
++    const baseBoundary = JSON.parse(readFixtureText('boundary-valid.json')) as Record<string, unknown>;
++    const bases = [baseRover, baseBoundary];
++    const nastyIds = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', '', '123bad', 'a'.repeat(40)];
++
++    for (let i = 0; i < 120; i++) {
++      const m = structuredClone(bases[rng.nextInt(0, bases.length - 1)]!) as Record<string, unknown>;
++      const mutation = rng.nextInt(0, 11);
++
++      switch (mutation) {
++        case 0: {
++          // Corrupt top-level key
++          const keys = Object.keys(m);
++          delete m[keys[rng.nextInt(0, keys.length - 1)]!];
++          break;
++        }
++        case 1: {
++          // Inject unknown top-level key
++          m[`fuzzKey_${i}`] = rng.nextInt(0, 100);
++          break;
++        }
++        case 2: {
++          // Corrupt a part pose coordinate
++          const parts = m['parts'] as Array<{ pose: { p: unknown[]; q: unknown[] } }>;
++          const p = parts[rng.nextInt(0, parts.length - 1)]!;
++          const badVals = [1e308, -1e308, 999, -999, 'bad', null, 0];
++          p.pose.p[rng.nextInt(0, 2)] = badVals[rng.nextInt(0, badVals.length - 1)];
++          break;
++        }
++        case 3: {
++          // Corrupt quaternion
++          const parts = m['parts'] as Array<{ pose: { q: number[] } }>;
++          const p = parts[rng.nextInt(0, parts.length - 1)]!;
++          p.pose.q = [
++            (rng.nextInt(0, 200) - 100) / 50,
++            (rng.nextInt(0, 200) - 100) / 50,
++            (rng.nextInt(0, 200) - 100) / 50,
++            (rng.nextInt(0, 200) - 100) / 50,
++          ];
++          break;
++        }
++        case 4: {
++          // Nasty ID injection
++          const parts = m['parts'] as Array<{ id: string }>;
++          parts[0]!.id = nastyIds[rng.nextInt(0, nastyIds.length - 1)]!;
++          break;
++        }
++        case 5: {
++          // Corrupt joint references
++          const joints = m['joints'] as Array<{ a: string; b: string }>;
++          if (joints.length > 0) {
++            joints[rng.nextInt(0, joints.length - 1)]!.b = nastyIds[rng.nextInt(0, nastyIds.length - 1)]!;
++          }
++          break;
++        }
++        case 6: {
++          // Duplicate a part
++          const parts = m['parts'] as unknown[];
++          parts.push(structuredClone(parts[0]));
++          break;
++        }
++        case 7: {
++          // Corrupt controller program
++          const ctrl = m['controller'] as { registers: unknown; program: unknown[] };
++          ctrl.registers = rng.nextInt(-5, 200);
++          ctrl.program.push({ op: 'div', d: rng.nextInt(-1, 150), a: 0, b: 0 });
++          break;
++        }
++        case 8: {
++          // Remove random joint (causes disconnection)
++          const joints = m['joints'] as unknown[];
++          if (joints.length > 0) {
++            joints.splice(rng.nextInt(0, joints.length - 1), 1);
++          }
++          break;
++        }
++        case 9: {
++          // Inject Bidi / control char into name
++          const badChars = ['\u202e', '\u200e', '\u0000', '\u001f', '\u007f'];
++          m['name'] = `Fuzz${badChars[rng.nextInt(0, badChars.length - 1)]}Name`;
++          break;
++        }
++        case 10: {
++          // Corrupt box size
++          const parts = m['parts'] as Array<{ kind: string; size?: number[] }>;
++          const box = parts.find((p) => p.kind === 'box');
++          if (box && box.size) {
++            box.size = [0.001, 5.0, -0.1];
++          }
++          break;
++        }
++        case 11: {
++          // Empty parts array
++          m['parts'] = [];
++          break;
++        }
++      }
++
++      const res = validateAndAssembleMachine(JSON.stringify(m));
++      expect(typeof res.ok).toBe('boolean');
++      if (!res.ok) {
++        expect(res.errors.length).toBeGreaterThan(0);
++        expect(res.errors.length).toBeLessThanOrEqual(100);
++      }
++    }
++  });
++});
+diff --git a/forge-arena/tests/python/verify_p1_oracle.py b/forge-arena/tests/python/verify_p1_oracle.py
+new file mode 100644
+index 0000000..46c9f7b
+--- /dev/null
++++ b/forge-arena/tests/python/verify_p1_oracle.py
+@@ -0,0 +1,1782 @@
++#!/usr/bin/env python3
++"""
++FORGE ARENA P1 — Independent QA Python Oracle
++
++Derived strictly from FORGE_ARENA_design_v1.3.md (Sections 3, 4, 5, 7, 8.1, 9, 13, 14)
++using only Python standard library (`decimal`, `fractions`, `math`, `hashlib`,
++`json`, `unicodedata`, `struct`) with zero code copied from TypeScript.
++
++Usage:
++  python3 tests/python/verify_p1_oracle.py --self-test
++  python3 tests/python/verify_p1_oracle.py --dump-json docs/p1/python-p1-reference.json
++  python3 tests/python/verify_p1_oracle.py --self-test --dump-json docs/p1/python-p1-reference.json
++"""
++
++from __future__ import annotations
++
++import argparse
++import hashlib
++import json
++import math
++import re
++import struct
++import sys
++import unicodedata
++from decimal import Decimal, ROUND_HALF_UP, getcontext, localcontext
++from fractions import Fraction
++from pathlib import Path
++from typing import Any
++
++# Set high precision for Decimal trig/pi calculations
++getcontext().prec = 60
++
++# ===========================================================================
++# Specification Constants (FORGE_ARENA_design_v1.3.md Sections 3, 4, 5, 7, 8.1)
++# ===========================================================================
++VM_SCALE = 1_000_000
++VM_MAX = 1_000_000_000_000  # 10^12
++VM_MIN = -1_000_000_000_000  # -10^12
++TRIG_TABLE_SIZE = 4096
++TRIG_PERIOD = 6_283_185
++TRIG_HALF_PERIOD = 3_141_593
++
++DIAG_DIV_ZERO = 1 << 0
++DIAG_MOD_DOMAIN = 1 << 1
++DIAG_SQRT_DOMAIN = 1 << 2
++DIAG_SATURATED = 1 << 3
++
++MATERIALS: dict[str, dict[str, Any]] = {
++    "AL6061": {
++        "density": Decimal("2700"),
++        "pricePerKg": Decimal("8"),
++        "contactClass": "metal",
++    },
++    "STEEL": {
++        "density": Decimal("7850"),
++        "pricePerKg": Decimal("2"),
++        "contactClass": "metal",
++    },
++    "HDPE": {
++        "density": Decimal("950"),
++        "pricePerKg": Decimal("30"),
++        "contactClass": "polymer",
++    },
++}
++
++WHEEL_SKUS: dict[str, dict[str, Any]] = {
++    "W090": {
++        "radius": Decimal("0.09"),
++        "width": Decimal("0.055"),
++        "mass": Decimal("0.40"),
++        "cost": 19,
++        "contactClass": "rubber",
++    },
++    "W140": {
++        "radius": Decimal("0.14"),
++        "width": Decimal("0.08"),
++        "mass": Decimal("0.85"),
++        "cost": 32,
++        "contactClass": "rubber",
++    },
++    "W210": {
++        "radius": Decimal("0.21"),
++        "width": Decimal("0.11"),
++        "mass": Decimal("1.80"),
++        "cost": 60,
++        "contactClass": "rubber",
++    },
++}
++
++BATTERY_SKUS: dict[str, dict[str, Any]] = {
++    "B30": {
++        "size": [Decimal("0.10"), Decimal("0.06"), Decimal("0.12")],
++        "mass": Decimal("0.45"),
++        "cost": 40,
++        "energyWh": 30,
++        "energyJ": 108_000,
++        "voltageV": 24,
++        "maxDischargeW": 1000,
++    },
++    "B50": {
++        "size": [Decimal("0.12"), Decimal("0.08"), Decimal("0.16")],
++        "mass": Decimal("0.85"),
++        "cost": 72,
++        "energyWh": 50,
++        "energyJ": 180_000,
++        "voltageV": 24,
++        "maxDischargeW": 2000,
++    },
++    "B100": {
++        "size": [Decimal("0.12"), Decimal("0.08"), Decimal("0.16")],
++        "mass": Decimal("0.85"),
++        "cost": 60,
++        "energyWh": 100,
++        "energyJ": 360_000,
++        "voltageV": 24,
++        "maxDischargeW": 1000,
++    },
++    "B200": {
++        "size": [Decimal("0.16"), Decimal("0.10"), Decimal("0.20")],
++        "mass": Decimal("1.60"),
++        "cost": 95,
++        "energyWh": 200,
++        "energyJ": 720_000,
++        "voltageV": 24,
++        "maxDischargeW": 2000,
++    },
++}
++
++COMPUTER_SKUS: dict[str, dict[str, Any]] = {
++    "C1": {
++        "size": [Decimal("0.08"), Decimal("0.03"), Decimal("0.06")],
++        "mass": Decimal("0.12"),
++        "cost": 15,
++        "powerW": 2,
++    },
++}
++
++MOTOR_SKUS: dict[str, dict[str, Any]] = {
++    "M200": {
++        "baseSize": [Decimal("0.05"), Decimal("0.05"), Decimal("0.06")],
++        "baseMass": Decimal("0.30"),
++        "baseCost": 40,
++        "ratedPowerW": 200,
++        "voltageV": 24,
++        "maxTorqueNm": Decimal("0.8"),
++        "resistanceOhm": Decimal("0.7"),
++        "kt": Decimal("0.0382"),
++    },
++    "M400": {
++        "baseSize": [Decimal("0.07"), Decimal("0.06"), Decimal("0.08")],
++        "baseMass": Decimal("0.55"),
++        "baseCost": 75,
++        "ratedPowerW": 400,
++        "voltageV": 24,
++        "maxTorqueNm": Decimal("1.6"),
++        "resistanceOhm": Decimal("0.35"),
++        "kt": Decimal("0.0382"),
++    },
++}
++
++GEAR_UNITS: dict[int, dict[str, Any]] = {
++    1: {"mass": Decimal("0.05"), "cost": 5, "efficiency": Decimal("0.95")},
++    3: {"mass": Decimal("0.08"), "cost": 8, "efficiency": Decimal("0.92")},
++    5: {"mass": Decimal("0.12"), "cost": 12, "efficiency": Decimal("0.90")},
++    10: {"mass": Decimal("0.18"), "cost": 18, "efficiency": Decimal("0.87")},
++    20: {"mass": Decimal("0.30"), "cost": 30, "efficiency": Decimal("0.82")},
++}
++
++JOINT_FIXED_COST = 2
++JOINT_FIXED_MASS = Decimal("0.02")
++JOINT_HINGE_COST = 5
++JOINT_HINGE_MASS = Decimal("0.06")
++JOINT_SLIDER_S1_COST = 20
++SENSOR_COST = 2
++FIXTURE_SPHERE_RADIUS = Decimal("0.01")
++
++S1_SPEC = {
++    "initialSeparation": Decimal("0.30"),
++    "strokeMin": Decimal("-0.06"),
++    "strokeMax": Decimal("0.06"),
++    "barrelLength": Decimal("0.20"),
++    "barrelOuterRadius": Decimal("0.025"),
++    "barrelInnerRadius": Decimal("0.014"),
++    "barrelMass": Decimal("0.24"),
++    "rodLength": Decimal("0.19"),
++    "rodOuterRadius": Decimal("0.012"),
++    "rodInnerRadius": Decimal("0"),
++    "rodMass": Decimal("0.24"),
++}
++
++
++# ===========================================================================
++# High-Precision Decimal Pi & Sin/Cos (50+ digit accuracy, zero stdlib float)
++# ===========================================================================
++def compute_pi_decimal(digits: int = 55) -> Decimal:
++    """Compute pi via Machin's formula: pi/4 = 4*atan(1/5) - atan(1/239)."""
++    old_prec = getcontext().prec
++    getcontext().prec = digits + 10
++
++    def arctan_inv(inv_x: int) -> Decimal:
++        x2 = inv_x * inv_x
++        term = Decimal(1) / Decimal(inv_x)
++        total = term
++        k = 1
++        while True:
++            term = -term / Decimal(x2)
++            addend = term / Decimal(2 * k + 1)
++            if addend == 0:
++                break
++            total += addend
++            k += 1
++        return total
++
++    pi_val = Decimal(4) * (Decimal(4) * arctan_inv(5) - arctan_inv(239))
++    getcontext().prec = old_prec
++    return +pi_val
++
++
++def decimal_sin(x: Decimal, digits: int = 55) -> Decimal:
++    """Taylor series for sin(x) at 50+ decimal digits."""
++    old_prec = getcontext().prec
++    getcontext().prec = digits + 10
++    term = x
++    total = x
++    x2 = x * x
++    k = 1
++    while True:
++        term = -term * x2 / Decimal((2 * k) * (2 * k + 1))
++        if abs(term) < Decimal(10) ** (-(digits + 5)):
++            break
++        total += term
++        k += 1
++    getcontext().prec = old_prec
++    return +total
++
++
++def round_half_away_from_zero_decimal(val: Decimal) -> int:
++    """Half-away-from-zero rounding from Decimal to integer."""
++    if val >= 0:
++        return int(val.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
++    return -int((-val).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
++
++
++def generate_sin_table() -> list[int]:
++    """Generate 4096-point fixed-point sin table at 50-digit Decimal precision."""
++    pi_50 = compute_pi_decimal(55)
++    two_pi = Decimal(2) * pi_50
++    table: list[int] = []
++    scale = Decimal(VM_SCALE)
++    n = Decimal(TRIG_TABLE_SIZE)
++    for i in range(TRIG_TABLE_SIZE):
++        # Reduce angle to [-pi/2, pi/2] using exact quadrant symmetry for fast Taylor convergence
++        q = i % TRIG_TABLE_SIZE
++        if q == 0 or q == 2048:
++            table.append(0)
++            continue
++        if q == 1024:
++            table.append(VM_SCALE)
++            continue
++        if q == 3072:
++            table.append(-VM_SCALE)
++            continue
++        if q < 1024:
++            angle = two_pi * Decimal(q) / n
++            s = decimal_sin(angle, 55)
++        elif q < 2048:
++            angle = two_pi * Decimal(2048 - q) / n
++            s = decimal_sin(angle, 55)
++        elif q < 3072:
++            angle = two_pi * Decimal(q - 2048) / n
++            s = -decimal_sin(angle, 55)
++        else:
++            angle = two_pi * Decimal(4096 - q) / n
++            s = -decimal_sin(angle, 55)
++        table.append(round_half_away_from_zero_decimal(s * scale))
++    return table
++
++
++SIN_TABLE: list[int] = generate_sin_table()
++SIN_TABLE_LE_BYTES_SHA256 = hashlib.sha256(
++    b"".join(struct.pack("<i", v) for v in SIN_TABLE)
++).hexdigest()
++SIN_TABLE_JSON_SHA256 = hashlib.sha256(
++    json.dumps(SIN_TABLE, separators=(",", ":")).encode("utf-8")
++).hexdigest()
++
++
++# ===========================================================================
++# Fixed-Point VM (Section 7) — Pure Exact Integer Arithmetic
++# ===========================================================================
++def vm_round_div(n: int, d: int) -> int:
++    """Section 7: roundDiv(n, d) normalized to d > 0, half-away-from-zero."""
++    if d == 0:
++        raise ZeroDivisionError("round_div called with d=0")
++    if d < 0:
++        n = -n
++        d = -d
++    if n >= 0:
++        return (2 * n + d) // (2 * d)
++    return -((2 * (-n) + d) // (2 * d))
++
++
++def vm_saturate(v: int) -> tuple[int, bool]:
++    if v > VM_MAX:
++        return VM_MAX, True
++    if v < VM_MIN:
++        return VM_MIN, True
++    return v, False
++
++
++def vm_parse_decimal_token(token: str) -> tuple[int, bool]:
++    """
++    Parse a JSON decimal literal strictly into fixed-point (S=10^6) with
++    half-away-from-zero rounding and saturation.
++    Enforces max 64 chars and |exp| <= 100.
++    """
++    if len(token) > 64:
++        raise ValueError(f"Numeric token exceeds 64 chars: {len(token)}")
++    m = re.fullmatch(r"(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?", token.strip())
++    if not m:
++        raise ValueError(f"Invalid numeric token: {token!r}")
++    sign_str, int_part, frac_part, exp_str = m.groups()
++    exp = int(exp_str) if exp_str is not None else 0
++    if abs(exp) > 100:
++        raise ValueError(f"Exponent out of range (|exp| > 100): {exp}")
++    frac_part = frac_part or ""
++    digits = int(int_part + frac_part)
++    if sign_str == "-":
++        digits = -digits
++    net_exp = exp - len(frac_part) + 6  # multiply by 10^6
++    if net_exp >= 0:
++        val = digits * (10 ** net_exp)
++    else:
++        val = vm_round_div(digits, 10 ** (-net_exp))
++    return vm_saturate(val)
++
++
++def vm_exact_isqrt_nearest(a: int) -> int:
++    """
++    Exact nearest integer to sqrt(a * S) for a >= 0, ties rounded UP.
++    For N = a * S, r = isqrt(N). sqrt(N) >= r + 1/2 iff 4*N >= (2*r + 1)^2,
++    equivalently N - r*r > r.
++    """
++    if a < 0:
++        raise ValueError("negative input to sqrt")
++    n = a * VM_SCALE
++    r = math.isqrt(n)
++    if n - r * r > r:
++        return r + 1
++    return r
++
++
++def vm_sin(x: int) -> int:
++    """Fixed-point sin using 4096-point table, period 6,283,185, linear interpolation."""
++    u = x % TRIG_PERIOD  # Python % with positive modulus is Euclid remainder in [0, PERIOD-1]
++    idx_num = u * TRIG_TABLE_SIZE
++    k = idx_num // TRIG_PERIOD
++    rem = idx_num % TRIG_PERIOD
++    v0 = SIN_TABLE[k]
++    v1 = SIN_TABLE[(k + 1) % TRIG_TABLE_SIZE]
++    return v0 + vm_round_div((v1 - v0) * rem, TRIG_PERIOD)
++
++
++def vm_cos(x: int) -> int:
++    """Fixed-point cos: same 4096-point table shifted by 1/4 period (1024 table entries)."""
++    u = x % TRIG_PERIOD
++    idx_num = u * TRIG_TABLE_SIZE
++    k = idx_num // TRIG_PERIOD
++    rem = idx_num % TRIG_PERIOD
++    k_cos = (k + TRIG_TABLE_SIZE // 4) % TRIG_TABLE_SIZE
++    v0 = SIN_TABLE[k_cos]
++    v1 = SIN_TABLE[(k_cos + 1) % TRIG_TABLE_SIZE]
++    return v0 + vm_round_div((v1 - v0) * rem, TRIG_PERIOD)
++
++
++class FixedPointVM:
++    """Independent reference implementation of the FORGE ARENA Section 7 VM."""
++
++    def __init__(self, num_registers: int, program: list[dict[str, Any]]) -> None:
++        if not (1 <= num_registers <= 128):
++            raise ValueError(f"registers out of range: {num_registers}")
++        if not (1 <= len(program) <= 1024):
++            raise ValueError(f"program length out of range: {len(program)}")
++        self.num_registers = num_registers
++        self.program = program
++        self.registers: list[int] = [0] * num_registers
++        self.outputs: dict[str, int] = {}
++        self.brakes: dict[str, int] = {}
++        self.diag_flags: int = 0
++        self.diag_counts: dict[str, int] = {
++            "DIV_ZERO": 0,
++            "MOD_DOMAIN": 0,
++            "SQRT_DOMAIN": 0,
++            "SATURATED": 0,
++        }
++
++    def _set_reg(self, d: int, val: int) -> None:
++        v, sat = vm_saturate(val)
++        if sat:
++            self.diag_flags |= DIAG_SATURATED
++            self.diag_counts["SATURATED"] += 1
++        self.registers[d] = v
++
++    def step(
++        self,
++        tick: int,
++        sensors: dict[str, int],
++        powered: bool = True,
++    ) -> dict[str, Any]:
++        """Execute one control tick."""
++        self.outputs = {}
++        self.brakes = {}
++        self.diag_flags = 0
++
++        if not powered:
++            return {
++                "outputs": dict(self.outputs),
++                "brakes": dict(self.brakes),
++                "registers": list(self.registers),
++                "diagFlags": self.diag_flags,
++            }
++
++        for instr in self.program:
++            op = instr["op"]
++            if op == "const":
++                raw_val = instr["value"]
++                token = str(raw_val) if not isinstance(raw_val, str) else raw_val
++                v, sat = vm_parse_decimal_token(token)
++                if sat:
++                    self.diag_flags |= DIAG_SATURATED
++                    self.diag_counts["SATURATED"] += 1
++                self.registers[instr["d"]] = v
++            elif op == "sensor":
++                self._set_reg(instr["d"], sensors.get(instr["id"], 0))
++            elif op == "time":
++                self._set_reg(instr["d"], tick * VM_SCALE)
++            elif op == "copy":
++                self.registers[instr["d"]] = self.registers[instr["a"]]
++            elif op == "add":
++                self._set_reg(instr["d"], self.registers[instr["a"]] + self.registers[instr["b"]])
++            elif op == "sub":
++                self._set_reg(instr["d"], self.registers[instr["a"]] - self.registers[instr["b"]])
++            elif op == "mul":
++                prod = self.registers[instr["a"]] * self.registers[instr["b"]]
++                self._set_reg(instr["d"], vm_round_div(prod, VM_SCALE))
++            elif op == "div":
++                b = self.registers[instr["b"]]
++                if b == 0:
++                    self.diag_flags |= DIAG_DIV_ZERO
++                    self.diag_counts["DIV_ZERO"] += 1
++                    self.registers[instr["d"]] = 0
++                else:
++                    self._set_reg(instr["d"], vm_round_div(self.registers[instr["a"]] * VM_SCALE, b))
++            elif op == "min":
++                self.registers[instr["d"]] = min(self.registers[instr["a"]], self.registers[instr["b"]])
++            elif op == "max":
++                self.registers[instr["d"]] = max(self.registers[instr["a"]], self.registers[instr["b"]])
++            elif op == "lt":
++                self.registers[instr["d"]] = VM_SCALE if self.registers[instr["a"]] < self.registers[instr["b"]] else 0
++            elif op == "gt":
++                self.registers[instr["d"]] = VM_SCALE if self.registers[instr["a"]] > self.registers[instr["b"]] else 0
++            elif op == "abs":
++                self._set_reg(instr["d"], abs(self.registers[instr["a"]]))
++            elif op == "neg":
++                self._set_reg(instr["d"], -self.registers[instr["a"]])
++            elif op == "sin":
++                self.registers[instr["d"]] = vm_sin(self.registers[instr["a"]])
++            elif op == "cos":
++                self.registers[instr["d"]] = vm_cos(self.registers[instr["a"]])
++            elif op == "sqrt":
++                a = self.registers[instr["a"]]
++                if a < 0:
++                    self.diag_flags |= DIAG_SQRT_DOMAIN
++                    self.diag_counts["SQRT_DOMAIN"] += 1
++                    self.registers[instr["d"]] = 0
++                else:
++                    self._set_reg(instr["d"], vm_exact_isqrt_nearest(a))
++            elif op == "mod":
++                a = self.registers[instr["a"]]
++                b = self.registers[instr["b"]]
++                if b <= 0:
++                    self.diag_flags |= DIAG_MOD_DOMAIN
++                    self.diag_counts["MOD_DOMAIN"] += 1
++                    self.registers[instr["d"]] = 0
++                else:
++                    self._set_reg(instr["d"], a % b)
++            elif op == "select":
++                cond = self.registers[instr["c"]]
++                self.registers[instr["d"]] = (
++                    self.registers[instr["a"]] if cond != 0 else self.registers[instr["b"]]
++                )
++            elif op == "output":
++                raw = self.registers[instr["a"]]
++                clamped = max(-VM_SCALE, min(VM_SCALE, raw))
++                self.outputs[instr["id"]] = clamped
++            elif op == "brake":
++                raw = self.registers[instr["a"]]
++                clamped = max(0, min(VM_SCALE, raw))
++                self.brakes[instr["id"]] = clamped
++            else:
++                raise ValueError(f"Unknown opcode: {op}")
++
++        return {
++            "outputs": dict(self.outputs),
++            "brakes": dict(self.brakes),
++            "registers": list(self.registers),
++            "diagFlags": self.diag_flags,
++        }
++
++
++# ===========================================================================
++# 3D Math, Quaternion Canonicalization, Jacobi Eigendecomposition (Sec 5 & 9)
++# ===========================================================================
++def clean_zero(x: float) -> float:
++    return 0.0 if x == 0.0 else x
++
++
++def canonicalize_quat(q: list[float]) -> list[float]:
++    """
++    Section 9 quaternion canonicalization:
++    1. Finite check & norm check |norm - 1| <= 1e-5
++    2. Normalize
++    3. Snap |c| < 1e-12 to 0
++    4. Quantize to 1e-12 grid (half-away-from-zero)
++    5. Sign canonicalization: first non-zero in (w, x, y, z) order > 0
++    6. Normalize -0 -> 0
++    """
++    x, y, z, w = q
++    if not all(math.isfinite(c) for c in (x, y, z, w)):
++        raise ValueError("Non-finite quaternion component")
++    norm = math.sqrt(x * x + y * y + z * z + w * w)
++    if abs(norm - 1.0) > 1e-5:
++        raise ValueError(f"Quaternion norm out of tolerance: {norm}")
++    nx, ny, nz, nw = x / norm, y / norm, z / norm, w / norm
++
++    def quantize_1e12(v: float) -> float:
++        if abs(v) < 1e-12:
++            return 0.0
++        scaled = Decimal(str(v)) * Decimal("1000000000000")
++        q_int = round_half_away_from_zero_decimal(scaled)
++        return clean_zero(float(Decimal(q_int) / Decimal("1000000000000")))
++
++    qx = quantize_1e12(nx)
++    qy = quantize_1e12(ny)
++    qz = quantize_1e12(nz)
++    qw = quantize_1e12(nw)
++
++    # First non-zero in (w, x, y, z) order must be positive
++    flip = False
++    for c in (qw, qx, qy, qz):
++        if c != 0.0:
++            if c < 0.0:
++                flip = True
++            break
++    if flip:
++        qx, qy, qz, qw = -qx, -qy, -qz, -qw
++
++    return [clean_zero(qx), clean_zero(qy), clean_zero(qz), clean_zero(qw)]
++
++
++def quat_normalize(q: list[float]) -> list[float]:
++    x, y, z, w = q
++    n = math.sqrt(x * x + y * y + z * z + w * w)
++    return [x / n, y / n, z / n, w / n]
++
++
++def quat_to_mat3(q: list[float]) -> list[list[float]]:
++    x, y, z, w = quat_normalize(q)
++    xx, yy, zz = x * x, y * y, z * z
++    xy, xz, yz = x * y, x * z, y * z
++    wx, wy, wz = w * x, w * y, w * z
++    return [
++        [1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)],
++        [2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)],
++        [2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)],
++    ]
++
++
++def mat3_to_quat(m: list[list[float]]) -> list[float]:
++    """Shepperd's method for converting a proper rotation matrix to [x, y, z, w]."""
++    m00, m01, m02 = m[0]
++    m10, m11, m12 = m[1]
++    m20, m21, m22 = m[2]
++    tr = m00 + m11 + m22
++    if tr > 0.0:
++        s = math.sqrt(tr + 1.0) * 2.0
++        w = 0.25 * s
++        x = (m21 - m12) / s
++        y = (m02 - m20) / s
++        z = (m10 - m01) / s
++    elif m00 > m11 and m00 > m22:
++        s = math.sqrt(1.0 + m00 - m11 - m22) * 2.0
++        w = (m21 - m12) / s
++        x = 0.25 * s
++        y = (m01 + m10) / s
++        z = (m02 + m20) / s
++    elif m11 > m22:
++        s = math.sqrt(1.0 + m11 - m00 - m22) * 2.0
++        w = (m02 - m20) / s
++        x = (m01 + m10) / s
++        y = 0.25 * s
++        z = (m12 + m21) / s
++    else:
++        s = math.sqrt(1.0 + m22 - m00 - m11) * 2.0
++        w = (m10 - m01) / s
++        x = (m02 + m20) / s
++        y = (m12 + m21) / s
++        z = 0.25 * s
++    return canonicalize_quat([x, y, z, w])
++
++
++def mat3_mul(a: list[list[float]], b: list[list[float]]) -> list[list[float]]:
++    return [
++        [sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)]
++        for i in range(3)
++    ]
++
++
++def mat3_transpose(a: list[list[float]]) -> list[list[float]]:
++    return [[a[j][i] for j in range(3)] for i in range(3)]
++
++
++def mat3_mul_vec3(m: list[list[float]], v: list[float]) -> list[float]:
++    return [sum(m[i][j] * v[j] for j in range(3)) for i in range(3)]
++
++
++def mat3_det(m: list[list[float]]) -> float:
++    return (
++        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
++        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
++        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
++    )
++
++
++def mat3_frob_norm(m: list[list[float]]) -> float:
++    return math.sqrt(sum(m[i][j] * m[i][j] for i in range(3) for j in range(3)))
++
++
++def mat3_frob_diff(a: list[list[float]], b: list[list[float]]) -> float:
++    return math.sqrt(sum((a[i][j] - b[i][j]) ** 2 for i in range(3) for j in range(3)))
++
++
++def vec3_dot(a: list[float], b: list[float]) -> float:
++    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
++
++
++def vec3_cross(a: list[float], b: list[float]) -> list[float]:
++    return [
++        a[1] * b[2] - a[2] * b[1],
++        a[2] * b[0] - a[0] * b[2],
++        a[0] * b[1] - a[1] * b[0],
++    ]
++
++
++def vec3_norm(v: list[float]) -> float:
++    return math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
++
++
++def jacobi_eigendecompose_3x3(tensor: list[list[float]]) -> dict[str, Any]:
++    """
++    Section 5 symmetric 3x3 Jacobi eigendecomposition:
++    - Fixed sweep order (0,1), (0,2), (1,2), max 32 sweeps
++    - Ascending eigenvalues
++    - Max-abs component positive (tie-break X, Y, Z)
++    - Degenerate cluster (rel diff <= 1e-12): Gram-Schmidt projection of X, Y, Z
++    - det(Q) = +1
++    - Verify relFrob <= 1e-10, positive definite, triangle inequality
++    """
++    a = [[0.5 * (tensor[i][j] + tensor[j][i]) for j in range(3)] for i in range(3)]
++    v = [[1.0 if i == j else 0.0 for j in range(3)] for i in range(3)]
++    pairs = ((0, 1), (0, 2), (1, 2))
++    sweeps = 0
++
++    for sweep in range(1, 33):
++        off = math.sqrt(a[0][1] ** 2 + a[0][2] ** 2 + a[1][2] ** 2)
++        scale = mat3_frob_norm(a)
++        if off <= 1e-15 * max(scale, 1.0):
++            break
++        sweeps = sweep
++        for p, q in pairs:
++            apq = a[p][q]
++            if abs(apq) <= 1e-16 * max(scale, 1.0):
++                continue
++            app = a[p][p]
++            aqq = a[q][q]
++            tau = (aqq - app) / (2.0 * apq)
++            t = (1.0 / (tau + math.sqrt(1.0 + tau * tau))) if tau >= 0 else (-1.0 / (-tau + math.sqrt(1.0 + tau * tau)))
++            c = 1.0 / math.sqrt(1.0 + t * t)
++            s = t * c
++            a[p][p] = app - t * apq
++            a[q][q] = aqq + t * apq
++            a[p][q] = 0.0
++            a[q][p] = 0.0
++            r = 3 - p - q
++            arp = a[r][p]
++            arq = a[r][q]
++            a[r][p] = a[p][r] = c * arp - s * arq
++            a[r][q] = a[q][r] = s * arp + c * arq
++            for i in range(3):
++                vip = v[i][p]
++                viq = v[i][q]
++                v[i][p] = c * vip - s * viq
++                v[i][q] = s * vip + c * viq
++
++    eigs = [a[0][0], a[1][1], a[2][2]]
++    cols = [[v[i][j] for i in range(3)] for j in range(3)]
++    order = sorted(range(3), key=lambda idx: eigs[idx])
++    eigs = [eigs[idx] for idx in order]
++    cols = [cols[idx] for idx in order]
++
++    # Check positive-definiteness & triangle inequality
++    if any(lam <= 0.0 or not math.isfinite(lam) for lam in eigs):
++        raise ValueError(f"Inertia tensor not positive definite: {eigs}")
++    if eigs[0] + eigs[1] < eigs[2] * (1.0 - 1e-9):
++        raise ValueError(f"Inertia tensor violates triangle inequality: {eigs}")
++
++    def canonicalize_col_sign(col: list[float]) -> list[float]:
++        max_abs = max(abs(col[0]), abs(col[1]), abs(col[2]))
++        for c in col:
++            if abs(abs(c) - max_abs) <= 1e-15 * max_abs:
++                if c < 0.0:
++                    return [-col[0], -col[1], -col[2]]
++                return list(col)
++        return list(col)
++
++    def build_basis(use_cluster_gs: bool) -> list[list[float]]:
++        new_cols = [list(c) for c in cols]
++        if use_cluster_gs:
++            # Group degenerate clusters (rel diff <= 1e-12)
++            clusters: list[list[int]] = [[0]]
++            for idx in (1, 2):
++                prev = clusters[-1][0]
++                if abs(eigs[idx] - eigs[prev]) <= 1e-12 * max(abs(eigs[idx]), abs(eigs[prev]), 1e-30):
++                    clusters[-1].append(idx)
++                else:
++                    clusters.append([idx])
++
++            std_axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
++            for cl in clusters:
++                if len(cl) == 3:
++                    new_cols[0], new_cols[1], new_cols[2] = std_axes[0], std_axes[1], std_axes[2]
++                elif len(cl) == 2:
++                    u0, u1 = cols[cl[0]], cols[cl[1]]
++                    picked: list[list[float]] = []
++                    for axis in std_axes:
++                        # Project axis onto span(u0, u1)
++                        c0 = vec3_dot(axis, u0)
++                        c1 = vec3_dot(axis, u1)
++                        proj = [c0 * u0[k] + c1 * u1[k] for k in range(3)]
++                        for pvec in picked:
++                            d = vec3_dot(proj, pvec)
++                            proj = [proj[k] - d * pvec[k] for k in range(3)]
++                        n = vec3_norm(proj)
++                        if n > 1e-9:
++                            picked.append([proj[k] / n for k in range(3)])
++                            if len(picked) == 2:
++                                break
++                    if len(picked) == 2:
++                        new_cols[cl[0]] = picked[0]
++                        new_cols[cl[1]] = picked[1]
++
++        new_cols = [canonicalize_col_sign(c) for c in new_cols]
++        q_mat = [[new_cols[j][i] for j in range(3)] for i in range(3)]
++        if mat3_det(q_mat) < 0.0:
++            new_cols[2] = [-new_cols[2][k] for k in range(3)]
++            q_mat = [[new_cols[j][i] for j in range(3)] for i in range(3)]
++        return q_mat
++
++    def evaluate_q(q_mat: list[list[float]]) -> float:
++        diag = [[eigs[i] if i == j else 0.0 for j in range(3)] for i in range(3)]
++        recon = mat3_mul(mat3_mul(q_mat, diag), mat3_transpose(q_mat))
++        return mat3_frob_diff(recon, tensor) / mat3_frob_norm(tensor)
++
++    q_mat = build_basis(True)
++    rel_frob = evaluate_q(q_mat)
++    if rel_frob > 1e-10:
++        q_mat = build_basis(False)
++        rel_frob = evaluate_q(q_mat)
++        if rel_frob > 1e-10:
++            raise ValueError(f"Jacobi reconstruction error too large: {rel_frob}")
++
++    q_quat = mat3_to_quat(q_mat)
++    return {
++        "principalInertia": eigs,
++        "principalAxesQuat": q_quat,
++        "frobeniusRelError": rel_frob,
++        "sweeps": sweeps,
++    }
++
++
++# ===========================================================================
++# Local Inertia Formulas (Section 5 #5)
++# ===========================================================================
++def box_inertia(mass: float, sx: float, sy: float, sz: float) -> list[list[float]]:
++    return [
++        [mass / 12.0 * (sy * sy + sz * sz), 0.0, 0.0],
++        [0.0, mass / 12.0 * (sx * sx + sz * sz), 0.0],
++        [0.0, 0.0, mass / 12.0 * (sx * sx + sy * sy)],
++    ]
++
++
++def cylinder_x_inertia(mass: float, length: float, ro: float, ri: float = 0.0) -> list[list[float]]:
++    ix = 0.5 * mass * (ro * ro + ri * ri)
++    iyz = (mass / 12.0) * (3.0 * (ro * ro + ri * ri) + length * length)
++    return [
++        [ix, 0.0, 0.0],
++        [0.0, iyz, 0.0],
++        [0.0, 0.0, iyz],
++    ]
++
++
++def sphere_inertia(mass: float, r: float) -> list[list[float]]:
++    ival = 0.4 * mass * r * r
++    return [
++        [ival, 0.0, 0.0],
++        [0.0, ival, 0.0],
++        [0.0, 0.0, ival],
++    ]
++
++
++# ===========================================================================
++# RFC 8785 JCS + Domain Normalization + SHA-256 (Section 9)
++# ===========================================================================
++def jcs_format_number(val: int | float) -> str:
++    """RFC 8785 §3.2.2.3 / ES2015 Number serialization."""
++    if isinstance(val, bool):
++        return "true" if val else "false"
++    if isinstance(val, int):
++        return str(val)
++    if not math.isfinite(val):
++        raise ValueError(f"Non-finite number in JCS: {val}")
++    if val == 0.0:
++        return "0"
++    if val < 0:
++        return "-" + jcs_format_number(-val)
++
++    # Check if exact integer representable without exponent in ES2015 (abs < 1e21)
++    if val == math.trunc(val) and val < 1e21:
++        return str(int(val))
++
++    # Shortest round-trip decimal representation via Python's repr(float)
++    s = repr(val)
++    if "e" in s or "E" in s:
++        mant_str, exp_str = s.lower().split("e")
++        exp = int(exp_str)
++    else:
++        mant_str = s
++        exp = 0
++
++    if "." in mant_str:
++        ip, fp = mant_str.split(".")
++        digits = (ip + fp).lstrip("0")
++        # value = int(digits) * 10^(exp - len(fp))
++        n_exp = exp - len(fp) + len(digits) - 1
++    else:
++        digits = mant_str.lstrip("0")
++        n_exp = exp + len(digits) - 1
++
++    digits = digits.rstrip("0")
++    k = len(digits)
++    n = n_exp + 1  # ES2015 notation: value = 0.<digits> * 10^n
++
++    if k <= n <= 21:
++        return digits + "0" * (n - k)
++    if 0 < n <= 21:
++        return digits[:n] + "." + digits[n:]
++    if -6 < n <= 0:
++        return "0." + "0" * (-n) + digits
++    if k == 1:
++        sign = "+" if (n - 1) >= 0 else "-"
++        return f"{digits}e{sign}{abs(n - 1)}"
++    sign = "+" if (n - 1) >= 0 else "-"
++    return f"{digits[0]}.{digits[1:]}e{sign}{abs(n - 1)}"
++
++
++def jcs_escape_string(s: str) -> str:
++    """RFC 8785 §3.2.2.2 string escaping."""
++    out = ['"']
++    for ch in s:
++        cp = ord(ch)
++        if ch == '"':
++            out.append('\\"')
++        elif ch == "\\":
++            out.append("\\\\")
++        elif ch == "\b":
++            out.append("\\b")
++        elif ch == "\f":
++            out.append("\\f")
++        elif ch == "\n":
++            out.append("\\n")
++        elif ch == "\r":
++            out.append("\\r")
++        elif ch == "\t":
++            out.append("\\t")
++        elif cp < 0x20:
++            out.append(f"\\u{cp:04x}")
++        else:
++            out.append(ch)
++    out.append('"')
++    return "".join(out)
++
++
++def jcs_canonicalize(obj: Any) -> str:
++    """RFC 8785 JSON Canonicalization Scheme serializer."""
++    if obj is None:
++        return "null"
++    if isinstance(obj, bool):
++        return "true" if obj else "false"
++    if isinstance(obj, (int, float)):
++        return jcs_format_number(obj)
++    if isinstance(obj, str):
++        return jcs_escape_string(obj)
++    if isinstance(obj, list):
++        return "[" + ",".join(jcs_canonicalize(item) for item in obj) + "]"
++    if isinstance(obj, dict):
++        # RFC 8785 §3.2.3: sort property names by UTF-16 code units
++        sorted_keys = sorted(obj.keys(), key=lambda k: k.encode("utf-16-be"))
++        parts = [f"{jcs_escape_string(k)}:{jcs_canonicalize(obj[k])}" for k in sorted_keys]
++        return "{" + ",".join(parts) + "}"
++    raise TypeError(f"Unsupported type for JCS: {type(obj)}")
++
++
++def sha256_hex(data: bytes) -> str:
++    return hashlib.sha256(data).hexdigest()
++
++
++def normalize_float_list(vals: list[float]) -> list[float]:
++    return [clean_zero(float(v)) for v in vals]
++
++
++def domain_normalize_machine(machine: dict[str, Any], include_name: bool = True) -> dict[str, Any]:
++    """Domain normalization per Section 3.1 & Section 9 prior to JCS."""
++    parts = []
++    for p in sorted(machine["parts"], key=lambda x: x["id"]):
++        np = dict(p)
++        np["pose"] = {
++            "p": normalize_float_list(p["pose"]["p"]),
++            "q": canonicalize_quat(p["pose"]["q"]),
++        }
++        if "size" in np:
++            np["size"] = normalize_float_list(np["size"])
++        if "length" in np:
++            np["length"] = clean_zero(float(np["length"]))
++        if "outerRadius" in np:
++            np["outerRadius"] = clean_zero(float(np["outerRadius"]))
++        if "wall" in np:
++            np["wall"] = clean_zero(float(np["wall"]))
++        parts.append(np)
++
++    joints = []
++    for j in sorted(machine["joints"], key=lambda x: x["id"]):
++        nj = dict(j)
++        nj["anchorA"] = normalize_float_list(j["anchorA"])
++        nj["anchorB"] = normalize_float_list(j["anchorB"])
++        if "axisA" in nj:
++            nj["axisA"] = normalize_float_list(j["axisA"])
++        if "axisB" in nj:
++            nj["axisB"] = normalize_float_list(j["axisB"])
++        if "limit" in nj and nj["limit"] is not None:
++            nj["limit"] = normalize_float_list(nj["limit"])
++        if "spring" in nj and nj["spring"] is not None:
++            nj["spring"] = {
++                "k": clean_zero(float(nj["spring"]["k"])),
++                "c": clean_zero(float(nj["spring"]["c"])),
++                "rest": clean_zero(float(nj["spring"]["rest"])),
++            }
++        joints.append(nj)
++
++    actuators = [dict(a) for a in sorted(machine["actuators"], key=lambda x: x["id"])]
++    sensors = [dict(s) for s in sorted(machine["sensors"], key=lambda x: x["id"])]
++
++    program = []
++    for instr in machine["controller"]["program"]:
++        ni = dict(instr)
++        if ni["op"] == "const":
++            with localcontext() as ctx:
++                ctx.prec = 180
++                q = int((Decimal(str(ni["value"])) * Decimal(VM_SCALE)).to_integral_value(rounding=ROUND_HALF_UP))
++            ni["value"] = (1000001 if q > VM_MAX else -1000001 if q < VM_MIN else q / VM_SCALE)
++        program.append(ni)
++
++    out: dict[str, Any] = {
++        "schemaVersion": machine["schemaVersion"],
++        "catalogVersion": machine["catalogVersion"],
++        "root": machine["root"],
++        "parts": parts,
++        "joints": joints,
++        "actuators": actuators,
++        "sensors": sensors,
++        "controller": {
++            "registers": int(machine["controller"]["registers"]),
++            "program": program,
++        },
++    }
++    if include_name:
++        out["name"] = unicodedata.normalize("NFC", machine["name"])
++    return out
++
++
++# ===========================================================================
++# Machine Part Geometry, Mass, Cost, Fixed-Merge Assembly Oracle (Sec 4 & 5)
++# ===========================================================================
++def evaluate_part(part: dict[str, Any]) -> dict[str, Any]:
++    """Compute exact volume, mass, cost, dimensions, and local inertia for a part."""
++    kind = part["kind"]
++    if kind == "box":
++        sx, sy, sz = (Decimal(str(v)) for v in part["size"])
++        mat = MATERIALS[part["material"]]
++        vol = sx * sy * sz
++        mass = vol * mat["density"]
++        cost = math.ceil(mass * mat["pricePerKg"])
++        inertia = box_inertia(float(mass), float(sx), float(sy), float(sz))
++        return {
++            "id": part["id"],
++            "kind": kind,
++            "volumeM3": float(vol),
++            "massKg": float(mass),
++            "costCr": int(cost),
++            "shape": {"kind": "box", "size": [float(sx), float(sy), float(sz)]},
++            "localInertia": inertia,
++        }
++    if kind == "ballast":
++        sx, sy, sz = (Decimal(str(v)) for v in part["size"])
++        mat = MATERIALS["STEEL"]
++        vol = sx * sy * sz
++        mass = vol * mat["density"]
++        cost = math.ceil(mass * mat["pricePerKg"])
++        inertia = box_inertia(float(mass), float(sx), float(sy), float(sz))
++        return {
++            "id": part["id"],
++            "kind": kind,
++            "volumeM3": float(vol),
++            "massKg": float(mass),
++            "costCr": int(cost),
++            "shape": {"kind": "box", "size": [float(sx), float(sy), float(sz)]},
++            "localInertia": inertia,
++        }
++    if kind == "tube":
++        length = Decimal(str(part["length"]))
++        ro = Decimal(str(part["outerRadius"]))
++        wall = Decimal(str(part["wall"]))
++        ri = ro - wall
++        mat = MATERIALS[part["material"]]
++        pi_d = compute_pi_decimal(30)
++        vol = pi_d * (ro * ro - ri * ri) * length
++        mass = vol * mat["density"]
++        cost = math.ceil(mass * mat["pricePerKg"])
++        inertia = cylinder_x_inertia(float(mass), float(length), float(ro), float(ri))
++        return {
++            "id": part["id"],
++            "kind": kind,
++            "volumeM3": float(vol),
++            "massKg": float(mass),
++            "costCr": int(cost),
++            "shape": {"kind": "cylinderX", "length": float(length), "radius": float(ro)},
++            "localInertia": inertia,
++        }
++    if kind == "wheel":
++        sku = WHEEL_SKUS[part["sku"]]
++        r = sku["radius"]
++        w = sku["width"]
++        mass = sku["mass"]
++        pi_d = compute_pi_decimal(30)
++        vol = pi_d * r * r * w
++        inertia = cylinder_x_inertia(float(mass), float(w), float(r), 0.0)
++        return {
++            "id": part["id"],
++            "kind": kind,
++            "sku": part["sku"],
++            "volumeM3": float(vol),
++            "massKg": float(mass),
++            "costCr": int(sku["cost"]),
++            "shape": {"kind": "cylinderX", "length": float(w), "radius": float(r)},
++            "localInertia": inertia,
++        }
++    if kind == "battery":
++        sku = BATTERY_SKUS[part["sku"]]
++        sx, sy, sz = sku["size"]
++        vol = sx * sy * sz
++        mass = sku["mass"]
++        inertia = box_inertia(float(mass), float(sx), float(sy), float(sz))
++        return {
++            "id": part["id"],
++            "kind": kind,
++            "sku": part["sku"],
++            "volumeM3": float(vol),
++            "massKg": float(mass),
++            "costCr": int(sku["cost"]),
++            "shape": {"kind": "box", "size": [float(sx), float(sy), float(sz)]},
++            "localInertia": inertia,
++        }
++    if kind == "computer":
++        sku = COMPUTER_SKUS[part["sku"]]
++        sx, sy, sz = sku["size"]
++        vol = sx * sy * sz
++        mass = sku["mass"]
++        inertia = box_inertia(float(mass), float(sx), float(sy), float(sz))
++        return {
++            "id": part["id"],
++            "kind": kind,
++            "sku": part["sku"],
++            "volumeM3": float(vol),
++            "massKg": float(mass),
++            "costCr": int(sku["cost"]),
++            "shape": {"kind": "box", "size": [float(sx), float(sy), float(sz)]},
++            "localInertia": inertia,
++        }
++    if kind == "motor":
++        sku = MOTOR_SKUS[part["sku"]]
++        ratio = int(part["ratio"])
++        gear = GEAR_UNITS[ratio]
++        bx, by, bz = sku["baseSize"]
++        sx = bx + Decimal("0.02") + Decimal("0.001") * Decimal(ratio)
++        sy = by
++        sz = bz
++        vol = sx * sy * sz
++        mass = sku["baseMass"] + gear["mass"]
++        cost = int(sku["baseCost"]) + int(gear["cost"])
++        inertia = box_inertia(float(mass), float(sx), float(sy), float(sz))
++        return {
++            "id": part["id"],
++            "kind": kind,
++            "sku": part["sku"],
++            "ratio": ratio,
++            "volumeM3": float(vol),
++            "massKg": float(mass),
++            "costCr": cost,
++            "shape": {"kind": "box", "size": [float(sx), float(sy), float(sz)]},
++            "localInertia": inertia,
++        }
++    raise ValueError(f"Unknown part kind: {kind}")
++
++
++def compute_shape_aabb_world(
++    shape: dict[str, Any], pos: list[float], quat: list[float]
++) -> tuple[list[float], list[float]]:
++    """Compute exact world-space AABB for an oriented box or cylinderX."""
++    r_mat = quat_to_mat3(quat)
++    if shape["kind"] == "box":
++        hx, hy, hz = [s / 2.0 for s in shape["size"]]
++        ext = [
++            abs(r_mat[i][0]) * hx + abs(r_mat[i][1]) * hy + abs(r_mat[i][2]) * hz
++            for i in range(3)
++        ]
++    elif shape["kind"] == "cylinderX":
++        hl = shape["length"] / 2.0
++        rad = shape["radius"]
++        # Cylinder axis is local +X -> world direction u = col 0 of R
++        u = [r_mat[0][0], r_mat[1][0], r_mat[2][0]]
++        ext = [
++            abs(u[i]) * hl + rad * math.sqrt(max(0.0, 1.0 - u[i] * u[i]))
++            for i in range(3)
++        ]
++    else:
++        raise ValueError(f"Unknown shape: {shape}")
++    return [pos[i] - ext[i] for i in range(3)], [pos[i] + ext[i] for i in range(3)]
++
++
++def analyze_machine(machine: dict[str, Any], raw_bytes: bytes | None = None) -> dict[str, Any]:
++    """Full independent static + fixed-merge + hash analysis of a machine.json."""
++    part_map: dict[str, dict[str, Any]] = {p["id"]: p for p in machine["parts"]}
++    part_evals: dict[str, dict[str, Any]] = {p["id"]: evaluate_part(p) for p in machine["parts"]}
++
++    # Union-Find for fixed joints
++    parent: dict[str, str] = {pid: pid for pid in part_map}
++
++    def find(x: str) -> str:
++        while parent[x] != x:
++            parent[x] = parent[parent[x]]
++            x = parent[x]
++        return x
++
++    def union(a: str, b: str) -> None:
++        ra, rb = find(a), find(b)
++        if ra != rb:
++            # Deterministic root: keep machine root if present, else lexicographically smaller ID
++            if rb == machine["root"] or (ra != machine["root"] and rb < ra):
++                ra, rb = rb, ra
++            parent[rb] = ra
++
++    for j in machine["joints"]:
++        if j["kind"] == "fixed":
++            union(j["a"], j["b"])
++
++    # Group parts into merged bodies
++    groups: dict[str, list[str]] = {}
++    for pid in sorted(part_map.keys()):
++        r = find(pid)
++        groups.setdefault(r, []).append(pid)
++
++    # Track mass items per merged body in world coordinates: (mass, pos_world, rot_world_mat3, local_inertia)
++    body_mass_items: dict[str, list[tuple[float, list[float], list[list[float]], list[list[float]]]]] = {
++        r: [] for r in groups
++    }
++
++    aabb_min = [math.inf, math.inf, math.inf]
++    aabb_max = [-math.inf, -math.inf, -math.inf]
++
++    def expand_aabb(bmin: list[float], bmax: list[float]) -> None:
++        for i in range(3):
++            aabb_min[i] = min(aabb_min[i], bmin[i])
++            aabb_max[i] = max(aabb_max[i], bmax[i])
++
++    total_mass = Decimal("0")
++    total_cost = 0
++
++    for pid in sorted(part_map.keys()):
++        p = part_map[pid]
++        ev = part_evals[pid]
++        r = find(pid)
++        pos = [float(v) for v in p["pose"]["p"]]
++        quat = canonicalize_quat([float(v) for v in p["pose"]["q"]])
++        rmat = quat_to_mat3(quat)
++        body_mass_items[r].append((ev["massKg"], pos, rmat, ev["localInertia"]))
++        bmin, bmax = compute_shape_aabb_world(ev["shape"], pos, quat)
++        expand_aabb(bmin, bmax)
++        total_mass += Decimal(str(ev["massKg"]))
++        total_cost += ev["costCr"]
++
++    ident = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
++    r_sph = float(FIXTURE_SPHERE_RADIUS)
++
++    for j in machine["joints"]:
++        pa = part_map[j["a"]]
++        pb = part_map[j["b"]]
++        ra_mat = quat_to_mat3(canonicalize_quat([float(v) for v in pa["pose"]["q"]]))
++        rb_mat = quat_to_mat3(canonicalize_quat([float(v) for v in pb["pose"]["q"]]))
++        anc_a_w = [
++            float(pa["pose"]["p"][i]) + sum(ra_mat[i][k] * float(j["anchorA"][k]) for k in range(3))
++            for i in range(3)
++        ]
++        anc_b_w = [
++            float(pb["pose"]["p"][i]) + sum(rb_mat[i][k] * float(j["anchorB"][k]) for k in range(3))
++            for i in range(3)
++        ]
++        ga = find(j["a"])
++        gb = find(j["b"])
++
++        if j["kind"] == "fixed":
++            total_mass += JOINT_FIXED_MASS
++            total_cost += JOINT_FIXED_COST
++            half_m = float(JOINT_FIXED_MASS / Decimal("2"))
++            body_mass_items[ga].append((half_m, anc_a_w, ident, sphere_inertia(half_m, r_sph)))
++            body_mass_items[gb].append((half_m, anc_b_w, ident, sphere_inertia(half_m, r_sph)))
++        elif j["kind"] == "hinge":
++            total_mass += JOINT_HINGE_MASS
++            total_cost += JOINT_HINGE_COST
++            half_m = float(JOINT_HINGE_MASS / Decimal("2"))
++            body_mass_items[ga].append((half_m, anc_a_w, ident, sphere_inertia(half_m, r_sph)))
++            body_mass_items[gb].append((half_m, anc_b_w, ident, sphere_inertia(half_m, r_sph)))
++        elif j["kind"] == "slider":
++            total_cost += JOINT_SLIDER_S1_COST
++            # S1 barrel on a-side (0.24 kg) and rod on b-side (0.24 kg)
++            bm = S1_SPEC["barrelMass"]
++            rm = S1_SPEC["rodMass"]
++            total_mass += bm + rm
++            axis_a_w = mat3_mul_vec3(ra_mat, [float(v) for v in j["axisA"]])
++            n_len = vec3_norm(axis_a_w)
++            n_dir = [axis_a_w[i] / n_len for i in range(3)]
++            # Construct rotation matrix whose +X column is n_dir
++            up = [0.0, 1.0, 0.0] if abs(n_dir[1]) < 0.9 else [0.0, 0.0, 1.0]
++            y_dir = vec3_cross(up, n_dir)
++            yn = vec3_norm(y_dir)
++            y_dir = [y_dir[i] / yn for i in range(3)]
++            z_dir = vec3_cross(n_dir, y_dir)
++            s1_rmat = [
++                [n_dir[0], y_dir[0], z_dir[0]],
++                [n_dir[1], y_dir[1], z_dir[1]],
++                [n_dir[2], y_dir[2], z_dir[2]],
++            ]
++            s1_quat = mat3_to_quat(s1_rmat)
++            # Barrel extends from anc_a_w along +n_dir by barrelLength (0.20 m)
++            bl = float(S1_SPEC["barrelLength"])
++            barrel_center = [anc_a_w[i] + 0.5 * bl * n_dir[i] for i in range(3)]
++            barrel_i = cylinder_x_inertia(
++                float(bm), bl, float(S1_SPEC["barrelOuterRadius"]), float(S1_SPEC["barrelInnerRadius"])
++            )
++            body_mass_items[ga].append((float(bm), barrel_center, s1_rmat, barrel_i))
++            bmin, bmax = compute_shape_aabb_world(
++                {"kind": "cylinderX", "length": bl, "radius": float(S1_SPEC["barrelOuterRadius"])},
++                barrel_center,
++                s1_quat,
++            )
++            expand_aabb(bmin, bmax)
++
++            # Rod extends from anc_b_w along -n_dir by rodLength (0.19 m)
++            rl = float(S1_SPEC["rodLength"])
++            rod_center = [anc_b_w[i] - 0.5 * rl * n_dir[i] for i in range(3)]
++            rod_i = cylinder_x_inertia(float(rm), rl, float(S1_SPEC["rodOuterRadius"]), 0.0)
++            body_mass_items[gb].append((float(rm), rod_center, s1_rmat, rod_i))
++            rmin, rmax = compute_shape_aabb_world(
++                {"kind": "cylinderX", "length": rl, "radius": float(S1_SPEC["rodOuterRadius"])},
++                rod_center,
++                s1_quat,
++            )
++            expand_aabb(rmin, rmax)
++
++            if j.get("spring") is not None:
++                k_val = Decimal(str(j["spring"]["k"]))
++                c_val = Decimal(str(j["spring"]["c"]))
++                sp_mass = Decimal("0.05") + Decimal("0.00002") * k_val + Decimal("0.0001") * c_val
++                sp_cost = 5 + math.ceil(Decimal("0.002") * k_val + Decimal("0.02") * c_val)
++                total_mass += sp_mass
++                total_cost += sp_cost
++                half_sp = float(sp_mass / Decimal("2"))
++                body_mass_items[ga].append((half_sp, anc_a_w, ident, sphere_inertia(half_sp, r_sph)))
++                body_mass_items[gb].append((half_sp, anc_b_w, ident, sphere_inertia(half_sp, r_sph)))
++
++    total_cost += len(machine["sensors"]) * SENSOR_COST
++
++    # Compose mass, COM, inertia tensor, eigendecomposition for each merged rigid body
++    bodies_summary: dict[str, dict[str, Any]] = {}
++    for body_id in sorted(groups.keys()):
++        items = body_mass_items[body_id]
++        m_tot = sum(it[0] for it in items)
++        com = [sum(it[0] * it[1][k] for it in items) / m_tot for k in range(3)]
++        inertia_world = [[0.0, 0.0, 0.0] for _ in range(3)]
++        for m_i, p_i, r_i, i_loc in items:
++            i_rot = mat3_mul(mat3_mul(r_i, i_loc), mat3_transpose(r_i))
++            d = [p_i[k] - com[k] for k in range(3)]
++            d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
++            for r_idx in range(3):
++                for c_idx in range(3):
++                    parallel = m_i * ((d2 if r_idx == c_idx else 0.0) - d[r_idx] * d[c_idx])
++                    inertia_world[r_idx][c_idx] += i_rot[r_idx][c_idx] + parallel
++
++        eig = jacobi_eigendecompose_3x3(inertia_world)
++        bodies_summary[body_id] = {
++            "bodyId": body_id,
++            "partIds": sorted(groups[body_id]),
++            "massKg": m_tot,
++            "comWorld": [clean_zero(v) for v in com],
++            "inertiaTensorWorld": [[clean_zero(v) for v in row] for row in inertia_world],
++            "principalInertia": eig["principalInertia"],
++            "principalAxesQuat": eig["principalAxesQuat"],
++            "frobeniusRelError": eig["frobeniusRelError"],
++        }
++
++    # Hashes (Section 9)
++    hash_machine = machine
++    if raw_bytes is not None:
++        # Keep exact source decimals for controller constants; geometry remains float64.
++        exact = json.loads(raw_bytes.decode("utf-8"), parse_float=Decimal)
++        hash_machine = {**machine, "controller": exact["controller"]}
++    norm_machine = domain_normalize_machine(hash_machine, include_name=True)
++    norm_physics = domain_normalize_machine(hash_machine, include_name=False)
++    jcs_machine = jcs_canonicalize(norm_machine)
++    jcs_physics = jcs_canonicalize(norm_physics)
++    hashes = {
++        "rawMachineHash": sha256_hex(raw_bytes) if raw_bytes is not None else None,
++        "machineHash": sha256_hex(jcs_machine.encode("utf-8")),
++        "physicsHash": sha256_hex(jcs_physics.encode("utf-8")),
++    }
++
++    return {
++        "name": machine["name"],
++        "partCount": len(machine["parts"]),
++        "jointCount": len(machine["joints"]),
++        "actuatorCount": len(machine["actuators"]),
++        "sensorCount": len(machine["sensors"]),
++        "bodyCount": len(bodies_summary),
++        "totalMassKg": float(total_mass),
++        "totalCostCr": total_cost,
++        "boundingBox": {
++            "min": [round(v, 9) for v in aabb_min],
++            "max": [round(v, 9) for v in aabb_max],
++            "size": [round(aabb_max[i] - aabb_min[i], 9) for i in range(3)],
++        },
++        "parts": [part_evals[pid] for pid in sorted(part_evals.keys())],
++        "bodies": bodies_summary,
++        "hashes": hashes,
++    }
++
++
++# ===========================================================================
++# Catalog Oracle (Section 4)
++# ===========================================================================
++def build_catalog_oracle() -> dict[str, Any]:
++    # 1m x 15mm x 15mm bar comparison
++    bar_dims = (Decimal("1.0"), Decimal("0.015"), Decimal("0.015"))
++    bar_vol = bar_dims[0] * bar_dims[1] * bar_dims[2]
++    materials_out: dict[str, Any] = {}
++    for name, m in MATERIALS.items():
++        bar_mass = bar_vol * m["density"]
++        bar_cost = math.ceil(bar_mass * m["pricePerKg"])
++        materials_out[name] = {
++            "densityKgM3": float(m["density"]),
++            "pricePerKg": float(m["pricePerKg"]),
++            "volumetricCostCrM3": float(m["density"] * m["pricePerKg"]),
++            "contactClass": m["contactClass"],
++            "bar_1m_15mm_15mm": {
++                "volumeM3": float(bar_vol),
++                "massKg": float(bar_mass),
++                "costCr": int(bar_cost),
++            },
++        }
++
++    wheels_out = {}
++    for sku, w in WHEEL_SKUS.items():
++        wheels_out[sku] = {
++            "radiusM": float(w["radius"]),
++            "widthM": float(w["width"]),
++            "massKg": float(w["mass"]),
++            "costCr": w["cost"],
++            "contactClass": w["contactClass"],
++            "localInertia": cylinder_x_inertia(float(w["mass"]), float(w["width"]), float(w["radius"]), 0.0),
++        }
++
++    batteries_out = {}
++    for sku, b in BATTERY_SKUS.items():
++        sx, sy, sz = (float(v) for v in b["size"])
++        batteries_out[sku] = {
++            "sizeM": [sx, sy, sz],
++            "massKg": float(b["mass"]),
++            "costCr": b["cost"],
++            "energyWh": b["energyWh"],
++            "energyJ": b["energyJ"],
++            "voltageV": b["voltageV"],
++            "maxDischargeW": b["maxDischargeW"],
++            "localInertia": box_inertia(float(b["mass"]), sx, sy, sz),
++        }
++
++    computers_out = {}
++    for sku, c in COMPUTER_SKUS.items():
++        sx, sy, sz = (float(v) for v in c["size"])
++        computers_out[sku] = {
++            "sizeM": [sx, sy, sz],
++            "massKg": float(c["mass"]),
++            "costCr": c["cost"],
++            "powerW": c["powerW"],
++            "localInertia": box_inertia(float(c["mass"]), sx, sy, sz),
++        }
++
++    motors_out = {}
++    for sku, m in MOTOR_SKUS.items():
++        by_ratio = {}
++        bx, by, bz = m["baseSize"]
++        for ratio, g in GEAR_UNITS.items():
++            sx = bx + Decimal("0.02") + Decimal("0.001") * Decimal(ratio)
++            mass = m["baseMass"] + g["mass"]
++            cost = int(m["baseCost"]) + int(g["cost"])
++            by_ratio[str(ratio)] = {
++                "ratio": ratio,
++                "sizeM": [float(sx), float(by), float(bz)],
++                "massKg": float(mass),
++                "costCr": cost,
++                "efficiency": float(g["efficiency"]),
++                "outputAnchorX": float(sx / Decimal("2")),
++                "localInertia": box_inertia(float(mass), float(sx), float(by), float(bz)),
++            }
++        motors_out[sku] = {
++            "baseSizeM": [float(v) for v in m["baseSize"]],
++            "baseMassKg": float(m["baseMass"]),
++            "baseCostCr": m["baseCost"],
++            "ratedPowerW": m["ratedPowerW"],
++            "maxTorqueNm": float(m["maxTorqueNm"]),
++            "resistanceOhm": float(m["resistanceOhm"]),
++            "kt": float(m["kt"]),
++            "byRatio": by_ratio,
++        }
++
++    s1_out = {
++        "costCr": JOINT_SLIDER_S1_COST,
++        "initialSeparationM": float(S1_SPEC["initialSeparation"]),
++        "strokeRangeM": [float(S1_SPEC["strokeMin"]), float(S1_SPEC["strokeMax"])],
++        "barrel": {
++            "lengthM": float(S1_SPEC["barrelLength"]),
++            "outerRadiusM": float(S1_SPEC["barrelOuterRadius"]),
++            "innerRadiusM": float(S1_SPEC["barrelInnerRadius"]),
++            "massKg": float(S1_SPEC["barrelMass"]),
++            "localInertia": cylinder_x_inertia(
++                float(S1_SPEC["barrelMass"]),
++                float(S1_SPEC["barrelLength"]),
++                float(S1_SPEC["barrelOuterRadius"]),
++                float(S1_SPEC["barrelInnerRadius"]),
++            ),
++        },
++        "rod": {
++            "lengthM": float(S1_SPEC["rodLength"]),
++            "outerRadiusM": float(S1_SPEC["rodOuterRadius"]),
++            "innerRadiusM": 0.0,
++            "massKg": float(S1_SPEC["rodMass"]),
++            "localInertia": cylinder_x_inertia(
++                float(S1_SPEC["rodMass"]),
++                float(S1_SPEC["rodLength"]),
++                float(S1_SPEC["rodOuterRadius"]),
++                0.0,
++            ),
++        },
++    }
++
++    spring_samples = []
++    for k, c in ((0, 0), (500, 20), (1000, 50), (2500, 125), (5000, 300)):
++        kd, cd = Decimal(str(k)), Decimal(str(c))
++        mass = Decimal("0.05") + Decimal("0.00002") * kd + Decimal("0.0001") * cd
++        cost = 5 + math.ceil(Decimal("0.002") * kd + Decimal("0.02") * cd)
++        spring_samples.append({"k": k, "c": c, "massKg": float(mass), "costCr": int(cost)})
++
++    return {
++        "materials": materials_out,
++        "wheels": wheels_out,
++        "batteries": batteries_out,
++        "computers": computers_out,
++        "motors": motors_out,
++        "gearUnits": {
++            str(r): {
++                "addedMassKg": float(g["mass"]),
++                "addedCostCr": g["cost"],
++                "efficiency": float(g["efficiency"]),
++                "addedLengthXM": float(Decimal("0.02") + Decimal("0.001") * Decimal(r)),
++            }
++            for r, g in GEAR_UNITS.items()
++        },
++        "s1LinearUnit": s1_out,
++        "springDamperSamples": spring_samples,
++    }
++
++
++# ===========================================================================
++# VM Oracle Vectors (Section 7 & CF06)
++# ===========================================================================
++def build_12joint_gait_program() -> dict[str, Any]:
++    """
++    Reference 12-joint gait controller program exercising sin/cos/mod/select/sqrt/div/mul/add/sub/abs/neg/min/max/lt/gt/time/const/copy/output.
++    12 actuators: leg0_hip..leg5_hip, leg0_knee..leg5_knee (or j0..j11).
++    """
++    prog: list[dict[str, Any]] = [
++        {"op": "time", "d": 0},                  # r0 = tick * S
++        {"op": "const", "d": 1, "value": 120},   # r1 = 120.0
++        {"op": "div", "d": 2, "a": 0, "b": 1},   # r2 = t_sec = tick / 120
++        {"op": "const", "d": 3, "value": 6.283185},  # r3 = 2*pi approx
++        {"op": "const", "d": 4, "value": 1.5},   # r4 = freq = 1.5 Hz
++        {"op": "mul", "d": 5, "a": 2, "b": 4},   # r5 = t * freq
++        {"op": "mul", "d": 5, "a": 5, "b": 3},   # r5 = phase = 2*pi*freq*t
++        {"op": "mod", "d": 5, "a": 5, "b": 3},   # r5 = phase mod 2*pi
++        {"op": "const", "d": 6, "value": 3.141593},  # r6 = pi
++        {"op": "const", "d": 7, "value": 0.5},   # r7 = amp_hip = 0.5
++        {"op": "const", "d": 8, "value": 0.35},  # r8 = amp_knee = 0.35
++        {"op": "const", "d": 9, "value": 0},     # r9 = 0
++        {"op": "const", "d": 10, "value": 0.25}, # r10 = 0.25 (for sqrt -> 0.5)
++        {"op": "sqrt", "d": 11, "a": 10},        # r11 = 0.5
++    ]
++    # 6 legs (0..5), alternating tripod phase shift (0 or pi), hip uses sin, knee uses cos gated by select
++    for leg in range(6):
++        if leg % 2 == 0:
++            prog.append({"op": "copy", "d": 12, "a": 5})
++        else:
++            prog.append({"op": "add", "d": 12, "a": 5, "b": 6})
++        prog.append({"op": "sin", "d": 13, "a": 12})
++        prog.append({"op": "cos", "d": 14, "a": 12})
++        prog.append({"op": "mul", "d": 13, "a": 13, "b": 7})
++        prog.append({"op": "gt", "d": 15, "a": 14, "b": 9})
++        prog.append({"op": "mul", "d": 14, "a": 14, "b": 8})
++        prog.append({"op": "select", "d": 14, "c": 15, "a": 14, "b": 9})
++        prog.append({"op": "output", "id": f"hip_{leg}", "a": 13})
++        prog.append({"op": "output", "id": f"knee_{leg}", "a": 14})
++    return {"registers": 16, "program": prog}
++
++
++def build_vm_oracle(ref_rover: dict[str, Any]) -> dict[str, Any]:
++    # 1. Arithmetic & rounding edge cases
++    edge_cases = {
++        "roundDiv_pos_half": vm_round_div(1, 2),          # 1
++        "roundDiv_neg_half": vm_round_div(-1, 2),         # -1
++        "roundDiv_neg_3_2": vm_round_div(-3, 2),          # -2
++        "roundDiv_neg_denom": vm_round_div(1, -2),        # -1
++        "mul_10e24_intermediate": vm_round_div(VM_MAX * VM_MAX, VM_SCALE),  # 10^18 -> saturates to 10^12
++        "mul_large_no_sat": vm_round_div(1_000_000_000 * 1_000_000_000, VM_SCALE),  # 10^12 (exact max)
++        "mod_neg_euclid": (-1_500_000) % 1_000_000,       # +500_000
++        "mod_neg_exact_mult": (-2_000_000) % 1_000_000,   # 0
++        "sqrt_0": vm_exact_isqrt_nearest(0),              # 0
++        "sqrt_1": vm_exact_isqrt_nearest(1_000_000),      # 1_000_000
++        "sqrt_2": vm_exact_isqrt_nearest(2_000_000),      # 1_414_214
++        "sqrt_0_25": vm_exact_isqrt_nearest(250_000),     # 500_000
++        "sqrt_max": vm_exact_isqrt_nearest(VM_MAX),       # 1_000_000_000
++        "sqrt_tie_boundary_up": vm_exact_isqrt_nearest(1),  # sqrt(1e6) = 1000
++    }
++
++    # 2. Trig samples
++    trig_angles = [
++        -6_283_185,
++        -3_141_593,
++        -1_570_796,
++        -500_000,
++        0,
++        500_000,
++        1_000_000,
++        1_570_796,
++        3_141_593,
++        4_712_389,
++        6_283_184,
++        6_283_185,
++        10_000_000,
++    ]
++    trig_samples = [
++        {"angle": ang, "sin": vm_sin(ang), "cos": vm_cos(ang)}
++        for ang in trig_angles
++    ]
++
++    # 3. Reference Rover controller outputs
++    rover_ctrl = ref_rover["controller"]
++    rover_cases = [
++        {"label": "straight_valid", "tick": 0, "sensors": {"heading": 0, "lat": 0, "valid": 1_000_000}},
++        {"label": "steer_right", "tick": 4, "sensors": {"heading": 200_000, "lat": 100_000, "valid": 1_000_000}},
++        {"label": "steer_clamp_pos", "tick": 8, "sensors": {"heading": 1_000_000, "lat": 1_000_000, "valid": 1_000_000}},
++        {"label": "steer_clamp_neg", "tick": 12, "sensors": {"heading": -1_000_000, "lat": -1_000_000, "valid": 1_000_000}},
++        {"label": "heading_invalid", "tick": 16, "sensors": {"heading": 500_000, "lat": 500_000, "valid": 0}},
++        {"label": "unpowered", "tick": 20, "sensors": {"heading": 200_000, "lat": 100_000, "valid": 1_000_000}, "powered": False},
++    ]
++    rover_steps = []
++    for c in rover_cases:
++        vm = FixedPointVM(rover_ctrl["registers"], rover_ctrl["program"])
++        res = vm.step(c["tick"], c["sensors"], powered=c.get("powered", True))
++        rover_steps.append({
++            "label": c["label"],
++            "tick": c["tick"],
++            "sensors": c["sensors"],
++            "powered": c.get("powered", True),
++            "outputs": res["outputs"],
++            "brakes": res["brakes"],
++            "diagFlags": res["diagFlags"],
++        })
++
++    # 4. 12-joint gait controller outputs
++    gait_ctrl = build_12joint_gait_program()
++    gait_vm = FixedPointVM(gait_ctrl["registers"], gait_ctrl["program"])
++    gait_steps = []
++    for tick in (0, 4, 20, 40, 80, 120):
++        res = gait_vm.step(tick, {})
++        gait_steps.append({
++            "tick": tick,
++            "outputs": res["outputs"],
++            "diagFlags": res["diagFlags"],
++        })
++
++    return {
++        "scale": VM_SCALE,
++        "range": [VM_MIN, VM_MAX],
++        "trigTable": {
++            "size": TRIG_TABLE_SIZE,
++            "period": TRIG_PERIOD,
++            "halfPeriod": TRIG_HALF_PERIOD,
++            "sha256_int32_le": SIN_TABLE_LE_BYTES_SHA256,
++            "sha256_json": SIN_TABLE_JSON_SHA256,
++            "first8": SIN_TABLE[:8],
++            "quarterPoints": {
++                "idx_0": SIN_TABLE[0],
++                "idx_1024": SIN_TABLE[1024],
++                "idx_2048": SIN_TABLE[2048],
++                "idx_3072": SIN_TABLE[3072],
++            },
++        },
++        "arithmeticEdgeCases": edge_cases,
++        "trigSamples": trig_samples,
++        "referenceRoverSteps": rover_steps,
++        "gait12JointSteps": gait_steps,
++    }
++
++
++# ===========================================================================
++# Self-Test Suite
++# ===========================================================================
++def run_self_test(repo_root: Path) -> dict[str, Any]:
++    rover_path = repo_root / "fixtures" / "machines" / "reference-rover.json"
++    raw_bytes = rover_path.read_bytes()
++    rover = json.loads(raw_bytes.decode("utf-8"))
++
++    rover_analysis = analyze_machine(rover, raw_bytes)
++    catalog_oracle = build_catalog_oracle()
++    vm_oracle = build_vm_oracle(rover)
++
++    # Assert Reference Rover spec exact values (Section 13)
++    assert rover_analysis["partCount"] == 11, f"Expected 11 parts, got {rover_analysis['partCount']}"
++    assert rover_analysis["jointCount"] == 10, f"Expected 10 joints, got {rover_analysis['jointCount']}"
++    assert rover_analysis["actuatorCount"] == 4
++    assert rover_analysis["sensorCount"] == 3
++    assert rover_analysis["bodyCount"] == 5, f"Expected 5 bodies (chassis + 4 wheels), got {rover_analysis['bodyCount']}"
++    assert abs(rover_analysis["totalMassKg"] - 19.226) < 1e-12, (
++        f"Expected 19.226 kg, got {rover_analysis['totalMassKg']}"
++    )
++    assert rover_analysis["totalCostCr"] == 800, f"Expected 800 cr, got {rover_analysis['totalCostCr']}"
++    bbox = rover_analysis["boundingBox"]["size"]
++    assert abs(bbox[0] - 0.72) < 1e-9, f"Expected width 0.72, got {bbox[0]}"
++    assert abs(bbox[1] - 0.42) < 1e-9, f"Expected height 0.42, got {bbox[1]}"
++    assert abs(bbox[2] - 0.86) < 1e-9, f"Expected length 0.86, got {bbox[2]}"
++
++    # Assert each merged body has valid eigendecomposition
++    for bid, b in rover_analysis["bodies"].items():
++        assert b["frobeniusRelError"] <= 1e-10, f"Body {bid} Jacobi error {b['frobeniusRelError']}"
++        l0, l1, l2 = b["principalInertia"]
++        assert 0 < l0 <= l1 <= l2, f"Body {bid} eigenvalues not sorted positive: {b['principalInertia']}"
++        assert l0 + l1 >= l2 * (1.0 - 1e-9), f"Body {bid} triangle inequality failed"
++
++    # Assert material 1m x 15mm x 15mm bar comparison (Section 4)
++    assert abs(catalog_oracle["materials"]["HDPE"]["bar_1m_15mm_15mm"]["massKg"] - 0.21375) < 1e-12
++    assert catalog_oracle["materials"]["HDPE"]["bar_1m_15mm_15mm"]["costCr"] == 7
++    assert abs(catalog_oracle["materials"]["AL6061"]["bar_1m_15mm_15mm"]["massKg"] - 0.60750) < 1e-12
++    assert catalog_oracle["materials"]["AL6061"]["bar_1m_15mm_15mm"]["costCr"] == 5
++    assert abs(catalog_oracle["materials"]["STEEL"]["bar_1m_15mm_15mm"]["massKg"] - 1.76625) < 1e-12
++    assert catalog_oracle["materials"]["STEEL"]["bar_1m_15mm_15mm"]["costCr"] == 4
++
++    # Assert VM arithmetic & trig invariants
++    assert vm_round_div(1, 2) == 1
++    assert vm_round_div(-1, 2) == -1
++    assert vm_round_div(-3, 2) == -2
++    assert vm_sin(0) == 0 and vm_cos(0) == 1_000_000
++    assert vm_sin(TRIG_PERIOD) == 0 and vm_cos(TRIG_PERIOD) == 1_000_000
++    assert abs(vm_sin(TRIG_HALF_PERIOD)) <= 2
++    assert abs(vm_cos(TRIG_HALF_PERIOD) + 1_000_000) <= 2
++    assert vm_exact_isqrt_nearest(2_000_000) == 1_414_214
++    assert vm_exact_isqrt_nearest(VM_MAX) == 1_000_000_000
++
++    # Assert Reference Rover VM outputs
++    s0 = vm_oracle["referenceRoverSteps"][0]["outputs"]
++    assert s0 == {"driveR": -750_000, "driveRearR": -750_000, "driveL": 750_000, "driveRearL": 750_000}
++    s_unpow = vm_oracle["referenceRoverSteps"][5]["outputs"]
++    assert s_unpow == {}
++
++    # Assert JCS & domain normalization invariants (CF08 / CF12)
++    rover_reordered = json.loads(raw_bytes.decode("utf-8"))
++    rover_reordered["name"] = "Different Display Name"
++    rover_reordered["parts"] = list(reversed(rover_reordered["parts"]))
++    rover_reordered["joints"] = list(reversed(rover_reordered["joints"]))
++    rover_reordered["actuators"] = list(reversed(rover_reordered["actuators"]))
++    rover_reordered["sensors"] = list(reversed(rover_reordered["sensors"]))
++    # Flip sign of one quaternion (q -> -q)
++    q0 = rover_reordered["parts"][0]["pose"]["q"]
++    rover_reordered["parts"][0]["pose"]["q"] = [-c for c in q0]
++    reordered_analysis = analyze_machine(rover_reordered)
++    assert reordered_analysis["hashes"]["physicsHash"] == rover_analysis["hashes"]["physicsHash"], (
++        "physicsHash must be invariant to array order, display name, and q -> -q!"
++    )
++    assert reordered_analysis["hashes"]["machineHash"] != rover_analysis["hashes"]["machineHash"], (
++        "machineHash must change when display name changes!"
++    )
++
++    # Assert quaternion canonicalization edge cases (CF12)
++    assert canonicalize_quat([0.5, -0.5, 0.5, 0.5]) == canonicalize_quat([-0.5, 0.5, -0.5, -0.5])
++    assert canonicalize_quat([-0.0, -1.0, 0.0, -5e-13]) == [0.0, 1.0, 0.0, 0.0]
++
++    return {
++        "oracleVersion": "p1-1.0",
++        "specVersion": "v1.3",
++        "referenceRover": rover_analysis,
++        "catalog": catalog_oracle,
++        "vm": vm_oracle,
++    }
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(description="FORGE ARENA P1 Independent Python Oracle")
++    parser.add_argument("--self-test", action="store_true", help="Run all oracle self-tests")
++    parser.add_argument("--dump-json", type=str, default=None, help="Write reference JSON to path")
++    args = parser.parse_args()
++
++    repo_root = Path(__file__).resolve().parents[2]
++    data = run_self_test(repo_root)
++
++    if args.dump_json:
++        out_path = Path(args.dump_json)
++        if not out_path.is_absolute():
++            out_path = repo_root / out_path
++        out_path.parent.mkdir(parents=True, exist_ok=True)
++        out_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
++        print(f"Wrote P1 Python oracle reference to {out_path}")
++
++    if args.self_test or not args.dump_json:
++        rr = data["referenceRover"]
++        print(
++            f"[PASS] P1 Python Oracle self-test passed!\n"
++            f"  Reference Rover: mass={rr['totalMassKg']:.3f} kg, cost={rr['totalCostCr']} cr, "
++            f"bbox={rr['boundingBox']['size']}, bodies={rr['bodyCount']}\n"
++            f"  rawMachineHash:  {rr['hashes']['rawMachineHash']}\n"
++            f"  machineHash:     {rr['hashes']['machineHash']}\n"
++            f"  physicsHash:     {rr['hashes']['physicsHash']}\n"
++            f"  sinTable SHA256: {data['vm']['trigTable']['sha256_int32_le']}"
++        )
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/forge-arena/tests/unit/architecture-deps.test.ts b/forge-arena/tests/unit/architecture-deps.test.ts
+index 0be847d..bc0e588 100644
+--- a/forge-arena/tests/unit/architecture-deps.test.ts
++++ b/forge-arena/tests/unit/architecture-deps.test.ts
+@@ -7,6 +7,10 @@ const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname),
+ 
+ const WORKSPACE_DIRS = [
+   'packages/math',
++  'packages/protocol',
++  'packages/catalog',
++  'packages/assembly',
++  'packages/controller-vm',
+   'packages/physics-rapier',
+   'packages/physics-probes',
+   'apps/web-worker',
+@@ -23,10 +27,22 @@ const WORKSPACE_DIRS = [
+  */
+ const ALLOWED_WORKSPACE_DEPS: Record<string, ReadonlySet<string>> = {
+   '@forge-arena/math': new Set([]),
++  '@forge-arena/protocol': new Set(['@forge-arena/math']),
++  '@forge-arena/catalog': new Set(['@forge-arena/math', '@forge-arena/protocol']),
++  '@forge-arena/assembly': new Set([
++    '@forge-arena/math',
++    '@forge-arena/protocol',
++    '@forge-arena/catalog',
++  ]),
++  '@forge-arena/controller-vm': new Set(['@forge-arena/math', '@forge-arena/protocol']),
+   '@forge-arena/physics-rapier': new Set(['@forge-arena/math']),
+   '@forge-arena/physics-probes': new Set(['@forge-arena/math', '@forge-arena/physics-rapier']),
+   '@forge-arena/web-worker': new Set([
+     '@forge-arena/math',
++    '@forge-arena/protocol',
++    '@forge-arena/catalog',
++    '@forge-arena/assembly',
++    '@forge-arena/controller-vm',
+     '@forge-arena/physics-rapier',
+     '@forge-arena/physics-probes',
+   ]),
+@@ -496,6 +512,10 @@ describe('P0 Architecture & Dependency Integrity', () => {
+   it('ensures packages/math, packages/physics-rapier, and packages/physics-probes/src have zero forbidden dependencies', () => {
+     const coreTargets = [
+       path.join(REPO_ROOT, 'packages/math/src'),
++      path.join(REPO_ROOT, 'packages/protocol/src'),
++      path.join(REPO_ROOT, 'packages/catalog/src'),
++      path.join(REPO_ROOT, 'packages/assembly/src'),
++      path.join(REPO_ROOT, 'packages/controller-vm/src'),
+       path.join(REPO_ROOT, 'packages/physics-rapier/src'),
+     ];
+     const probeTarget = path.join(REPO_ROOT, 'packages/physics-probes/src');
+@@ -565,4 +585,38 @@ describe('P0 Architecture & Dependency Integrity', () => {
+     expect(fs.readFileSync(archPath, 'utf-8')).toContain('PhysicsAdapter');
+     expect(fs.readFileSync(adrPath, 'utf-8')).toContain(expectedWasmSha256);
+   });
++
++  it('enforces zero cross-workspace relative imports (../../) and zero JS transcendentals in P1 deterministic core packages', () => {
++    const crossRelativeViolations: Array<{ file: string; specifier: string }> = [];
++    for (const wsDir of WORKSPACE_DIRS) {
++      const srcDir = path.join(REPO_ROOT, wsDir, 'src');
++      for (const file of collectSourceFiles(srcDir)) {
++        const content = fs.readFileSync(file, 'utf-8');
++        for (const spec of extractImportSpecifiers(content)) {
++          if (spec.startsWith('../..') && !spec.endsWith('.json')) {
++            crossRelativeViolations.push({ file: path.relative(REPO_ROOT, file), specifier: spec });
++          }
++        }
++      }
++    }
++    expect(crossRelativeViolations).toEqual([]);
++
++    const P1_TRANSCENDENTAL_PATTERNS: ForbiddenRule[] = [
++      { rule: 'Browser-dependent JS transcendental (Math.sin/cos/tan/asin/acos/atan/atan2)', regex: /\bMath\s*\.\s*(?:sin|cos|tan|asin|acos|atan|atan2)\b/g },
++    ];
++    const p1CoreDirs = [
++      path.join(REPO_ROOT, 'packages/protocol/src'),
++      path.join(REPO_ROOT, 'packages/catalog/src'),
++      path.join(REPO_ROOT, 'packages/assembly/src'),
++      path.join(REPO_ROOT, 'packages/controller-vm/src'),
++    ];
++    const trigViolations: ForbiddenViolation[] = [];
++    for (const dir of p1CoreDirs) {
++      for (const file of collectSourceFiles(dir)) {
++        const content = fs.readFileSync(file, 'utf-8');
++        trigViolations.push(...scanSourceForForbiddenApis(file, content, P1_TRANSCENDENTAL_PATTERNS));
++      }
++    }
++    expect(trigViolations).toEqual([]);
++  });
+ });
+diff --git a/forge-arena/tests/unit/p1-assembly-graph.test.ts b/forge-arena/tests/unit/p1-assembly-graph.test.ts
+new file mode 100644
+index 0000000..cddd677
+--- /dev/null
++++ b/forge-arena/tests/unit/p1-assembly-graph.test.ts
+@@ -0,0 +1,1064 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, expect, it } from 'vitest';
++
++import { computeSpringDamperMassKg } from '@forge-arena/catalog';
++import {
++  boxInertia,
++  cylinderXInertia,
++  mat3FrobeniusDiff,
++  mat3FrobeniusNorm,
++  quatToMat3,
++  reconstructInertiaTensor,
++  sphereInertia,
++  type Mat3,
++  type Quat,
++  type Vec3,
++} from '@forge-arena/math';
++
++import {
++  ANCHOR_SURFACE_TOL_M,
++  ASSEMBLY_LIMITS,
++  S1_UNIT_SPEC,
++  SPRING_STABILITY_SPEC,
++  buildAssemblyGraph,
++  computeColliderDynamicRadius,
++  computeMassAndInertia,
++  computeShapeLocalInertia,
++  evaluateSpringStability,
++  maxLeverArmFromAnchor,
++  pointToShapeDistance,
++  shapeSurfaceDistance,
++  validateActuatorMotorContracts,
++  validateJointsAndAnchors,
++  validateSpringStability,
++  type ActuatorInput,
++  type JointInput,
++  type ResolvedPartInput,
++  type SensorInput,
++} from '@forge-arena/assembly';
++
++const REPO_ROOT = path.resolve(
++  path.dirname(new URL(import.meta.url).pathname),
++  '../..',
++);
++
++const Q_ID: Quat = [0, 0, 0, 1];
++
++function makeBoxPart(
++  id: string,
++  size: Vec3,
++  p: Vec3,
++  massKg: number,
++  q: Quat = Q_ID,
++  costCr = 10,
++): ResolvedPartInput {
++  return {
++    id,
++    kind: 'box',
++    pose: { p, q },
++    shape: { kind: 'box', size },
++    massKg,
++    localInertia: boxInertia(massKg, size[0], size[1], size[2]),
++    contactMaterial: 'metal',
++    costCr,
++  };
++}
++
++function makeCylinderPart(
++  id: string,
++  kind: 'wheel' | 'tube',
++  length: number,
++  radius: number,
++  p: Vec3,
++  massKg: number,
++  q: Quat = Q_ID,
++  innerRadius = 0,
++  costCr = 20,
++): ResolvedPartInput {
++  return {
++    id,
++    kind,
++    pose: { p, q },
++    shape: { kind: 'cylinderX', length, radius, innerRadius },
++    massKg,
++    localInertia: cylinderXInertia(massKg, length, radius, innerRadius),
++    contactMaterial: kind === 'wheel' ? 'rubber' : 'metal',
++    costCr,
++  };
++}
++
++function makeMotorPart(
++  id: string,
++  p: Vec3,
++  q: Quat = Q_ID,
++  sku: 'M200' | 'M400' = 'M400',
++  ratio: 1 | 3 | 5 | 10 | 20 = 10,
++): ResolvedPartInput {
++  const base =
++    sku === 'M400'
++      ? { sx: 0.07, sy: 0.06, sz: 0.08, mass: 0.55, cost: 75, power: 400 }
++      : { sx: 0.05, sy: 0.05, sz: 0.06, mass: 0.3, cost: 40, power: 200 };
++  const gearMap: Record<number, { mass: number; cost: number }> = {
++    1: { mass: 0.05, cost: 5 },
++    3: { mass: 0.08, cost: 8 },
++    5: { mass: 0.12, cost: 12 },
++    10: { mass: 0.18, cost: 18 },
++    20: { mass: 0.3, cost: 30 },
++  };
++  const gear = gearMap[ratio]!;
++  const sx = Math.round((base.sx + 0.02 + 0.001 * ratio) * 1e9) / 1e9;
++  const size: Vec3 = [sx, base.sy, base.sz];
++  const massKg = Math.round((base.mass + gear.mass) * 1e9) / 1e9;
++  return {
++    id,
++    kind: 'motor',
++    pose: { p, q },
++    shape: { kind: 'box', size },
++    massKg,
++    localInertia: boxInertia(massKg, size[0], size[1], size[2]),
++    contactMaterial: 'metal',
++    costCr: base.cost + gear.cost,
++    motorLengthAlongAxisM: sx,
++    motorRatedPowerW: base.power,
++    motorRatio: ratio,
++    sku,
++  };
++}
++
++/** Resolve reference-rover.json using ground-1.1 catalog constants from Spec Section 4. */
++function loadResolvedReferenceRover(): {
++  root: string;
++  parts: ResolvedPartInput[];
++  joints: JointInput[];
++  actuators: ActuatorInput[];
++  sensors: SensorInput[];
++} {
++  const rawPath = path.join(REPO_ROOT, 'fixtures/machines/reference-rover.json');
++  const raw = JSON.parse(fs.readFileSync(rawPath, 'utf-8')) as {
++    root: string;
++    parts: Array<{
++      id: string;
++      kind: string;
++      pose: { p: Vec3; q: Quat };
++      material?: string;
++      size?: Vec3;
++      sku?: string;
++      ratio?: 1 | 3 | 5 | 10 | 20;
++    }>;
++    joints: JointInput[];
++    actuators: ActuatorInput[];
++    sensors: SensorInput[];
++  };
++
++  const parts: ResolvedPartInput[] = raw.parts.map((p) => {
++    if (p.kind === 'box') {
++      const size = p.size!;
++      const vol = size[0] * size[1] * size[2];
++      const density = p.material === 'AL6061' ? 2700 : p.material === 'STEEL' ? 7850 : 950;
++      const pricePerKg = p.material === 'AL6061' ? 8 : p.material === 'STEEL' ? 2 : 30;
++      const massKg = vol * density;
++      const costCr = Math.ceil(massKg * pricePerKg);
++      return makeBoxPart(p.id, size, p.pose.p, massKg, p.pose.q, costCr);
++    }
++    if (p.kind === 'battery' && p.sku === 'B50') {
++      const size: Vec3 = [0.12, 0.08, 0.16];
++      return {
++        id: p.id,
++        kind: 'battery',
++        pose: p.pose,
++        shape: { kind: 'box', size },
++        massKg: 0.85,
++        localInertia: boxInertia(0.85, size[0], size[1], size[2]),
++        contactMaterial: 'metal',
++        costCr: 72,
++        sku: 'B50',
++        batteryEnergyJ: 180000,
++        batteryPowerW: 2000,
++      };
++    }
++    if (p.kind === 'computer' && p.sku === 'C1') {
++      const size: Vec3 = [0.08, 0.03, 0.06];
++      return {
++        id: p.id,
++        kind: 'computer',
++        pose: p.pose,
++        shape: { kind: 'box', size },
++        massKg: 0.12,
++        localInertia: boxInertia(0.12, size[0], size[1], size[2]),
++        contactMaterial: 'polymer',
++        costCr: 15,
++        sku: 'C1',
++      };
++    }
++    if (p.kind === 'motor') {
++      return makeMotorPart(
++        p.id,
++        p.pose.p,
++        p.pose.q,
++        (p.sku as 'M200' | 'M400') ?? 'M400',
++        p.ratio ?? 10,
++      );
++    }
++    if (p.kind === 'wheel' && p.sku === 'W210') {
++      return makeCylinderPart(p.id, 'wheel', 0.11, 0.21, p.pose.p, 1.8, p.pose.q, 0, 60);
++    }
++    throw new Error(`Unexpected fixture part: ${p.id} (${p.kind})`);
++  });
++
++  return {
++    root: raw.root,
++    parts,
++    joints: raw.joints,
++    actuators: raw.actuators,
++    sensors: raw.sensors,
++  };
++}
++
++// ===========================================================================
++// 1. Assembly Graph & Union-Find Tests
++// ===========================================================================
++
++describe('P1 Assembly Graph & Union-Find (graph.ts)', () => {
++  it('merges fixed joints canonically and assigns permutation-invariant bodyIds sorted by min partId', () => {
++    const partsA = [
++      { id: 'wheel_z', kind: 'wheel' as const },
++      { id: 'chassis', kind: 'box' as const },
++      { id: 'arm_b', kind: 'box' as const },
++      { id: 'bracket_a', kind: 'box' as const },
++    ];
++    const partsB = [...partsA].reverse();
++
++    const joints: JointInput[] = [
++      {
++        id: 'j_fix_1',
++        kind: 'fixed',
++        a: 'chassis',
++        b: 'bracket_a',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++      },
++      {
++        id: 'j_hinge_1',
++        kind: 'hinge',
++        a: 'chassis',
++        b: 'wheel_z',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++      {
++        id: 'j_hinge_2',
++        kind: 'hinge',
++        a: 'bracket_a',
++        b: 'arm_b',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [0, 1, 0],
++        axisB: [0, 1, 0],
++        limit: [-1, 1],
++      },
++    ];
++
++    const resA = buildAssemblyGraph(partsA, joints, 'chassis');
++    const resB = buildAssemblyGraph(partsB, [...joints].reverse(), 'chassis');
++
++    expect(resA.ok).toBe(true);
++    expect(resB.ok).toBe(true);
++
++    expect(
++      resA.bodyGroups.map((g) => ({
++        bodyId: g.bodyId,
++        partIds: g.partIds,
++        isRoot: g.isRoot,
++      })),
++    ).toEqual([
++      { bodyId: 'body_0', partIds: ['arm_b'], isRoot: false },
++      { bodyId: 'body_1', partIds: ['bracket_a', 'chassis'], isRoot: true },
++      { bodyId: 'body_2', partIds: ['wheel_z'], isRoot: false },
++    ]);
++    expect(resB.bodyGroups).toEqual(resA.bodyGroups);
++    expect(resA.rootBodyId).toBe('body_1');
++    expect(resB.rootBodyId).toBe('body_1');
++  });
++
++  it('permits fixed loops and deduplicates redundant fixed constraints', () => {
++    const parts = [
++      { id: 'a', kind: 'box' as const },
++      { id: 'b', kind: 'box' as const },
++      { id: 'c', kind: 'box' as const },
++    ];
++    const joints: JointInput[] = [
++      { id: 'f1', kind: 'fixed', a: 'a', b: 'b', anchorA: [0, 0, 0], anchorB: [0, 0, 0] },
++      { id: 'f2', kind: 'fixed', a: 'b', b: 'c', anchorA: [0, 0, 0], anchorB: [0, 0, 0] },
++      { id: 'f3', kind: 'fixed', a: 'c', b: 'a', anchorA: [0, 0, 0], anchorB: [0, 0, 0] },
++    ];
++
++    const res = buildAssemblyGraph(parts, joints, 'a');
++    expect(res.ok).toBe(true);
++    expect(res.bodyGroups).toHaveLength(1);
++    expect(res.bodyGroups[0]!.partIds).toEqual(['a', 'b', 'c']);
++    expect(res.keptFixedJointIds).toEqual(['f1', 'f2']);
++    expect(res.redundantFixedJointIds).toEqual(['f3']);
++  });
++
++  it('rejects movable closed loops with JOINT_CYCLE', () => {
++    const parts = [
++      { id: 'p0', kind: 'box' as const },
++      { id: 'p1', kind: 'box' as const },
++      { id: 'p2', kind: 'box' as const },
++    ];
++    const joints: JointInput[] = [
++      {
++        id: 'h1',
++        kind: 'hinge',
++        a: 'p0',
++        b: 'p1',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++      {
++        id: 'h2',
++        kind: 'hinge',
++        a: 'p1',
++        b: 'p2',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++      {
++        id: 'h3',
++        kind: 'hinge',
++        a: 'p2',
++        b: 'p0',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++    ];
++
++    const res = buildAssemblyGraph(parts, joints, 'p0');
++    expect(res.ok).toBe(false);
++    expect(res.errors.some((e) => e.code === 'JOINT_CYCLE')).toBe(true);
++  });
++
++  it('rejects parallel movable edges and intra-body movable joints with JOINT_CYCLE', () => {
++    const parts = [
++      { id: 'a1', kind: 'box' as const },
++      { id: 'a2', kind: 'box' as const },
++      { id: 'b1', kind: 'box' as const },
++    ];
++    const parallelJoints: JointInput[] = [
++      { id: 'f1', kind: 'fixed', a: 'a1', b: 'a2', anchorA: [0, 0, 0], anchorB: [0, 0, 0] },
++      {
++        id: 'h1',
++        kind: 'hinge',
++        a: 'a1',
++        b: 'b1',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++      {
++        id: 'h2',
++        kind: 'hinge',
++        a: 'a2',
++        b: 'b1',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++    ];
++    const resParallel = buildAssemblyGraph(parts, parallelJoints, 'a1');
++    expect(resParallel.ok).toBe(false);
++    expect(resParallel.errors.some((e) => e.code === 'JOINT_CYCLE')).toBe(true);
++
++    const intraJoints: JointInput[] = [
++      { id: 'f1', kind: 'fixed', a: 'a1', b: 'a2', anchorA: [0, 0, 0], anchorB: [0, 0, 0] },
++      {
++        id: 'h_intra',
++        kind: 'hinge',
++        a: 'a1',
++        b: 'a2',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++      {
++        id: 'h_out',
++        kind: 'hinge',
++        a: 'a1',
++        b: 'b1',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++    ];
++    const resIntra = buildAssemblyGraph(parts, intraJoints, 'a1');
++    expect(resIntra.ok).toBe(false);
++    expect(resIntra.errors.some((e) => e.code === 'JOINT_CYCLE')).toBe(true);
++  });
++
++  it('rejects disconnected parts with DISCONNECTED', () => {
++    const parts = [
++      { id: 'chassis', kind: 'box' as const },
++      { id: 'orphan', kind: 'box' as const },
++    ];
++    const res = buildAssemblyGraph(parts, [], 'chassis');
++    expect(res.ok).toBe(false);
++    expect(res.errors.some((e) => e.code === 'DISCONNECTED')).toBe(true);
++  });
++
++  it('rejects floating/unattached motors with MOTOR_UNATTACHED', () => {
++    const parts = [
++      { id: 'chassis', kind: 'box' as const },
++      { id: 'floatingMotor', kind: 'motor' as const },
++      { id: 'wheel', kind: 'wheel' as const },
++    ];
++    const joints: JointInput[] = [
++      {
++        id: 'h_bad',
++        kind: 'hinge',
++        a: 'chassis',
++        b: 'floatingMotor',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++      {
++        id: 'h_wheel',
++        kind: 'hinge',
++        a: 'floatingMotor',
++        b: 'wheel',
++        anchorA: [0, 0, 0],
++        anchorB: [0, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++    ];
++    const res = buildAssemblyGraph(parts, joints, 'chassis');
++    expect(res.ok).toBe(false);
++    expect(res.errors.some((e) => e.code === 'MOTOR_UNATTACHED')).toBe(true);
++  });
++});
++
++// ===========================================================================
++// 2. Joints, Anchors, Surface Distance, Lever-Arm Tilt & Motor Contract Tests
++// ===========================================================================
++
++describe('P1 Joints, Anchors, Surface Distance & Motor Contracts (joints-anchors.ts)', () => {
++  it('computes exact point-to-shape distances for box and cylinderX', () => {
++    const box = { kind: 'box' as const, size: [0.2, 0.1, 0.4] as Vec3 };
++    expect(pointToShapeDistance([0, 0, 0], box).outsideDistanceM).toBe(0);
++    expect(pointToShapeDistance([0.1, 0, 0], box).surfaceDistanceM).toBeCloseTo(0, 12);
++    expect(pointToShapeDistance([0.105, 0, 0], box).outsideDistanceM).toBeCloseTo(0.005, 12);
++
++    const cyl = { kind: 'cylinderX' as const, length: 0.2, radius: 0.05 };
++    expect(pointToShapeDistance([0, 0.05, 0], cyl).surfaceDistanceM).toBeCloseTo(0, 12);
++    expect(pointToShapeDistance([0.1, 0, 0], cyl).surfaceDistanceM).toBeCloseTo(0, 12);
++    expect(pointToShapeDistance([0.1, 0.08, 0], cyl).outsideDistanceM).toBeCloseTo(0.03, 12);
++    expect(pointToShapeDistance([0, 0, 0], cyl).signedDistanceM).toBeCloseTo(-0.05, 12);
++  });
++
++  it('computes exact GJK surface distances for box-box and box-cylinderX pairs', () => {
++    const boxA = { kind: 'box' as const, size: [0.2, 0.2, 0.2] as Vec3 };
++    const boxB = { kind: 'box' as const, size: [0.2, 0.2, 0.2] as Vec3 };
++    expect(shapeSurfaceDistance(boxA, [0, 0, 0], Q_ID, boxB, [0.2, 0, 0], Q_ID)).toBeCloseTo(0, 10);
++    expect(shapeSurfaceDistance(boxA, [0, 0, 0], Q_ID, boxB, [0.2004, 0, 0], Q_ID)).toBeCloseTo(0.0004, 9);
++    expect(shapeSurfaceDistance(boxA, [0, 0, 0], Q_ID, boxB, [0.2006, 0, 0], Q_ID)).toBeCloseTo(0.0006, 9);
++
++    const cyl = { kind: 'cylinderX' as const, length: 0.1, radius: 0.1 };
++    expect(shapeSurfaceDistance(boxA, [0, 0, 0], Q_ID, cyl, [0, 0.2008, 0], Q_ID)).toBeCloseTo(0.0008, 9);
++  });
++
++  it('rejects anchor outside part, world anchor mismatch (>1mm), and surface gap (>0.5mm)', () => {
++    const pA = makeBoxPart('a', [0.2, 0.2, 0.2], [0, 0, 0], 1);
++    const pB = makeBoxPart('b', [0.2, 0.2, 0.2], [0.2, 0, 0], 1);
++    const outAnchor = validateJointsAndAnchors(
++      [pA, pB],
++      [{ id: 'f1', kind: 'fixed', a: 'a', b: 'b', anchorA: [0.1001, 0, 0], anchorB: [-0.1, 0, 0] }],
++    );
++    expect(outAnchor.ok).toBe(false);
++    expect(outAnchor.errors.some((e) => e.code === 'ANCHOR_MISMATCH')).toBe(true);
++
++    const pB_gap = makeBoxPart('b', [0.2, 0.2, 0.2], [0.2006, 0, 0], 1);
++    const gapRes = validateJointsAndAnchors(
++      [pA, pB_gap],
++      [{ id: 'f_gap', kind: 'fixed', a: 'a', b: 'b', anchorA: [0.1, 0, 0], anchorB: [-0.1, 0, 0] }],
++    );
++    expect(gapRes.ok).toBe(false);
++    expect(gapRes.errors.some((e) => e.code === 'SURFACE_GAP')).toBe(true);
++
++    const pB_ok = makeBoxPart('b', [0.2, 0.2, 0.2], [0.2004, 0, 0], 1);
++    const okRes = validateJointsAndAnchors(
++      [pA, pB_ok],
++      [{ id: 'f_ok', kind: 'fixed', a: 'a', b: 'b', anchorA: [0.1, 0, 0], anchorB: [-0.1, 0, 0] }],
++    );
++    expect(okRes.ok).toBe(true);
++  });
++
++  it('enforces Section 5 lever-arm axis tilt limit L * 2 * sin(angle / 2) <= 0.0005m', () => {
++    const base = makeBoxPart('base', [0.2, 0.2, 0.2], [0, 0, 0], 2);
++    const longArm = makeBoxPart('arm', [1.4, 0.05, 0.05], [0.8, 0, 0], 2);
++    expect(maxLeverArmFromAnchor([-0.7, 0, 0], longArm.shape)).toBeGreaterThan(1.4);
++
++    const thetaFail = 0.002;
++    const axisTiltedFail: Vec3 = [Math.cos(thetaFail), Math.sin(thetaFail), 0];
++    const failRes = validateJointsAndAnchors(
++      [base, longArm],
++      [
++        {
++          id: 'h_tilt',
++          kind: 'hinge',
++          a: 'base',
++          b: 'arm',
++          anchorA: [0.1, 0, 0],
++          anchorB: [-0.7, 0, 0],
++          axisA: [1, 0, 0],
++          axisB: axisTiltedFail,
++          limit: null,
++        },
++      ],
++    );
++    expect(failRes.ok).toBe(false);
++    expect(failRes.errors.some((e) => e.code === 'AXIS_MISMATCH')).toBe(true);
++
++    const thetaPass = 0.0002;
++    const axisTiltedPass: Vec3 = [Math.cos(thetaPass), Math.sin(thetaPass), 0];
++    const passRes = validateJointsAndAnchors(
++      [base, longArm],
++      [
++        {
++          id: 'h_ok',
++          kind: 'hinge',
++          a: 'base',
++          b: 'arm',
++          anchorA: [0.1, 0, 0],
++          anchorB: [-0.7, 0, 0],
++          axisA: [1, 0, 0],
++          axisB: axisTiltedPass,
++          limit: null,
++        },
++      ],
++    );
++    expect(passRes.ok).toBe(true);
++  });
++
++  it('validates S1 slider host outer-surface anchor with unified ANCHOR_SURFACE_TOL_M=0.0005m and 0.30*n separation', () => {
++    expect(ANCHOR_SURFACE_TOL_M).toBe(0.0005);
++
++    const hostA = makeBoxPart('hostA', [0.2, 0.2, 0.2], [0, 0, 0], 2);
++    const hostB = makeBoxPart('hostB', [0.2, 0.2, 0.2], [0.5, 0, 0], 2);
++
++    // Anchor at 0.4mm inside surface (<= 0.5mm ANCHOR_SURFACE_TOL_M) -> passes
++    const withinTol = validateJointsAndAnchors(
++      [hostA, hostB],
++      [
++        {
++          id: 's1_ok',
++          kind: 'slider',
++          a: 'hostA',
++          b: 'hostB',
++          anchorA: [0.0996, 0, 0],
++          anchorB: [-0.1, 0, 0],
++          axisA: [1, 0, 0],
++          axisB: [1, 0, 0],
++          limit: [-0.05, 0.05],
++          spring: { k: 200, c: 10, rest: 0 },
++        },
++      ],
++    );
++    expect(withinTol.ok).toBe(true);
++
++    // Anchor at 0.6mm inside surface (> 0.5mm ANCHOR_SURFACE_TOL_M) -> ANCHOR_MISMATCH
++    const buriedS1 = validateJointsAndAnchors(
++      [hostA, hostB],
++      [
++        {
++          id: 's1_buried',
++          kind: 'slider',
++          a: 'hostA',
++          b: 'hostB',
++          anchorA: [0.0994, 0, 0],
++          anchorB: [-0.1, 0, 0],
++          axisA: [1, 0, 0],
++          axisB: [1, 0, 0],
++          limit: [-0.05, 0.05],
++          spring: null,
++        },
++      ],
++    );
++    expect(buriedS1.ok).toBe(false);
++    expect(buriedS1.errors.some((e) => e.code === 'ANCHOR_MISMATCH')).toBe(true);
++  });
++
++  it('validates motor drive contract including algebraic lever-arm tilt check for axisA vs [1,0,0] (M-01)', () => {
++    const motor = makeMotorPart('m1', [0, 0, 0], Q_ID, 'M400', 10); // lengthAlongAxis = 0.10 -> half = 0.05
++    const wheel = makeCylinderPart('w1', 'wheel', 0.11, 0.21, [0.105, 0, 0], 1.8);
++
++    const ok = validateActuatorMotorContracts(
++      [motor, wheel],
++      [
++        {
++          id: 'axle',
++          kind: 'hinge',
++          a: 'm1',
++          b: 'w1',
++          anchorA: [0.05 + 1e-12, 0, 0],
++          anchorB: [-0.055, 0, 0],
++          axisA: [1, 0, 0],
++          axisB: [1, 0, 0],
++          limit: null,
++        },
++      ],
++      [{ id: 'act1', joint: 'axle', motor: 'm1' }],
++    );
++    expect(ok.ok).toBe(true);
++
++    // Wrong anchorA (offset by 2mm) -> ANCHOR_MISMATCH
++    const badAnchor = validateActuatorMotorContracts(
++      [motor, wheel],
++      [
++        {
++          id: 'axle',
++          kind: 'hinge',
++          a: 'm1',
++          b: 'w1',
++          anchorA: [0.048, 0, 0],
++          anchorB: [-0.055, 0, 0],
++          axisA: [1, 0, 0],
++          axisB: [1, 0, 0],
++          limit: null,
++        },
++      ],
++      [{ id: 'act1', joint: 'axle', motor: 'm1' }],
++    );
++    expect(badAnchor.ok).toBe(false);
++    expect(badAnchor.errors.some((e) => e.code === 'ANCHOR_MISMATCH')).toBe(true);
++
++    // Wrong axisA ([-1, 0, 0]) -> AXIS_MISMATCH
++    const badAxis = validateActuatorMotorContracts(
++      [motor, wheel],
++      [
++        {
++          id: 'axle',
++          kind: 'hinge',
++          a: 'm1',
++          b: 'w1',
++          anchorA: [0.05, 0, 0],
++          anchorB: [-0.055, 0, 0],
++          axisA: [-1, 0, 0],
++          axisB: [-1, 0, 0],
++          limit: null,
++        },
++      ],
++      [{ id: 'act1', joint: 'axle', motor: 'm1' }],
++    );
++    expect(badAxis.ok).toBe(false);
++    expect(badAxis.errors.some((e) => e.code === 'AXIS_MISMATCH')).toBe(true);
++
++    // M-01: Long driven arm (1.4m) with tiny axisA tilt (0.002 rad -> dotX = 0.999998 >= 0.99999)
++    // Must be rejected by L * sqrt(2*(1 - dotX)) > 0.0005m!
++    const longArm = makeBoxPart('longArm', [1.4, 0.05, 0.05], [0.75, 0, 0], 1.5);
++    const thetaTilt = 0.002;
++    const tiltedAxis: Vec3 = [Math.cos(thetaTilt), Math.sin(thetaTilt), 0];
++    const leverFail = validateActuatorMotorContracts(
++      [motor, longArm],
++      [
++        {
++          id: 'armJoint',
++          kind: 'hinge',
++          a: 'm1',
++          b: 'longArm',
++          anchorA: [0.05, 0, 0],
++          anchorB: [-0.7, 0, 0],
++          axisA: tiltedAxis,
++          axisB: tiltedAxis,
++          limit: null,
++        },
++      ],
++      [{ id: 'actArm', joint: 'armJoint', motor: 'm1' }],
++    );
++    expect(leverFail.ok).toBe(false);
++    expect(leverFail.errors.some((e) => e.code === 'AXIS_MISMATCH')).toBe(true);
++  });
++});
++
++// ===========================================================================
++// 3. Mass, COM, Inertia (PH02/PH03) & Reference Rover Verification
++// ===========================================================================
++
++describe('P1 Mass, COM, Inertia, Envelope & Dynamic Radius (mass-inertia.ts)', () => {
++  it('matches PH02/PH03 analytical mass, COM, and full 3x3 inertia tensor for an L-shaped fixed composite', () => {
++    const p1 = makeBoxPart('barA', [0.2, 0.1, 0.1], [0, 0, 0], 2.0);
++    const p2 = makeBoxPart('barB', [0.1, 0.3, 0.1], [0.15, 0.1, 0], 3.0);
++    const joints: JointInput[] = [
++      {
++        id: 'fixAB',
++        kind: 'fixed',
++        a: 'barA',
++        b: 'barB',
++        anchorA: [0.1, 0, 0],
++        anchorB: [-0.05, -0.1, 0],
++      },
++    ];
++
++    const graph = buildAssemblyGraph(
++      [
++        { id: 'barA', kind: 'box' },
++        { id: 'barB', kind: 'box' },
++      ],
++      joints,
++      'barA',
++    );
++    expect(graph.ok).toBe(true);
++
++    const res = computeMassAndInertia(graph, [p1, p2], joints);
++    expect(res.ok).toBe(true);
++    expect(res.bodies).toHaveLength(1);
++
++    const body = res.bodies[0]!;
++    const mTotal = 2.0 + 3.0 + 0.02;
++    const comX = (2.0 * 0 + 3.0 * 0.15 + 0.02 * 0.1) / mTotal;
++    const comY = (2.0 * 0 + 3.0 * 0.1 + 0.02 * 0) / mTotal;
++    const comZ = 0;
++
++    expect(body.massKg).toBeCloseTo(mTotal, 12);
++    expect(body.centerOfMass[0]).toBeCloseTo(comX, 12);
++    expect(body.centerOfMass[1]).toBeCloseTo(comY, 12);
++    expect(body.centerOfMass[2]).toBeCloseTo(comZ, 12);
++
++    const items: Array<{ m: number; pos: Vec3; I: Mat3 }> = [
++      { m: 2.0, pos: [0, 0, 0], I: boxInertia(2.0, 0.2, 0.1, 0.1) },
++      { m: 3.0, pos: [0.15, 0.1, 0], I: boxInertia(3.0, 0.1, 0.3, 0.1) },
++      { m: 0.02, pos: [0.1, 0, 0], I: sphereInertia(0.02, 0.01) },
++    ];
++    const expectedI: Mat3 = [0, 0, 0, 0, 0, 0, 0, 0, 0];
++    for (const it of items) {
++      const dx = it.pos[0] - comX;
++      const dy = it.pos[1] - comY;
++      const dz = it.pos[2] - comZ;
++      const d2 = dx * dx + dy * dy + dz * dz;
++      expectedI[0] += it.I[0] + it.m * (d2 - dx * dx);
++      expectedI[1] += it.I[1] - it.m * dx * dy;
++      expectedI[2] += it.I[2] - it.m * dx * dz;
++      expectedI[3] += it.I[3] - it.m * dy * dx;
++      expectedI[4] += it.I[4] + it.m * (d2 - dy * dy);
++      expectedI[5] += it.I[5] - it.m * dy * dz;
++      expectedI[6] += it.I[6] - it.m * dz * dx;
++      expectedI[7] += it.I[7] - it.m * dz * dy;
++      expectedI[8] += it.I[8] + it.m * (d2 - dz * dz);
++    }
++
++    const relFrob =
++      mat3FrobeniusDiff(body.inertiaTensor, expectedI) /
++      mat3FrobeniusNorm(expectedI);
++    expect(relFrob).toBeLessThan(1e-12);
++
++    const recon = reconstructInertiaTensor(body.principalInertia, body.principalAxesQuat);
++    const reconErr = mat3FrobeniusDiff(recon, expectedI) / mat3FrobeniusNorm(expectedI);
++    expect(reconErr).toBeLessThan(1e-10);
++
++    expect(body.colliders).toHaveLength(2);
++    expect(body.colliders.every((c) => c.density === 0)).toBe(true);
++    expect(computeShapeLocalInertia(p1.shape, p1.massKg)).toEqual(p1.localInertia);
++  });
++
++  it('validates Reference Rover fixture and matches Spec Section 13 metrics (19.226kg, 800cr, [0.72, 0.42, 0.86]m)', () => {
++    const rover = loadResolvedReferenceRover();
++
++    const graph = buildAssemblyGraph(
++      rover.parts.map((p) => ({ id: p.id, kind: p.kind })),
++      rover.joints,
++      rover.root,
++    );
++    expect(graph.ok).toBe(true);
++    expect(graph.bodyGroups).toHaveLength(5);
++
++    const geomRes = validateJointsAndAnchors(rover.parts, rover.joints);
++    expect(geomRes.ok).toBe(true);
++
++    const actRes = validateActuatorMotorContracts(
++      rover.parts,
++      rover.joints,
++      rover.actuators,
++    );
++    expect(actRes.ok).toBe(true);
++
++    const massRes = computeMassAndInertia(
++      graph,
++      rover.parts,
++      rover.joints,
++      rover.actuators,
++      rover.sensors,
++    );
++    expect(massRes.ok).toBe(true);
++    expect(massRes.totalMassKg).toBeCloseTo(19.226, 6);
++    expect(massRes.totalCostCr).toBe(800);
++    expect(massRes.envelopeM[0]).toBeCloseTo(0.72, 6);
++    expect(massRes.envelopeM[1]).toBeCloseTo(0.42, 6);
++    expect(massRes.envelopeM[2]).toBeCloseTo(0.86, 6);
++    expect(massRes.colliderCount).toBe(11);
++    expect(massRes.totalMotorRatedPowerW).toBe(1600);
++    expect(massRes.batteryEnergyJ).toBe(180000);
++    expect(massRes.batteryPowerW).toBe(2000);
++    expect(massRes.dynamicRadiusM).toBeLessThanOrEqual(ASSEMBLY_LIMITS.maxDynamicRadiusM);
++  });
++
++  it('accounts for S1 barrel/rod mass, inertia, colliders, and @forge-arena/catalog spring-damper mass once', () => {
++    const hostA = makeBoxPart('hostA', [0.2, 0.2, 0.2], [0, 0, 0], 2.0);
++    const hostB = makeBoxPart('hostB', [0.2, 0.2, 0.2], [0.5, 0, 0], 1.5);
++    const joints: JointInput[] = [
++      {
++        id: 'susp',
++        kind: 'slider',
++        a: 'hostA',
++        b: 'hostB',
++        anchorA: [0.1, 0, 0],
++        anchorB: [-0.1, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: [-0.05, 0.05],
++        spring: { k: 500, c: 20, rest: 0 },
++      },
++    ];
++    const graph = buildAssemblyGraph(
++      [
++        { id: 'hostA', kind: 'box' },
++        { id: 'hostB', kind: 'box' },
++      ],
++      joints,
++      'hostA',
++    );
++    const res = computeMassAndInertia(graph, [hostA, hostB], joints);
++    expect(res.ok).toBe(true);
++
++    const springMass = computeSpringDamperMassKg(500, 20); // 0.05 + 0.01 + 0.002 = 0.062 kg
++    expect(springMass).toBeCloseTo(0.062, 12);
++
++    const bodyA = res.bodies.find((b) => b.partIds.includes('hostA'))!;
++    const bodyB = res.bodies.find((b) => b.partIds.includes('hostB'))!;
++    expect(bodyA.massKg).toBeCloseTo(2.0 + S1_UNIT_SPEC.barrelMassKg + springMass * 0.5, 12);
++    expect(bodyB.massKg).toBeCloseTo(1.5 + S1_UNIT_SPEC.rodMassKg + springMass * 0.5, 12);
++    expect(res.colliderCount).toBe(4);
++  });
++
++  it('enforces fixed MIN_BODY_MASS (<0.05kg) and MASS_RATIO_LIMIT (>100:1) while delegating ruleset limits to assemble.ts', () => {
++    // 1. Body mass < 0.05kg -> MIN_BODY_MASS (C-04)
++    const tiny = makeBoxPart('tiny', [0.02, 0.02, 0.02], [0, 0, 0], 0.03);
++    const gTiny = buildAssemblyGraph([{ id: 'tiny', kind: 'box' }], [], 'tiny');
++    const rTiny = computeMassAndInertia(gTiny, [tiny], []);
++    expect(rTiny.ok).toBe(false);
++    expect(rTiny.errors.some((e) => e.code === 'MIN_BODY_MASS')).toBe(true);
++
++    // 2. Mass ratio > 100:1 -> MASS_RATIO_LIMIT
++    const heavy = makeBoxPart('heavy', [0.4, 0.4, 0.4], [0, 0, 0], 20.0);
++    const light = makeBoxPart('light', [0.05, 0.05, 0.05], [0.225, 0, 0], 0.05);
++    const ratioJoints: JointInput[] = [
++      {
++        id: 'h_ratio',
++        kind: 'hinge',
++        a: 'heavy',
++        b: 'light',
++        anchorA: [0.2, 0, 0],
++        anchorB: [-0.025, 0, 0],
++        axisA: [1, 0, 0],
++        axisB: [1, 0, 0],
++        limit: null,
++      },
++    ];
++    const gRatio = buildAssemblyGraph(
++      [
++        { id: 'heavy', kind: 'box' },
++        { id: 'light', kind: 'box' },
++      ],
++      ratioJoints,
++      'heavy',
++    );
++    const rRatio = computeMassAndInertia(gRatio, [heavy, light], ratioJoints);
++    expect(rRatio.ok).toBe(false);
++    expect(rRatio.errors.some((e) => e.code === 'MASS_RATIO_LIMIT')).toBe(true);
++
++    // 3. Ruleset-dependent total mass (>50kg) is computed without hardcoded error in mass-inertia.ts (R1-06 / H-03)
++    const massive = makeBoxPart('massive', [0.5, 0.5, 0.5], [0, 0, 0], 55.0);
++    const gMass = buildAssemblyGraph([{ id: 'massive', kind: 'box' }], [], 'massive');
++    const rMass = computeMassAndInertia(gMass, [massive], []);
++    expect(rMass.ok).toBe(true);
++    expect(rMass.totalMassKg).toBeCloseTo(55.0, 12);
++
++    // 4. Dynamic radius analytical check for cylinderX
++    const cylCol = {
++      shape: { kind: 'cylinderX' as const, length: 0.4, radius: 0.1 },
++      worldPosition: [1.5, 0.5, 0] as Vec3,
++      worldRotation: Q_ID,
++    };
++    expect(computeColliderDynamicRadius(cylCol, [0, 0, 0])).toBeCloseTo(
++      Math.sqrt(3.25),
++      12,
++    );
++    expect(quatToMat3(Q_ID)[0]).toBe(1);
++  });
++});
++
++// ===========================================================================
++// 4. Spring Stability Boundary Tests (Section 6.3 + L-01)
++// ===========================================================================
++
++describe('P1 Spring 6-DOF Effective Mass & Stability Bounds (spring-stability.ts)', () => {
++  it('computes exact 6-DOF effective mass, uses RFC 6901 /joints/<index>/spring paths, and guards invalid mass/inertia', () => {
++    const hostA = makeBoxPart('hostA', [0.4, 0.2, 0.2], [0, 0, 0], 2.0);
++    const hostB = makeBoxPart('hostB', [0.2, 0.2, 0.2], [0.5, 0.08, 0], 1.0);
++    const baseJoint: JointInput = {
++      id: 'susp1',
++      kind: 'slider',
++      a: 'hostA',
++      b: 'hostB',
++      anchorA: [0.2, 0.08, 0],
++      anchorB: [-0.1, 0, 0],
++      axisA: [1, 0, 0],
++      axisB: [1, 0, 0],
++      limit: [-0.05, 0.05],
++      spring: { k: 100, c: 5, rest: 0 },
++    };
++
++    const graph = buildAssemblyGraph(
++      [
++        { id: 'hostA', kind: 'box' },
++        { id: 'hostB', kind: 'box' },
++      ],
++      [baseJoint],
++      'hostA',
++    );
++    const massRes = computeMassAndInertia(graph, [hostA, hostB], [baseJoint]);
++    expect(massRes.ok).toBe(true);
++
++    const bodyA = massRes.bodies.find((b) => b.partIds.includes('hostA'))!;
++    const bodyB = massRes.bodies.find((b) => b.partIds.includes('hostB'))!;
++    const movJoint = massRes.movableJoints[0]!;
++
++    const evalBase = evaluateSpringStability(movJoint, bodyA, bodyB);
++    expect(evalBase.stable).toBe(true);
++    const linearMeff = 1 / (1 / bodyA.massKg + 1 / bodyB.massKg);
++    expect(evalBase.effectiveMassInitialKg).toBeLessThan(linearMeff);
++    expect(evalBase.effectiveMassConservativeKg).toBeLessThanOrEqual(
++      evalBase.effectiveMassInitialKg + 1e-12,
++    );
++
++    const dt = SPRING_STABILITY_SPEC.defaultSubstepDtS;
++    const mEff = evalBase.effectiveMassConservativeKg;
++
++    // Stiffness boundary
++    const kCrit = Math.pow(0.25 / dt, 2) * mEff;
++    const passK = validateSpringStability(massRes.bodies, [
++      { ...movJoint, jointIndex: 3, spring: { k: kCrit * 0.99, c: 0, rest: 0 } },
++    ]);
++    expect(passK.ok).toBe(true);
++
++    const failK = validateSpringStability(massRes.bodies, [
++      { ...movJoint, jointIndex: 3, spring: { k: kCrit * 1.01, c: 0, rest: 0 } },
++    ]);
++    expect(failK.ok).toBe(false);
++    expect(failK.errors[0]?.code).toBe('SPRING_UNSTABLE');
++    expect(failK.errors[0]?.path).toBe('/joints/3/spring');
++
++    // Damping boundary
++    const cCrit = (0.5 * mEff) / dt;
++    const passC = validateSpringStability(massRes.bodies, [
++      { ...movJoint, jointIndex: 4, spring: { k: 0, c: cCrit * 0.99, rest: 0 } },
++    ]);
++    expect(passC.ok).toBe(true);
++
++    const failC = validateSpringStability(massRes.bodies, [
++      { ...movJoint, jointIndex: 4, spring: { k: 0, c: cCrit * 1.01, rest: 0 } },
++    ]);
++    expect(failC.ok).toBe(false);
++    expect(failC.errors[0]?.code).toBe('SPRING_UNSTABLE');
++    expect(failC.errors[0]?.path).toBe('/joints/4/spring');
++
++    // Explicit guards for massKg <= 0 and minPrincipal <= 0 (L-01)
++    expect(() =>
++      evaluateSpringStability(movJoint, { ...bodyA, massKg: 0 }, bodyB),
++    ).toThrow(RangeError);
++    expect(() =>
++      evaluateSpringStability(
++        movJoint,
++        bodyA,
++        { ...bodyB, principalInertia: [0, 0.01, 0.02] },
++      ),
++    ).toThrow(RangeError);
++
++    const badMassRes = validateSpringStability(
++      [{ ...bodyA, massKg: -1 }, bodyB],
++      [{ ...movJoint, jointIndex: 2 }],
++    );
++    expect(badMassRes.ok).toBe(false);
++    expect(badMassRes.errors[0]?.code).toBe('SPRING_UNSTABLE');
++    expect(badMassRes.errors[0]?.path).toBe('/joints/2/spring');
++  });
++});
++
++// ===========================================================================
++// 5. Pure Determinism & Forbidden-API Static Scan for packages/assembly/src
++// ===========================================================================
++
++describe('P1 Assembly Package Purity (zero DOM / Three.js / node:* / clock / random / trig)', () => {
++  it('ensures all files in packages/assembly/src contain zero forbidden APIs and joints-anchors has zero trig calls', () => {
++    const srcDir = path.join(REPO_ROOT, 'packages/assembly/src');
++    const files = fs
++      .readdirSync(srcDir)
++      .filter((f) => f.endsWith('.ts'))
++      .map((f) => path.join(srcDir, f));
++
++    expect(files.length).toBeGreaterThanOrEqual(5);
++
++    const forbidden: Array<{ name: string; re: RegExp }> = [
++      { name: 'window', re: /\bwindow\b/ },
++      { name: 'document', re: /\bdocument\b/ },
++      { name: 'three', re: /['"]three(?:\/[^'"]*)?['"]/ },
++      { name: 'node:*', re: /['"]node:[^'"]+['"]/ },
++      { name: 'Date.now', re: /\bDate\s*\.\s*now\b/ },
++      { name: 'performance.now', re: /\bperformance\s*\.\s*now\b/ },
++      { name: 'Math.random', re: /\bMath\s*\.\s*random\b/ },
++    ];
++
++    for (const file of files) {
++      const raw = fs.readFileSync(file, 'utf-8');
++      const stripped = raw
++        .replace(/\/\*[\s\S]*?\*\//g, '')
++        .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
++      for (const rule of forbidden) {
++        expect(
++          rule.re.test(stripped),
++          `Forbidden API "${rule.name}" found in ${path.relative(REPO_ROOT, file)}`,
++        ).toBe(false);
++      }
++    }
++
++    // Verify joints-anchors.ts contains zero trig calls (R1-04 / M-01)
++    const jointsCode = fs
++      .readFileSync(path.join(srcDir, 'joints-anchors.ts'), 'utf-8')
++      .replace(/\/\*[\s\S]*?\*\//g, '')
++      .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
++    expect(/\bMath\.(?:acos|asin|sin|cos)\b/.test(jointsCode)).toBe(false);
++  });
++});
+diff --git a/forge-arena/tests/unit/p1-bounded-json.test.ts b/forge-arena/tests/unit/p1-bounded-json.test.ts
+new file mode 100644
+index 0000000..18ec996
+--- /dev/null
++++ b/forge-arena/tests/unit/p1-bounded-json.test.ts
+@@ -0,0 +1,649 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, expect, it } from 'vitest';
++import {
++  MAX_JSON_BYTES,
++  MAX_JSON_DEPTH,
++  MAX_JSON_NODES,
++  MAX_NUMBER_EXPONENT,
++  MAX_NUMBER_TOKEN_LEN,
++  VALIDATION_ERROR_CODES,
++  escapeJsonPointerToken,
++  formatJsonPointer,
++  getRawNumberAtPointer,
++  parseBoundedJson,
++  parseJsonPointer,
++  resolveAstPointer,
++  unescapeJsonPointerToken,
++} from '@forge-arena/protocol';
++
++const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
++const encoder = new TextEncoder();
++
++describe('bounded-json parser (P1 syntax boundary)', () => {
++  describe('exported constants', () => {
++    it('matches Spec 3.2 and 7 hard limits', () => {
++      expect(MAX_JSON_BYTES).toBe(512 * 1024);
++      expect(MAX_JSON_DEPTH).toBe(32);
++      expect(MAX_JSON_NODES).toBe(20_000);
++      expect(MAX_NUMBER_TOKEN_LEN).toBe(64);
++      expect(MAX_NUMBER_EXPONENT).toBe(100);
++    });
++  });
++
++  describe('byte length boundary (512 KiB)', () => {
++    it('accepts Uint8Array of exactly 512 KiB (524,288 bytes)', () => {
++      const payload = `"${'a'.repeat(MAX_JSON_BYTES - 2)}"`;
++      const bytes = encoder.encode(payload);
++      expect(bytes.byteLength).toBe(MAX_JSON_BYTES);
++
++      const res = parseBoundedJson(bytes);
++      expect(res.ok).toBe(true);
++      if (res.ok) {
++        expect(res.byteLength).toBe(MAX_JSON_BYTES);
++        expect(res.rawBytes.byteLength).toBe(MAX_JSON_BYTES);
++        expect(res.value).toBe('a'.repeat(MAX_JSON_BYTES - 2));
++        expect(res.nodeCount).toBe(1);
++        expect(res.maxDepth).toBe(1);
++      }
++    });
++
++    it('rejects Uint8Array of 512 KiB + 1 byte (524,289 bytes)', () => {
++      const payload = `"${'a'.repeat(MAX_JSON_BYTES - 1)}"`;
++      const bytes = encoder.encode(payload);
++      expect(bytes.byteLength).toBe(MAX_JSON_BYTES + 1);
++
++      const res = parseBoundedJson(bytes);
++      expect(res.ok).toBe(false);
++      if (!res.ok) {
++        expect(res.diagnostics[0]?.code).toBe('JSON_SIZE_LIMIT');
++      }
++    });
++
++    it('accepts string of exactly 512 KiB UTF-8 bytes and rejects 512 KiB + 1 byte', () => {
++      const okStr = `"${'b'.repeat(MAX_JSON_BYTES - 2)}"`;
++      const okRes = parseBoundedJson(okStr);
++      expect(okRes.ok).toBe(true);
++      if (okRes.ok) {
++        expect(okRes.byteLength).toBe(MAX_JSON_BYTES);
++      }
++
++      const tooBigAscii = `"${'b'.repeat(MAX_JSON_BYTES - 1)}"`;
++      const tooBigRes = parseBoundedJson(tooBigAscii);
++      expect(tooBigRes.ok).toBe(false);
++      if (!tooBigRes.ok) {
++        expect(tooBigRes.diagnostics[0]?.code).toBe('JSON_SIZE_LIMIT');
++      }
++
++      // Multi-byte UTF-8: each 'あ' is 3 bytes in UTF-8, 1 code unit in UTF-16.
++      // 174,762 * 3 + 2 = 524,288 bytes exactly!
++      const okMultibyte = `"${'あ'.repeat(174_762)}"`;
++      expect(encoder.encode(okMultibyte).byteLength).toBe(MAX_JSON_BYTES);
++      const okMbRes = parseBoundedJson(okMultibyte);
++      expect(okMbRes.ok).toBe(true);
++
++      // 174,763 * 3 + 2 = 524,291 bytes (> 512 KiB) while length < 524,288
++      const tooBigMultibyte = `"${'あ'.repeat(174_763)}"`;
++      expect(tooBigMultibyte.length).toBeLessThan(MAX_JSON_BYTES);
++      expect(encoder.encode(tooBigMultibyte).byteLength).toBeGreaterThan(MAX_JSON_BYTES);
++      const tooBigMbRes = parseBoundedJson(tooBigMultibyte);
++      expect(tooBigMbRes.ok).toBe(false);
++      if (!tooBigMbRes.ok) {
++        expect(tooBigMbRes.diagnostics[0]?.code).toBe('JSON_SIZE_LIMIT');
++      }
++    });
++  });
++
++  describe('BOM and UTF-8 validation', () => {
++    it('rejects UTF-8 BOM (EF BB BF) in Uint8Array', () => {
++      const withBom = new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d]); // BOM + "{}"
++      const res = parseBoundedJson(withBom);
++      expect(res.ok).toBe(false);
++      if (!res.ok) {
++        expect(res.diagnostics[0]?.code).toBe('JSON_BOM_FORBIDDEN');
++      }
++    });
++
++    it('rejects leading U+FEFF in string input', () => {
++      const res = parseBoundedJson('\uFEFF{}');
++      expect(res.ok).toBe(false);
++      if (!res.ok) {
++        expect(res.diagnostics[0]?.code).toBe('JSON_BOM_FORBIDDEN');
++      }
++    });
++
++    it('rejects invalid UTF-8 byte sequences with fatal decode', () => {
++      const invalidSequences: Uint8Array[] = [
++        new Uint8Array([0x22, 0xff, 0x22]), // invalid lead byte 0xFF
++        new Uint8Array([0x22, 0xc0, 0xaf, 0x22]), // overlong '/'
++        new Uint8Array([0x22, 0xe2, 0x82, 0x22]), // truncated 3-byte sequence
++        new Uint8Array([0x22, 0xed, 0xa0, 0x80, 0x22]), // UTF-8 encoded high surrogate U+D800
++        new Uint8Array([0x22, 0x80, 0x22]), // stray continuation byte
++      ];
++
++      for (const seq of invalidSequences) {
++        const res = parseBoundedJson(seq);
++        expect(res.ok).toBe(false);
++        if (!res.ok) {
++          expect(res.diagnostics[0]?.code).toBe('JSON_UTF8_INVALID');
++        }
++      }
++    });
++  });
++
++  describe('depth boundary (MAX_JSON_DEPTH = 32)', () => {
++    it('accepts nested arrays at depth 32 and rejects depth 33', () => {
++      const depth32 = '['.repeat(32) + ']'.repeat(32);
++      const okRes = parseBoundedJson(depth32);
++      expect(okRes.ok).toBe(true);
++      if (okRes.ok) {
++        expect(okRes.maxDepth).toBe(32);
++        expect(okRes.nodeCount).toBe(32);
++      }
++
++      const depth33 = '['.repeat(33) + ']'.repeat(33);
++      const failRes = parseBoundedJson(depth33);
++      expect(failRes.ok).toBe(false);
++      if (!failRes.ok) {
++        expect(failRes.diagnostics[0]?.code).toBe('JSON_DEPTH_LIMIT');
++      }
++    });
++
++    it('accepts nested objects at depth 32 and rejects depth 33', () => {
++      const makeNestedObj = (depth: number): string =>
++        '{"a":'.repeat(depth - 1) + '{}' + '}'.repeat(depth - 1);
++
++      const okRes = parseBoundedJson(makeNestedObj(32));
++      expect(okRes.ok).toBe(true);
++      if (okRes.ok) {
++        expect(okRes.maxDepth).toBe(32);
++      }
++
++      const failRes = parseBoundedJson(makeNestedObj(33));
++      expect(failRes.ok).toBe(false);
++      if (!failRes.ok) {
++        expect(failRes.diagnostics[0]?.code).toBe('JSON_DEPTH_LIMIT');
++      }
++    });
++
++    it('counts scalar children toward depth (31 arrays + scalar = 32 pass, 32 arrays + scalar = 33 fail)', () => {
++      const okScalar = '['.repeat(31) + '1' + ']'.repeat(31);
++      const okRes = parseBoundedJson(okScalar);
++      expect(okRes.ok).toBe(true);
++      if (okRes.ok) {
++        expect(okRes.maxDepth).toBe(32);
++      }
++
++      const failScalar = '['.repeat(32) + '1' + ']'.repeat(32);
++      const failRes = parseBoundedJson(failScalar);
++      expect(failRes.ok).toBe(false);
++      if (!failRes.ok) {
++        expect(failRes.diagnostics[0]?.code).toBe('JSON_DEPTH_LIMIT');
++      }
++    });
++  });
++
++  describe('node count boundary (MAX_JSON_NODES = 20,000)', () => {
++    it('accepts array with exactly 20,000 nodes (1 array + 19,999 scalars) and rejects 20,001', () => {
++      const okJson = '[' + Array.from({ length: 19_999 }, () => '0').join(',') + ']';
++      const okRes = parseBoundedJson(okJson);
++      expect(okRes.ok).toBe(true);
++      if (okRes.ok) {
++        expect(okRes.nodeCount).toBe(20_000);
++        expect(okRes.maxDepth).toBe(2);
++      }
++
++      const failJson = '[' + Array.from({ length: 20_000 }, () => '0').join(',') + ']';
++      const failRes = parseBoundedJson(failJson);
++      expect(failRes.ok).toBe(false);
++      if (!failRes.ok) {
++        expect(failRes.diagnostics[0]?.code).toBe('JSON_NODE_LIMIT');
++      }
++    });
++
++    it('counts each object member key + value toward total node count', () => {
++      // Root object (1) + 9,999 members * 2 (key + scalar) = 19,999 nodes -> wrapped in array => 20,000 nodes
++      const members9999 = Array.from({ length: 9_999 }, (_, i) => `"k${i}":0`).join(',');
++      const exact20k = `[ {${members9999}} ]`; // 1 (arr) + 1 (obj) + 19,998 = 20,000
++      const okRes = parseBoundedJson(exact20k);
++      expect(okRes.ok).toBe(true);
++      if (okRes.ok) {
++        expect(okRes.nodeCount).toBe(20_000);
++      }
++
++      // Adding one more scalar to the array makes 20,001 nodes
++      const over20k = `[ {${members9999}}, 0 ]`;
++      const failRes = parseBoundedJson(over20k);
++      expect(failRes.ok).toBe(false);
++      if (!failRes.ok) {
++        expect(failRes.diagnostics[0]?.code).toBe('JSON_NODE_LIMIT');
++      }
++
++      // Adding one more member to root object (1 + 10,000 * 2 = 20,001) fails on the 10,000th value
++      const members10000 = Array.from({ length: 10_000 }, (_, i) => `"k${i}":0`).join(',');
++      const objOver = `{${members10000}}`;
++      const objFail = parseBoundedJson(objOver);
++      expect(objFail.ok).toBe(false);
++      if (!objFail.ok) {
++        expect(objFail.diagnostics[0]?.code).toBe('JSON_NODE_LIMIT');
++      }
++    });
++  });
++
++  describe('duplicate keys and prototype safety', () => {
++    it('rejects plain duplicate keys with JSON_DUPLICATE_KEY and exact JSON Pointer path', () => {
++      const res = parseBoundedJson('{"a": 1, "b": 2, "a": 3}');
++      expect(res.ok).toBe(false);
++      if (!res.ok) {
++        expect(res.diagnostics[0]?.code).toBe('JSON_DUPLICATE_KEY');
++        expect(res.diagnostics[0]?.path).toBe('/a');
++      }
++    });
++
++    it('rejects escape-decoded duplicate keys (\\u0061 vs a)', () => {
++      const res1 = parseBoundedJson('{"\\u0061": 1, "a": 2}');
++      expect(res1.ok).toBe(false);
++      if (!res1.ok) {
++        expect(res1.diagnostics[0]?.code).toBe('JSON_DUPLICATE_KEY');
++        expect(res1.diagnostics[0]?.path).toBe('/a');
++      }
++
++      const res2 = parseBoundedJson('{"a": 1, "\\u0061": 2}');
++      expect(res2.ok).toBe(false);
++      if (!res2.ok) {
++        expect(res2.diagnostics[0]?.code).toBe('JSON_DUPLICATE_KEY');
++        expect(res2.diagnostics[0]?.path).toBe('/a');
++      }
++
++      // Surrogate pair escape vs literal astral character
++      const res3 = parseBoundedJson('{"\\uD83D\\uDE80": 1, "🚀": 2}');
++      expect(res3.ok).toBe(false);
++      if (!res3.ok) {
++        expect(res3.diagnostics[0]?.code).toBe('JSON_DUPLICATE_KEY');
++      }
++    });
++
++    it('rejects duplicate __proto__ keys and handles single __proto__/constructor safely', () => {
++      const dupProto = parseBoundedJson('{"__proto__": 1, "__proto__": 2}');
++      expect(dupProto.ok).toBe(false);
++      if (!dupProto.ok) {
++        expect(dupProto.diagnostics[0]?.code).toBe('JSON_DUPLICATE_KEY');
++        expect(dupProto.diagnostics[0]?.path).toBe('/__proto__');
++      }
++
++      const safeProto = parseBoundedJson(
++        '{"__proto__": {"polluted": true}, "constructor": 42, "toString": "ok"}',
++      );
++      expect(safeProto.ok).toBe(true);
++      if (safeProto.ok) {
++        const obj = safeProto.value as Record<string, unknown>;
++        expect(Object.getPrototypeOf(obj)).toBeNull();
++        expect(obj['__proto__']).toEqual({ polluted: true });
++        expect(obj['constructor']).toBe(42);
++        expect(obj['toString']).toBe('ok');
++        expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
++      }
++    });
++  });
++
++  describe('strings, control characters, and surrogates', () => {
++    it('decodes valid escapes and surrogate pairs accurately', () => {
++      const res = parseBoundedJson(
++        '"hello\\n\\t\\r\\b\\f\\\\\\/\\"\\u0041\\uD83D\\uDE80"',
++      );
++      expect(res.ok).toBe(true);
++      if (res.ok) {
++        expect(res.value).toBe('hello\n\t\r\b\f\\/"A🚀');
++      }
++    });
++
++    it('rejects unescaped control characters U+0000..U+001F', () => {
++      for (const code of [0x00, 0x07, 0x08, 0x09, 0x0a, 0x0d, 0x1f]) {
++        const res = parseBoundedJson(`"a${String.fromCharCode(code)}b"`);
++        expect(res.ok).toBe(false);
++        if (!res.ok) {
++          expect(res.diagnostics[0]?.code).toBe('JSON_PARSE_ERROR');
++        }
++      }
++    });
++
++    it('rejects lone high surrogate, lone low surrogate, reversed pair, and double high surrogate', () => {
++      const invalidEscapeStrings = [
++        '"\\uD800"', // lone high at end
++        '"\\uD83Dabc"', // lone high followed by plain text
++        '"\\uD800\\n"', // lone high followed by non-\u escape
++        '"\\uDC00"', // lone low
++        '"\\uDE00abc"', // lone low followed by text
++        '"\\uDC00\\uD800"', // reversed pair
++        '"\\uD800\\uD801"', // high followed by high
++        '"\\uD800\\u0041"', // high followed by BMP escape
++      ];
++
++      for (const input of invalidEscapeStrings) {
++        const res = parseBoundedJson(input);
++        expect(res.ok).toBe(false);
++        if (!res.ok) {
++          expect(res.diagnostics[0]?.code).toBe('JSON_SURROGATE_INVALID');
++        }
++      }
++    });
++
++    it('rejects raw lone surrogates in JS string input', () => {
++      const loneHigh = `"${String.fromCharCode(0xd800)}"`;
++      const loneLow = `"${String.fromCharCode(0xdc00)}"`;
++      const reversed = `"${String.fromCharCode(0xdc00, 0xd800)}"`;
++
++      for (const input of [loneHigh, loneLow, reversed]) {
++        const res = parseBoundedJson(input);
++        expect(res.ok).toBe(false);
++        if (!res.ok) {
++          expect(res.diagnostics[0]?.code).toBe('JSON_SURROGATE_INVALID');
++        }
++      }
++    });
++
++    it('rejects lone surrogates near the 512 KiB boundary as JSON_SURROGATE_INVALID (not JSON_SIZE_LIMIT)', () => {
++      // 524,288 code units total: TextEncoder would turn the lone surrogate into 3-byte U+FFFD
++      // (yielding 524,290 bytes > 512 KiB) if encoding ran before surrogate validation.
++      const asciiNearBoundary = `"${'a'.repeat(MAX_JSON_BYTES - 3)}${String.fromCharCode(0xd800)}"`;
++      expect(asciiNearBoundary.length).toBe(MAX_JSON_BYTES);
++      expect(encoder.encode(asciiNearBoundary).byteLength).toBeGreaterThan(MAX_JSON_BYTES);
++      const resAscii = parseBoundedJson(asciiNearBoundary);
++      expect(resAscii.ok).toBe(false);
++      if (!resAscii.ok) {
++        expect(resAscii.diagnostics[0]?.code).toBe('JSON_SURROGATE_INVALID');
++      }
++
++      // Multibyte near 512 KiB boundary: 174,762 * 3 + 2 = 524,288 bytes + lone surrogate
++      const multibyteNearBoundary = `"${'あ'.repeat(174_762)}${String.fromCharCode(0xdc00)}"`;
++      expect(encoder.encode(multibyteNearBoundary).byteLength).toBeGreaterThan(MAX_JSON_BYTES);
++      const resMultibyte = parseBoundedJson(multibyteNearBoundary);
++      expect(resMultibyte.ok).toBe(false);
++      if (!resMultibyte.ok) {
++        expect(resMultibyte.diagnostics[0]?.code).toBe('JSON_SURROGATE_INVALID');
++      }
++    });
++
++    it('rejects oversized string (> 512 KiB, e.g. 600 KiB) with trailing lone surrogate immediately as JSON_SIZE_LIMIT', () => {
++      const oversizedWithTrailingSurrogate = `"${'a'.repeat(600 * 1024)}${String.fromCharCode(0xd800)}"`;
++      expect(oversizedWithTrailingSurrogate.length).toBeGreaterThan(MAX_JSON_BYTES);
++      const res = parseBoundedJson(oversizedWithTrailingSurrogate);
++      expect(res.ok).toBe(false);
++      if (!res.ok) {
++        expect(res.diagnostics[0]?.code).toBe('JSON_SIZE_LIMIT');
++      }
++    });
++
++    it('exposes all required stable validation error codes in VALIDATION_ERROR_CODES', () => {
++      const requiredCodes = [
++        'JSON_SIZE_LIMIT',
++        'JSON_UTF8_INVALID',
++        'JSON_BOM_FORBIDDEN',
++        'JSON_SURROGATE_INVALID',
++        'JSON_DEPTH_LIMIT',
++        'JSON_NODE_LIMIT',
++        'JSON_DUPLICATE_KEY',
++        'JSON_NUMBER_LENGTH_LIMIT',
++        'JSON_NUMBER_EXPONENT_LIMIT',
++        'JSON_PARSE_ERROR',
++        'SCHEMA_INVALID',
++        'UNKNOWN_KEY',
++        'ID_INVALID',
++        'DUPLICATE_ID',
++        'REF_NOT_FOUND',
++        'REF_KIND_MISMATCH',
++        'NAME_INVALID',
++        'QUAT_INVALID',
++        'NON_FINITE_NUMBER',
++        'DIMENSION_RANGE',
++        'BATTERY_REQUIRED',
++        'BATTERY_LIMIT',
++        'COMPUTER_REQUIRED',
++        'COMPUTER_LIMIT',
++        'MOTOR_UNATTACHED',
++        'PART_LIMIT',
++        'BODY_LIMIT',
++        'COLLIDER_LIMIT',
++        'JOINT_LIMIT',
++        'ACTUATOR_LIMIT',
++        'SENSOR_LIMIT',
++        'MASS_LIMIT',
++        'MIN_BODY_MASS',
++        'MASS_RATIO_LIMIT',
++        'COST_LIMIT',
++        'POWER_LIMIT',
++        'ENVELOPE_LIMIT',
++        'DYNAMIC_RADIUS_LIMIT',
++        'DISCONNECTED',
++        'JOINT_CYCLE',
++        'ANCHOR_MISMATCH',
++        'SURFACE_GAP',
++        'AXIS_MISMATCH',
++        'OVERLAP',
++        'S1_GEOMETRY_INVALID',
++        'S1_SWEEP_OVERLAP',
++        'SPRING_UNSTABLE',
++        'VM_ERROR',
++        'INVALID_DESIGN',
++        'NUMERICAL_FAILURE',
++        'CATALOG_HASH_MISMATCH',
++        'RULESET_UNSUPPORTED',
++      ] as const;
++
++      const codeSet = new Set<string>(VALIDATION_ERROR_CODES);
++      for (const code of requiredCodes) {
++        expect(codeSet.has(code)).toBe(true);
++      }
++    });
++  });
++
++  describe('number tokens, exponents, -0 normalization, and raw preservation', () => {
++    it('accepts 64-character number token and rejects 65-character number token', () => {
++      const token64 = '0.' + '1'.repeat(62);
++      expect(token64.length).toBe(64);
++      const okRes = parseBoundedJson(token64);
++      expect(okRes.ok).toBe(true);
++      if (okRes.ok) {
++        expect(okRes.ast.kind).toBe('number');
++        if (okRes.ast.kind === 'number') {
++          expect(okRes.ast.raw).toBe(token64);
++        }
++      }
++
++      const token65 = '0.' + '1'.repeat(63);
++      expect(token65.length).toBe(65);
++      const failRes = parseBoundedJson(token65);
++      expect(failRes.ok).toBe(false);
++      if (!failRes.ok) {
++        expect(failRes.diagnostics[0]?.code).toBe('JSON_NUMBER_TOKEN_LIMIT');
++      }
++    });
++
++    it('accepts exponents +/-100 and rejects +/-101', () => {
++      for (const okToken of ['1e100', '1e+100', '1e-100', '1E100', '1E-100', '0e100']) {
++        const res = parseBoundedJson(okToken);
++        expect(res.ok).toBe(true);
++        if (res.ok && res.ast.kind === 'number') {
++          expect(res.ast.raw).toBe(okToken);
++        }
++      }
++
++      for (const badToken of ['1e101', '1e+101', '1e-101', '1E101', '1E-101', '0e101', '1e9999']) {
++        const res = parseBoundedJson(badToken);
++        expect(res.ok).toBe(false);
++        if (!res.ok) {
++          expect(res.diagnostics[0]?.code).toBe('JSON_NUMBER_TOKEN_LIMIT');
++        }
++      }
++    });
++
++    it('normalizes -0 to +0 while preserving raw decimal token in AST', () => {
++      for (const negZeroToken of ['-0', '-0.0', '-0.000', '-0e0', '-0e100', '-0e-100']) {
++        const res = parseBoundedJson(negZeroToken);
++        expect(res.ok).toBe(true);
++        if (res.ok) {
++          expect(Object.is(res.value, 0)).toBe(true);
++          expect(Object.is(res.value, -0)).toBe(false);
++          expect(res.ast.kind).toBe('number');
++          if (res.ast.kind === 'number') {
++            expect(Object.is(res.ast.value, 0)).toBe(true);
++            expect(res.ast.raw).toBe(negZeroToken);
++          }
++        }
++      }
++    });
++
++    it('preserves exact raw decimal tokens for general numbers', () => {
++      const res = parseBoundedJson('{"a": 0.65, "b": 1e-6, "c": -12.3400E+2}');
++      expect(res.ok).toBe(true);
++      if (res.ok) {
++        expect(getRawNumberAtPointer(res.ast, '/a')).toBe('0.65');
++        expect(getRawNumberAtPointer(res.ast, '/b')).toBe('1e-6');
++        expect(getRawNumberAtPointer(res.ast, '/c')).toBe('-12.3400E+2');
++      }
++    });
++
++    it('rejects malformed numbers and non-JSON numeric literals', () => {
++      const invalidNumbers = [
++        '01',
++        '-01',
++        '00',
++        '+1',
++        '.5',
++        '1.',
++        '1e',
++        '1e+',
++        '1e-',
++        '-',
++        'NaN',
++        'Infinity',
++        '-Infinity',
++      ];
++      for (const bad of invalidNumbers) {
++        const res = parseBoundedJson(bad);
++        expect(res.ok).toBe(false);
++        if (!res.ok) {
++          expect(res.diagnostics[0]?.code).toBe('JSON_PARSE_ERROR');
++        }
++      }
++    });
++  });
++
++  describe('RFC 8259 strict syntax checks', () => {
++    it('rejects trailing commas, trailing tokens, empty input, comments, and non-RFC whitespace', () => {
++      const invalidInputs = [
++        '',
++        '   \t\r\n  ',
++        '[1,]',
++        '{"a":1,}',
++        'true false',
++        '{} []',
++        '// comment\n{}',
++        '/* comment */ {}',
++        "{'a': 1}",
++        '{a: 1}',
++        '\u00A0{}', // NBSP is not RFC 8259 whitespace
++        '"\\a"', // invalid escape
++        '"\\u123"', // truncated unicode escape
++        '"\\u123G"', // non-hex unicode escape
++        'undefined',
++      ];
++
++      for (const input of invalidInputs) {
++        const res = parseBoundedJson(input);
++        expect(res.ok).toBe(false);
++        if (!res.ok) {
++          expect(res.diagnostics[0]?.code).toBe('JSON_PARSE_ERROR');
++        }
++      }
++    });
++  });
++
++  describe('JSON Pointer and AST helpers', () => {
++    it('escapes, unescapes, formats, and resolves RFC 6901 JSON Pointers', () => {
++      expect(escapeJsonPointerToken('a/b~c')).toBe('a~1b~0c');
++      expect(unescapeJsonPointerToken('a~1b~0c')).toBe('a/b~c');
++      expect(unescapeJsonPointerToken('bad~2escape')).toBeNull();
++      expect(unescapeJsonPointerToken('trailing~')).toBeNull();
++
++      expect(formatJsonPointer([])).toBe('');
++      expect(formatJsonPointer(['joints', 0, 'a/b', 'c~d'])).toBe('/joints/0/a~1b/c~0d');
++      expect(parseJsonPointer('')).toEqual([]);
++      expect(parseJsonPointer('/joints/0/a~1b/c~0d')).toEqual(['joints', '0', 'a/b', 'c~d']);
++      expect(parseJsonPointer('missing-slash')).toBeNull();
++
++      const res = parseBoundedJson('{"a/b": [10, {"c~d": 0.25}], "__proto__": 99}');
++      expect(res.ok).toBe(true);
++      if (res.ok) {
++        expect(resolveAstPointer(res.ast, '')?.kind).toBe('object');
++        expect(getRawNumberAtPointer(res.ast, '/a~1b/0')).toBe('10');
++        expect(getRawNumberAtPointer(res.ast, '/a~1b/1/c~0d')).toBe('0.25');
++        expect(getRawNumberAtPointer(res.ast, '/__proto__')).toBe('99');
++        expect(resolveAstPointer(res.ast, '/toString')).toBeUndefined();
++        expect(resolveAstPointer(res.ast, '/a~1b/01')).toBeUndefined(); // leading zero index invalid
++        expect(resolveAstPointer(res.ast, '/a~1b/99')).toBeUndefined();
++      }
++    });
++  });
++
++  describe('Reference Rover fixture', () => {
++    it('parses fixtures/machines/reference-rover.json from Uint8Array and string', () => {
++      const fixturePath = path.join(REPO_ROOT, 'fixtures/machines/reference-rover.json');
++      const rawBuf = fs.readFileSync(fixturePath);
++      const rawBytes = new Uint8Array(rawBuf.buffer, rawBuf.byteOffset, rawBuf.byteLength);
++      const rawText = fs.readFileSync(fixturePath, 'utf-8');
++
++      const fromBytes = parseBoundedJson(rawBytes);
++      expect(fromBytes.ok).toBe(true);
++      if (!fromBytes.ok) {
++        return;
++      }
++
++      const fromString = parseBoundedJson(rawText);
++      expect(fromString.ok).toBe(true);
++      if (!fromString.ok) {
++        return;
++      }
++
++      expect(fromBytes.byteLength).toBe(rawBytes.byteLength);
++      expect(fromString.byteLength).toBe(rawBytes.byteLength);
++      expect(fromBytes.nodeCount).toBe(fromString.nodeCount);
++      expect(fromBytes.maxDepth).toBe(fromString.maxDepth);
++      expect(fromBytes.nodeCount).toBeGreaterThan(100);
++      expect(fromBytes.nodeCount).toBeLessThanOrEqual(MAX_JSON_NODES);
++      expect(fromBytes.maxDepth).toBeLessThanOrEqual(MAX_JSON_DEPTH);
++
++      // Differential check against standard JSON.parse
++      const expectedValue: unknown = JSON.parse(rawText);
++      expect(fromBytes.value).toEqual(expectedValue);
++      expect(fromString.value).toEqual(expectedValue);
++
++      // Verify AST & raw decimal tokens on Reference Rover
++      expect(resolveAstPointer(fromBytes.ast, '/name')).toMatchObject({
++        kind: 'string',
++        value: 'Reference Rover',
++      });
++      expect(getRawNumberAtPointer(fromBytes.ast, '/parts/0/size/0')).toBe('0.3');
++      expect(resolveAstPointer(fromBytes.ast, '/controller/registers')?.kind).toBe('number');
++    });
++  });
++
++  describe('protocol purity audit', () => {
++    it('uses no forbidden globals, node imports, or JSON.parse in bounded-json.ts', () => {
++      const srcPath = path.join(REPO_ROOT, 'packages/protocol/src/bounded-json.ts');
++      const source = fs.readFileSync(srcPath, 'utf-8');
++      const withoutComments = source
++        .replace(/\/\*[\s\S]*?\*\//g, '')
++        .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
++
++      expect(withoutComments).not.toMatch(/\bJSON\.parse\b/);
++      expect(withoutComments).not.toMatch(/\bwindow\b/);
++      expect(withoutComments).not.toMatch(/\bdocument\b/);
++      expect(withoutComments).not.toMatch(/['"]three['"]/);
++      expect(withoutComments).not.toMatch(/['"]node:/);
++      expect(withoutComments).not.toMatch(/\bDate\.now\b/);
++      expect(withoutComments).not.toMatch(/\bperformance\.now\b/);
++      expect(withoutComments).not.toMatch(/\bMath\.random\b/);
++    });
++  });
++});
+diff --git a/forge-arena/tests/unit/p1-catalog.test.ts b/forge-arena/tests/unit/p1-catalog.test.ts
+new file mode 100644
+index 0000000..7073ad6
+--- /dev/null
++++ b/forge-arena/tests/unit/p1-catalog.test.ts
+@@ -0,0 +1,564 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, expect, it } from 'vitest';
++
++import { boxInertia, cylinderXInertia, sha256Hex, sphereInertia } from '@forge-arena/math';
++import { serializeJcs } from '@forge-arena/protocol';
++
++import {
++  BATTERIES,
++  CATALOG_CANONICAL_JSON,
++  CATALOG_DATA,
++  CATALOG_HASH,
++  CATALOG_VERSION,
++  COMPUTERS,
++  CONTACT_FRICTION_MU,
++  DEFAULT_RESTITUTION,
++  FIXED_JOINT_SPEC,
++  GEAR_RATIOS,
++  GEAR_UNITS,
++  HINGE_JOINT_SPEC,
++  MATERIALS,
++  MAX_BOX_SIDE_M,
++  MAX_TUBE_LENGTH_M,
++  MAX_TUBE_RADIUS_M,
++  MIN_BOX_SIDE_M,
++  MIN_TUBE_LENGTH_M,
++  MIN_TUBE_RADIUS_M,
++  MIN_TUBE_WALL_M,
++  MOTORS,
++  SENSOR_ACCESSORY_SPEC,
++  SLIDER_S1_SPEC,
++  SPRING_DAMPER_SPEC,
++  TERRAIN_OPEN_1_RULESET,
++  TERRAIN_OPEN_1_RULESET_HASH,
++  WHEELS,
++  computeBallastGeometry,
++  computeBatteryGeometry,
++  computeBoxGeometry,
++  computeCatalogHash,
++  computeColliderFriction,
++  computeComputerGeometry,
++  computeFixedJointProperties,
++  computeGearExtraLengthXM,
++  computeHingeJointProperties,
++  computeMachineMassAndCost,
++  computeMotorGeometry,
++  computeMotorHousingSizeM,
++  computeMotorOutputPortLocalM,
++  computePairFriction,
++  computePartProperties,
++  computeSliderS1Properties,
++  computeSpringDamperCostCr,
++  computeSpringDamperMassKg,
++  computeSpringDamperProperties,
++  computeTubeGeometry,
++  computeWheelGeometry,
++  type CatalogMachineBudgetInput,
++  type GearRatio,
++  type MotorSku,
++} from '@forge-arena/catalog';
++
++const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
++
++describe('P1 Catalog Data, Geometry, Rulesets & Reference Rover Verification', () => {
++  describe('Catalog version, manufacturing limits, and 3 materials', () => {
++    it('exports CATALOG_VERSION = ground-1.1 and common manufacturing bounds', () => {
++      expect(CATALOG_VERSION).toBe('ground-1.1');
++      expect(MIN_BOX_SIDE_M).toBe(0.015);
++      expect(MAX_BOX_SIDE_M).toBe(1.5);
++      expect(MIN_TUBE_LENGTH_M).toBe(0.03);
++      expect(MAX_TUBE_LENGTH_M).toBe(1.5);
++      expect(MIN_TUBE_RADIUS_M).toBe(0.01);
++      expect(MAX_TUBE_RADIUS_M).toBe(0.12);
++      expect(MIN_TUBE_WALL_M).toBe(0.003);
++      expect(DEFAULT_RESTITUTION).toBe(0.05);
++    });
++
++    it('defines AL6061, STEEL, and HDPE with exact spec Section 4 properties', () => {
++      expect(MATERIALS.AL6061).toEqual({
++        id: 'AL6061',
++        densityKgM3: 2700,
++        pricePerKgCr: 8,
++        volumePriceCrM3: 21600,
++        refStrengthMpa: 240,
++        contactClass: 'metal',
++      });
++      expect(MATERIALS.STEEL).toEqual({
++        id: 'STEEL',
++        densityKgM3: 7850,
++        pricePerKgCr: 2,
++        volumePriceCrM3: 15700,
++        refStrengthMpa: 250,
++        contactClass: 'metal',
++      });
++      expect(MATERIALS.HDPE).toEqual({
++        id: 'HDPE',
++        densityKgM3: 950,
++        pricePerKgCr: 30,
++        volumePriceCrM3: 28500,
++        refStrengthMpa: 25,
++        contactClass: 'polymer',
++      });
++    });
++
++    it('matches Section 4 1m x 15mm x 15mm square bar mass and rounded-up cost for all 3 materials', () => {
++      const barSize = [1.0, 0.015, 0.015] as const;
++
++      const hdpe = computeBoxGeometry('HDPE', barSize);
++      expect(hdpe.massKg).toBeCloseTo(0.21375, 12);
++      expect(hdpe.costCr).toBe(7);
++      expect(hdpe.contactClass).toBe('polymer');
++      expect(hdpe.inertia).toEqual(boxInertia(hdpe.massKg, 1.0, 0.015, 0.015));
++
++      const al = computeBoxGeometry('AL6061', barSize);
++      expect(al.massKg).toBeCloseTo(0.6075, 12);
++      expect(al.costCr).toBe(5);
++      expect(al.contactClass).toBe('metal');
++      expect(al.inertia).toEqual(boxInertia(al.massKg, 1.0, 0.015, 0.015));
++
++      const steel = computeBoxGeometry('STEEL', barSize);
++      expect(steel.massKg).toBeCloseTo(1.76625, 12);
++      expect(steel.costCr).toBe(4);
++      expect(steel.contactClass).toBe('metal');
++      expect(steel.inertia).toEqual(boxInertia(steel.massKg, 1.0, 0.015, 0.015));
++
++      // Ballast is equivalent to STEEL in volume, mass, cost, inertia, and contact class
++      const ballast = computeBallastGeometry(barSize);
++      expect(ballast.massKg).toBeCloseTo(steel.massKg, 12);
++      expect(ballast.costCr).toBe(steel.costCr);
++      expect(ballast.inertia).toEqual(steel.inertia);
++      expect(ballast.collider).toEqual(steel.collider);
++      expect(ballast.contactClass).toBe('metal');
++    });
++
++    it('computes hollow tube solid mass/inertia and outer-cylinder collider volume accurately', () => {
++      const length = 0.5;
++      const ro = 0.025;
++      const wall = 0.005;
++      const ri = ro - wall;
++      const tube = computeTubeGeometry('AL6061', length, ro, wall);
++
++      const expectedVol = Math.PI * (ro * ro - ri * ri) * length;
++      const expectedColliderVol = Math.PI * ro * ro * length;
++      const expectedMass = expectedVol * 2700;
++
++      expect(tube.volumeM3).toBeCloseTo(expectedVol, 12);
++      expect(tube.colliderVolumeM3).toBeCloseTo(expectedColliderVol, 12);
++      expect(tube.massKg).toBeCloseTo(expectedMass, 12);
++      expect(tube.costCr).toBe(Math.ceil(expectedMass * 8));
++      expect(tube.collider).toEqual({ kind: 'cylinderX', length, radius: ro });
++      expect(tube.inertia).toEqual(cylinderXInertia(expectedMass, length, ro, ri));
++    });
++  });
++
++  describe('All catalog SKUs (Wheels, Batteries, Computer, Motors)', () => {
++    it('verifies all Wheel SKUs (W140, W090, W210)', () => {
++      const expectedWheels = [
++        { sku: 'W140' as const, radiusM: 0.14, widthM: 0.08, massKg: 0.85, costCr: 32 },
++        { sku: 'W090' as const, radiusM: 0.09, widthM: 0.055, massKg: 0.4, costCr: 19 },
++        { sku: 'W210' as const, radiusM: 0.21, widthM: 0.11, massKg: 1.8, costCr: 60 },
++      ];
++
++      for (const w of expectedWheels) {
++        expect(WHEELS[w.sku]).toEqual({ ...w, contactClass: 'rubber' });
++        const geom = computeWheelGeometry(w.sku);
++        expect(geom.massKg).toBe(w.massKg);
++        expect(geom.costCr).toBe(w.costCr);
++        expect(geom.contactClass).toBe('rubber');
++        expect(geom.collider).toEqual({
++          kind: 'cylinderX',
++          length: w.widthM,
++          radius: w.radiusM,
++        });
++        expect(geom.inertia).toEqual(cylinderXInertia(w.massKg, w.widthM, w.radiusM, 0));
++      }
++    });
++
++    it('verifies all Battery SKUs (B200, B100, B30, B50)', () => {
++      const expectedBatteries = [
++        {
++          sku: 'B200' as const,
++          sizeM: [0.16, 0.1, 0.2] as const,
++          massKg: 1.6,
++          costCr: 95,
++          energyJ: 720000,
++          voltageV: 24,
++          maxPowerW: 2000,
++        },
++        {
++          sku: 'B100' as const,
++          sizeM: [0.12, 0.08, 0.16] as const,
++          massKg: 0.85,
++          costCr: 60,
++          energyJ: 360000,
++          voltageV: 24,
++          maxPowerW: 1000,
++        },
++        {
++          sku: 'B30' as const,
++          sizeM: [0.1, 0.06, 0.12] as const,
++          massKg: 0.45,
++          costCr: 40,
++          energyJ: 108000,
++          voltageV: 24,
++          maxPowerW: 1000,
++        },
++        {
++          sku: 'B50' as const,
++          sizeM: [0.12, 0.08, 0.16] as const,
++          massKg: 0.85,
++          costCr: 72,
++          energyJ: 180000,
++          voltageV: 24,
++          maxPowerW: 2000,
++        },
++      ];
++
++      for (const b of expectedBatteries) {
++        const spec = BATTERIES[b.sku];
++        expect(spec.sizeM).toEqual(b.sizeM);
++        expect(spec.massKg).toBe(b.massKg);
++        expect(spec.costCr).toBe(b.costCr);
++        expect(spec.energyJ).toBe(b.energyJ);
++        expect(spec.voltageV).toBe(b.voltageV);
++        expect(spec.maxPowerW).toBe(b.maxPowerW);
++
++        const geom = computeBatteryGeometry(b.sku);
++        expect(geom.massKg).toBe(b.massKg);
++        expect(geom.costCr).toBe(b.costCr);
++        expect(geom.collider).toEqual({
++          kind: 'box',
++          halfExtents: [b.sizeM[0] / 2, b.sizeM[1] / 2, b.sizeM[2] / 2],
++        });
++        expect(geom.inertia).toEqual(boxInertia(b.massKg, b.sizeM[0], b.sizeM[1], b.sizeM[2]));
++      }
++    });
++
++    it('verifies Computer SKU C1', () => {
++      expect(COMPUTERS.C1.sizeM).toEqual([0.08, 0.03, 0.06]);
++      expect(COMPUTERS.C1.massKg).toBe(0.12);
++      expect(COMPUTERS.C1.costCr).toBe(15);
++      expect(COMPUTERS.C1.powerW).toBe(2);
++
++      const geom = computeComputerGeometry('C1');
++      expect(geom.massKg).toBe(0.12);
++      expect(geom.costCr).toBe(15);
++      expect(geom.collider).toEqual({ kind: 'box', halfExtents: [0.04, 0.015, 0.03] });
++      expect(geom.inertia).toEqual(boxInertia(0.12, 0.08, 0.03, 0.06));
++    });
++
++    it('verifies Motor SKUs (M200, M400) and all 5 gear ratios (1, 3, 5, 10, 20)', () => {
++      expect(MOTORS.M200).toMatchObject({
++        sku: 'M200',
++        baseSizeM: [0.05, 0.05, 0.06],
++        massKg: 0.3,
++        costCr: 40,
++        ratedPowerW: 200,
++        voltageV: 24,
++        maxTorqueNm: 0.8,
++        resistanceOhm: 0.7,
++        kt: 0.0382,
++        ke: 0.0382,
++      });
++      expect(MOTORS.M400).toMatchObject({
++        sku: 'M400',
++        baseSizeM: [0.07, 0.06, 0.08],
++        massKg: 0.55,
++        costCr: 75,
++        ratedPowerW: 400,
++        voltageV: 24,
++        maxTorqueNm: 1.6,
++        resistanceOhm: 0.35,
++        kt: 0.0382,
++        ke: 0.0382,
++      });
++
++      const expectedGears: ReadonlyArray<{
++        ratio: GearRatio;
++        extraMassKg: number;
++        extraCostCr: number;
++        efficiency: number;
++        extraLengthXM: number;
++      }> = [
++        { ratio: 1, extraMassKg: 0.05, extraCostCr: 5, efficiency: 0.95, extraLengthXM: 0.021 },
++        { ratio: 3, extraMassKg: 0.08, extraCostCr: 8, efficiency: 0.92, extraLengthXM: 0.023 },
++        { ratio: 5, extraMassKg: 0.12, extraCostCr: 12, efficiency: 0.9, extraLengthXM: 0.025 },
++        { ratio: 10, extraMassKg: 0.18, extraCostCr: 18, efficiency: 0.87, extraLengthXM: 0.03 },
++        { ratio: 20, extraMassKg: 0.3, extraCostCr: 30, efficiency: 0.82, extraLengthXM: 0.04 },
++      ];
++
++      expect(GEAR_RATIOS).toEqual([1, 3, 5, 10, 20]);
++
++      for (const g of expectedGears) {
++        expect(GEAR_UNITS[g.ratio]).toEqual(g);
++        expect(computeGearExtraLengthXM(g.ratio)).toBeCloseTo(0.02 + 0.001 * g.ratio, 12);
++
++        for (const sku of ['M200', 'M400'] as readonly MotorSku[]) {
++          const motor = MOTORS[sku];
++          const size = computeMotorHousingSizeM(sku, g.ratio);
++          const expectedX = motor.baseSizeM[0] + (0.02 + 0.001 * g.ratio);
++          expect(size[0]).toBeCloseTo(expectedX, 12);
++          expect(size[1]).toBe(motor.baseSizeM[1]);
++          expect(size[2]).toBe(motor.baseSizeM[2]);
++
++          const port = computeMotorOutputPortLocalM(sku, g.ratio);
++          expect(port).toEqual([size[0] / 2, 0, 0]);
++
++          const geom = computeMotorGeometry(sku, g.ratio);
++          expect(geom.massKg).toBeCloseTo(motor.massKg + g.extraMassKg, 12);
++          expect(geom.costCr).toBe(motor.costCr + g.extraCostCr);
++          expect(geom.outputPortLocalM).toEqual([size[0] / 2, 0, 0]);
++          expect(geom.collider).toEqual({
++            kind: 'box',
++            halfExtents: [size[0] / 2, size[1] / 2, size[2] / 2],
++          });
++          expect(geom.inertia).toEqual(boxInertia(geom.massKg, size[0], size[1], size[2]));
++        }
++      }
++    });
++  });
++
++  describe('Joints, Slider S1, Sensors, Spring-Damper, and Contact Friction', () => {
++    it('verifies fixed, hinge, and sensor specs and equivalent sphere inertias', () => {
++      expect(FIXED_JOINT_SPEC.costCr).toBe(2);
++      expect(FIXED_JOINT_SPEC.totalMassKg).toBe(0.02);
++      const fixed = computeFixedJointProperties();
++      expect(fixed.perAnchorMassKg).toBe(0.01);
++      expect(fixed.perAnchorInertia).toEqual(sphereInertia(0.01, 0.01));
++
++      expect(HINGE_JOINT_SPEC.costCr).toBe(5);
++      expect(HINGE_JOINT_SPEC.totalMassKg).toBe(0.06);
++      const hinge = computeHingeJointProperties();
++      expect(hinge.perAnchorMassKg).toBe(0.03);
++      expect(hinge.perAnchorInertia).toEqual(sphereInertia(0.03, 0.01));
++
++      expect(SENSOR_ACCESSORY_SPEC).toEqual({ costCr: 2, massKg: 0 });
++    });
++
++    it('verifies Slider S1 geometry, mass, inertia, colliders, and stroke limits', () => {
++      expect(SLIDER_S1_SPEC.costCr).toBe(20);
++      expect(SLIDER_S1_SPEC.initialSpanM).toBe(0.3);
++      expect(SLIDER_S1_SPEC.strokeLimitM).toEqual([-0.06, 0.06]);
++
++      const s1 = computeSliderS1Properties(null);
++      expect(s1.costCr).toBe(20);
++      expect(s1.totalMassKg).toBeCloseTo(0.48, 12);
++      expect(s1.springDamper).toBeNull();
++
++      expect(s1.outer.massKg).toBe(0.24);
++      expect(s1.outer.lengthM).toBe(0.2);
++      expect(s1.outer.outerRadiusM).toBe(0.025);
++      expect(s1.outer.innerRadiusM).toBe(0.014);
++      expect(s1.outer.collider).toEqual({ kind: 'cylinderX', length: 0.2, radius: 0.025 });
++      expect(s1.outer.inertia).toEqual(cylinderXInertia(0.24, 0.2, 0.025, 0.014));
++
++      expect(s1.rod.massKg).toBe(0.24);
++      expect(s1.rod.lengthM).toBe(0.19);
++      expect(s1.rod.outerRadiusM).toBe(0.012);
++      expect(s1.rod.innerRadiusM).toBe(0);
++      expect(s1.rod.collider).toEqual({ kind: 'cylinderX', length: 0.19, radius: 0.012 });
++      expect(s1.rod.inertia).toEqual(cylinderXInertia(0.24, 0.19, 0.012, 0));
++    });
++
++    it('verifies Spring-Damper mass/cost formulas, 50/50 split, and range checks', () => {
++      // k = 0, c = 0 -> mass = 0.05, cost = 5 + ceil(0) = 5
++      expect(computeSpringDamperMassKg(0, 0)).toBeCloseTo(0.05, 12);
++      expect(computeSpringDamperCostCr(0, 0)).toBe(5);
++
++      // k = 1200, c = 45 -> mass = 0.05 + 0.024 + 0.0045 = 0.0785
++      // cost = 5 + ceil(2.4 + 0.9) = 5 + ceil(3.3) = 9
++      expect(computeSpringDamperMassKg(1200, 45)).toBeCloseTo(0.0785, 12);
++      expect(computeSpringDamperCostCr(1200, 45)).toBe(9);
++
++      // Max k = 5000, c = 300 -> mass = 0.05 + 0.10 + 0.03 = 0.18
++      // cost = 5 + ceil(10 + 6) = 21
++      expect(computeSpringDamperMassKg(5000, 300)).toBeCloseTo(0.18, 12);
++      expect(computeSpringDamperCostCr(5000, 300)).toBe(21);
++
++      const sp = computeSpringDamperProperties({ k: 1200, c: 45, rest: 0 });
++      expect(sp.perAnchorMassKg).toBeCloseTo(0.0785 / 2, 12);
++      expect(sp.perAnchorInertia).toEqual(sphereInertia(0.0785 / 2, 0.01));
++
++      const s1WithSpring = computeSliderS1Properties({ k: 1200, c: 45, rest: 0 });
++      expect(s1WithSpring.totalMassKg).toBeCloseTo(0.48 + 0.0785, 12);
++      expect(s1WithSpring.costCr).toBe(20 + 9);
++
++      expect(() => computeSpringDamperMassKg(-1, 0)).toThrow(RangeError);
++      expect(() => computeSpringDamperMassKg(5001, 0)).toThrow(RangeError);
++      expect(() => computeSpringDamperCostCr(0, 301)).toThrow(RangeError);
++    });
++
++    it('verifies Section 6.3 contact friction table and geometric mean pairing', () => {
++      expect(CONTACT_FRICTION_MU).toEqual({
++        rubber: 0.95,
++        metal: 0.35,
++        polymer: 0.3,
++        asphalt: 0.85,
++        gravel: 0.55,
++        wet: 0.35,
++        rock: 0.75,
++      });
++      expect(computeColliderFriction('rubber')).toBeCloseTo(Math.sqrt(0.95), 15);
++      expect(computePairFriction('rubber', 'asphalt')).toBeCloseTo(Math.sqrt(0.95 * 0.85), 15);
++      expect(
++        computeColliderFriction('rubber') * computeColliderFriction('asphalt'),
++      ).toBeCloseTo(computePairFriction('rubber', 'asphalt'), 15);
++    });
++  });
++
++  describe('Section 13 Reference Rover exact mass (19.226 kg) and cost (800 cr)', () => {
++    it('matches Section 13 Reference Rover fixture mass = 19.226 kg and cost = 800 cr exactly', () => {
++      const roverPath = path.join(REPO_ROOT, 'fixtures/machines/reference-rover.json');
++      const rover = JSON.parse(fs.readFileSync(roverPath, 'utf-8')) as CatalogMachineBudgetInput;
++
++      // Verify individual chassis part
++      const chassis = computePartProperties(rover.parts[0]!);
++      expect(chassis.volumeM3).toBeCloseTo(0.00288, 12);
++      expect(chassis.massKg).toBeCloseTo(7.776, 12);
++      expect(chassis.costCr).toBe(63);
++
++      // Verify full machine budget summary
++      const summary = computeMachineMassAndCost(rover);
++      expect(summary.partsMassKg).toBeCloseTo(18.866, 12);
++      expect(summary.jointsMassKg).toBeCloseTo(0.36, 12);
++      expect(summary.totalMassKg).toBeCloseTo(19.226, 12);
++
++      expect(summary.partsCostCr).toBe(762);
++      expect(summary.jointsCostCr).toBe(32);
++      expect(summary.sensorsCostCr).toBe(6);
++      expect(summary.totalCostCr).toBe(800);
++
++      expect(summary.totalMotorRatedPowerW).toBe(1600);
++      expect(summary.batteryEnergyJ).toBe(180000);
++      expect(summary.batteryMaxPowerW).toBe(2000);
++
++      // Verify Reference Rover complies with TERRAIN_OPEN_1_RULESET limits
++      expect(summary.totalMassKg).toBeLessThanOrEqual(TERRAIN_OPEN_1_RULESET.maxMassKg);
++      expect(summary.totalCostCr).toBeLessThanOrEqual(TERRAIN_OPEN_1_RULESET.maxCostCr);
++      expect(summary.totalMotorRatedPowerW).toBeLessThanOrEqual(
++        TERRAIN_OPEN_1_RULESET.maxTotalMotorRatedPowerW,
++      );
++      expect(summary.batteryEnergyJ).toBeLessThanOrEqual(TERRAIN_OPEN_1_RULESET.maxBatteryEnergyJ);
++      expect(summary.batteryMaxPowerW).toBeLessThanOrEqual(TERRAIN_OPEN_1_RULESET.maxBatteryPowerW);
++    });
++  });
++
++  describe('Section 8.1 TERRAIN_OPEN_1_RULESET', () => {
++    it('defines all terrain-open-1 limits per Section 8.1', () => {
++      expect(TERRAIN_OPEN_1_RULESET).toMatchObject({
++        id: 'terrain-open-1',
++        catalogVersion: 'ground-1.1',
++        catalogHash: CATALOG_HASH,
++        maxMassKg: 50,
++        maxEnvelopeM: [1.5, 1.2, 1.8],
++        maxDynamicRadiusM: 1.75,
++        maxParts: 128,
++        maxDynamicBodies: 48,
++        maxColliders: 160,
++        maxMovableJoints: 47,
++        maxActuators: 16,
++        maxSensors: 32,
++        minDynamicBodyMassKg: 0.05,
++        maxJointMassRatio: 100,
++        maxBatteryEnergyJ: 720000,
++        maxBatteryPowerW: 2000,
++        maxTotalMotorRatedPowerW: 2000,
++        maxCostCr: 1000,
++        maxJsonBytes: 524288,
++        substepDt: 1 / 240,
++      });
++      expect(TERRAIN_OPEN_1_RULESET_HASH).toMatch(/^[0-9a-f]{64}$/);
++    });
++  });
++
++  describe('R1-05 exact decimal rational ceiling regression tests', () => {
++    it('computes AL6061 box [0.1, 0.1, 0.5] cost as exact 108 cr without float64 +1 overshoot', () => {
++      // Float64 naive: 0.1 * 0.1 * 0.5 * 2700 * 8 === 108.00000000000001 -> Math.ceil === 109
++      const exactBox = computeBoxGeometry('AL6061', [0.1, 0.1, 0.5]);
++      expect(exactBox.costCr).toBe(108);
++
++      // Strictly above 108 cr must still round up to 109 cr
++      const slightlyLarger = computeBoxGeometry('AL6061', [0.1, 0.1, 0.500001]);
++      expect(slightlyLarger.costCr).toBe(109);
++    });
++
++    it('computes spring-damper cost with exact rational ceil (k=100, c=140 -> 5+3=8 cr; c=140.001 -> 5+4=9 cr)', () => {
++      // Float64 naive: 0.002 * 100 + 0.02 * 140 === 3.0000000000000004 -> Math.ceil === 4
++      const exactSpring = computeSpringDamperCostCr(100, 140);
++      expect(exactSpring - SPRING_DAMPER_SPEC.baseCostCr).toBe(3);
++      expect(exactSpring).toBe(8);
++
++      // Strictly above 3 cr variable cost -> 4 cr variable cost (total 9 cr)
++      const overSpring = computeSpringDamperCostCr(100, 140.001);
++      expect(overSpring - SPRING_DAMPER_SPEC.baseCostCr).toBe(4);
++      expect(overSpring).toBe(9);
++    });
++
++    it('preserves exact total costs across all 6 valid machine fixtures', () => {
++      const expectedFixtureCosts: ReadonlyArray<readonly [string, number]> = [
++        ['reference-rover.json', 800],
++        ['walker-4leg.json', 477],
++        ['transformer-s1.json', 495],
++        ['gait-12joint-vm.json', 842],
++        ['max-scale-128.json', 724],
++        ['boundary-valid.json', 99],
++      ];
++
++      for (const [filename, expectedCost] of expectedFixtureCosts) {
++        const machinePath = path.join(REPO_ROOT, 'fixtures/machines', filename);
++        const machine = JSON.parse(fs.readFileSync(machinePath, 'utf-8')) as CatalogMachineBudgetInput;
++        const summary = computeMachineMassAndCost(machine);
++        expect(summary.totalCostCr, `${filename} totalCostCr`).toBe(expectedCost);
++      }
++    });
++  });
++
++  describe('CATALOG_HASH determinism & RFC 8785 JCS stability', () => {
++    it('produces a deterministic, unchanged 64-hex SHA-256 hash invariant to object key order', () => {
++      expect(CATALOG_HASH).toMatch(/^[0-9a-f]{64}$/);
++      expect(CATALOG_HASH).toBe('e0a1f7e1af113836fec0d0d99c63668f64988a6c9ad8337a8a3f7b0cb3d57500');
++      expect(CATALOG_HASH).toBe(sha256Hex(CATALOG_CANONICAL_JSON));
++      expect(computeCatalogHash(CATALOG_DATA)).toBe(CATALOG_HASH);
++
++      // Key-order invariance via canonical @forge-arena/protocol serializeJcs
++      const a = { z: 1, a: { d: -0, b: [3, 2, 1] } };
++      const b = { a: { b: [3, 2, 1], d: 0 }, z: 1 };
++      expect(serializeJcs(a)).toBe(serializeJcs(b));
++      expect(computeCatalogHash(a)).toBe(computeCatalogHash(b));
++
++      // Sensitivity to any catalog change
++      const mutated = { ...CATALOG_DATA, version: 'ground-1.2' };
++      expect(computeCatalogHash(mutated)).not.toBe(CATALOG_HASH);
++    });
++  });
++
++  describe('packages/catalog/src purity constraints', () => {
++    it('contains zero forbidden browser, Three.js, Node, wall-clock, or Math.random APIs', () => {
++      const catalogSrcDir = path.join(REPO_ROOT, 'packages/catalog/src');
++      const files = fs
++        .readdirSync(catalogSrcDir)
++        .filter((f) => f.endsWith('.ts'))
++        .sort();
++      expect(files).toEqual(['catalog-data.ts', 'geometry.ts', 'index.ts', 'rulesets.ts']);
++
++      const forbidden: ReadonlyArray<{ name: string; re: RegExp }> = [
++        { name: 'window', re: /\bwindow\b/ },
++        { name: 'document', re: /\bdocument\b/ },
++        { name: 'three', re: /['"]three(?:\/[^'"]*)?['"]/ },
++        { name: 'node:*', re: /['"]node:[^'"]+['"]/ },
++        { name: 'Date.now', re: /\bDate\s*\.\s*now\b/ },
++        { name: 'performance.now', re: /\bperformance\s*\.\s*now\b/ },
++        { name: 'Math.random', re: /\bMath\s*\.\s*random\b/ },
++      ];
++
++      for (const file of files) {
++        const raw = fs.readFileSync(path.join(catalogSrcDir, file), 'utf-8');
++        const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
++        for (const rule of forbidden) {
++          expect(stripped, `Forbidden ${rule.name} found in ${file}`).not.toMatch(rule.re);
++        }
++      }
++    });
++  });
++});
+diff --git a/forge-arena/tests/unit/p1-controller-vm.test.ts b/forge-arena/tests/unit/p1-controller-vm.test.ts
+new file mode 100644
+index 0000000..22c0fa7
+--- /dev/null
++++ b/forge-arena/tests/unit/p1-controller-vm.test.ts
+@@ -0,0 +1,1092 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { describe, expect, it } from 'vitest';
++import {
++  ControllerVm,
++  DIAG_DIV_ZERO,
++  DIAG_MOD_DOMAIN,
++  DIAG_SATURATED,
++  DIAG_SQRT_DOMAIN,
++  SIN_TABLE_4096,
++  STATE_TAG4_BASE_PAYLOAD_BYTES,
++  STATE_TAG4_HEADER_BYTES,
++  STATE_TAG_CONTROLLER_VM,
++  TRIG_PERIOD,
++  TRIG_PI,
++  TRIG_TABLE_I32_SHA256,
++  TRIG_TABLE_SHA256,
++  TRIG_TABLE_SIZE,
++  VM_MAX,
++  VM_MAX_ACTUATORS,
++  VM_MAX_PROGRAM_LENGTH,
++  VM_MAX_REGISTERS,
++  VM_MIN,
++  VM_OPCODES,
++  VM_SCALE,
++  VmError,
++  compileController,
++  computeTrigTableI32Sha256,
++  computeTrigTableSha256,
++  computeVmStateDigest,
++  decodeVmStateSection,
++  encodeVmStateSection,
++  fixedAbs,
++  fixedAdd,
++  fixedCos,
++  fixedDiv,
++  fixedMod,
