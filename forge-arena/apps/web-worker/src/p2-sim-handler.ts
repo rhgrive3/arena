@@ -152,6 +152,10 @@ export class P2WorkerSimSession {
       throw new Error('INVALID_INPUT: supply either a course or an environment, not both');
     }
     const env = msg.course ? createP2CourseEnvironment(msg.course) : (msg.environment ?? createFlatAsphaltEnvironment());
+    if (msg.course && msg.config?.hashes?.courseHash !== undefined &&
+        msg.config.hashes.courseHash !== env.courseHash) {
+      throw new Error('INVALID_INPUT: simulation courseHash conflicts with canonical course');
+    }
     const sim = new HeadlessSimulation(assembled.ir, env, msg.config);
     const layout = sim.getSnapshotLayout();
     const poolGeneration = pool.configure(layout.bodyCount, layout.continuousJointCount, msg.runId);
