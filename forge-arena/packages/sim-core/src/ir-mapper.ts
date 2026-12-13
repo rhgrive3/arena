@@ -18,7 +18,7 @@ import {
   isMotorSku,
 } from '@forge-arena/catalog';
 import type { ColliderIR, MachineIR } from '@forge-arena/assembly';
-import type { ColliderShapeSpec, PhysicsAdapter } from '@forge-arena/physics-rapier';
+import type { ActiveEventsMode, ColliderShapeSpec, PhysicsAdapter } from '@forge-arena/physics-rapier';
 import { TERRAIN_MATERIAL_MU } from './environments';
 import {
   SPAWN_GROUND_CLEARANCE_M,
@@ -119,6 +119,7 @@ export function mapMachineIrToAdapter(
     ccdEnabled?: boolean;
     defaultRestitution?: number;
     envColliderIds?: ReadonlySet<string>;
+    activeEvents?: ActiveEventsMode;
   },
 ): MappedMachine {
   const ccdEnabled = options?.ccdEnabled ?? true;
@@ -204,7 +205,7 @@ export function mapMachineIrToAdapter(
         frictionMu: TERRAIN_MATERIAL_MU[c.contactMaterial],
         restitution: defaultRestitution,
         density: 0,
-        activeEvents: 'all',
+        activeEvents: options?.activeEvents ?? 'all',
       });
 
       const colliderIndex = colliders.length;

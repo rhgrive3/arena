@@ -47,6 +47,7 @@ export interface SinglePhysicsTickParams {
   readonly passiveBrakeCache?: Map<string, PassiveBrakeCacheEntry>;
   /** Shared ruleset predictor. Default: local free-inertia prediction with preallocation headroom; not a contact bound. */
   readonly predict?: (motorRatio: number, jointSpeedRadS: number, drive: number) => LocalPrediction;
+  readonly contactSpeedUncertaintyRadS?: number;
 }
 export interface SinglePhysicsTickResult {
   readonly reason: 'OK' | 'SIM_ENERGY_ANOMALY' | 'SIM_NUMERICAL_FAILURE';
@@ -163,6 +164,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
         motor, command: drive,
         startMotorSpeedRadS: actuator.ratio*joint.velocity,
         maxCurrentA:prediction.maxCurrentA,
+        speedUncertaintyRadS:p.predict?0:p.contactSpeedUncertaintyRadS??40,
         predictedMotorSpeedRadS: prediction.motorSpeedRadS,
         uncertainWorkSign: prediction.uncertainWorkSign,
       });

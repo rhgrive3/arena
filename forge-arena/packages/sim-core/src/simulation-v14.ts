@@ -52,6 +52,7 @@ export interface V14SimulationOptions {
   readonly solverIterations?: number;
   readonly internalPgsIterations?: number;
   readonly contactNaturalFrequency?: number;
+  readonly contactSpeedUncertaintyRadS?: number;
 }
 export interface V14SimulationTick {
   readonly phase: SimulationPhase;
@@ -60,6 +61,7 @@ export interface V14SimulationTick {
   readonly reason: V14StopReason | null;
   readonly steps: 0 | 1;
   readonly readback?: P2RuleSubstepReadback;
+  readonly detail?:string;
 }
 export interface V14EnergyAudit {
   readonly maxBatteryExcessJ: number;
@@ -87,6 +89,7 @@ export class V14PhysicsSimulation {
   private readonly settlingTicks: number;
   private readonly maxTicks: number;
   private readonly manual: boolean;
+  private readonly contactSpeedUncertaintyRadS:number;
   private readonly brakeCache = new Map<string, PassiveBrakeCacheEntry>();
   private readonly yMin: number[];
   private readonly yMax: number[];
@@ -120,6 +123,8 @@ export class V14PhysicsSimulation {
     this.settlingTicks=options.settlingTicks ?? SIM_SETTLING_TICKS;
     this.maxTicks=options.maxCompetitionTicks ?? SIM_DEFAULT_MAX_TICKS;
     this.manual=options.manualControlMode ?? false;
+    this.contactSpeedUncertaintyRadS=options.contactSpeedUncertaintyRadS??40;
+    if(!Number.isFinite(this.contactSpeedUncertaintyRadS)||this.contactSpeedUncertaintyRadS<0||this.contactSpeedUncertaintyRadS>200)throw new RangeError('Invalid speed uncertainty');
     if (!Number.isSafeInteger(this.settlingTicks) || this.settlingTicks < 0 ||
         !Number.isSafeInteger(this.maxTicks) || this.maxTicks <= 0) throw new RangeError('Invalid run duration');
     this.phase=this.settlingTicks===0?'COMPETITION':'SETTLING';
@@ -131,8 +136,9 @@ export class V14PhysicsSimulation {
     if(!Number.isSafeInteger(internalPgsIterations)||internalPgsIterations<1||internalPgsIterations>4||!Number.isFinite(contactNaturalFrequency)||contactNaturalFrequency<10||contactNaturalFrequency>60)throw new RangeError('Invalid calibration configuration');
     this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations,numInternalPgsIterations:internalPgsIterations,contactNaturalFrequency});
     try {
-      const envColliderIds=loadEnvironmentIntoAdapter(this.adapter,env);
-      this.mapped=mapMachineIrToAdapter(this.adapter,machine.ir,env,{envColliderIds});
+      // Contact manifold queries do not require event delivery.
+      const envColliderIds=loadEnvironmentIntoAdapter(this.adapter,env,undefined,'none');
+      this.mapped=mapMachineIrToAdapter(this.adapter,machine.ir,env,{envColliderIds,activeEvents:'none'});
       this.ccdProfiles=buildCcdRiskProfiles(machine.ir);
       this.tracker=new ContactAndAirtimeTracker(this.mapped);
       this.battery=createInitialBatteryLedger(this.mapped.hasBattery,this.mapped.batteryCapacityJ,this.mapped.batteryMaxDischargeW);
@@ -265,9 +271,9 @@ export class V14PhysicsSimulation {
     if(this.disposed||this.stopped!==null)throw new Error('V1.4 run is not active');
     const phase=this.phase;
     let steps:0|1=0;
-    const fail=(reason:V14StopReason):V14SimulationTick=>{
+    const fail=(reason:V14StopReason,detail?:string):V14SimulationTick=>{
       this.stopped=reason;
-      return {phase,tick:this.tick,committed:false,reason,steps};
+      return {phase,tick:this.tick,committed:false,reason,steps,detail};
     };
     try{
       const before=this.readRuleBodies();
@@ -291,7 +297,7 @@ export class V14PhysicsSimulation {
         return {phase,tick,committed:true,reason:null,steps,readback};
       }
       const reservation=reserveComputerEnergyForOuterTick(this.battery,DRIVE_TICK_DT);
-      if(!reservation.powerAvailable)this.commands.clear();
+      if(!reservation.powerAvailable){this.commands.clear();this.tracker.clearControlLatches();}
       else if(this.tick%SIM_CONTROL_EVERY_TICKS===0){
         if(this.manual)this.commands=new Map(this.manualCommands);
         else{
@@ -307,7 +313,7 @@ export class V14PhysicsSimulation {
       if(!this.worldAudit)return fail('SIM_NUMERICAL_FAILURE');
       const out=stepV14PhysicsTick({adapter:this.adapter,mapped:this.mapped,commands:this.commands,battery:this.battery,
         electricalAudit:this.electricalAudit,worldAudit:this.worldAudit,limits:this.limits,
-        bearingResistanceNm:BEARING_RESISTANCE_MAX_NM,passiveBrakeCache:this.brakeCache});
+        bearingResistanceNm:BEARING_RESISTANCE_MAX_NM,passiveBrakeCache:this.brakeCache,contactSpeedUncertaintyRadS:this.contactSpeedUncertaintyRadS});
       steps=out.steps;
       this.worldAudit=out.worldAudit;this.maxRunResidual=Math.max(this.maxRunResidual,out.positiveRunResidualJ);
       this.maxAngularSpeed=Math.max(this.maxAngularSpeed,out.maxBodyAngularSpeedRadS);
@@ -316,16 +322,19 @@ export class V14PhysicsSimulation {
         this.maxBatteryExcess=Math.max(this.maxBatteryExcess,out.settlement.tickBatteryExcessJ);
         this.maxGearExcess=Math.max(this.maxGearExcess,out.settlement.tickGearExcessJ);
       }
-      if(out.reason!=='OK'||out.settlement?.ledger==null)return fail(out.reason==='OK'?'SIM_NUMERICAL_FAILURE':out.reason);
+      if(out.reason!=='OK'||out.settlement?.ledger==null)return fail(out.reason==='OK'?'SIM_NUMERICAL_FAILURE':out.reason,
+        JSON.stringify({violations:out.settlement?.violations,positiveTickResidualJ:out.positiveTickResidualJ,positiveRunResidualJ:out.positiveRunResidualJ,maxBodyAngularSpeedRadS:out.maxBodyAngularSpeedRadS,actual:out.settlement?.actual}));
       const oldEnergy=this.battery.cumulativeEnergyJ;
       this.battery=out.settlement.ledger;this.actual=out.settlement.actual;this.settlements++;
       this.busPower=(this.battery.cumulativeEnergyJ-oldEnergy)/DRIVE_TICK_DT;
       this.currents=new Map(this.actual.map(a=>[a.actuatorId,a.currentA]));
       this.tick++;
       const readback=this.recordContacts(out.contacts,before);
+      if(!this.battery.powerAvailable)this.tracker.clearControlLatches();
       if(this.tick>=this.maxTicks)this.stopped='TIME_LIMIT';
       return {phase,tick:this.tick,committed:true,reason:this.stopped,steps,readback};
-    }catch{return fail('SIM_NUMERICAL_FAILURE');}
+    }catch(err){return fail('SIM_NUMERICAL_FAILURE',err instanceof Error?err.message:String(err));}
+    finally{this.adapter.drainContactEvents();}
   }
   dispose():void{if(!this.disposed){this.disposed=true;this.adapter.dispose();}}
 }

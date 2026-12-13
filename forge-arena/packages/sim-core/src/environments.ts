@@ -15,7 +15,7 @@ import {
 } from '@forge-arena/math';
 import { serializeJcs } from '@forge-arena/protocol';
 import { DEFAULT_RESTITUTION } from '@forge-arena/catalog';
-import type { ColliderSpec, PhysicsAdapter } from '@forge-arena/physics-rapier';
+import type { ActiveEventsMode, ColliderSpec, PhysicsAdapter } from '@forge-arena/physics-rapier';
 import type {
   EnvironmentBoxColliderSpec,
   EnvironmentColliderSpec,
@@ -471,6 +471,7 @@ export function loadEnvironmentIntoAdapter(
   adapter: PhysicsAdapter,
   env: EnvironmentSpec,
   defaultRestitution: number = DEFAULT_RESTITUTION,
+  activeEvents: ActiveEventsMode = 'all',
 ): Set<string> {
   assertFiniteNumber(env.groundY, 'env.groundY');
   assertFiniteNumber(env.spawnComXZ[0], 'env.spawnComXZ[0]');
@@ -536,7 +537,7 @@ export function loadEnvironmentIntoAdapter(
         localRotation: IDENTITY_QUAT,
         frictionMu,
         restitution,
-        activeEvents: 'all',
+        activeEvents,
       };
     } else if (collider.kind === 'trimesh') {
       validateTriMeshUpwardWinding(collider);
@@ -552,7 +553,7 @@ export function loadEnvironmentIntoAdapter(
         localRotation: IDENTITY_QUAT,
         frictionMu,
         restitution,
-        activeEvents: 'all',
+        activeEvents,
         trimeshFlags: {
           fixInternalEdges: collider.fixInternalEdges ?? true,
         },
@@ -577,7 +578,7 @@ export function loadEnvironmentIntoAdapter(
         localRotation: IDENTITY_QUAT,
         frictionMu,
         restitution,
-        activeEvents: 'all',
+        activeEvents,
       };
     }
 

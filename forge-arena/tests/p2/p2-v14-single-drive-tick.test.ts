@@ -99,4 +99,23 @@ describe('v1.4 single-step drive accounting', () => {
     expect(a).toEqual(b);
     expect(() => planSingleDriveTick(low, [r1, r1])).toThrow(/Duplicate/);
   });
+
+  it('budgets and limits current against the entire predicted speed interval',()=>{
+    for(const sign of [-1,1]){
+      const initial=createInitialBatteryLedger(true,1000,500);
+      const req=request({command:sign,predictedMotorSpeedRadS:sign*300,startMotorSpeedRadS:sign*280,speedUncertaintyRadS:80});
+      const plan=planSingleDriveTick(initial,[req],0.05);
+      expect(Math.abs(plan.drives[0]!.currentA)).toBeGreaterThan(0);
+      for(const speed of [200,280,300,380]){
+        const out=settleSingleDriveTick(plan,displacement(sign*speed/motor.ratio*DRIVE_TICK_DT),audit,limits);
+        expect(out.reason).toBe('OK');
+        expect(out.actual[0]!.gearLossJ).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+  it('uses unity when the predicted speed interval admits a reversal',()=>{
+    const plan=planSingleDriveTick(ledger(),[request({predictedMotorSpeedRadS:10,startMotorSpeedRadS:5,speedUncertaintyRadS:20})]);
+    const d=plan.drives[0]!;
+    expect(d.outputTorqueNm).toBeCloseTo(motor.ratio*motor.ktNmPerA*d.currentA,10);
+  });
 });

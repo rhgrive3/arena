@@ -45,7 +45,7 @@ describe('v1.4 candidate course runner',()=>{
   it('measures fixed solver iteration candidates on the actual practice course without relaxing energy limits',()=>{
     const report=[];
     for(const solverIterations of [8,12,16,24]){
-      const run=new V14CourseRun(raw,'practice-01',undefined,{solverIterations});
+      const run=new V14CourseRun(raw,'practice-01',undefined,{solverIterations,contactSpeedUncertaintyRadS:0});
       const start=performance.now();
       try{
         for(let i=0;i<480&&!run.done;i++)run.step();
@@ -114,7 +114,7 @@ describe('v1.4 candidate course runner',()=>{
       {solverIterations:16,internalPgsIterations:4,contactNaturalFrequency:30}
     ];
     for(const profile of profiles){
-      const run=new V14CourseRun(raw,'practice-01',undefined,profile);
+      const run=new V14CourseRun(raw,'practice-01',undefined,{...profile,contactSpeedUncertaintyRadS:0});
       const start=performance.now();
       try{
         for(let i=0;i<14760&&!run.done;i++)run.step();
@@ -156,4 +156,20 @@ describe('v1.4 candidate course runner',()=>{
       }finally{adapter.dispose();}
     }
   },30000);
+
+  it('compares fixed speed uncertainty margins without changing any actual-work acceptance tolerance',()=>{
+    for(const solverIterations of [16,24]){
+      for(const contactSpeedUncertaintyRadS of [20,40,60,100,160]){
+        const run=new V14CourseRun(raw,'practice-01',undefined,{solverIterations,internalPgsIterations:2,contactSpeedUncertaintyRadS});
+        const start=performance.now();
+        try{
+          for(let i=0;i<14760&&!run.done;i++)run.step();
+          expect(run.done).toBe(true);
+          const result=run.result();
+          console.info('V14_SPEED_MARGIN '+JSON.stringify({solverIterations,contactSpeedUncertaintyRadS,result,elapsedMs:performance.now()-start}));
+          if(result.reason==='SIM_ENERGY_ANOMALY'||result.reason==='SIM_NUMERICAL_FAILURE'||result.reason==='INVALID_DESIGN')expect(result.score).toBeNull();
+        }finally{run.dispose();}
+      }
+    }
+  },120000);
 });

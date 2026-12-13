@@ -15,6 +15,7 @@ export interface DriveRequest {
   /** Predicted mean motor-shaft speed, not the joint speed. */
   readonly predictedMotorSpeedRadS: number;
   readonly startMotorSpeedRadS?: number;
+  readonly speedUncertaintyRadS?: number;
   readonly maxCurrentA?: number;
   /** True if a sign reversal during this tick cannot be excluded. */
   readonly uncertainWorkSign: boolean;
@@ -73,6 +74,7 @@ export interface DriveSettlement {
   readonly tickBatteryExcessJ: number;
   readonly tickGearExcessJ: number;
   readonly actual: readonly DriveActualWork[];
+  readonly violations?: readonly string[];
 }
 
 function finite(value: number, label: string): number {
@@ -110,21 +112,35 @@ export function planSingleDriveTick(
     return reserve.powerAvailable ? u : 0;
   });
   const speeds = ordered.map(r => finite(r.predictedMotorSpeedRadS, 'predicted motor speed'));
+  const bounds=ordered.map((r,i)=>{
+    const start=finite(r.startMotorSpeedRadS??speeds[i]!,'start motor speed');
+    const uncertainty=nonnegative(r.speedUncertaintyRadS??0,'speed uncertainty');
+    return [Math.min(start,speeds[i]!)-uncertainty,Math.max(start,speeds[i]!)+uncertainty] as const;
+  });
   const intervals = motors.map((m,i)=>{
     const r=ordered[i]!, iv=computeFeasibleCurrentInterval(m,commands[i]!,speeds[i]!);
-    const start=r.startMotorSpeedRadS===undefined?iv:computeFeasibleCurrentInterval(m,commands[i]!,r.startMotorSpeedRadS);
-    const lo=Math.max(iv.lo,start.lo),hi=Math.min(iv.hi,start.hi,r.maxCurrentA===undefined?Infinity:nonnegative(r.maxCurrentA,'current limit'));
-    return {...iv,lo,hi,feasible:iv.feasible&&start.feasible&&hi>=lo&&hi>0};
+    const [lower,upper]=bounds[i]!;
+    const a=computeFeasibleCurrentInterval(m,commands[i]!,lower);
+    const b=computeFeasibleCurrentInterval(m,commands[i]!,upper);
+    // Voltage is affine in speed; absolute shaft power is bounded at the endpoints.
+    const lo=Math.max(iv.lo,a.lo,b.lo),hi=Math.min(iv.hi,a.hi,b.hi,r.maxCurrentA===undefined?Infinity:nonnegative(r.maxCurrentA,'current limit'));
+    return {...iv,lo,hi,feasible:iv.feasible&&a.feasible&&b.feasible&&hi>=lo&&hi>0};
+  });
+  const budgetSpeeds=ordered.map((r,i)=>{
+    if((r.speedUncertaintyRadS??0)===0)return speeds[i]!;
+    return commands[i]!>=0?bounds[i]![1]:bounds[i]![0];
   });
   const trueCap=computeSubstepPowerCap(ledger.maxDischargeW,reserve.motorEnergyRemainingJ,DRIVE_TICK_DT,ledger.hasBattery&&reserve.powerAvailable).pCapW;
   const allocation = allocateBatteryBudget(
-    motors, commands, speeds, intervals, ledger.maxDischargeW,
+    motors, commands, budgetSpeeds, intervals, ledger.maxDischargeW,
     Math.min(reserve.motorEnergyRemainingJ,trueCap*DRIVE_TICK_DT*(1-headroomFraction)), DRIVE_TICK_DT, ledger.hasBattery && reserve.powerAvailable,
   );
   const drives = ordered.map((r, i): PlannedDrive => {
     const currentA = allocation.currentsA[i]!;
     const tauMotor = r.motor.ktNmPerA * currentA;
-    const f = r.uncertainWorkSign ? 1
+    const [lower,upper]=bounds[i]!;
+    const uncertain=r.uncertainWorkSign||((r.speedUncertaintyRadS??0)>0&&lower<=0&&upper>=0);
+    const f = uncertain ? 1
       : computeGearEfficiencyFactor(tauMotor * speeds[i]!, r.motor.efficiency);
     return Object.freeze({
       motor: Object.freeze({ ...r.motor }), command: commands[i]!,
@@ -167,6 +183,7 @@ export function settleSingleDriveTick(
   if (deltaByActuator.size !== plan.drives.length) return numericalFailure();
 
   let bus = 0, copper = 0, gear = 0, dump = 0, gearExcess = 0;
+  const violations:string[]=[];
   let electricalViolation = false;
   for (const drive of plan.drives) {
     const m = drive.motor;
@@ -183,8 +200,8 @@ export function settleSingleDriveTick(
     if (![motorWork, outputWork, loss, cu, net, voltage, shaftPower].every(Number.isFinite)) {
       return numericalFailure();
     }
-    if (Math.abs(voltage) > m.vNominalV + limits.voltageV ||
-        Math.abs(shaftPower) > m.pRatedW + limits.shaftPowerW) electricalViolation = true;
+    if (Math.abs(voltage) > m.vNominalV + limits.voltageV){electricalViolation=true;violations.push(m.actuatorId+': voltage '+voltage+' V');}
+    if (Math.abs(shaftPower) > m.pRatedW + limits.shaftPowerW){electricalViolation=true;violations.push(m.actuatorId+': shaft power '+shaftPower+' W');}
     const busEnergy = Math.max(0, net);
     const dumpEnergy = Math.max(0, -net);
     bus += busEnergy; copper += cu; gear += loss; dump += dumpEnergy;
@@ -221,13 +238,15 @@ export function settleSingleDriveTick(
         ledger.cumulativeGearLossJ, ledger.cumulativeDumpEnergyJ].every(Number.isFinite)) {
     return numericalFailure();
   }
+  if(tickBatteryExcessJ>limits.perTickJ||audit.batteryExcessJ>limits.cumulativeJ)violations.push('battery excess');
+  if(gearExcess>limits.perTickJ||audit.gearExcessJ>limits.cumulativeJ)violations.push('gear excess');
   const invalid = electricalViolation ||
     tickBatteryExcessJ > limits.perTickJ || gearExcess > limits.perTickJ ||
     audit.batteryExcessJ > limits.cumulativeJ || audit.gearExcessJ > limits.cumulativeJ;
   return {
     reason: invalid ? 'SIM_ENERGY_ANOMALY' : 'OK',
     ledger: invalid ? null : ledger, audit, tickBatteryExcessJ,
-    tickGearExcessJ: gearExcess, actual,
+    tickGearExcessJ: gearExcess, actual, violations,
   };
 }
 
