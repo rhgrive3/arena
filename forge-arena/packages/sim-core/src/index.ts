@@ -19,3 +19,4 @@ export * from './simulation';
 export * from './single-drive-tick';
 export * from './single-physics-tick';
 export * from './simulation-v14';
+export * from './selective-ccd';

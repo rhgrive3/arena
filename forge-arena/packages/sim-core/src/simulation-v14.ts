@@ -13,6 +13,7 @@ import {
 import { computeBatterySoc, createInitialBatteryLedger, reserveComputerEnergyForOuterTick } from './battery-budget';
 import { loadEnvironmentIntoAdapter } from './environments';
 import { mapMachineIrToAdapter } from './ir-mapper';
+import { buildCcdRiskProfiles, needsCcd, type CcdRiskProfile } from './selective-ccd';
 import {
   applyPassiveBrakesAndBearingResistance, applySliderSpringDamperForces,
   type PassiveBrakeCacheEntry, type PassiveBrakeCommandLike,
@@ -30,7 +31,9 @@ import {
   type P2RuleSubstepReadback, type BatteryLedgerState, type SimulationPhase,
 } from './types';
 
-export const V14_CANDIDATE_SOLVER_ITERATIONS = 12;
+// 24 was the only tested fixed iteration count that passed 120 powered practice ticks
+// at the unchanged candidate world-energy limits. See docs/v14-candidate-calibration.md.
+export const V14_CANDIDATE_SOLVER_ITERATIONS = 24;
 
 export const V14_CANDIDATE_LIMITS: SinglePhysicsLimits = Object.freeze({
   electrical: Object.freeze({ perTickJ: 0.001, cumulativeJ: 0.01, voltageV: 0.002, shaftPowerW: 0.02 }),
@@ -71,8 +74,10 @@ type ValidMachine = Extract<V14AssemblyResult, {ok:true}>;
 
 export class V14PhysicsSimulation {
   readonly machine: ValidMachine;
-  private readonly adapter: PhysicsAdapter;
+  private readonly adapter: RapierPhysicsAdapter;
   private readonly mapped: MappedMachine;
+  private readonly ccdProfiles: readonly CcdRiskProfile[];
+  private readonly ccdEnabled = new Map<string, boolean>();
   private readonly controller: Float64Controller;
   private readonly tracker: ContactAndAirtimeTracker;
   private readonly env: EnvironmentSpec;
@@ -122,8 +127,8 @@ export class V14PhysicsSimulation {
     this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations});
     try {
       const envColliderIds=loadEnvironmentIntoAdapter(this.adapter,env);
-      // All-body CCD retained during calibration until selective CCD probes establish a safe classifier.
       this.mapped=mapMachineIrToAdapter(this.adapter,machine.ir,env,{envColliderIds});
+      this.ccdProfiles=buildCcdRiskProfiles(machine.ir);
       this.tracker=new ContactAndAirtimeTracker(this.mapped);
       this.battery=createInitialBatteryLedger(this.mapped.hasBattery,this.mapped.batteryCapacityJ,this.mapped.batteryMaxDischargeW);
       this.initialEnergy=this.battery.remainingJ;
@@ -242,6 +247,15 @@ export class V14PhysicsSimulation {
     if(mass<=0||Math.hypot(x/mass-this.mapped.initialCom[0],z/mass-this.mapped.initialCom[2])>SETTLING_MAX_COM_XZ_DRIFT_M)return 'INVALID_DESIGN';
     return null;
   }
+  private updateCcd():void {
+    for (const profile of this.ccdProfiles) {
+      const enabled=needsCcd(profile,this.adapter.getBodyState(profile.bodyId),DRIVE_TICK_DT);
+      if(this.ccdEnabled.get(profile.bodyId)!==enabled){
+        this.adapter.setBodyCcdEnabled(profile.bodyId,enabled);
+        this.ccdEnabled.set(profile.bodyId,enabled);
+      }
+    }
+  }
   stepOuterTick():V14SimulationTick{
     if(this.disposed||this.stopped!==null)throw new Error('V1.4 run is not active');
     const phase=this.phase;
@@ -253,6 +267,7 @@ export class V14PhysicsSimulation {
     try{
       const before=this.readRuleBodies();
       this.tracker.beginOuterTick();
+      this.updateCcd();
       if(phase==='SETTLING'){
         this.adapter.clearForcesAndTorques();
         applyPassiveBrakesAndBearingResistance(this.adapter,this.mapped,this.commands,false,BEARING_RESISTANCE_MAX_NM,this.brakeCache);

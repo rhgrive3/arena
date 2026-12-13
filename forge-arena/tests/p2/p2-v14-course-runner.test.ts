@@ -25,14 +25,14 @@ describe('v1.4 candidate course runner',()=>{
       expect(result).not.toHaveProperty('replayHash');
     }finally{run.dispose();}
   });
-  it('runs the actual practice course through settling and 60 powered ticks',()=>{
+  it('runs the actual practice course through settling and 120 powered ticks',()=>{
     const run=new V14CourseRun(raw,'practice-01');
     try{
-      for(let i=0;i<420;i++){
+      for(let i=0;i<480;i++){
         run.step();
         if(run.done)throw new Error('Unexpected termination: '+JSON.stringify(run.result()));
       }
-      expect(run.competitionTick).toBe(60);
+      expect(run.competitionTick).toBe(120);
       expect(run.telemetry().energyJ).toBeGreaterThan(1);
       run.abort();
       expect(run.result().reason).toBe('HOST_ABORT');
@@ -72,4 +72,30 @@ describe('v1.4 candidate course runner',()=>{
       expect(result.energyAudit.maxPositiveRunResidualJ).toBeLessThanOrEqual(1);
     }finally{run.dispose();}
   });
+  it('repeats the same powered candidate state and score accounting ten times in one environment',()=>{
+    let reference:string|undefined;
+    for(let n=0;n<10;n++){
+      const run=new V14CourseRun(raw,'practice-01');
+      try{
+        for(let i=0;i<480;i++){run.step();if(run.done)throw new Error(JSON.stringify(run.result()));}
+        const buffer=new ArrayBuffer(run.bodyCount*28);run.writePoses(buffer);
+        run.abort();
+        const actual=JSON.stringify({poses:Array.from(new Float32Array(buffer)),result:run.result()});
+        if(reference===undefined)reference=actual;else expect(actual).toBe(reference);
+      }finally{run.dispose();}
+    }
+  });
+  it('records the candidate reference rover full-course outcome for calibration, never certifies it',()=>{
+    const run=new V14CourseRun(raw,'practice-01');
+    try{
+      const start=performance.now();
+      for(let i=0;i<14760&&!run.done;i++)run.step();
+      if(!run.done)throw new Error('Course did not terminate at its fixed tick limit');
+      const result=run.result();
+      console.info('V14_REFERENCE_FULL_COURSE '+JSON.stringify({result,elapsedMs:performance.now()-start}));
+      expect(result.calibrated).toBe(false);
+      if(result.reason==='SIM_ENERGY_ANOMALY'||result.reason==='SIM_NUMERICAL_FAILURE'||result.reason==='INVALID_DESIGN')expect(result.score).toBeNull();
+      expect(result.ticks).toBeGreaterThanOrEqual(120);
+    }finally{run.dispose();}
+  },30000);
 });

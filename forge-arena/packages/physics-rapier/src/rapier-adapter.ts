@@ -995,6 +995,12 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     }
   }
 
+  /** Candidate selective CCD: only changed at deterministic tick boundaries. */
+  setBodyCcdEnabled(bodyId: string, enabled: boolean): void {
+    this.assertNotDisposed();
+    this.getRapierBodyInternal(bodyId).enableCcd(enabled);
+  }
+
   createCollider(spec: ColliderSpec): string {
     this.assertNotDisposed();
     this.assertValidId(spec.id, 'collider.id');
