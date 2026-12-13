@@ -38,4 +38,38 @@ describe('v1.4 candidate course runner',()=>{
       expect(run.result().reason).toBe('HOST_ABORT');
     }finally{run.dispose();}
   });
+  it('measures fixed solver iteration candidates on the actual practice course without relaxing energy limits',()=>{
+    const report=[];
+    for(const solverIterations of [8,12,16,24]){
+      const run=new V14CourseRun(raw,'practice-01',undefined,{solverIterations});
+      const start=performance.now();
+      try{
+        for(let i=0;i<480&&!run.done;i++)run.step();
+        const elapsedMs=performance.now()-start;
+        const acceptedTicks=run.competitionTick;
+        if(!run.done)run.abort();
+        const result=run.result();
+        report.push({solverIterations,acceptedTicks,elapsedMs,reason:result.reason,audit:result.energyAudit});
+      }finally{run.dispose();}
+    }
+    console.info('V14_FIXED_SOLVER_CALIBRATION '+JSON.stringify(report));
+    expect(report.some(x=>x.acceptedTicks>=120&&x.reason==='HOST_ABORT')).toBe(true);
+  });
+  it('keeps the unpowered practice rover energy audit valid after settling',()=>{
+    const neutral=JSON.parse(raw);
+    neutral.controller={version:'expr-1.0',state:{},statements:[],outputs:{}};
+    const run=new V14CourseRun(JSON.stringify(neutral),'practice-01');
+    try{
+      for(let i=0;i<480;i++){
+        run.step();
+        if(run.done)throw new Error('Unpowered reference termination: '+JSON.stringify(run.result()));
+      }
+      run.abort();
+      const result=run.result();
+      expect(result.ticks).toBe(120);
+      expect(result.energyJ).toBeCloseTo(2,8);
+      expect(result.energyAudit.maxPositiveTickResidualJ).toBeLessThanOrEqual(0.25);
+      expect(result.energyAudit.maxPositiveRunResidualJ).toBeLessThanOrEqual(1);
+    }finally{run.dispose();}
+  });
 });

@@ -21,7 +21,7 @@ export class V14CourseRun {
   private tick=0;
   private readonly rootIndex:number;
 
-  constructor(machineJson:string,courseId:string,seed?:number){
+  constructor(machineJson:string,courseId:string,seed?:number,calibration?:{readonly solverIterations:number}){
     const assembled=validateAndAssembleMachineV14(machineJson);
     if(!assembled.ok)throw new Error(assembled.errors.map(e=>e.code+' '+e.path+': '+e.message).join('\n'));
     const bundle=resolveCourseForRun(courseId,seed);
@@ -47,7 +47,7 @@ export class V14CourseRun {
     this.rootIndex=assembled.ir.bodies.findIndex(b=>b.bodyId===assembled.ir.rootBodyId);
     if(this.rootIndex<0)throw new Error('Missing root body');
     this.evaluator=new CourseRulesEvaluator(course,colliders);
-    this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks});
+    this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks,solverIterations:calibration?.solverIterations});
   }
   get done():boolean{return this.reason!==null;}
   get bodyCount():number{return this.sim.machine.ir.bodies.length;}

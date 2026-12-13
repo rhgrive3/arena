@@ -30,6 +30,8 @@ import {
   type P2RuleSubstepReadback, type BatteryLedgerState, type SimulationPhase,
 } from './types';
 
+export const V14_CANDIDATE_SOLVER_ITERATIONS = 12;
+
 export const V14_CANDIDATE_LIMITS: SinglePhysicsLimits = Object.freeze({
   electrical: Object.freeze({ perTickJ: 0.001, cumulativeJ: 0.01, voltageV: 0.002, shaftPowerW: 0.02 }),
   // Uncalibrated initial candidates: never label runs as official.
@@ -43,6 +45,8 @@ export interface V14SimulationOptions {
   readonly maxCompetitionTicks?: number;
   readonly limits?: SinglePhysicsLimits;
   readonly manualControlMode?: boolean;
+  /** Offline calibration only: the live worker uses a single fixed default. */
+  readonly solverIterations?: number;
 }
 export interface V14SimulationTick {
   readonly phase: SimulationPhase;
@@ -113,7 +117,9 @@ export class V14PhysicsSimulation {
         !Number.isSafeInteger(this.maxTicks) || this.maxTicks <= 0) throw new RangeError('Invalid run duration');
     this.phase=this.settlingTicks===0?'COMPETITION':'SETTLING';
     this.controller=new Float64Controller(machine.controllerDefinition,machine.ir.sensors.map(s=>s.sensorId),machine.ir.actuators.map(a=>a.actuatorId));
-    this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1});
+    const solverIterations=options.solverIterations??V14_CANDIDATE_SOLVER_ITERATIONS;
+    if(!Number.isSafeInteger(solverIterations)||solverIterations<1||solverIterations>32)throw new RangeError('Invalid solver iterations');
+    this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations});
     try {
       const envColliderIds=loadEnvironmentIntoAdapter(this.adapter,env);
       // All-body CCD retained during calibration until selective CCD probes establish a safe classifier.
