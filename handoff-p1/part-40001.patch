@@ -1,0 +1,5000 @@
++  [-0.17255385351723249, -0.265625, 0.9485085803572646],
++  [-0.5085937894852695, -0.296875, -0.8082064041270729],
++  [0.9110404352134207, -0.328125, 0.24967841272553218],
++  [-0.8302492360063659, -0.359375, 0.42607020018518765],
++  [0.3199986260206788, -0.390625, -0.8631413492122121],
++  [0.3418472327362204, -0.42187500000000006, 0.8397392177608406],
++  [-0.8055612930008001, -0.453125, -0.3817705300227861],
++  [0.8360278347780077, -0.484375, -0.25775631680212285],
++  [-0.4332244981219977, -0.515625, 0.7392208016566791],
++  [-0.1757751277808731, -0.546875, -0.818554114783267],
++  [0.6651993770836362, -0.578125, 0.4725264787316605],
++  [-0.7867953829706278, -0.609375, 0.09805679329400425],
++  [0.497699465479315, -0.640625, -0.5847177536526527],
++  [0.02699220371529747, -0.671875, 0.7401725510403583],
++  [-0.49910714050739646, -0.703125, -0.5064654940561399],
++  [0.6778584573739476, -0.734375, 0.03465935864398168],
++  [-0.4959101352871499, -0.765625, 0.40974564926851953],
++  [0.08348071572637865, -0.796875, -0.5983487314909354],
++  [0.3178957953001336, -0.828125, 0.4616830597991392],
++  [-0.49832414649111745, -0.859375, -0.11466322164887624],
++  [0.3956506863211547, -0.890625, -0.2241598621265619],
++  [-0.11957042111618797, -0.921875, 0.36857753427073864],
++  [-0.12556607825354404, -0.953125, -0.27529237978379434],
++  [0.16209996356578596, -0.984375, 0.06877107812860624],
++];
++
++/** Check whether two colliders form the sole S1 nested-pair exception (same S1 joint, sleeve vs rod). */
++export function isS1NestedPair(a: InterferenceCollider, b: InterferenceCollider): boolean {
++  if (a.s1JointId === undefined || b.s1JointId === undefined) {
++    return false;
++  }
++  if (a.s1JointId !== b.s1JointId) {
++    return false;
++  }
++  return (
++    (a.s1Role === 'sleeve' && b.s1Role === 'rod') ||
++    (a.s1Role === 'rod' && b.s1Role === 'sleeve')
++  );
++}
++
++/** Compute exact physical collision volume (m^3) of a box or cylinderX shape. */
++export function computeColliderVolume(shape: InterferenceShape): number {
++  if (shape.kind === 'box') {
++    return normalizeZero(
++      8 * shape.halfExtents[0] * shape.halfExtents[1] * shape.halfExtents[2],
++    );
++  }
++  return normalizeZero(Math.PI * shape.radius * shape.radius * (2 * shape.halfLength));
++}
++
++function tryNormalizeVec3(v: ReadonlyVec3): Vec3 | null {
++  const len = vec3Norm(v);
++  if (!(len > 1e-12) || !Number.isFinite(len)) {
++    return null;
++  }
++  return [normalizeZero(v[0] / len), normalizeZero(v[1] / len), normalizeZero(v[2] / len)];
++}
++
++function prepareCollider(collider: InterferenceCollider): PreparedCollider {
++  const rotMat = quatToMat3(collider.worldRotation);
++  const axisX: Vec3 = [rotMat[0], rotMat[3], rotMat[6]];
++  const axisY: Vec3 = [rotMat[1], rotMat[4], rotMat[7]];
++  const axisZ: Vec3 = [rotMat[2], rotMat[5], rotMat[8]];
++  const invRot = quatConjugate(collider.worldRotation);
++  const aabb = computeColliderAabbFromAxes(collider, axisX, axisY, axisZ);
++  const volume = computeColliderVolume(collider.shape);
++  return {
++    collider,
++    rotMat,
++    axisX,
++    axisY,
++    axisZ,
++    invRot,
++    aabb,
++    volume,
++  };
++}
++
++function computeColliderAabbFromAxes(
++  collider: InterferenceCollider,
++  axisX: ReadonlyVec3,
++  axisY: ReadonlyVec3,
++  axisZ: ReadonlyVec3,
++): Aabb3 {
++  const c = collider.worldCenter;
++  let ex: number;
++  let ey: number;
++  let ez: number;
++
++  if (collider.shape.kind === 'box') {
++    const [hx, hy, hz] = collider.shape.halfExtents;
++    ex = Math.abs(axisX[0]) * hx + Math.abs(axisY[0]) * hy + Math.abs(axisZ[0]) * hz;
++    ey = Math.abs(axisX[1]) * hx + Math.abs(axisY[1]) * hy + Math.abs(axisZ[1]) * hz;
++    ez = Math.abs(axisX[2]) * hx + Math.abs(axisY[2]) * hy + Math.abs(axisZ[2]) * hz;
++  } else {
++    const hl = collider.shape.halfLength;
++    const r = collider.shape.radius;
++    ex = Math.abs(axisX[0]) * hl + r * Math.sqrt(Math.max(0, 1 - axisX[0] * axisX[0]));
++    ey = Math.abs(axisX[1]) * hl + r * Math.sqrt(Math.max(0, 1 - axisX[1] * axisX[1]));
++    ez = Math.abs(axisX[2]) * hl + r * Math.sqrt(Math.max(0, 1 - axisX[2] * axisX[2]));
++  }
++
++  return {
++    min: [normalizeZero(c[0] - ex), normalizeZero(c[1] - ey), normalizeZero(c[2] - ez)],
++    max: [normalizeZero(c[0] + ex), normalizeZero(c[1] + ey), normalizeZero(c[2] + ez)],
++  };
++}
++
++/** Compute tight world-space AABB for a collider. */
++export function computeColliderAabb(collider: InterferenceCollider): Aabb3 {
++  const m = quatToMat3(collider.worldRotation);
++  return computeColliderAabbFromAxes(
++    collider,
++    [m[0], m[3], m[6]],
++    [m[1], m[4], m[7]],
++    [m[2], m[5], m[8]],
++  );
++}
++
++/** Test whether two AABBs overlap (with optional tolerance; eps >= 0 expands test). */
++export function aabbsOverlap(a: Aabb3, b: Aabb3, eps = 0): boolean {
++  return (
++    a.min[0] <= b.max[0] + eps &&
++    a.max[0] >= b.min[0] - eps &&
++    a.min[1] <= b.max[1] + eps &&
++    a.max[1] >= b.min[1] - eps &&
++    a.min[2] <= b.max[2] + eps &&
++    a.max[2] >= b.min[2] - eps
++  );
++}
++
++/** Exact minimum Euclidean separation distance between two AABBs (0 if touching/overlapping). */
++export function aabbMinimumSeparation(a: Aabb3, b: Aabb3): number {
++  const dx = Math.max(0, a.min[0] - b.max[0], b.min[0] - a.max[0]);
++  const dy = Math.max(0, a.min[1] - b.max[1], b.min[1] - a.max[1]);
++  const dz = Math.max(0, a.min[2] - b.max[2], b.min[2] - a.max[2]);
++  return normalizeZero(deterministicHypot(dx, dy, dz));
++}
++
++function aabbIntersectionVolume(a: Aabb3, b: Aabb3): number {
++  const dx = Math.min(a.max[0], b.max[0]) - Math.max(a.min[0], b.min[0]);
++  if (dx <= 0) return 0;
++  const dy = Math.min(a.max[1], b.max[1]) - Math.max(a.min[1], b.min[1]);
++  if (dy <= 0) return 0;
++  const dz = Math.min(a.max[2], b.max[2]) - Math.max(a.min[2], b.min[2]);
++  if (dz <= 0) return 0;
++  return normalizeZero(dx * dy * dz);
++}
++
++/** Support radius of a prepared collider along a unit world axis u. */
++function preparedSupportRadius(p: PreparedCollider, u: ReadonlyVec3): number {
++  if (p.collider.shape.kind === 'box') {
++    const [hx, hy, hz] = p.collider.shape.halfExtents;
++    return (
++      Math.abs(vec3Dot(u, p.axisX)) * hx +
++      Math.abs(vec3Dot(u, p.axisY)) * hy +
++      Math.abs(vec3Dot(u, p.axisZ)) * hz
++    );
++  }
++  const hl = p.collider.shape.halfLength;
++  const r = p.collider.shape.radius;
++  const d = vec3Dot(u, p.axisX);
++  const sinTheta = Math.sqrt(Math.max(0, 1 - d * d));
++  return Math.abs(d) * hl + r * sinTheta;
++}
++
++/** Exact support point on a prepared OBB or CylinderX in world direction `dir`. */
++function preparedSupportPoint(p: PreparedCollider, dir: ReadonlyVec3): Vec3 {
++  const c = p.collider.worldCenter;
++  if (p.collider.shape.kind === 'box') {
++    const [hx, hy, hz] = p.collider.shape.halfExtents;
++    const sx = vec3Dot(dir, p.axisX) >= 0 ? hx : -hx;
++    const sy = vec3Dot(dir, p.axisY) >= 0 ? hy : -hy;
++    const sz = vec3Dot(dir, p.axisZ) >= 0 ? hz : -hz;
++    return [
++      normalizeZero(c[0] + sx * p.axisX[0] + sy * p.axisY[0] + sz * p.axisZ[0]),
++      normalizeZero(c[1] + sx * p.axisX[1] + sy * p.axisY[1] + sz * p.axisZ[1]),
++      normalizeZero(c[2] + sx * p.axisX[2] + sy * p.axisY[2] + sz * p.axisZ[2]),
++    ];
++  }
++  const hl = p.collider.shape.halfLength;
++  const r = p.collider.shape.radius;
++  const projX = vec3Dot(dir, p.axisX);
++  const sAx = projX >= 0 ? hl : -hl;
++  const px = dir[0] - projX * p.axisX[0];
++  const py = dir[1] - projX * p.axisX[1];
++  const pz = dir[2] - projX * p.axisX[2];
++  const pLen = deterministicHypot(px, py, pz);
++  const rx = pLen > 1e-15 ? (r * px) / pLen : 0;
++  const ry = pLen > 1e-15 ? (r * py) / pLen : 0;
++  const rz = pLen > 1e-15 ? (r * pz) / pLen : 0;
++  return [
++    normalizeZero(c[0] + sAx * p.axisX[0] + rx),
++    normalizeZero(c[1] + sAx * p.axisX[1] + ry),
++    normalizeZero(c[2] + sAx * p.axisX[2] + rz),
++  ];
++}
++
++/** Exact support radius of a collider along a unit world axis. */
++export function supportRadiusAlongAxis(
++  collider: InterferenceCollider,
++  unitAxis: ReadonlyVec3,
++): number {
++  return preparedSupportRadius(prepareCollider(collider), unitAxis);
++}
++
++/** Exact signed distance from a point in local coordinates to a box or cylinderX shape. */
++function signedDistanceLocal(shape: InterferenceShape, lp: ReadonlyVec3): number {
++  if (shape.kind === 'box') {
++    const dx = Math.abs(lp[0]) - shape.halfExtents[0];
++    const dy = Math.abs(lp[1]) - shape.halfExtents[1];
++    const dz = Math.abs(lp[2]) - shape.halfExtents[2];
++    const ox = Math.max(dx, 0);
++    const oy = Math.max(dy, 0);
++    const oz = Math.max(dz, 0);
++    const outside = deterministicHypot(ox, oy, oz);
++    const inside = Math.min(Math.max(dx, dy, dz), 0);
++    return normalizeZero(outside + inside);
++  }
++  const dx = Math.abs(lp[0]) - shape.halfLength;
++  const dr = deterministicHypot(lp[1], lp[2]) - shape.radius;
++  const ox = Math.max(dx, 0);
++  const or = Math.max(dr, 0);
++  const outside = deterministicHypot(ox, or);
++  const inside = Math.min(Math.max(dx, dr), 0);
++  return normalizeZero(outside + inside);
++}
++
++/** Exact signed distance from a world-space point to a collider's surface (< 0 inside, 0 on surface, > 0 outside). */
++export function signedDistanceToCollider(
++  collider: InterferenceCollider,
++  worldPoint: ReadonlyVec3,
++): number {
++  const rel = vec3Sub(worldPoint, collider.worldCenter);
++  const local = quatRotateVec3(quatConjugate(collider.worldRotation), rel);
++  return signedDistanceLocal(collider.shape, local);
++}
++
++function signedDistancePrepared(p: PreparedCollider, worldPoint: ReadonlyVec3): number {
++  const rel = vec3Sub(worldPoint, p.collider.worldCenter);
++  const local = quatRotateVec3(p.invRot, rel);
++  return signedDistanceLocal(p.collider.shape, local);
++}
++
++/** Overlap value along unit axis u: positive = overlapping, <= 0 = separated/touching. */
++function axisOverlap(a: PreparedCollider, b: PreparedCollider, d: ReadonlyVec3, u: ReadonlyVec3): number {
++  const rA = preparedSupportRadius(a, u);
++  const rB = preparedSupportRadius(b, u);
++  const dist = Math.abs(vec3Dot(d, u));
++  return rA + rB - dist;
++}
++
++/** Closest point on segment [p0, p1] to point q. */
++function closestPointOnSegment(p0: ReadonlyVec3, p1: ReadonlyVec3, q: ReadonlyVec3): Vec3 {
++  const ab = vec3Sub(p1, p0);
++  const lenSq = vec3Dot(ab, ab);
++  if (lenSq <= 1e-24) {
++    return [p0[0], p0[1], p0[2]];
++  }
++  const t = Math.max(0, Math.min(1, vec3Dot(vec3Sub(q, p0), ab) / lenSq));
++  return vec3Add(p0, vec3Scale(ab, t));
++}
++
++/** Closest pair of points between segment [a0, a1] and segment [b0, b1]. */
++function closestPointsBetweenSegments(
++  a0: ReadonlyVec3,
++  a1: ReadonlyVec3,
++  b0: ReadonlyVec3,
++  b1: ReadonlyVec3,
++): [Vec3, Vec3] {
++  const d1 = vec3Sub(a1, a0);
++  const d2 = vec3Sub(b1, b0);
++  const r = vec3Sub(a0, b0);
++  const a = vec3Dot(d1, d1);
++  const e = vec3Dot(d2, d2);
++  const f = vec3Dot(d2, r);
++  const EPS = 1e-18;
++
++  let s = 0;
++  let t = 0;
++
++  if (a <= EPS && e <= EPS) {
++    return [[a0[0], a0[1], a0[2]], [b0[0], b0[1], b0[2]]];
++  }
++  if (a <= EPS) {
++    t = Math.max(0, Math.min(1, f / e));
++  } else {
++    const c = vec3Dot(d1, r);
++    if (e <= EPS) {
++      s = Math.max(0, Math.min(1, -c / a));
++    } else {
++      const b = vec3Dot(d1, d2);
++      const denom = a * e - b * b;
++      if (denom > EPS) {
++        s = Math.max(0, Math.min(1, (b * f - c * e) / denom));
++      } else {
++        s = 0;
++      }
++      t = (b * s + f) / e;
++      if (t < 0) {
++        t = 0;
++        s = Math.max(0, Math.min(1, -c / a));
++      } else if (t > 1) {
++        t = 1;
++        s = Math.max(0, Math.min(1, (b - c) / a));
++      }
++    }
++  }
++
++  return [vec3Add(a0, vec3Scale(d1, s)), vec3Add(b0, vec3Scale(d2, t))];
++}
++
++// ---------------------------------------------------------------------------
++// Deterministic GJK Separation & Distance (pure arithmetic + Math.sqrt)
++// ---------------------------------------------------------------------------
++
++interface SimplexClosestResult {
++  readonly point: Vec3;
++  readonly reduced: Vec3[];
++  readonly containsOrigin: boolean;
++}
++
++function closestPointOnTriangleToOrigin(a: Vec3, b: Vec3, c: Vec3): SimplexClosestResult {
++  const ab = vec3Sub(b, a);
++  const ac = vec3Sub(c, a);
++  const ao: Vec3 = [-a[0], -a[1], -a[2]];
++
++  const d1 = vec3Dot(ab, ao);
++  const d2 = vec3Dot(ac, ao);
++  if (d1 <= 0 && d2 <= 0) {
++    return { point: a, reduced: [a], containsOrigin: false };
++  }
++
++  const bo: Vec3 = [-b[0], -b[1], -b[2]];
++  const d3 = vec3Dot(ab, bo);
++  const d4 = vec3Dot(ac, bo);
++  if (d3 >= 0 && d4 <= d3) {
++    return { point: b, reduced: [b], containsOrigin: false };
++  }
++
++  const vc = d1 * d4 - d3 * d2;
++  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
++    const v = d1 / (d1 - d3);
++    return { point: vec3Add(a, vec3Scale(ab, v)), reduced: [a, b], containsOrigin: false };
++  }
++
++  const co: Vec3 = [-c[0], -c[1], -c[2]];
++  const d5 = vec3Dot(ab, co);
++  const d6 = vec3Dot(ac, co);
++  if (d6 >= 0 && d5 <= d6) {
++    return { point: c, reduced: [c], containsOrigin: false };
++  }
++
++  const vb = d5 * d2 - d1 * d6;
++  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
++    const w = d2 / (d2 - d6);
++    return { point: vec3Add(a, vec3Scale(ac, w)), reduced: [a, c], containsOrigin: false };
++  }
++
++  const va = d3 * d6 - d5 * d4;
++  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
++    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
++    return { point: vec3Add(b, vec3Scale(vec3Sub(c, b), w)), reduced: [b, c], containsOrigin: false };
++  }
++
++  const denom = 1 / (va + vb + vc);
++  const v = vb * denom;
++  const w = vc * denom;
++  const pt = vec3Add(a, vec3Add(vec3Scale(ab, v), vec3Scale(ac, w)));
++  return { point: pt, reduced: [a, b, c], containsOrigin: vec3Norm(pt) <= 1e-12 };
++}
++
++function closestPointOnTetrahedronToOrigin(
++  a: Vec3,
++  b: Vec3,
++  c: Vec3,
++  d: Vec3,
++): SimplexClosestResult {
++  const faces: readonly [Vec3, Vec3, Vec3, Vec3][] = [
++    [a, b, c, d],
++    [a, c, d, b],
++    [a, d, b, c],
++    [b, d, c, a],
++  ];
++
++  let allInside = true;
++  let bestDistSq = Infinity;
++  let bestRes: SimplexClosestResult = { point: [0, 0, 0], reduced: [a, b, c, d], containsOrigin: true };
++
++  for (let i = 0; i < 4; i++) {
++    const [p0, p1, p2, opp] = faces[i]!;
++    const n = vec3Cross(vec3Sub(p1, p0), vec3Sub(p2, p0));
++    const signOpp = vec3Dot(vec3Sub(opp, p0), n);
++    const signO = vec3Dot([-p0[0], -p0[1], -p0[2]], n);
++    // Origin is strictly outside this face if signO and signOpp have opposite signs
++    if (signO * signOpp < -1e-18) {
++      allInside = false;
++      const tri = closestPointOnTriangleToOrigin(p0, p1, p2);
++      const dSq = vec3Dot(tri.point, tri.point);
++      if (dSq < bestDistSq) {
++        bestDistSq = dSq;
++        bestRes = tri;
++      }
++    }
++  }
++
++  if (allInside) {
++    return { point: [0, 0, 0], reduced: [a, b, c, d], containsOrigin: true };
++  }
++  return bestRes;
++}
++
++function reduceSimplexClosestToOrigin(simplex: Vec3[]): SimplexClosestResult {
++  if (simplex.length === 1) {
++    const a = simplex[0]!;
++    return { point: a, reduced: [a], containsOrigin: vec3Norm(a) <= 1e-12 };
++  }
++  if (simplex.length === 2) {
++    const a = simplex[0]!;
++    const b = simplex[1]!;
++    const ab = vec3Sub(b, a);
++    const lenSq = vec3Dot(ab, ab);
++    if (lenSq <= 1e-24) {
++      return { point: a, reduced: [a], containsOrigin: vec3Norm(a) <= 1e-12 };
++    }
++    const t = -vec3Dot(a, ab) / lenSq;
++    if (t <= 0) {
++      return { point: a, reduced: [a], containsOrigin: vec3Norm(a) <= 1e-12 };
++    }
++    if (t >= 1) {
++      return { point: b, reduced: [b], containsOrigin: vec3Norm(b) <= 1e-12 };
++    }
++    const pt = vec3Add(a, vec3Scale(ab, t));
++    return { point: pt, reduced: [a, b], containsOrigin: vec3Norm(pt) <= 1e-12 };
++  }
++  if (simplex.length === 3) {
++    return closestPointOnTriangleToOrigin(simplex[0]!, simplex[1]!, simplex[2]!);
++  }
++  return closestPointOnTetrahedronToOrigin(simplex[0]!, simplex[1]!, simplex[2]!, simplex[3]!);
++}
++
++/**
++ * Deterministic GJK separation test on Minkowski difference A - B.
++ * Returns a `PairSeparationResult` with `penetrationDepth = 0` when separation or
++ * flush contact is proven, or `null` when the shapes strictly overlap.
++ */
++function gjkTryProveSeparation(
++  a: PreparedCollider,
++  b: PreparedCollider,
++): PairSeparationResult | null {
++  const diff = vec3Sub(a.collider.worldCenter, b.collider.worldCenter);
++  let dir = tryNormalizeVec3(diff) ?? [1, 0, 0];
++
++  const minkowskiSupport = (d: ReadonlyVec3): Vec3 => {
++    const negD: Vec3 = [-d[0], -d[1], -d[2]];
++    return vec3Sub(preparedSupportPoint(a, d), preparedSupportPoint(b, negD));
++  };
++
++  let simplex: Vec3[] = [minkowskiSupport(dir)];
++  let bestSep = -Infinity;
++  let bestAxis: Vec3 = dir;
++
++  for (let iter = 0; iter < GJK_MAX_ITERATIONS; iter++) {
++    const res = reduceSimplexClosestToOrigin(simplex);
++    if (res.containsOrigin) {
++      return null;
++    }
++
++    const v = res.point;
++    const vNorm = vec3Norm(v);
++    if (vNorm <= TOUCHING_EPS_M) {
++      return null;
++    }
++
++    // Search toward origin: searchDir = -v / ||v||
++    const searchDir: Vec3 = [
++      normalizeZero(-v[0] / vNorm),
++      normalizeZero(-v[1] / vNorm),
++      normalizeZero(-v[2] / vNorm),
++    ];
++    const w = minkowskiSupport(searchDir);
++
++    // Separating plane check: along unit normal u = v / ||v||, every point x in (A - B)
++    // satisfies dot(x, u) >= dot(w, u) = -dot(w, searchDir).
++    const sepLowerBound = -vec3Dot(w, searchDir);
++    if (sepLowerBound > bestSep) {
++      bestSep = sepLowerBound;
++      bestAxis = [normalizeZero(-searchDir[0]), normalizeZero(-searchDir[1]), normalizeZero(-searchDir[2])];
++    }
++
++    // Converged to exact distance between separated convex shapes
++    if (vNorm - sepLowerBound <= 1e-11) {
++      const signedSep = Math.max(0, sepLowerBound);
++      return {
++        signedSeparation: signedSep <= TOUCHING_EPS_M ? 0 : normalizeZero(signedSep),
++        penetrationDepth: 0,
++        axis: bestAxis,
++      };
++    }
++
++    // Check duplicate vertex to prevent cycling
++    let dup = false;
++    for (let k = 0; k < res.reduced.length; k++) {
++      if (vec3Norm(vec3Sub(w, res.reduced[k]!)) <= 1e-12) {
++        dup = true;
++        break;
++      }
++    }
++    if (dup) {
++      if (bestSep >= -TOUCHING_EPS_M) {
++        const signedSep = Math.max(0, bestSep);
++        return {
++          signedSeparation: signedSep <= TOUCHING_EPS_M ? 0 : normalizeZero(signedSep),
++          penetrationDepth: 0,
++          axis: bestAxis,
++        };
++      }
++      return null;
++    }
++
++    simplex = [...res.reduced, w];
++  }
++
++  if (bestSep >= -TOUCHING_EPS_M) {
++    const signedSep = Math.max(0, bestSep);
++    return {
++      signedSeparation: signedSep <= TOUCHING_EPS_M ? 0 : normalizeZero(signedSep),
++      penetrationDepth: 0,
++      axis: bestAxis,
++    };
++  }
++  return null;
++}
++
++/** Exact 15-axis SAT for OBB vs OBB. */
++function computeObbObbSeparation(a: PreparedCollider, b: PreparedCollider): PairSeparationResult {
++  const d = vec3Sub(b.collider.worldCenter, a.collider.worldCenter);
++  const axesA: readonly Vec3[] = [a.axisX, a.axisY, a.axisZ];
++  const axesB: readonly Vec3[] = [b.axisX, b.axisY, b.axisZ];
++
++  let minOverlap = Infinity;
++  let bestAxis: Vec3 = [1, 0, 0];
++
++  const testAxis = (u: ReadonlyVec3): void => {
++    const ov = axisOverlap(a, b, d, u);
++    if (ov < minOverlap) {
++      minOverlap = ov;
++      bestAxis = [u[0], u[1], u[2]];
++    }
++  };
++
++  for (let i = 0; i < 3; i++) {
++    testAxis(axesA[i]!);
++  }
++  for (let j = 0; j < 3; j++) {
++    testAxis(axesB[j]!);
++  }
++  for (let i = 0; i < 3; i++) {
++    for (let j = 0; j < 3; j++) {
++      const c = tryNormalizeVec3(vec3Cross(axesA[i]!, axesB[j]!));
++      if (c !== null) {
++        testAxis(c);
++      }
++    }
++  }
++
++  const signedSeparation = normalizeZero(-minOverlap);
++  const penetrationDepth = minOverlap > TOUCHING_EPS_M ? normalizeZero(minOverlap) : 0;
++  return {
++    signedSeparation: Math.abs(signedSeparation) <= TOUCHING_EPS_M ? 0 : signedSeparation,
++    penetrationDepth,
++    axis: bestAxis,
++  };
++}
++
++/** Construct an orthonormal tangent basis (t1, t2) orthogonal to unit vector u. */
++function tangentBasis(u: ReadonlyVec3): [Vec3, Vec3] {
++  const ref: Vec3 = Math.abs(u[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
++  const t1 = tryNormalizeVec3(vec3Cross(u, ref)) ?? [0, 0, 1];
++  const t2 = vec3Cross(u, t1);
++  return [t1, t2];
++}
++
++/**
++ * Deterministic tangent-plane pattern search on the unit sphere S^2 to minimize
++ * `axisOverlap(a, b, d, u)` from a starting unit vector.
++ */
++function refineAxisOnSphere(
++  a: PreparedCollider,
++  b: PreparedCollider,
++  d: ReadonlyVec3,
++  startAxis: ReadonlyVec3,
++  startOverlap: number,
++): { axis: Vec3; overlap: number } {
++  let bestU: Vec3 = [startAxis[0], startAxis[1], startAxis[2]];
++  let bestOv = startOverlap;
++
++  const cos45 = Math.SQRT1_2;
++  const dirs2D: readonly (readonly [number, number])[] = [
++    [1, 0],
++    [-1, 0],
++    [0, 1],
++    [0, -1],
++    [cos45, cos45],
++    [-cos45, cos45],
++    [cos45, -cos45],
++    [-cos45, -cos45],
++  ];
++
++  let step = 0.2;
++  for (let iter = 0; iter < 32 && step >= 1e-10; iter++) {
++    const [t1, t2] = tangentBasis(bestU);
++    let improved = false;
++    for (let k = 0; k < dirs2D.length; k++) {
++      const [c1, c2] = dirs2D[k]!;
++      const candRaw: Vec3 = [
++        bestU[0] + step * (c1 * t1[0] + c2 * t2[0]),
++        bestU[1] + step * (c1 * t1[1] + c2 * t2[1]),
++        bestU[2] + step * (c1 * t1[2] + c2 * t2[2]),
++      ];
++      const cand = tryNormalizeVec3(candRaw);
++      if (cand === null) continue;
++      const ov = axisOverlap(a, b, d, cand);
++      if (ov < bestOv - 1e-15) {
++        bestOv = ov;
++        bestU = cand;
++        improved = true;
++      }
++    }
++    if (!improved) {
++      step *= 0.4;
++    }
++  }
++
++  return { axis: bestU, overlap: bestOv };
++}
++
++/** Nearest point on a cylinder cap rim circle (center `capC`, normal `axis`, radius `r`) to `q`. */
++function closestPointOnRim(
++  capC: ReadonlyVec3,
++  axis: ReadonlyVec3,
++  r: number,
++  q: ReadonlyVec3,
++): Vec3 {
++  const rel = vec3Sub(q, capC);
++  const perp = vec3Sub(rel, vec3Scale(axis, vec3Dot(rel, axis)));
++  const n = tryNormalizeVec3(perp);
++  if (n === null) {
++    return [capC[0], capC[1], capC[2]];
++  }
++  return vec3Add(capC, vec3Scale(n, r));
++}
++
++/** Collect analytical candidate separating axes for OBB vs CylinderX (including edge-vs-cap-rim). */
++function collectObbCylinderCandidates(box: PreparedCollider, cyl: PreparedCollider): Vec3[] {
++  const candidates: Vec3[] = [];
++  const pushAxis = (v: ReadonlyVec3): void => {
++    const n = tryNormalizeVec3(v);
++    if (n !== null) candidates.push(n);
++  };
++
++  const bAxes: readonly Vec3[] = [box.axisX, box.axisY, box.axisZ];
++  const cAxis = cyl.axisX;
++  const d = vec3Sub(cyl.collider.worldCenter, box.collider.worldCenter);
++
++  // 1. Box face normals & cylinder axis
++  candidates.push(box.axisX, box.axisY, box.axisZ, cAxis);
++
++  // 2. Cross products (cylinder side vs box edges)
++  for (let i = 0; i < 3; i++) {
++    pushAxis(vec3Cross(cAxis, bAxes[i]!));
++  }
++
++  // 3. Center difference and its projection perpendicular to cylinder axis
++  pushAxis(d);
++  pushAxis(vec3Sub(d, vec3Scale(cAxis, vec3Dot(d, cAxis))));
++
++  // 4. Closest point on box to cylinder axis endpoints and center
++  const cylShape = cyl.collider.shape as CylinderXInterferenceShape;
++  const boxShape = box.collider.shape as BoxInterferenceShape;
++  const [hx, hy, hz] = boxShape.halfExtents;
++  const cCenter = cyl.collider.worldCenter;
++  const cap0 = vec3Sub(cCenter, vec3Scale(cAxis, cylShape.halfLength));
++  const cap1 = vec3Add(cCenter, vec3Scale(cAxis, cylShape.halfLength));
++
++  const clampPointToBoxWorld = (wp: ReadonlyVec3): Vec3 => {
++    const local = quatRotateVec3(box.invRot, vec3Sub(wp, box.collider.worldCenter));
++    const clamped: Vec3 = [
++      Math.max(-hx, Math.min(hx, local[0])),
++      Math.max(-hy, Math.min(hy, local[1])),
++      Math.max(-hz, Math.min(hz, local[2])),
++    ];
++    return vec3Add(box.collider.worldCenter, quatRotateVec3(box.collider.worldRotation, clamped));
++  };
++
++  for (const pt of [cCenter, cap0, cap1]) {
++    const q = clampPointToBoxWorld(pt);
++    const diff = vec3Sub(pt, q);
++    pushAxis(diff);
++    pushAxis(vec3Sub(diff, vec3Scale(cAxis, vec3Dot(diff, cAxis))));
++  }
++
++  // 5. All 8 box vertices to cylinder axis segment and both cap rims
++  const corners: Vec3[] = [];
++  for (const sx of [-1, 1]) {
++    for (const sy of [-1, 1]) {
++      for (const sz of [-1, 1]) {
++        const corner = vec3Add(
++          box.collider.worldCenter,
++          vec3Add(
++            vec3Scale(box.axisX, sx * hx),
++            vec3Add(vec3Scale(box.axisY, sy * hy), vec3Scale(box.axisZ, sz * hz)),
++          ),
++        );
++        corners.push(corner);
++        const onSeg = closestPointOnSegment(cap0, cap1, corner);
++        const diff = vec3Sub(onSeg, corner);
++        pushAxis(diff);
++        pushAxis(vec3Sub(diff, vec3Scale(cAxis, vec3Dot(diff, cAxis))));
++        for (const cap of [cap0, cap1]) {
++          const rimPt = closestPointOnRim(cap, cAxis, cylShape.radius, corner);
++          pushAxis(vec3Sub(rimPt, corner));
++        }
++      }
++    }
++  }
++
++  // 6. All 12 box edges vs cylinder axis segment and both cap rims (H-01)
++  const edgePairs: readonly (readonly [number, number])[] = [
++    [0, 1], [2, 3], [4, 5], [6, 7],
++    [0, 2], [1, 3], [4, 6], [5, 7],
++    [0, 4], [1, 5], [2, 6], [3, 7],
++  ];
++  for (let e = 0; e < edgePairs.length; e++) {
++    const [i0, i1] = edgePairs[e]!;
++    const e0 = corners[i0]!;
++    const e1 = corners[i1]!;
++    const [pe, ps] = closestPointsBetweenSegments(e0, e1, cap0, cap1);
++    const segDiff = vec3Sub(ps, pe);
++    pushAxis(segDiff);
++    pushAxis(vec3Sub(segDiff, vec3Scale(cAxis, vec3Dot(segDiff, cAxis))));
++
++    for (const cap of [cap0, cap1]) {
++      const p0Proj = vec3Sub(e0, vec3Scale(cAxis, vec3Dot(vec3Sub(e0, cap), cAxis)));
++      const p1Proj = vec3Sub(e1, vec3Scale(cAxis, vec3Dot(vec3Sub(e1, cap), cAxis)));
++      const closestProj = closestPointOnSegment(p0Proj, p1Proj, cap);
++      const rimPt = closestPointOnRim(cap, cAxis, cylShape.radius, closestProj);
++      const edgePt = closestPointOnSegment(e0, e1, rimPt);
++      pushAxis(vec3Sub(rimPt, edgePt));
++    }
++  }
++
++  return candidates;
++}
++
++/** Collect analytical candidate separating axes for CylinderX vs CylinderX (including rim-rim & rim-side). */
++function collectCylinderCylinderCandidates(a: PreparedCollider, b: PreparedCollider): Vec3[] {
++  const candidates: Vec3[] = [];
++  const pushAxis = (v: ReadonlyVec3): void => {
++    const n = tryNormalizeVec3(v);
++    if (n !== null) candidates.push(n);
++  };
++
++  const shapeA = a.collider.shape as CylinderXInterferenceShape;
++  const shapeB = b.collider.shape as CylinderXInterferenceShape;
++  const axA = a.axisX;
++  const axB = b.axisX;
++  const d = vec3Sub(b.collider.worldCenter, a.collider.worldCenter);
++
++  candidates.push(axA, axB);
++  pushAxis(vec3Cross(axA, axB));
++  pushAxis(d);
++  pushAxis(vec3Sub(d, vec3Scale(axA, vec3Dot(d, axA))));
++  pushAxis(vec3Sub(d, vec3Scale(axB, vec3Dot(d, axB))));
++
++  const a0 = vec3Sub(a.collider.worldCenter, vec3Scale(axA, shapeA.halfLength));
++  const a1 = vec3Add(a.collider.worldCenter, vec3Scale(axA, shapeA.halfLength));
++  const b0 = vec3Sub(b.collider.worldCenter, vec3Scale(axB, shapeB.halfLength));
++  const b1 = vec3Add(b.collider.worldCenter, vec3Scale(axB, shapeB.halfLength));
++
++  const [pa, pb] = closestPointsBetweenSegments(a0, a1, b0, b1);
++  const segDiff = vec3Sub(pb, pa);
++  pushAxis(segDiff);
++  pushAxis(vec3Sub(segDiff, vec3Scale(axA, vec3Dot(segDiff, axA))));
++  pushAxis(vec3Sub(segDiff, vec3Scale(axB, vec3Dot(segDiff, axB))));
++
++  // Cap-to-segment and rim-to-side (H-01)
++  for (const capA of [a0, a1]) {
++    const qB = closestPointOnSegment(b0, b1, capA);
++    pushAxis(vec3Sub(qB, capA));
++    const rimA = closestPointOnRim(capA, axA, shapeA.radius, qB);
++    const qB2 = closestPointOnSegment(b0, b1, rimA);
++    const diff = vec3Sub(qB2, rimA);
++    pushAxis(diff);
++    pushAxis(vec3Sub(diff, vec3Scale(axB, vec3Dot(diff, axB))));
++  }
++  for (const capB of [b0, b1]) {
++    const qA = closestPointOnSegment(a0, a1, capB);
++    pushAxis(vec3Sub(capB, qA));
++    const rimB = closestPointOnRim(capB, axB, shapeB.radius, qA);
++    const qA2 = closestPointOnSegment(a0, a1, rimB);
++    const diff = vec3Sub(rimB, qA2);
++    pushAxis(diff);
++    pushAxis(vec3Sub(diff, vec3Scale(axA, vec3Dot(diff, axA))));
++  }
++
++  // Rim-to-rim (H-01)
++  for (const capA of [a0, a1]) {
++    for (const capB of [b0, b1]) {
++      const rimA = closestPointOnRim(capA, axA, shapeA.radius, capB);
++      const rimB = closestPointOnRim(capB, axB, shapeB.radius, rimA);
++      pushAxis(vec3Sub(rimB, rimA));
++    }
++  }
++
++  return candidates;
++}
++
++/** Support-function minimization for any pair involving a cylinderX. */
++function computeConvexSupportSeparation(
++  a: PreparedCollider,
++  b: PreparedCollider,
++  analyticalCandidates: readonly Vec3[],
++): PairSeparationResult {
++  // First run exact deterministic GJK separation test: guarantees zero false-positive
++  // OVERLAP for any separated or flush-touching tilted cylinder/box pair (H-01).
++  const gjkSep = gjkTryProveSeparation(a, b);
++  if (gjkSep !== null) {
++    return gjkSep;
++  }
++
++  const d = vec3Sub(b.collider.worldCenter, a.collider.worldCenter);
++
++  const top: Array<{ axis: Vec3; overlap: number }> = [];
++  const consider = (u: ReadonlyVec3): void => {
++    const ov = axisOverlap(a, b, d, u);
++    for (let i = 0; i < top.length; i++) {
++      if (Math.abs(vec3Dot(top[i]!.axis, u)) > 0.995) {
++        if (ov < top[i]!.overlap) {
++          top[i] = { axis: [u[0], u[1], u[2]], overlap: ov };
++        }
++        return;
++      }
++    }
++    if (top.length < 4) {
++      top.push({ axis: [u[0], u[1], u[2]], overlap: ov });
++    } else {
++      let worstIdx = 0;
++      for (let i = 1; i < top.length; i++) {
++        if (top[i]!.overlap > top[worstIdx]!.overlap) {
++          worstIdx = i;
++        }
++      }
++      if (ov < top[worstIdx]!.overlap) {
++        top[worstIdx] = { axis: [u[0], u[1], u[2]], overlap: ov };
++      }
++    }
++  };
++
++  for (let i = 0; i < analyticalCandidates.length; i++) {
++    consider(analyticalCandidates[i]!);
++  }
++  for (let i = 0; i < FIBONACCI_SPHERE_DIRS.length; i++) {
++    consider(FIBONACCI_SPHERE_DIRS[i]!);
++  }
++
++  let bestAxis: Vec3 = top[0]?.axis ?? [1, 0, 0];
++  let bestOv = top[0]?.overlap ?? Infinity;
++
++  for (let i = 0; i < top.length; i++) {
++    const refined = refineAxisOnSphere(a, b, d, top[i]!.axis, top[i]!.overlap);
++    if (refined.overlap < bestOv) {
++      bestOv = refined.overlap;
++      bestAxis = refined.axis;
++    }
++  }
++
++  const signedSeparation = normalizeZero(-bestOv);
++  const penetrationDepth = bestOv > TOUCHING_EPS_M ? normalizeZero(bestOv) : 0;
++  return {
++    signedSeparation: Math.abs(signedSeparation) <= TOUCHING_EPS_M ? 0 : signedSeparation,
++    penetrationDepth,
++    axis: bestAxis,
++  };
++}
++
++function computePreparedSeparation(a: PreparedCollider, b: PreparedCollider): PairSeparationResult {
++  if (a.collider.shape.kind === 'box' && b.collider.shape.kind === 'box') {
++    return computeObbObbSeparation(a, b);
++  }
++  if (a.collider.shape.kind === 'box' && b.collider.shape.kind === 'cylinderX') {
++    return computeConvexSupportSeparation(a, b, collectObbCylinderCandidates(a, b));
++  }
++  if (a.collider.shape.kind === 'cylinderX' && b.collider.shape.kind === 'box') {
++    return computeConvexSupportSeparation(b, a, collectObbCylinderCandidates(b, a));
++  }
++  return computeConvexSupportSeparation(a, b, collectCylinderCylinderCandidates(a, b));
++}
++
++/**
++ * Compute exact signed separation and minimum translation distance (MTD)
++ * between two 3D colliders (box or cylinderX).
++ */
++export function computePairSeparation(
++  a: InterferenceCollider,
++  b: InterferenceCollider,
++): PairSeparationResult {
++  return computePreparedSeparation(prepareCollider(a), prepareCollider(b));
++}
++
++interface SubdivCell {
++  readonly minX: number;
++  readonly maxX: number;
++  readonly minY: number;
++  readonly maxY: number;
++  readonly minZ: number;
++  readonly maxZ: number;
++  readonly vol: number;
++}
++
++/**
++ * Conservative upper & lower bounds on intersection volume Vol(A ∩ B)
++ * using deterministic adaptive longest-axis binary subdivision in the
++ * local frame of the smaller-volume collider.
++ */
++function computeConservativeOverlapVolumeBounds(
++  a: PreparedCollider,
++  b: PreparedCollider,
++  minVol: number,
++  maxCells: number = DEFAULT_MAX_VOLUME_CELLS,
++): OverlapVolumeBounds {
++  const worldAabbVol = aabbIntersectionVolume(a.aabb, b.aabb);
++  if (worldAabbVol <= 0) {
++    return { lower: 0, upper: 0, cellsEvaluated: 0 };
++  }
++  if (worldAabbVol / minVol <= MAX_ALLOWED_VOLUME_RATIO) {
++    return { lower: 0, upper: worldAabbVol, cellsEvaluated: 0 };
++  }
++
++  const primary =
++    a.volume < b.volume || (a.volume === b.volume && a.collider.shape.kind === 'box') ? a : b;
++  const secondary = primary === a ? b : a;
++
++  const pLocalHalf: Vec3 =
++    primary.collider.shape.kind === 'box'
++      ? [
++          primary.collider.shape.halfExtents[0],
++          primary.collider.shape.halfExtents[1],
++          primary.collider.shape.halfExtents[2],
++        ]
++      : [
++          primary.collider.shape.halfLength,
++          primary.collider.shape.radius,
++          primary.collider.shape.radius,
++        ];
++
++  const relCenter = quatRotateVec3(
++    primary.invRot,
++    vec3Sub(secondary.collider.worldCenter, primary.collider.worldCenter),
++  );
++  const secR0 = preparedSupportRadius(secondary, primary.axisX);
++  const secR1 = preparedSupportRadius(secondary, primary.axisY);
++  const secR2 = preparedSupportRadius(secondary, primary.axisZ);
++
++  const rootMinX = Math.max(-pLocalHalf[0], relCenter[0] - secR0);
++  const rootMaxX = Math.min(pLocalHalf[0], relCenter[0] + secR0);
++  const rootMinY = Math.max(-pLocalHalf[1], relCenter[1] - secR1);
++  const rootMaxY = Math.min(pLocalHalf[1], relCenter[1] + secR1);
++  const rootMinZ = Math.max(-pLocalHalf[2], relCenter[2] - secR2);
++  const rootMaxZ = Math.min(pLocalHalf[2], relCenter[2] + secR2);
++
++  if (rootMaxX <= rootMinX || rootMaxY <= rootMinY || rootMaxZ <= rootMinZ) {
++    return { lower: 0, upper: 0, cellsEvaluated: 0 };
++  }
++
++  const rootVol = (rootMaxX - rootMinX) * (rootMaxY - rootMinY) * (rootMaxZ - rootMinZ);
++  const initialUpper = Math.min(worldAabbVol, rootVol);
++  if (initialUpper / minVol <= MAX_ALLOWED_VOLUME_RATIO) {
++    return { lower: 0, upper: normalizeZero(initialUpper), cellsEvaluated: 0 };
++  }
++
++  const primaryIsBox = primary.collider.shape.kind === 'box';
++  const primaryCenter = primary.collider.worldCenter;
++  const primaryRot = primary.collider.worldRotation;
++
++  const localToWorld = (lx: number, ly: number, lz: number): Vec3 => {
++    const rotated = quatRotateVec3(primaryRot, [lx, ly, lz]);
++    return [
++      primaryCenter[0] + rotated[0],
++      primaryCenter[1] + rotated[1],
++      primaryCenter[2] + rotated[2],
++    ];
++  };
++
++  const classifyCell = (cell: SubdivCell): 'inside' | 'outside' | 'boundary' => {
++    const cx = 0.5 * (cell.minX + cell.maxX);
++    const cy = 0.5 * (cell.minY + cell.maxY);
++    const cz = 0.5 * (cell.minZ + cell.maxZ);
++    const hx = 0.5 * (cell.maxX - cell.minX);
++    const hy = 0.5 * (cell.maxY - cell.minY);
++    const hz = 0.5 * (cell.maxZ - cell.minZ);
++    const diagR = deterministicHypot(hx, hy, hz);
++
++    if (!primaryIsBox) {
++      const sdP = signedDistanceLocal(primary.collider.shape, [cx, cy, cz]);
++      if (sdP > diagR + 1e-12) {
++        return 'outside';
++      }
++    }
++
++    const worldCenter = localToWorld(cx, cy, cz);
++    const sdS = signedDistancePrepared(secondary, worldCenter);
++    if (sdS > diagR + 1e-12) {
++      return 'outside';
++    }
++
++    const dCell = vec3Sub(secondary.collider.worldCenter, worldCenter);
++    const secAxes: readonly Vec3[] =
++      secondary.collider.shape.kind === 'box'
++        ? [secondary.axisX, secondary.axisY, secondary.axisZ]
++        : [secondary.axisX];
++    for (let i = 0; i < secAxes.length; i++) {
++      const u = secAxes[i]!;
++      const rCell =
++        Math.abs(vec3Dot(u, primary.axisX)) * hx +
++        Math.abs(vec3Dot(u, primary.axisY)) * hy +
++        Math.abs(vec3Dot(u, primary.axisZ)) * hz;
++      const rSec = preparedSupportRadius(secondary, u);
++      if (Math.abs(vec3Dot(dCell, u)) > rCell + rSec + 1e-12) {
++        return 'outside';
++      }
++    }
++
++    const xs = [cell.minX, cell.maxX];
++    const ys = [cell.minY, cell.maxY];
++    const zs = [cell.minZ, cell.maxZ];
++    let allInside = true;
++    for (let ix = 0; ix < 2 && allInside; ix++) {
++      for (let iy = 0; iy < 2 && allInside; iy++) {
++        for (let iz = 0; iz < 2 && allInside; iz++) {
++          const lx = xs[ix]!;
++          const ly = ys[iy]!;
++          const lz = zs[iz]!;
++          if (!primaryIsBox && signedDistanceLocal(primary.collider.shape, [lx, ly, lz]) > 1e-12) {
++            allInside = false;
++            break;
++          }
++          const wp = localToWorld(lx, ly, lz);
++          if (signedDistancePrepared(secondary, wp) > 1e-12) {
++            allInside = false;
++            break;
++          }
++        }
++      }
++    }
++    if (allInside) {
++      return 'inside';
++    }
++
++    return 'boundary';
++  };
++
++  const heap: SubdivCell[] = [];
++  const pushHeap = (cell: SubdivCell): void => {
++    heap.push(cell);
++    let i = heap.length - 1;
++    while (i > 0) {
++      const parent = (i - 1) >> 1;
++      if (heap[parent]!.vol >= heap[i]!.vol) break;
++      const tmp = heap[parent]!;
++      heap[parent] = heap[i]!;
++      heap[i] = tmp;
++      i = parent;
++    }
++  };
++  const popHeap = (): SubdivCell => {
++    const top = heap[0]!;
++    const last = heap.pop()!;
++    if (heap.length > 0) {
++      heap[0] = last;
++      let i = 0;
++      while (true) {
++        const left = 2 * i + 1;
++        const right = 2 * i + 2;
++        let largest = i;
++        if (left < heap.length && heap[left]!.vol > heap[largest]!.vol) largest = left;
++        if (right < heap.length && heap[right]!.vol > heap[largest]!.vol) largest = right;
++        if (largest === i) break;
++        const tmp = heap[i]!;
++        heap[i] = heap[largest]!;
++        heap[largest] = tmp;
++        i = largest;
++      }
++    }
++    return top;
++  };
++
++  let volInside = 0;
++  let volQueued = 0;
++  let cellsEvaluated = 0;
++
++  const rootCell: SubdivCell = {
++    minX: rootMinX,
++    maxX: rootMaxX,
++    minY: rootMinY,
++    maxY: rootMaxY,
++    minZ: rootMinZ,
++    maxZ: rootMaxZ,
++    vol: rootVol,
++  };
++
++  const rootCls = classifyCell(rootCell);
++  cellsEvaluated = 1;
++  if (rootCls === 'inside') {
++    return { lower: normalizeZero(rootVol), upper: normalizeZero(rootVol), cellsEvaluated };
++  }
++  if (rootCls === 'outside') {
++    return { lower: 0, upper: 0, cellsEvaluated };
++  }
++  pushHeap(rootCell);
++  volQueued = rootVol;
++
++  const targetVolLimit = MAX_ALLOWED_VOLUME_RATIO * minVol;
++
++  while (heap.length > 0 && cellsEvaluated < maxCells) {
++    if (volInside + volQueued <= targetVolLimit) {
++      break;
++    }
++    if (volInside > targetVolLimit) {
++      break;
++    }
++
++    const cell = popHeap();
++    volQueued = Math.max(0, volQueued - cell.vol);
++
++    const dx = cell.maxX - cell.minX;
++    const dy = cell.maxY - cell.minY;
++    const dz = cell.maxZ - cell.minZ;
++
++    let c1: SubdivCell;
++    let c2: SubdivCell;
++    const halfVol = 0.5 * cell.vol;
++
++    if (dx >= dy && dx >= dz) {
++      const mid = 0.5 * (cell.minX + cell.maxX);
++      c1 = { ...cell, maxX: mid, vol: halfVol };
++      c2 = { ...cell, minX: mid, vol: halfVol };
++    } else if (dy >= dz) {
++      const mid = 0.5 * (cell.minY + cell.maxY);
++      c1 = { ...cell, maxY: mid, vol: halfVol };
++      c2 = { ...cell, minY: mid, vol: halfVol };
++    } else {
++      const mid = 0.5 * (cell.minZ + cell.maxZ);
++      c1 = { ...cell, maxZ: mid, vol: halfVol };
++      c2 = { ...cell, minZ: mid, vol: halfVol };
++    }
++
++    for (const child of [c1, c2]) {
++      cellsEvaluated++;
++      const cls = classifyCell(child);
++      if (cls === 'inside') {
++        volInside += child.vol;
++      } else if (cls === 'boundary') {
++        pushHeap(child);
++        volQueued += child.vol;
++      }
++    }
++  }
++
++  const lower = normalizeZero(volInside);
++  const upper = normalizeZero(Math.min(worldAabbVol, volInside + volQueued));
++  return { lower, upper, cellsEvaluated };
++}
++
++/**
++ * Evaluate initial interference between a pair of colliders per Spec Section 5 #3.
++ */
++export function evaluatePairInterference(
++  colliderA: InterferenceCollider,
++  colliderB: InterferenceCollider,
++  options?: { readonly ignoreS1Exemption?: boolean; readonly maxVolumeCells?: number },
++): PairInterferenceResult {
++  const [first, second] =
++    colliderA.id <= colliderB.id ? [colliderA, colliderB] : [colliderB, colliderA];
++
++  const volA = computeColliderVolume(first.shape);
++  const volB = computeColliderVolume(second.shape);
++  const minVol = Math.min(volA, volB);
++
++  if (!options?.ignoreS1Exemption && isS1NestedPair(first, second)) {
++    return {
++      colliderA: first.id,
++      colliderB: second.id,
++      partA: first.partId,
++      partB: second.partId,
++      separated: false,
++      signedSeparation: 0,
++      penetrationDepth: 0,
++      overlapVolumeLower: 0,
++      overlapVolumeUpper: 0,
++      minColliderVolume: minVol,
++      volumeRatioLower: 0,
++      volumeRatioUpper: 0,
++      allowed: true,
++      exemptReason: 's1_nested_pair',
++    };
++  }
++
++  const pA = prepareCollider(first);
++  const pB = prepareCollider(second);
++
++  // Broadphase AABB reject: return exact AABB minimum separation lower bound (L-03)
++  if (!aabbsOverlap(pA.aabb, pB.aabb, TOUCHING_EPS_M)) {
++    return {
++      colliderA: first.id,
++      colliderB: second.id,
++      partA: first.partId,
++      partB: second.partId,
++      separated: true,
++      signedSeparation: aabbMinimumSeparation(pA.aabb, pB.aabb),
++      penetrationDepth: 0,
++      overlapVolumeLower: 0,
++      overlapVolumeUpper: 0,
++      minColliderVolume: minVol,
++      volumeRatioLower: 0,
++      volumeRatioUpper: 0,
++      allowed: true,
++    };
++  }
++
++  const sep = computePreparedSeparation(pA, pB);
++
++  // Separated or flush touching (distance >= 0, penetration === 0) => strictly legal!
++  if (sep.penetrationDepth <= TOUCHING_EPS_M) {
++    return {
++      colliderA: first.id,
++      colliderB: second.id,
++      partA: first.partId,
++      partB: second.partId,
++      separated: true,
++      signedSeparation: sep.signedSeparation,
++      penetrationDepth: 0,
++      overlapVolumeLower: 0,
++      overlapVolumeUpper: 0,
++      minColliderVolume: minVol,
++      volumeRatioLower: 0,
++      volumeRatioUpper: 0,
++      allowed: true,
++    };
++  }
++
++  // Penetration strictly exceeds 0.5 mm => immediate rejection
++  if (sep.penetrationDepth > MAX_ALLOWED_PENETRATION_M + 1e-12) {
++    const aabbVol = aabbIntersectionVolume(pA.aabb, pB.aabb);
++    const upperRatio = minVol > 0 ? normalizeZero(aabbVol / minVol) : Infinity;
++    return {
++      colliderA: first.id,
++      colliderB: second.id,
++      partA: first.partId,
++      partB: second.partId,
++      separated: false,
++      signedSeparation: sep.signedSeparation,
++      penetrationDepth: sep.penetrationDepth,
++      overlapVolumeLower: 0,
++      overlapVolumeUpper: aabbVol,
++      minColliderVolume: minVol,
++      volumeRatioLower: 0,
++      volumeRatioUpper: upperRatio,
++      allowed: false,
++      rejectReason: 'penetration_exceeded',
++    };
++  }
++
++  // 0 < penetration <= 0.5 mm: require conservative proof that overlapVolume / minVol <= 0.001
++  const volBounds = computeConservativeOverlapVolumeBounds(
++    pA,
++    pB,
++    minVol,
++    options?.maxVolumeCells ?? DEFAULT_MAX_VOLUME_CELLS,
++  );
++  const ratioLower = minVol > 0 ? normalizeZero(volBounds.lower / minVol) : Infinity;
++  const ratioUpper = minVol > 0 ? normalizeZero(volBounds.upper / minVol) : Infinity;
++
++  if (ratioUpper <= MAX_ALLOWED_VOLUME_RATIO + 1e-12) {
++    return {
++      colliderA: first.id,
++      colliderB: second.id,
++      partA: first.partId,
++      partB: second.partId,
++      separated: false,
++      signedSeparation: sep.signedSeparation,
++      penetrationDepth: sep.penetrationDepth,
++      overlapVolumeLower: volBounds.lower,
++      overlapVolumeUpper: volBounds.upper,
++      minColliderVolume: minVol,
++      volumeRatioLower: ratioLower,
++      volumeRatioUpper: ratioUpper,
++      allowed: true,
++    };
++  }
++
++  const rejectReason: InterferenceRejectReason =
++    ratioLower > MAX_ALLOWED_VOLUME_RATIO + 1e-12
++      ? 'volume_ratio_exceeded'
++      : 'volume_unprovable';
++
++  return {
++    colliderA: first.id,
++    colliderB: second.id,
++    partA: first.partId,
++    partB: second.partId,
++    separated: false,
++    signedSeparation: sep.signedSeparation,
++    penetrationDepth: sep.penetrationDepth,
++    overlapVolumeLower: volBounds.lower,
++    overlapVolumeUpper: volBounds.upper,
++    minColliderVolume: minVol,
++    volumeRatioLower: ratioLower,
++    volumeRatioUpper: ratioUpper,
++    allowed: false,
++    rejectReason,
++  };
++}
++
++/**
++ * Run broadphase AABB + narrowphase 3D interference check across all collider pairs.
++ * Returns violations and exempted pairs in deterministic lexicographic order.
++ */
++export function checkInitialInterference(
++  colliders: readonly InterferenceCollider[],
++): InitialInterferenceReport {
++  const sorted = [...colliders].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
++  const prepared = sorted.map(prepareCollider);
++
++  const violations: PairInterferenceResult[] = [];
++  const exemptedPairs: PairInterferenceResult[] = [];
++  let testedPairCount = 0;
++
++  for (let i = 0; i < prepared.length; i++) {
++    const pA = prepared[i]!;
++    for (let j = i + 1; j < prepared.length; j++) {
++      const pB = prepared[j]!;
++
++      if (isS1NestedPair(pA.collider, pB.collider)) {
++        exemptedPairs.push({
++          colliderA: pA.collider.id,
++          colliderB: pB.collider.id,
++          partA: pA.collider.partId,
++          partB: pB.collider.partId,
++          separated: false,
++          signedSeparation: 0,
++          penetrationDepth: 0,
++          overlapVolumeLower: 0,
++          overlapVolumeUpper: 0,
++          minColliderVolume: Math.min(pA.volume, pB.volume),
++          volumeRatioLower: 0,
++          volumeRatioUpper: 0,
++          allowed: true,
++          exemptReason: 's1_nested_pair',
++        });
++        continue;
++      }
++
++      if (!aabbsOverlap(pA.aabb, pB.aabb, TOUCHING_EPS_M)) {
++        continue;
++      }
++
++      testedPairCount++;
++      const res = evaluatePairInterference(pA.collider, pB.collider);
++      if (!res.allowed) {
++        violations.push(res);
++      }
++    }
++  }
++
++  return {
++    violations,
++    exemptedPairs,
++    testedPairCount,
++  };
++}
+diff --git a/forge-arena/packages/assembly/src/joints-anchors.ts b/forge-arena/packages/assembly/src/joints-anchors.ts
+new file mode 100644
+index 0000000..3277bbb
+--- /dev/null
++++ b/forge-arena/packages/assembly/src/joints-anchors.ts
+@@ -0,0 +1,873 @@
++/**
++ * Joint anchor, surface gap, axis alignment, lever-arm deflection, S1 geometry,
++ * and motor-drive contract validation for FORGE ARENA P1.
++ * Compliant with Design Spec v1.3 Sections 3.1, 3.2, and 5.
++ *
++ * Pure deterministic module: zero dependency on DOM, Three.js, Node built-ins, or wall-clock time.
++ */
++
++import { deterministicHypot } from '@forge-arena/protocol';
++
++import {
++  normalizeZero,
++  quatConjugate,
++  quatRotateVec3,
++  vec3Add,
++  vec3Cross,
++  vec3Dot,
++  vec3Norm,
++  vec3Scale,
++  vec3Sub,
++  type ReadonlyQuat,
++  type ReadonlyVec3,
++  type Vec3,
++} from '@forge-arena/math';
++
++import {
++  ANCHOR_SHAPE_TOL_M,
++  ANCHOR_SURFACE_TOL_M,
++  ANCHOR_WORLD_TOL_M,
++  AXIS_DOT_MIN,
++  AXIS_LEVER_TOL_M,
++  AXIS_UNIT_TOL,
++  MOTOR_ANCHOR_TOL_M,
++  S1_UNIT_SPEC,
++  SURFACE_GAP_TOL_M,
++  type ActuatorInput,
++  type ColliderShapeIR,
++  type JointInput,
++  type ResolvedPartInput,
++  type ValidationError,
++} from './types';
++
++export { ANCHOR_SURFACE_TOL_M };
++
++export interface PointShapeDistanceResult {
++  /** Distance outside the shape (0 if inside or on surface). */
++  readonly outsideDistanceM: number;
++  /** Signed distance (<0 inside, 0 on surface, >0 outside). */
++  readonly signedDistanceM: number;
++  /** Unsigned distance to the outer boundary surface. */
++  readonly surfaceDistanceM: number;
++}
++
++export interface JointGeometryValidationResult {
++  readonly ok: boolean;
++  readonly errors: readonly ValidationError[];
++}
++
++/**
++ * Compute exact point-to-shape distances in the part's local frame
++ * for `box` and `cylinderX` (+X aligned cylinder) shapes.
++ */
++export function pointToShapeDistance(
++  localPoint: ReadonlyVec3,
++  shape: ColliderShapeIR,
++): PointShapeDistanceResult {
++  const px = localPoint[0];
++  const py = localPoint[1];
++  const pz = localPoint[2];
++
++  if (shape.kind === 'box') {
++    const hx = shape.size[0] * 0.5;
++    const hy = shape.size[1] * 0.5;
++    const hz = shape.size[2] * 0.5;
++    const dx = Math.abs(px) - hx;
++    const dy = Math.abs(py) - hy;
++    const dz = Math.abs(pz) - hz;
++
++    const outsideDistanceM = deterministicHypot(
++      Math.max(dx, 0),
++      Math.max(dy, 0),
++      Math.max(dz, 0),
++    );
++    const signedDistanceM =
++      outsideDistanceM > 0 ? outsideDistanceM : Math.max(dx, dy, dz);
++    return {
++      outsideDistanceM: normalizeZero(outsideDistanceM),
++      signedDistanceM: normalizeZero(signedDistanceM),
++      surfaceDistanceM: normalizeZero(Math.abs(signedDistanceM)),
++    };
++  }
++
++  // cylinderX: centered at origin, axis along local +X
++  const halfLen = shape.length * 0.5;
++  const radial = deterministicHypot(py, pz);
++  const dx = Math.abs(px) - halfLen;
++  const dr = radial - shape.radius;
++
++  const outsideDistanceM = deterministicHypot(Math.max(dx, 0), Math.max(dr, 0));
++  const signedDistanceM =
++    outsideDistanceM > 0 ? outsideDistanceM : Math.max(dx, dr);
++  return {
++    outsideDistanceM: normalizeZero(outsideDistanceM),
++    signedDistanceM: normalizeZero(signedDistanceM),
++    surfaceDistanceM: normalizeZero(Math.abs(signedDistanceM)),
++  };
++}
++
++/**
++ * Transform a part-local point into initial machine world coordinates:
++ * p_world = pose.p + quatRotateVec3(pose.q, localPoint).
++ */
++export function partLocalToWorld(
++  part: Pick<ResolvedPartInput, 'pose'>,
++  localPoint: ReadonlyVec3,
++): Vec3 {
++  return vec3Add(part.pose.p, quatRotateVec3(part.pose.q, localPoint));
++}
++
++/**
++ * Maximum lever arm length L from a local anchor to any point on the part's real shape
++ * (Section 5: used to verify `L * sqrt(max(0, 2 * (1 - dot))) <= 0.0005 m`).
++ */
++export function maxLeverArmFromAnchor(
++  localAnchor: ReadonlyVec3,
++  shape: ColliderShapeIR,
++): number {
++  const ax = Math.abs(localAnchor[0]);
++  const ay = Math.abs(localAnchor[1]);
++  const az = Math.abs(localAnchor[2]);
++
++  if (shape.kind === 'box') {
++    const hx = shape.size[0] * 0.5;
++    const hy = shape.size[1] * 0.5;
++    const hz = shape.size[2] * 0.5;
++    return deterministicHypot(ax + hx, ay + hy, az + hz);
++  }
++
++  // cylinderX: farthest point has axial offset |ax| + L/2 and radial offset hypot(ay, az) + R
++  const halfLen = shape.length * 0.5;
++  const radialOffset = deterministicHypot(ay, az);
++  return deterministicHypot(ax + halfLen, radialOffset + shape.radius);
++}
++
++// ---------------------------------------------------------------------------
++// Exact Deterministic GJK Convex Surface Distance (box & cylinderX)
++// ---------------------------------------------------------------------------
++
++function localSupport(shape: ColliderShapeIR, dirLocal: ReadonlyVec3): Vec3 {
++  if (shape.kind === 'box') {
++    const hx = shape.size[0] * 0.5;
++    const hy = shape.size[1] * 0.5;
++    const hz = shape.size[2] * 0.5;
++    return [
++      dirLocal[0] >= 0 ? hx : -hx,
++      dirLocal[1] >= 0 ? hy : -hy,
++      dirLocal[2] >= 0 ? hz : -hz,
++    ];
++  }
++
++  const halfLen = shape.length * 0.5;
++  const sx = dirLocal[0] >= 0 ? halfLen : -halfLen;
++  const rYZ = deterministicHypot(dirLocal[1], dirLocal[2]);
++  if (rYZ > 1e-15) {
++    const inv = shape.radius / rYZ;
++    return [sx, dirLocal[1] * inv, dirLocal[2] * inv];
++  }
++  return [sx, shape.radius, 0];
++}
++
++function worldSupport(
++  shape: ColliderShapeIR,
++  pos: ReadonlyVec3,
++  rot: ReadonlyQuat,
++  dirWorld: ReadonlyVec3,
++): Vec3 {
++  const dirLocal = quatRotateVec3(quatConjugate(rot), dirWorld);
++  const supLocal = localSupport(shape, dirLocal);
++  return vec3Add(pos, quatRotateVec3(rot, supLocal));
++}
++
++function minkowskiSupport(
++  shapeA: ColliderShapeIR,
++  posA: ReadonlyVec3,
++  rotA: ReadonlyQuat,
++  shapeB: ColliderShapeIR,
++  posB: ReadonlyVec3,
++  rotB: ReadonlyQuat,
++  dir: ReadonlyVec3,
++): Vec3 {
++  const negDir: Vec3 = [-dir[0], -dir[1], -dir[2]];
++  const supA = worldSupport(shapeA, posA, rotA, dir);
++  const supB = worldSupport(shapeB, posB, rotB, negDir);
++  return vec3Sub(supA, supB);
++}
++
++interface ClosestSimplexResult {
++  readonly point: Vec3;
++  readonly simplex: Vec3[];
++  readonly containsOrigin: boolean;
++}
++
++function closestPointOnSegmentToOrigin(a: Vec3, b: Vec3): ClosestSimplexResult {
++  const ab = vec3Sub(b, a);
++  const lenSq = vec3Dot(ab, ab);
++  if (lenSq <= 1e-24) {
++    return { point: a, simplex: [a], containsOrigin: false };
++  }
++  const t = -vec3Dot(a, ab) / lenSq;
++  if (t <= 0) {
++    return { point: a, simplex: [a], containsOrigin: false };
++  }
++  if (t >= 1) {
++    return { point: b, simplex: [b], containsOrigin: false };
++  }
++  const q = vec3Add(a, vec3Scale(ab, t));
++  return { point: q, simplex: [a, b], containsOrigin: false };
++}
++
++/**
++ * Closest point on triangle (a, b, c) to the origin (Ericson Voronoi region method).
++ */
++function closestPointOnTriangleToOrigin(
++  a: Vec3,
++  b: Vec3,
++  c: Vec3,
++): ClosestSimplexResult {
++  const ab = vec3Sub(b, a);
++  const ac = vec3Sub(c, a);
++  const ap: Vec3 = [-a[0], -a[1], -a[2]];
++
++  const d1 = vec3Dot(ab, ap);
++  const d2 = vec3Dot(ac, ap);
++  if (d1 <= 0 && d2 <= 0) {
++    return { point: a, simplex: [a], containsOrigin: false };
++  }
++
++  const bp: Vec3 = [-b[0], -b[1], -b[2]];
++  const d3 = vec3Dot(ab, bp);
++  const d4 = vec3Dot(ac, bp);
++  if (d3 >= 0 && d4 <= d3) {
++    return { point: b, simplex: [b], containsOrigin: false };
++  }
++
++  const vc = d1 * d4 - d3 * d2;
++  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
++    const v = d1 / (d1 - d3);
++    return { point: vec3Add(a, vec3Scale(ab, v)), simplex: [a, b], containsOrigin: false };
++  }
++
++  const cp: Vec3 = [-c[0], -c[1], -c[2]];
++  const d5 = vec3Dot(ab, cp);
++  const d6 = vec3Dot(ac, cp);
++  if (d6 >= 0 && d5 <= d6) {
++    return { point: c, simplex: [c], containsOrigin: false };
++  }
++
++  const vb = d5 * d2 - d1 * d6;
++  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
++    const w = d2 / (d2 - d6);
++    return { point: vec3Add(a, vec3Scale(ac, w)), simplex: [a, c], containsOrigin: false };
++  }
++
++  const va = d3 * d6 - d5 * d4;
++  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
++    const bc = vec3Sub(c, b);
++    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
++    return { point: vec3Add(b, vec3Scale(bc, w)), simplex: [b, c], containsOrigin: false };
++  }
++
++  const denom = 1 / (va + vb + vc);
++  const v = vb * denom;
++  const w = vc * denom;
++  const q = vec3Add(a, vec3Add(vec3Scale(ab, v), vec3Scale(ac, w)));
++  return { point: q, simplex: [a, b, c], containsOrigin: false };
++}
++
++function pointOutsidePlane(
++  p: ReadonlyVec3,
++  a: ReadonlyVec3,
++  b: ReadonlyVec3,
++  c: ReadonlyVec3,
++  d: ReadonlyVec3,
++): boolean {
++  const n = vec3Cross(vec3Sub(b, a), vec3Sub(c, a));
++  const signP = vec3Dot(vec3Sub(p, a), n);
++  const signD = vec3Dot(vec3Sub(d, a), n);
++  return signP * signD < 0;
++}
++
++function closestPointOnTetrahedronToOrigin(
++  a: Vec3,
++  b: Vec3,
++  c: Vec3,
++  d: Vec3,
++): ClosestSimplexResult {
++  const origin: ReadonlyVec3 = [0, 0, 0];
++  const faces: readonly [Vec3, Vec3, Vec3, Vec3][] = [
++    [a, b, c, d],
++    [a, c, d, b],
++    [a, d, b, c],
++    [b, d, c, a],
++  ];
++
++  let best: ClosestSimplexResult | null = null;
++  let bestDistSq = Infinity;
++
++  for (const [f0, f1, f2, opp] of faces) {
++    if (pointOutsidePlane(origin, f0, f1, f2, opp)) {
++      const res = closestPointOnTriangleToOrigin(f0, f1, f2);
++      const distSq = vec3Dot(res.point, res.point);
++      if (distSq < bestDistSq) {
++        bestDistSq = distSq;
++        best = res;
++      }
++    }
++  }
++
++  if (best === null) {
++    // Origin is inside or on the boundary of the tetrahedron -> shapes touch/overlap
++    return { point: [0, 0, 0], simplex: [a, b, c, d], containsOrigin: true };
++  }
++  return best;
++}
++
++function reduceSimplexToOrigin(simplex: Vec3[]): ClosestSimplexResult {
++  if (simplex.length === 1) {
++    return { point: simplex[0]!, simplex: [simplex[0]!], containsOrigin: false };
++  }
++  if (simplex.length === 2) {
++    return closestPointOnSegmentToOrigin(simplex[0]!, simplex[1]!);
++  }
++  if (simplex.length === 3) {
++    return closestPointOnTriangleToOrigin(simplex[0]!, simplex[1]!, simplex[2]!);
++  }
++  return closestPointOnTetrahedronToOrigin(
++    simplex[0]!,
++    simplex[1]!,
++    simplex[2]!,
++    simplex[3]!,
++  );
++}
++
++/**
++ * Compute exact minimum Euclidean surface distance between two convex shapes
++ * (`box` or `cylinderX`) in world space using deterministic GJK distance.
++ * Returns 0 when the shapes touch or overlap.
++ */
++export function shapeSurfaceDistance(
++  shapeA: ColliderShapeIR,
++  posA: ReadonlyVec3,
++  rotA: ReadonlyQuat,
++  shapeB: ColliderShapeIR,
++  posB: ReadonlyVec3,
++  rotB: ReadonlyQuat,
++): number {
++  let dir = vec3Sub(posA, posB);
++  if (vec3Norm(dir) <= 1e-12) {
++    dir = [1, 0, 0];
++  }
++
++  let simplex: Vec3[] = [
++    minkowskiSupport(shapeA, posA, rotA, shapeB, posB, rotB, dir),
++  ];
++
++  const MAX_GJK_ITERS = 64;
++  for (let iter = 0; iter < MAX_GJK_ITERS; iter++) {
++    const reduced = reduceSimplexToOrigin(simplex);
++    if (reduced.containsOrigin) {
++      return 0;
++    }
++    const q = reduced.point;
++    const distSq = vec3Dot(q, q);
++    if (distSq <= 1e-24) {
++      return 0;
++    }
++
++    simplex = reduced.simplex;
++    const searchDir: Vec3 = [-q[0], -q[1], -q[2]];
++    const w = minkowskiSupport(shapeA, posA, rotA, shapeB, posB, rotB, searchDir);
++
++    // Check progress toward origin: q . (q - w) <= tol
++    const progress = distSq - vec3Dot(q, w);
++    if (progress <= 1e-14 * Math.max(1, distSq)) {
++      return normalizeZero(Math.sqrt(distSq));
++    }
++
++    // Check duplicate vertex
++    let dup = false;
++    for (const v of simplex) {
++      const diff = vec3Sub(w, v);
++      if (vec3Dot(diff, diff) <= 1e-24) {
++        dup = true;
++        break;
++      }
++    }
++    if (dup) {
++      return normalizeZero(Math.sqrt(distSq));
++    }
++
++    simplex.push(w);
++  }
++
++  const finalRes = reduceSimplexToOrigin(simplex);
++  return finalRes.containsOrigin ? 0 : normalizeZero(vec3Norm(finalRes.point));
++}
++
++// ---------------------------------------------------------------------------
++// Joint & Anchor Validation
++// ---------------------------------------------------------------------------
++
++/**
++ * Validate all joint anchors, real-shape surface gaps, hinge/slider axes,
++ * Section 5 lever-arm inclination limits, and S1 initial separation/alignment.
++ */
++export function validateJointsAndAnchors(
++  parts: readonly ResolvedPartInput[],
++  joints: readonly JointInput[],
++): JointGeometryValidationResult {
++  const errors: ValidationError[] = [];
++  const partMap = new Map<string, ResolvedPartInput>();
++  for (const part of parts) {
++    partMap.set(part.id, part);
++  }
++
++  for (let i = 0; i < joints.length; i++) {
++    const joint = joints[i]!;
++    const partA = partMap.get(joint.a);
++    const partB = partMap.get(joint.b);
++    if (!partA || !partB) {
++      continue;
++    }
++
++    const basePath = `/joints/${i}`;
++
++    // 1. Anchor containment / outer-surface checks
++    const distA = pointToShapeDistance(joint.anchorA, partA.shape);
++    const distB = pointToShapeDistance(joint.anchorB, partB.shape);
++
++    if (joint.kind === 'slider') {
++      // S1 requires anchors on the outer surface of each host part (unified ANCHOR_SURFACE_TOL_M = 0.0005m)
++      if (distA.surfaceDistanceM > ANCHOR_SURFACE_TOL_M) {
++        errors.push({
++          code: 'ANCHOR_MISMATCH',
++          path: `${basePath}/anchorA`,
++          message: `Slider joint "${joint.id}" anchorA must lie on the outer surface of host part "${partA.id}" (surface distance ${distA.surfaceDistanceM.toExponential(3)}m > ${ANCHOR_SURFACE_TOL_M}m).`,
++          details: {
++            jointId: joint.id,
++            partId: partA.id,
++            surfaceDistanceM: distA.surfaceDistanceM,
++            limitM: ANCHOR_SURFACE_TOL_M,
++          },
++        });
++      }
++      if (distB.surfaceDistanceM > ANCHOR_SURFACE_TOL_M) {
++        errors.push({
++          code: 'ANCHOR_MISMATCH',
++          path: `${basePath}/anchorB`,
++          message: `Slider joint "${joint.id}" anchorB must lie on the outer surface of host part "${partB.id}" (surface distance ${distB.surfaceDistanceM.toExponential(3)}m > ${ANCHOR_SURFACE_TOL_M}m).`,
++          details: {
++            jointId: joint.id,
++            partId: partB.id,
++            surfaceDistanceM: distB.surfaceDistanceM,
++            limitM: ANCHOR_SURFACE_TOL_M,
++          },
++        });
++      }
++    } else {
++      // fixed / hinge: anchor must be inside or on the surface of its part
++      if (distA.outsideDistanceM > ANCHOR_SHAPE_TOL_M) {
++        errors.push({
++          code: 'ANCHOR_MISMATCH',
++          path: `${basePath}/anchorA`,
++          message: `Joint "${joint.id}" anchorA lies outside part "${partA.id}" (distance ${distA.outsideDistanceM.toExponential(3)}m > ${ANCHOR_SHAPE_TOL_M}m).`,
++          details: {
++            jointId: joint.id,
++            partId: partA.id,
++            outsideDistanceM: distA.outsideDistanceM,
++            limitM: ANCHOR_SHAPE_TOL_M,
++          },
++        });
++      }
++      if (distB.outsideDistanceM > ANCHOR_SHAPE_TOL_M) {
++        errors.push({
++          code: 'ANCHOR_MISMATCH',
++          path: `${basePath}/anchorB`,
++          message: `Joint "${joint.id}" anchorB lies outside part "${partB.id}" (distance ${distB.outsideDistanceM.toExponential(3)}m > ${ANCHOR_SHAPE_TOL_M}m).`,
++          details: {
++            jointId: joint.id,
++            partId: partB.id,
++            outsideDistanceM: distB.outsideDistanceM,
++            limitM: ANCHOR_SHAPE_TOL_M,
++          },
++        });
++      }
++    }
++
++    const worldAnchorA = partLocalToWorld(partA, joint.anchorA);
++    const worldAnchorB = partLocalToWorld(partB, joint.anchorB);
++
++    // 2. Fixed & Hinge world anchor separation + real-shape surface gap
++    if (joint.kind === 'fixed' || joint.kind === 'hinge') {
++      const anchorGapM = vec3Norm(vec3Sub(worldAnchorB, worldAnchorA));
++      if (anchorGapM > ANCHOR_WORLD_TOL_M) {
++        errors.push({
++          code: 'ANCHOR_MISMATCH',
++          path: basePath,
++          message: `Joint "${joint.id}" initial world anchor separation ${anchorGapM.toFixed(6)}m exceeds ${ANCHOR_WORLD_TOL_M}m.`,
++          details: {
++            jointId: joint.id,
++            distanceM: anchorGapM,
++            limitM: ANCHOR_WORLD_TOL_M,
++          },
++        });
++      }
++
++      const surfaceGapM = shapeSurfaceDistance(
++        partA.shape,
++        partA.pose.p,
++        partA.pose.q,
++        partB.shape,
++        partB.pose.p,
++        partB.pose.q,
++      );
++      if (surfaceGapM > SURFACE_GAP_TOL_M) {
++        errors.push({
++          code: 'SURFACE_GAP',
++          path: basePath,
++          message: `Joint "${joint.id}" real-shape surface distance ${surfaceGapM.toFixed(6)}m exceeds ${SURFACE_GAP_TOL_M}m between "${partA.id}" and "${partB.id}".`,
++          details: {
++            jointId: joint.id,
++            partA: partA.id,
++            partB: partB.id,
++            surfaceGapM,
++            limitM: SURFACE_GAP_TOL_M,
++          },
++        });
++      }
++    }
++
++    // 3. Hinge & Slider axis unit-norm, world alignment, and Section 5 lever-arm deflection
++    if (joint.kind === 'hinge' || joint.kind === 'slider') {
++      const normA = vec3Norm(joint.axisA);
++      const normB = vec3Norm(joint.axisB);
++      let axesUnitValid = true;
++
++      if (!Number.isFinite(normA) || Math.abs(normA - 1) > AXIS_UNIT_TOL) {
++        errors.push({
++          code: 'AXIS_MISMATCH',
++          path: `${basePath}/axisA`,
++          message: `Joint "${joint.id}" axisA is not a unit vector (norm ${normA}, tol ${AXIS_UNIT_TOL}).`,
++          details: {
++            jointId: joint.id,
++            norm: normA,
++            limit: AXIS_UNIT_TOL,
++          },
++        });
++        axesUnitValid = false;
++      }
++
++      if (!Number.isFinite(normB) || Math.abs(normB - 1) > AXIS_UNIT_TOL) {
++        errors.push({
++          code: 'AXIS_MISMATCH',
++          path: `${basePath}/axisB`,
++          message: `Joint "${joint.id}" axisB is not a unit vector (norm ${normB}, tol ${AXIS_UNIT_TOL}).`,
++          details: {
++            jointId: joint.id,
++            norm: normB,
++            limit: AXIS_UNIT_TOL,
++          },
++        });
++        axesUnitValid = false;
++      }
++
++      if (axesUnitValid) {
++        const unitLocalA = vec3Scale(joint.axisA, 1 / normA);
++        const unitLocalB = vec3Scale(joint.axisB, 1 / normB);
++        const worldAxisA = quatRotateVec3(partA.pose.q, unitLocalA);
++        const worldAxisB = quatRotateVec3(partB.pose.q, unitLocalB);
++
++        const dot = vec3Dot(worldAxisA, worldAxisB);
++        // Algebraic equivalent of 2 * sin(angle / 2) = ||wA - wB|| (zero trig calls)
++        const chordLength = vec3Norm(vec3Sub(worldAxisA, worldAxisB));
++        const leverA = maxLeverArmFromAnchor(joint.anchorA, partA.shape);
++        const leverB = maxLeverArmFromAnchor(joint.anchorB, partB.shape);
++        const maxLeverL = Math.max(leverA, leverB);
++        const leverDeflectionM = maxLeverL * chordLength;
++
++        if (dot < AXIS_DOT_MIN) {
++          errors.push({
++            code: 'AXIS_MISMATCH',
++            path: basePath,
++            message: `Joint "${joint.id}" world axes are not aligned (dot ${dot} < ${AXIS_DOT_MIN}).`,
++            details: {
++              jointId: joint.id,
++              dot,
++              minDot: AXIS_DOT_MIN,
++              leverLengthM: maxLeverL,
++              leverDeflectionM,
++            },
++          });
++        } else if (maxLeverL > 0 && leverDeflectionM > AXIS_LEVER_TOL_M) {
++          errors.push({
++            code: 'AXIS_MISMATCH',
++            path: basePath,
++            message: `Joint "${joint.id}" axis tilt produces lever deflection ${leverDeflectionM.toFixed(6)}m > ${AXIS_LEVER_TOL_M}m (L=${maxLeverL.toFixed(4)}m).`,
++            details: {
++              jointId: joint.id,
++              dot,
++              leverLengthM: maxLeverL,
++              leverDeflectionM,
++              limitM: AXIS_LEVER_TOL_M,
++            },
++          });
++        }
++
++        // 4. Slider S1 initial separation check: worldB - worldA = 0.30 * n (±1mm axial, ±1mm lateral)
++        if (joint.kind === 'slider') {
++          const delta = vec3Sub(worldAnchorB, worldAnchorA);
++          const axialProj = vec3Dot(delta, worldAxisA);
++          const axialErr = Math.abs(axialProj - S1_UNIT_SPEC.initialSeparationM);
++          const lateralVec = vec3Sub(delta, vec3Scale(worldAxisA, axialProj));
++          const lateralErr = vec3Norm(lateralVec);
++
++          if (
++            axialErr > S1_UNIT_SPEC.axialTolM ||
++            lateralErr > S1_UNIT_SPEC.lateralTolM
++          ) {
++            errors.push({
++              code: 'ANCHOR_MISMATCH',
++              path: basePath,
++              message: `Slider S1 joint "${joint.id}" initial separation violates 0.30*n (axial=${axialProj.toFixed(6)}m, axialErr=${axialErr.toFixed(6)}m, lateralErr=${lateralErr.toFixed(6)}m).`,
++              details: {
++                jointId: joint.id,
++                expectedSeparationM: S1_UNIT_SPEC.initialSeparationM,
++                actualAxialM: axialProj,
++                axialErrorM: axialErr,
++                axialLimitM: S1_UNIT_SPEC.axialTolM,
++                lateralErrorM: lateralErr,
++                lateralLimitM: S1_UNIT_SPEC.lateralTolM,
++              },
++            });
++          }
++        }
++      }
++    }
++  }
++
++  return {
++    ok: errors.length === 0,
++    errors,
++  };
++}
++
++// ---------------------------------------------------------------------------
++// Motor Drive Contract Validation (Section 3.2)
++// ---------------------------------------------------------------------------
++
++/**
++ * Compute the canonical decimal motor output anchor [lengthAlongAxis / 2, 0, 0].
++ * Avoids floating-point strict equality by normalizing decimal millimeter geometry.
++ */
++export function computeMotorOutputAnchor(motorPart: ResolvedPartInput): Vec3 {
++  const rawLength =
++    motorPart.motorLengthAlongAxisM ??
++    (motorPart.shape.kind === 'box' ? motorPart.shape.size[0] : 0);
++  // Decimal-exact rounding to nanometer grid before halving
++  const halfLength = normalizeZero(Math.round(rawLength * 1e9) / 2e9);
++  return [halfLength, 0, 0];
++}
++
++/**
++ * Validate actuator-to-motor-to-hinge drive contracts per Section 3.2:
++ * - Each actuator references an existing hinge joint and motor part.
++ * - At most 1 actuator per joint and 1 actuator per motor; every motor part has 1 actuator.
++ * - `joint.a === actuator.motor`.
++ * - `joint.anchorA` matches `[lengthAlongAxis / 2, 0, 0]` within geometric distance tolerance.
++ * - `joint.axisA` matches `[1, 0, 0]` within angular tolerance AND Section 5 lever-arm
++ *   deflection `L * sqrt(max(0, 2 * (1 - dotX))) <= 0.0005m` (no float `===`, no trig).
++ */
++export function validateActuatorMotorContracts(
++  parts: readonly ResolvedPartInput[],
++  joints: readonly JointInput[],
++  actuators: readonly ActuatorInput[],
++): JointGeometryValidationResult {
++  const errors: ValidationError[] = [];
++
++  const partMap = new Map<string, ResolvedPartInput>();
++  for (const part of parts) {
++    partMap.set(part.id, part);
++  }
++
++  const jointMap = new Map<string, { joint: JointInput; index: number }>();
++  for (let i = 0; i < joints.length; i++) {
++    const j = joints[i]!;
++    jointMap.set(j.id, { joint: j, index: i });
++  }
++
++  const seenJoints = new Map<string, string>();
++  const seenMotors = new Map<string, string>();
++
++  for (let i = 0; i < actuators.length; i++) {
++    const act = actuators[i]!;
++    const basePath = `/actuators/${i}`;
++
++    const motorPart = partMap.get(act.motor);
++    const jointEntry = jointMap.get(act.joint);
++
++    if (!motorPart) {
++      errors.push({
++        code: 'REF_UNKNOWN',
++        path: `${basePath}/motor`,
++        message: `Actuator "${act.id}" references unknown motor part "${act.motor}".`,
++        details: { actuatorId: act.id, motorId: act.motor },
++      });
++    } else if (motorPart.kind !== 'motor') {
++      errors.push({
++        code: 'ACTUATOR_INVALID',
++        path: `${basePath}/motor`,
++        message: `Actuator "${act.id}" motor target "${act.motor}" has kind "${motorPart.kind}" instead of "motor".`,
++        details: { actuatorId: act.id, partId: act.motor, kind: motorPart.kind },
++      });
++    }
++
++    if (!jointEntry) {
++      errors.push({
++        code: 'REF_UNKNOWN',
++        path: `${basePath}/joint`,
++        message: `Actuator "${act.id}" references unknown joint "${act.joint}".`,
++        details: { actuatorId: act.id, jointId: act.joint },
++      });
++    }
++
++    const existingJointAct = seenJoints.get(act.joint);
++    if (existingJointAct !== undefined) {
++      errors.push({
++        code: 'ACTUATOR_DUPLICATE',
++        path: `${basePath}/joint`,
++        message: `Joint "${act.joint}" is driven by multiple actuators ("${existingJointAct}" and "${act.id}").`,
++        details: { jointId: act.joint, existingActuatorId: existingJointAct, actuatorId: act.id },
++      });
++    } else {
++      seenJoints.set(act.joint, act.id);
++    }
++
++    const existingMotorAct = seenMotors.get(act.motor);
++    if (existingMotorAct !== undefined) {
++      errors.push({
++        code: 'ACTUATOR_DUPLICATE',
++        path: `${basePath}/motor`,
++        message: `Motor "${act.motor}" is bound to multiple actuators ("${existingMotorAct}" and "${act.id}").`,
++        details: { motorId: act.motor, existingActuatorId: existingMotorAct, actuatorId: act.id },
++      });
++    } else {
++      seenMotors.set(act.motor, act.id);
++    }
++
++    if (!motorPart || motorPart.kind !== 'motor' || !jointEntry) {
++      continue;
++    }
++
++    const { joint } = jointEntry;
++    if (joint.kind !== 'hinge') {
++      errors.push({
++        code: 'ACTUATOR_INVALID',
++        path: `${basePath}/joint`,
++        message: `Actuator "${act.id}" must drive a hinge joint, but "${joint.id}" is "${joint.kind}".`,
++        details: { actuatorId: act.id, jointId: joint.id, jointKind: joint.kind },
++      });
++      continue;
++    }
++
++    if (joint.a !== act.motor) {
++      errors.push({
++        code: 'ACTUATOR_INVALID',
++        path: basePath,
++        message: `Actuator "${act.id}" requires joint "${joint.id}".a === "${act.motor}", got "${joint.a}".`,
++        details: {
++          actuatorId: act.id,
++          jointId: joint.id,
++          expectedMotorA: act.motor,
++          actualA: joint.a,
++        },
++      });
++      continue;
++    }
++
++    // Check anchorA matches [lengthAlongAxis/2, 0, 0] within geometric distance tolerance
++    const expectedAnchor = computeMotorOutputAnchor(motorPart);
++    const anchorErrM = vec3Norm(vec3Sub(joint.anchorA, expectedAnchor));
++    if (anchorErrM > MOTOR_ANCHOR_TOL_M) {
++      errors.push({
++        code: 'ANCHOR_MISMATCH',
++        path: `/joints/${jointEntry.index}/anchorA`,
++        message: `Actuator "${act.id}" hinge "${joint.id}" anchorA deviates from motor output face [${expectedAnchor.join(', ')}] by ${anchorErrM.toExponential(3)}m > ${MOTOR_ANCHOR_TOL_M}m.`,
++        details: {
++          actuatorId: act.id,
++          jointId: joint.id,
++          expectedAnchor,
++          actualAnchor: joint.anchorA,
++          distanceM: anchorErrM,
++          limitM: MOTOR_ANCHOR_TOL_M,
++        },
++      });
++    }
++
++    // Check axisA matches [1, 0, 0] within angular tolerance AND lever-arm deflection limit (M-01)
++    const axisANorm = vec3Norm(joint.axisA);
++    if (Number.isFinite(axisANorm) && axisANorm > 0) {
++      const unitAxisA = vec3Scale(joint.axisA, 1 / axisANorm);
++      const dotX = vec3Dot(unitAxisA, [1, 0, 0]);
++      const drivenPart = partMap.get(joint.b);
++      const leverMotor = maxLeverArmFromAnchor(joint.anchorA, motorPart.shape);
++      const leverDriven = drivenPart
++        ? maxLeverArmFromAnchor(joint.anchorB, drivenPart.shape)
++        : 0;
++      const maxLeverL = Math.max(leverMotor, leverDriven);
++      // Algebraic equivalent of L * 2 * sin(angle / 2) = L * sqrt(max(0, 2 * (1 - dotX)))
++      const motorLeverDeflectionM =
++        maxLeverL * Math.sqrt(Math.max(0, 2 * (1 - dotX)));
++
++      if (dotX < AXIS_DOT_MIN) {
++        errors.push({
++          code: 'AXIS_MISMATCH',
++          path: `/joints/${jointEntry.index}/axisA`,
++          message: `Actuator "${act.id}" hinge "${joint.id}" axisA must align with motor +X output axis [1, 0, 0] (dot ${dotX} < ${AXIS_DOT_MIN}).`,
++          details: {
++            actuatorId: act.id,
++            jointId: joint.id,
++            axisA: joint.axisA,
++            dotWithLocalX: dotX,
++            minDot: AXIS_DOT_MIN,
++            leverLengthM: maxLeverL,
++            leverDeflectionM: motorLeverDeflectionM,
++          },
++        });
++      } else if (maxLeverL > 0 && motorLeverDeflectionM > AXIS_LEVER_TOL_M) {
++        errors.push({
++          code: 'AXIS_MISMATCH',
++          path: `/joints/${jointEntry.index}/axisA`,
++          message: `Actuator "${act.id}" hinge "${joint.id}" axisA tilt from [1, 0, 0] produces lever deflection ${motorLeverDeflectionM.toFixed(6)}m > ${AXIS_LEVER_TOL_M}m (L=${maxLeverL.toFixed(4)}m).`,
++          details: {
++            actuatorId: act.id,
++            jointId: joint.id,
++            axisA: joint.axisA,
++            dotWithLocalX: dotX,
++            leverLengthM: maxLeverL,
++            leverDeflectionM: motorLeverDeflectionM,
++            limitM: AXIS_LEVER_TOL_M,
++          },
++        });
++      }
++    }
++  }
++
++  // Every motor part must correspond to 1 actuator (Section 3.2)
++  for (let i = 0; i < parts.length; i++) {
++    const part = parts[i]!;
++    if (part.kind === 'motor' && !seenMotors.has(part.id)) {
++      errors.push({
++        code: 'ACTUATOR_INVALID',
++        path: `/parts/${i}`,
++        message: `Motor part "${part.id}" has no corresponding actuator.`,
++        details: { motorId: part.id },
++      });
++    }
++  }
++
++  return {
++    ok: errors.length === 0,
++    errors,
++  };
++}
+diff --git a/forge-arena/packages/assembly/src/mass-inertia.ts b/forge-arena/packages/assembly/src/mass-inertia.ts
+new file mode 100644
+index 0000000..6fe6756
+--- /dev/null
++++ b/forge-arena/packages/assembly/src/mass-inertia.ts
+@@ -0,0 +1,747 @@
++/**
++ * Composite rigid-body mass, center of mass, inertia tensor, bounding envelope,
++ * and dynamic outer radius calculation & fixed-physics validation for FORGE ARENA P1.
++ * Compliant with Design Spec v1.3 Sections 4, 5, and 8.1.
++ *
++ * Ruleset-dependent limits (maxTotalMassKg, maxEnvelopeM, maxDynamicRadiusM, cost, power,
++ * minDynamicBodyMassKg, maxJointMassRatio) are centralized in `assemble.ts` Stage 12 when
++ * `skipRulesetMassChecks: true` is passed; standalone callers retain configurable defaults
++ * (`MIN_BODY_MASS_KG = 0.05 kg`, `MAX_JOINT_MASS_RATIO = 100:1`).
++ *
++ * Pure deterministic module: zero dependency on DOM, Three.js, Node built-ins, or wall-clock time.
++ */
++
++import { deterministicHypot } from '@forge-arena/protocol';
++
++import {
++  InertiaNumericalError,
++  boxInertia,
++  canonicalizeQuat,
++  composeCompositeMassProperties,
++  cylinderXInertia,
++  normalizeZero,
++  quatRotateVec3,
++  quatToMat3,
++  sphereInertia,
++  vec3Add,
++  vec3Dot,
++  vec3Norm,
++  vec3Scale,
++  vec3Sub,
++  type MassComponent,
++  type Mat3,
++  type ReadonlyVec3,
++  type Vec3,
++} from '@forge-arena/math';
++
++import {
++  computeSpringDamperCostCr,
++  computeSpringDamperMassKg,
++} from '@forge-arena/catalog';
++
++import type { AssemblyGraphResult } from './graph';
++import { partLocalToWorld } from './joints-anchors';
++import { quatFromXAxis, type S1UnitGeometry } from './s1-unit';
++import {
++  FASTENER_SPHERE_RADIUS_M,
++  FIXED_FASTENER_MASS_KG,
++  HINGE_FASTENER_MASS_KG,
++  MAX_JOINT_MASS_RATIO,
++  MIN_BODY_MASS_KG,
++  S1_UNIT_SPEC,
++  SPRING_STABILITY_SPEC,
++  type ActuatorInput,
++  type ColliderIR,
++  type ColliderShapeIR,
++  type JointInput,
++  type MovableJointIR,
++  type PartTransformIR,
++  type ResolvedPartInput,
++  type RigidBodyIR,
++  type S1UnitIR,
++  type SensorInput,
++  type ValidationError,
++} from './types';
++
++export interface MassInertiaOptions {
++  readonly minDynamicBodyMassKg?: number;
++  readonly maxJointMassRatio?: number;
++  /**
++   * When true, skips ruleset-configurable mass checks (`MIN_BODY_MASS`, `MASS_RATIO_LIMIT`)
++   * so `assemble.ts` Stage 12 remains the single source of truth for ruleset validation.
++   */
++  readonly skipRulesetMassChecks?: boolean;
++}
++
++export interface MassInertiaComputationResult {
++  readonly ok: boolean;
++  readonly bodies: readonly RigidBodyIR[];
++  readonly movableJoints: readonly MovableJointIR[];
++  readonly totalMassKg: number;
++  readonly centerOfMass: Vec3;
++  readonly envelopeMin: Vec3;
++  readonly envelopeMax: Vec3;
++  readonly envelopeM: Vec3;
++  readonly dynamicRadiusM: number;
++  readonly colliderCount: number;
++  readonly totalCostCr: number;
++  readonly totalMotorRatedPowerW: number;
++  readonly batteryEnergyJ: number;
++  readonly batteryPowerW: number;
++  readonly errors: readonly ValidationError[];
++}
++
++/**
++ * Compute local principal inertia tensor for a part shape using `@forge-arena/math`.
++ */
++export function computeShapeLocalInertia(
++  shape: ColliderShapeIR,
++  massKg: number,
++): Mat3 {
++  if (shape.kind === 'box') {
++    return boxInertia(massKg, shape.size[0], shape.size[1], shape.size[2]);
++  }
++  return cylinderXInertia(
++    massKg,
++    shape.length,
++    shape.radius,
++    shape.innerRadius ?? 0,
++  );
++}
++
++/**
++ * Compute exact world-space AABB half-extents for a box or cylinderX collider.
++ */
++export function computeColliderWorldAABB(
++  collider: Pick<ColliderIR, 'shape' | 'worldPosition' | 'worldRotation'>,
++): { min: Vec3; max: Vec3 } {
++  const p = collider.worldPosition;
++  let ex: number;
++  let ey: number;
++  let ez: number;
++
++  if (collider.shape.kind === 'box') {
++    const R = quatToMat3(collider.worldRotation);
++    const sx = collider.shape.size[0] * 0.5;
++    const sy = collider.shape.size[1] * 0.5;
++    const sz = collider.shape.size[2] * 0.5;
++    ex = Math.abs(R[0]) * sx + Math.abs(R[1]) * sy + Math.abs(R[2]) * sz;
++    ey = Math.abs(R[3]) * sx + Math.abs(R[4]) * sy + Math.abs(R[5]) * sz;
++    ez = Math.abs(R[6]) * sx + Math.abs(R[7]) * sy + Math.abs(R[8]) * sz;
++  } else {
++    const u = quatRotateVec3(collider.worldRotation, [1, 0, 0]);
++    const halfLen = collider.shape.length * 0.5;
++    const r = collider.shape.radius;
++    ex = halfLen * Math.abs(u[0]) + r * Math.sqrt(Math.max(0, 1 - u[0] * u[0]));
++    ey = halfLen * Math.abs(u[1]) + r * Math.sqrt(Math.max(0, 1 - u[1] * u[1]));
++    ez = halfLen * Math.abs(u[2]) + r * Math.sqrt(Math.max(0, 1 - u[2] * u[2]));
++  }
++
++  return {
++    min: [normalizeZero(p[0] - ex), normalizeZero(p[1] - ey), normalizeZero(p[2] - ez)],
++    max: [normalizeZero(p[0] + ex), normalizeZero(p[1] + ey), normalizeZero(p[2] + ez)],
++  };
++}
++
++/**
++ * Compute exact maximum Euclidean distance from `centerOfMass` to any point of a collider
++ * per Section 8.1:
++ * - box: maximum distance across all 8 oriented vertices
++ * - cylinderX: `sqrt((|a| + length/2)^2 + (b + radius)^2)` where a is axial offset and b is radial offset
++ */
++export function computeColliderDynamicRadius(
++  collider: Pick<ColliderIR, 'shape' | 'worldPosition' | 'worldRotation'>,
++  centerOfMass: ReadonlyVec3,
++): number {
++  const p = collider.worldPosition;
++  const q = collider.worldRotation;
++
++  if (collider.shape.kind === 'box') {
++    const hx = collider.shape.size[0] * 0.5;
++    const hy = collider.shape.size[1] * 0.5;
++    const hz = collider.shape.size[2] * 0.5;
++    const R = quatToMat3(q);
++    const ax: Vec3 = [R[0] * hx, R[3] * hx, R[6] * hx];
++    const ay: Vec3 = [R[1] * hy, R[4] * hy, R[7] * hy];
++    const az: Vec3 = [R[2] * hz, R[5] * hz, R[8] * hz];
++    const d0 = vec3Sub(p, centerOfMass);
++
++    let maxDist = 0;
++    for (const sx of [-1, 1] as const) {
++      for (const sy of [-1, 1] as const) {
++        for (const sz of [-1, 1] as const) {
++          const vx = d0[0] + sx * ax[0] + sy * ay[0] + sz * az[0];
++          const vy = d0[1] + sx * ax[1] + sy * ay[1] + sz * az[1];
++          const vz = d0[2] + sx * ax[2] + sy * ay[2] + sz * az[2];
++          const dist = deterministicHypot(vx, vy, vz);
++          if (dist > maxDist) {
++            maxDist = dist;
++          }
++        }
++      }
++    }
++    return normalizeZero(maxDist);
++  }
++
++  // cylinderX analytical formula (Section 8.1)
++  const d = vec3Sub(p, centerOfMass);
++  const u = quatRotateVec3(q, [1, 0, 0]);
++  const a = vec3Dot(d, u);
++  const dPerp = vec3Sub(d, vec3Scale(u, a));
++  const b = vec3Norm(dPerp);
++  return normalizeZero(
++    deterministicHypot(Math.abs(a) + collider.shape.length * 0.5, b + collider.shape.radius),
++  );
++}
++
++/**
++ * Compute composite mass properties, principal axes, colliders (including S1 barrel/rod),
++ * movable joint IR anchors, overall COM, bounding envelope, and dynamic outer radius.
++ * Validates fixed physical constraints (`MIN_BODY_MASS` >= 0.05kg, `MASS_RATIO_LIMIT` <= 100:1);
++ * ruleset-dependent limits are checked centrally in `assemble.ts`.
++ */
++export function computeMassAndInertia(
++  graph: AssemblyGraphResult,
++  parts: readonly ResolvedPartInput[],
++  joints: readonly JointInput[],
++  actuators: readonly ActuatorInput[] = [],
++  sensors: readonly SensorInput[] = [],
++  s1Units?: readonly S1UnitGeometry[],
++  options?: MassInertiaOptions,
++): MassInertiaComputationResult {
++  const errors: ValidationError[] = [];
++  const minBodyMassKg = options?.minDynamicBodyMassKg ?? MIN_BODY_MASS_KG;
++  const maxJointMassRatio = options?.maxJointMassRatio ?? MAX_JOINT_MASS_RATIO;
++  const skipRulesetMassChecks = options?.skipRulesetMassChecks ?? false;
++
++  const partMap = new Map<string, ResolvedPartInput>();
++  for (const part of parts) {
++    partMap.set(part.id, part);
++  }
++
++  const prebuiltS1ByJointId = new Map<string, S1UnitGeometry>();
++  if (s1Units) {
++    for (const unit of s1Units) {
++      prebuiltS1ByJointId.set(unit.jointId, unit);
++    }
++  }
++
++  // Per-body mass components and pending colliders
++  const bodyMassComponents = new Map<string, MassComponent[]>();
++  const bodyExtraColliders = new Map<
++    string,
++    Array<Omit<ColliderIR, 'localPosition' | 'localRotation'>>
++  >();
++
++  for (const group of graph.bodyGroups) {
++    bodyMassComponents.set(group.bodyId, []);
++    bodyExtraColliders.set(group.bodyId, []);
++  }
++
++  // 1. Add part masses & inertias once per part
++  let totalCostCr = 0;
++  let totalMotorRatedPowerW = 0;
++  let batteryEnergyJ = 0;
++  let batteryPowerW = 0;
++
++  for (const group of graph.bodyGroups) {
++    const comps = bodyMassComponents.get(group.bodyId)!;
++    for (const partId of group.partIds) {
++      const part = partMap.get(partId);
++      if (!part) continue;
++      totalCostCr += part.costCr;
++      if (part.kind === 'motor' && part.motorRatedPowerW !== undefined) {
++        totalMotorRatedPowerW += part.motorRatedPowerW;
++      }
++      if (part.kind === 'battery') {
++        batteryEnergyJ += part.batteryEnergyJ ?? 0;
++        batteryPowerW += part.batteryPowerW ?? 0;
++      }
++      comps.push({
++        mass: part.massKg,
++        position: part.pose.p,
++        rotation: part.pose.q,
++        inertia: part.localInertia,
++      });
++    }
++  }
++
++  // 2. Add joint fasteners (fixed/hinge), S1 barrel/rod, and spring-dampers ONCE per joint
++  const s1UnitsByJointId = new Map<string, S1UnitIR>();
++
++  for (const joint of joints) {
++    const partA = partMap.get(joint.a);
++    const partB = partMap.get(joint.b);
++    const bodyAId = graph.partToBody.get(joint.a);
++    const bodyBId = graph.partToBody.get(joint.b);
++    if (!partA || !partB || !bodyAId || !bodyBId) continue;
++
++    const worldAnchorA = partLocalToWorld(partA, joint.anchorA);
++    const worldAnchorB = partLocalToWorld(partB, joint.anchorB);
++
++    if (joint.kind === 'fixed') {
++      totalCostCr += 2;
++      const halfMass = FIXED_FASTENER_MASS_KG * 0.5;
++      const halfInertia = sphereInertia(halfMass, FASTENER_SPHERE_RADIUS_M);
++      bodyMassComponents.get(bodyAId)!.push({
++        mass: halfMass,
++        position: worldAnchorA,
++        inertia: halfInertia,
++      });
++      bodyMassComponents.get(bodyBId)!.push({
++        mass: halfMass,
++        position: worldAnchorB,
++        inertia: halfInertia,
++      });
++    } else if (joint.kind === 'hinge') {
++      totalCostCr += 5;
++      const halfMass = HINGE_FASTENER_MASS_KG * 0.5;
++      const halfInertia = sphereInertia(halfMass, FASTENER_SPHERE_RADIUS_M);
++      bodyMassComponents.get(bodyAId)!.push({
++        mass: halfMass,
++        position: worldAnchorA,
++        inertia: halfInertia,
++      });
++      bodyMassComponents.get(bodyBId)!.push({
++        mass: halfMass,
++        position: worldAnchorB,
++        inertia: halfInertia,
++      });
++    } else {
++      // slider S1 unit: reuse prebuilt S1UnitGeometry from s1-unit.ts when provided,
++      // or fall back to shared quatFromXAxis from s1-unit.ts.
++      totalCostCr += S1_UNIT_SPEC.costCr;
++
++      const prebuilt = prebuiltS1ByJointId.get(joint.id);
++      let barrelCenter: Vec3;
++      let barrelRot;
++      let barrelInertia: Mat3;
++      let barrelMassKg: number;
++      let barrelLengthM: number;
++      let barrelOuterRadiusM: number;
++      let barrelInnerRadiusM: number;
++      let barrelColliderId: string;
++
++      let rodCenter: Vec3;
++      let rodRot;
++      let rodInertia: Mat3;
++      let rodMassKg: number;
++      let rodLengthM: number;
++      let rodRadiusM: number;
++      let rodColliderId: string;
++
++      let initialSeparationM: number;
++      let initialInsertionM: number;
++
++      if (prebuilt) {
++        barrelCenter = [...prebuilt.sleeve.collider.worldCenter] as Vec3;
++        barrelRot = [...prebuilt.sleeve.collider.worldRotation] as [number, number, number, number];
++        barrelInertia = prebuilt.sleeve.localInertia;
++        barrelMassKg = prebuilt.sleeve.massKg;
++        barrelLengthM = prebuilt.sleeve.lengthM;
++        barrelOuterRadiusM = prebuilt.sleeve.outerRadiusM;
++        barrelInnerRadiusM = prebuilt.sleeve.innerRadiusM;
++        barrelColliderId = prebuilt.sleeve.collider.id;
++
++        rodCenter = [...prebuilt.rod.collider.worldCenter] as Vec3;
++        rodRot = [...prebuilt.rod.collider.worldRotation] as [number, number, number, number];
++        rodInertia = prebuilt.rod.localInertia;
++        rodMassKg = prebuilt.rod.massKg;
++        rodLengthM = prebuilt.rod.lengthM;
++        rodRadiusM = prebuilt.rod.outerRadiusM;
++        rodColliderId = prebuilt.rod.collider.id;
++
++        initialSeparationM = prebuilt.initialSeparationM;
++        initialInsertionM = prebuilt.initialInsertionM;
++      } else {
++        const normAxisA = vec3Norm(joint.axisA);
++        const localUnitA =
++          normAxisA > 0 ? vec3Scale(joint.axisA, 1 / normAxisA) : ([1, 0, 0] as Vec3);
++        const worldAxis = quatRotateVec3(partA.pose.q, localUnitA);
++        const qS1 = quatFromXAxis(worldAxis);
++
++        barrelLengthM = S1_UNIT_SPEC.barrelLengthM;
++        barrelOuterRadiusM = S1_UNIT_SPEC.barrelOuterRadiusM;
++        barrelInnerRadiusM = S1_UNIT_SPEC.barrelInnerRadiusM;
++        barrelMassKg = S1_UNIT_SPEC.barrelMassKg;
++        barrelCenter = vec3Add(worldAnchorA, vec3Scale(worldAxis, barrelLengthM * 0.5));
++        barrelRot = qS1;
++        barrelInertia = cylinderXInertia(
++          barrelMassKg,
++          barrelLengthM,
++          barrelOuterRadiusM,
++          barrelInnerRadiusM,
++        );
++        barrelColliderId = `s1_barrel:${joint.id}`;
++
++        rodLengthM = S1_UNIT_SPEC.rodLengthM;
++        rodRadiusM = S1_UNIT_SPEC.rodRadiusM;
++        rodMassKg = S1_UNIT_SPEC.rodMassKg;
++        rodCenter = vec3Add(worldAnchorB, vec3Scale(worldAxis, -rodLengthM * 0.5));
++        rodRot = qS1;
++        rodInertia = cylinderXInertia(rodMassKg, rodLengthM, rodRadiusM, 0);
++        rodColliderId = `s1_rod:${joint.id}`;
++
++        initialSeparationM = S1_UNIT_SPEC.initialSeparationM;
++        initialInsertionM = S1_UNIT_SPEC.initialInsertionM;
++      }
++
++      bodyMassComponents.get(bodyAId)!.push({
++        mass: barrelMassKg,
++        position: barrelCenter,
++        rotation: barrelRot,
++        inertia: barrelInertia,
++      });
++
++      bodyExtraColliders.get(bodyAId)!.push({
++        colliderId: barrelColliderId,
++        bodyId: bodyAId,
++        partId: partA.id,
++        jointId: joint.id,
++        ownerKind: 's1_barrel',
++        shape: {
++          kind: 'cylinderX',
++          length: barrelLengthM,
++          radius: barrelOuterRadiusM,
++          innerRadius: barrelInnerRadiusM,
++        },
++        worldPosition: barrelCenter,
++        worldRotation: barrelRot,
++        contactMaterial: 'metal',
++        density: 0,
++      });
++
++      bodyMassComponents.get(bodyBId)!.push({
++        mass: rodMassKg,
++        position: rodCenter,
++        rotation: rodRot,
++        inertia: rodInertia,
++      });
++
++      bodyExtraColliders.get(bodyBId)!.push({
++        colliderId: rodColliderId,
++        bodyId: bodyBId,
++        partId: partB.id,
++        jointId: joint.id,
++        ownerKind: 's1_rod',
++        shape: {
++          kind: 'cylinderX',
++          length: rodLengthM,
++          radius: rodRadiusM,
++          innerRadius: 0,
++        },
++        worldPosition: rodCenter,
++        worldRotation: rodRot,
++        contactMaterial: 'metal',
++        density: 0,
++      });
++
++      s1UnitsByJointId.set(joint.id, {
++        jointId: joint.id,
++        initialSeparationM,
++        barrelLengthM,
++        barrelOuterRadiusM,
++        barrelInnerRadiusM,
++        barrelMassKg,
++        barrelColliderId,
++        rodLengthM,
++        rodRadiusM,
++        rodMassKg,
++        rodColliderId,
++        initialInsertionM,
++      });
++
++      // Optional spring-damper mass/cost via @forge-arena/catalog (50/50 split as r=0.01m spheres)
++      if (joint.spring !== null) {
++        totalCostCr += computeSpringDamperCostCr(joint.spring.k, joint.spring.c);
++        const springMass = computeSpringDamperMassKg(joint.spring.k, joint.spring.c);
++        const halfSpringMass = springMass * 0.5;
++        const halfSpringInertia = sphereInertia(
++          halfSpringMass,
++          SPRING_STABILITY_SPEC.sphereRadiusM,
++        );
++        bodyMassComponents.get(bodyAId)!.push({
++          mass: halfSpringMass,
++          position: worldAnchorA,
++          inertia: halfSpringInertia,
++        });
++        bodyMassComponents.get(bodyBId)!.push({
++          mass: halfSpringMass,
++          position: worldAnchorB,
++          inertia: halfSpringInertia,
++        });
++      }
++    }
++  }
++
++  // Sensors cost 2cr each (Section 4)
++  totalCostCr += sensors.length * 2;
++  // Actuators add zero mass and zero extra cost (Section 3.2)
++  void actuators;
++
++  // 3. Compose composite mass properties for each rigid body
++  const bodies: RigidBodyIR[] = [];
++  const bodyById = new Map<string, RigidBodyIR>();
++  let totalMassKg = 0;
++  let weightedComX = 0;
++  let weightedComY = 0;
++  let weightedComZ = 0;
++  let colliderCount = 0;
++
++  let envMinX = Infinity;
++  let envMinY = Infinity;
++  let envMinZ = Infinity;
++  let envMaxX = -Infinity;
++  let envMaxY = -Infinity;
++  let envMaxZ = -Infinity;
++
++  for (const group of graph.bodyGroups) {
++    const comps = bodyMassComponents.get(group.bodyId) ?? [];
++    if (comps.length === 0) {
++      errors.push({
++        code: 'NUMERICAL_FAILURE',
++        path: `/bodies/${group.bodyId}`,
++        message: `Rigid body "${group.bodyId}" has no mass components.`,
++        details: { bodyId: group.bodyId },
++      });
++      continue;
++    }
++
++    let composite;
++    try {
++      composite = composeCompositeMassProperties(comps);
++    } catch (err) {
++      const msg =
++        err instanceof InertiaNumericalError || err instanceof Error
++          ? err.message
++          : String(err);
++      errors.push({
++        code: 'NUMERICAL_FAILURE',
++        path: `/bodies/${group.bodyId}`,
++        message: `Rigid body "${group.bodyId}" inertia composition failed: ${msg}`,
++        details: { bodyId: group.bodyId, partIds: group.partIds },
++      });
++      continue;
++    }
++
++    if (!skipRulesetMassChecks && composite.mass < minBodyMassKg - 1e-12) {
++      errors.push({
++        code: 'MIN_BODY_MASS',
++        path: `/bodies/${group.bodyId}`,
++        message: `Rigid body "${group.bodyId}" mass ${composite.mass.toFixed(6)}kg is below minimum ${minBodyMassKg}kg.`,
++        details: {
++          bodyId: group.bodyId,
++          partIds: group.partIds,
++          massKg: composite.mass,
++          minMassKg: minBodyMassKg,
++        },
++      });
++    }
++
++    const partTransforms: PartTransformIR[] = [];
++    const colliders: ColliderIR[] = [];
++
++    for (const partId of group.partIds) {
++      const part = partMap.get(partId);
++      if (!part) continue;
++
++      const worldPos: Vec3 = [
++        normalizeZero(part.pose.p[0]),
++        normalizeZero(part.pose.p[1]),
++        normalizeZero(part.pose.p[2]),
++      ];
++      const worldRot = canonicalizeQuat(part.pose.q, 1e-4);
++      const localPos = vec3Sub(worldPos, composite.centerOfMass);
++
++      partTransforms.push({
++        partId: part.id,
++        partKind: part.kind,
++        bodyId: group.bodyId,
++        localPosition: localPos,
++        localRotation: worldRot,
++        worldPosition: worldPos,
++        worldRotation: worldRot,
++      });
++
++      const partCollider: ColliderIR = {
++        colliderId: `part:${part.id}`,
++        bodyId: group.bodyId,
++        partId: part.id,
++        ownerKind: 'part',
++        shape: part.shape,
++        localPosition: localPos,
++        localRotation: worldRot,
++        worldPosition: worldPos,
++        worldRotation: worldRot,
++        contactMaterial: part.contactMaterial,
++        density: 0,
++      };
++      colliders.push(partCollider);
++    }
++
++    // Add S1 barrel/rod colliders owned by this body
++    for (const extra of bodyExtraColliders.get(group.bodyId) ?? []) {
++      const localPos = vec3Sub(extra.worldPosition, composite.centerOfMass);
++      colliders.push({
++        ...extra,
++        localPosition: localPos,
++        localRotation: extra.worldRotation,
++      });
++    }
++
++    for (const col of colliders) {
++      colliderCount += 1;
++      const aabb = computeColliderWorldAABB(col);
++      if (aabb.min[0] < envMinX) envMinX = aabb.min[0];
++      if (aabb.min[1] < envMinY) envMinY = aabb.min[1];
++      if (aabb.min[2] < envMinZ) envMinZ = aabb.min[2];
++      if (aabb.max[0] > envMaxX) envMaxX = aabb.max[0];
++      if (aabb.max[1] > envMaxY) envMaxY = aabb.max[1];
++      if (aabb.max[2] > envMaxZ) envMaxZ = aabb.max[2];
++    }
++
++    const bodyIr: RigidBodyIR = {
++      bodyId: group.bodyId,
++      canonicalKey: group.canonicalKey,
++      isRoot: group.isRoot,
++      partIds: group.partIds,
++      massKg: composite.mass,
++      centerOfMass: composite.centerOfMass,
++      inertiaTensor: composite.inertiaTensor,
++      principalInertia: composite.principalInertia,
++      principalAxesQuat: composite.principalAxesQuat,
++      parts: partTransforms,
++      colliders,
++    };
++
++    bodies.push(bodyIr);
++    bodyById.set(bodyIr.bodyId, bodyIr);
++
++    totalMassKg += composite.mass;
++    weightedComX += composite.mass * composite.centerOfMass[0];
++    weightedComY += composite.mass * composite.centerOfMass[1];
++    weightedComZ += composite.mass * composite.centerOfMass[2];
++  }
++
++  totalMassKg = normalizeZero(totalMassKg);
++  const centerOfMass: Vec3 =
++    totalMassKg > 0
++      ? [
++          normalizeZero(weightedComX / totalMassKg),
++          normalizeZero(weightedComY / totalMassKg),
++          normalizeZero(weightedComZ / totalMassKg),
++        ]
++      : [0, 0, 0];
++
++  // 4. Build MovableJointIR and check fixed connected body mass ratio (<= 100:1)
++  const movableJoints: MovableJointIR[] = [];
++  for (const edge of graph.movableEdges) {
++    const joint = joints[edge.jointIndex]!;
++    if (joint.kind === 'fixed') continue;
++    const partA = partMap.get(joint.a);
++    const partB = partMap.get(joint.b);
++    const bodyA = bodyById.get(edge.bodyA);
++    const bodyB = bodyById.get(edge.bodyB);
++    if (!partA || !partB || !bodyA || !bodyB) continue;
++
++    const minMass = Math.min(bodyA.massKg, bodyB.massKg);
++    const maxMass = Math.max(bodyA.massKg, bodyB.massKg);
++    const ratio = minMass > 0 ? maxMass / minMass : Infinity;
++
++    if (!skipRulesetMassChecks && ratio > maxJointMassRatio + 1e-12) {
++      errors.push({
++        code: 'MASS_RATIO_LIMIT',
++        path: `/joints/${edge.jointIndex}`,
++        message: `Movable joint "${joint.id}" connects bodies "${bodyA.bodyId}" (${bodyA.massKg.toFixed(4)}kg) and "${bodyB.bodyId}" (${bodyB.massKg.toFixed(4)}kg) with mass ratio ${ratio.toFixed(2)}:1 > ${maxJointMassRatio}:1.`,
++        details: {
++          jointId: joint.id,
++          bodyA: bodyA.bodyId,
++          bodyB: bodyB.bodyId,
++          massA: bodyA.massKg,
++          massB: bodyB.massKg,
++          massRatio: ratio,
++          maxRatio: maxJointMassRatio,
++        },
++      });
++    }
++
++    const worldAnchorA = partLocalToWorld(partA, joint.anchorA);
++    const worldAnchorB = partLocalToWorld(partB, joint.anchorB);
++    const normA = vec3Norm(joint.axisA);
++    const normB = vec3Norm(joint.axisB);
++    const unitLocalA =
++      normA > 0 ? vec3Scale(joint.axisA, 1 / normA) : ([1, 0, 0] as Vec3);
++    const unitLocalB =
++      normB > 0 ? vec3Scale(joint.axisB, 1 / normB) : ([1, 0, 0] as Vec3);
++    const worldAxisA = quatRotateVec3(partA.pose.q, unitLocalA);
++    const worldAxisB = quatRotateVec3(partB.pose.q, unitLocalB);
++
++    movableJoints.push({
++      jointId: joint.id,
++      jointIndex: edge.jointIndex,
++      kind: joint.kind,
++      partA: joint.a,
++      partB: joint.b,
++      bodyA: bodyA.bodyId,
++      bodyB: bodyB.bodyId,
++      anchorA: vec3Sub(worldAnchorA, bodyA.centerOfMass),
++      anchorB: vec3Sub(worldAnchorB, bodyB.centerOfMass),
++      partAnchorA: [
++        normalizeZero(joint.anchorA[0]),
++        normalizeZero(joint.anchorA[1]),
++        normalizeZero(joint.anchorA[2]),
++      ],
++      partAnchorB: [
++        normalizeZero(joint.anchorB[0]),
++        normalizeZero(joint.anchorB[1]),
++        normalizeZero(joint.anchorB[2]),
++      ],
++      axisA: worldAxisA,
++      axisB: worldAxisB,
++      worldAxis: worldAxisA,
++      limit: joint.limit,
++      spring: joint.kind === 'slider' ? joint.spring : null,
++      s1: joint.kind === 'slider' ? s1UnitsByJointId.get(joint.id) : undefined,
++    });
++  }
++
++  // 5. Compute bounding envelope & dynamic outer radius (ruleset bounds enforced in assemble.ts)
++  const envelopeMin: Vec3 =
++    colliderCount > 0 ? [envMinX, envMinY, envMinZ] : [0, 0, 0];
++  const envelopeMax: Vec3 =
++    colliderCount > 0 ? [envMaxX, envMaxY, envMaxZ] : [0, 0, 0];
++  const envelopeM: Vec3 = [
++    normalizeZero(envelopeMax[0] - envelopeMin[0]),
++    normalizeZero(envelopeMax[1] - envelopeMin[1]),
++    normalizeZero(envelopeMax[2] - envelopeMin[2]),
++  ];
++
++  let dynamicRadiusM = 0;
++  for (const body of bodies) {
++    for (const col of body.colliders) {
++      const r = computeColliderDynamicRadius(col, centerOfMass);
++      if (r > dynamicRadiusM) {
++        dynamicRadiusM = r;
++      }
++    }
++  }
++  dynamicRadiusM = normalizeZero(dynamicRadiusM);
++
++  return {
++    ok: errors.length === 0,
++    bodies,
++    movableJoints,
++    totalMassKg,
++    centerOfMass,
++    envelopeMin,
++    envelopeMax,
++    envelopeM,
++    dynamicRadiusM,
++    colliderCount,
++    totalCostCr,
++    totalMotorRatedPowerW,
++    batteryEnergyJ,
++    batteryPowerW,
++    errors,
++  };
++}
+diff --git a/forge-arena/packages/assembly/src/s1-unit.ts b/forge-arena/packages/assembly/src/s1-unit.ts
+new file mode 100644
+index 0000000..fa6e89d
+--- /dev/null
++++ b/forge-arena/packages/assembly/src/s1-unit.ts
+@@ -0,0 +1,616 @@
++/**
++ * S1 standard linear slider unit geometry, validation, and full-stroke sweep check
++ * per FORGE ARENA Design Spec v1.3 Sections 3.2, 4, and 5.
++ *
++ * Pure deterministic module: zero DOM, Three.js, Node, trig, or wall-clock dependencies.
++ */
++
++import {
++  canonicalizeQuat,
++  cylinderXInertia,
++  mat3ToQuat,
++  normalizeZero,
++  quatRotateVec3,
++  vec3Add,
++  vec3Cross,
++  vec3Dot,
++  vec3Norm,
++  vec3Scale,
++  vec3Sub,
++  type Mat3,
++  type Quat,
++  type ReadonlyVec3,
++  type Vec3,
++} from '@forge-arena/math';
++
++import {
++  computePairSeparation,
++  evaluatePairInterference,
++  signedDistanceToCollider,
++  type InterferenceCollider,
++  type PairInterferenceResult,
++} from './interference';
++
++// Normative S1 constants (Design Spec v1.3 Sections 3.2 & 4)
++export const S1_INITIAL_SEPARATION_M = 0.3;
++export const S1_AXIAL_TOL_M = 0.001;
++export const S1_LATERAL_TOL_M = 0.001;
++export const S1_AXIS_DOT_MIN = 0.99999;
++export const S1_AXIS_NORM_TOL = 1e-5;
++export const S1_LEVER_TILT_TOL_M = 0.0005;
++/** Exterior surface anchor tolerance matching `joints-anchors.ts` (0.5 mm). */
++export const S1_SURFACE_ANCHOR_TOL_M = 0.0005;
++
++export const S1_LIMIT_MIN_M = -0.06;
++export const S1_LIMIT_MAX_M = 0.06;
++
++export const S1_SLEEVE_LENGTH_M = 0.2;
++export const S1_SLEEVE_OUTER_RADIUS_M = 0.025;
++export const S1_SLEEVE_INNER_RADIUS_M = 0.014;
++export const S1_SLEEVE_MASS_KG = 0.24;
++
++export const S1_ROD_LENGTH_M = 0.19;
++export const S1_ROD_RADIUS_M = 0.012;
++export const S1_ROD_MASS_KG = 0.24;
++
++export const S1_COST_CR = 20;
++export const S1_SPRING_K_MIN = 0;
++export const S1_SPRING_K_MAX = 5000;
++export const S1_SPRING_C_MIN = 0;
++export const S1_SPRING_C_MAX = 300;
++
++/** Initial uniform stroke intervals for conservative hostA-vs-hostB sweep verification. */
++const SWEEP_SAMPLE_STEPS = 16;
++/** Maximum adaptive bisection depth when separation < halfStep (leaf halfStep < 0.03 mm). */
++const SWEEP_MAX_SUBDIV_DEPTH = 8;
++
++export interface S1SpringSpec {
++  readonly k: number;
++  readonly c: number;
++  readonly rest: number;
++}
++
++export interface S1SliderInput {
++  readonly jointId: string;
++  readonly hostA: InterferenceCollider;
++  readonly hostB: InterferenceCollider;
++  readonly anchorALocal: ReadonlyVec3;
++  readonly anchorBLocal: ReadonlyVec3;
++  readonly axisALocal: ReadonlyVec3;
++  readonly axisBLocal: ReadonlyVec3;
++  readonly limit: readonly [number, number];
++  readonly spring: S1SpringSpec | null;
++  /**
++   * When true, skips axis alignment checks already performed by `joints-anchors.ts`
++   * to avoid duplicate diagnostics in the integrated assembly pipeline.
++   */
++  readonly skipAxisAlignmentCheck?: boolean;
++  /**
++   * When true, skips exterior surface anchor checks already performed by `joints-anchors.ts`
++   * to avoid duplicate diagnostics in the integrated assembly pipeline.
++   */
++  readonly skipSurfaceAnchorCheck?: boolean;
++  /**
++   * When true, skips initial 0.30m separation checks already performed by `joints-anchors.ts`
++   * to avoid duplicate diagnostics in the integrated assembly pipeline.
++   */
++  readonly skipSeparationCheck?: boolean;
++}
++
++export interface S1ValidationIssue {
++  readonly code:
++    | 'S1_INVALID_LIMIT'
++    | 'S1_INVALID_SPRING'
++    | 'S1_INVALID_AXIS'
++    | 'S1_AXIS_MISMATCH'
++    | 'S1_SEPARATION_ERROR'
++    | 'S1_ANCHOR_NOT_ON_SURFACE'
++    | 'S1_SWEEP_INTERFERENCE';
++  readonly jointId: string;
++  readonly path: string;
++  readonly message: string;
++}
++
++export interface S1PartGeometry {
++  readonly collider: InterferenceCollider;
++  readonly massKg: number;
++  readonly lengthM: number;
++  readonly outerRadiusM: number;
++  readonly innerRadiusM: number;
++  readonly localInertia: Mat3;
++}
++
++export interface S1UnitGeometry {
++  readonly jointId: string;
++  readonly hostAPartId: string;
++  readonly hostBPartId: string;
++  readonly worldAnchorA: Vec3;
++  readonly worldAnchorB: Vec3;
++  /** Unit axis pointing from host A toward host B. */
++  readonly worldAxis: Vec3;
++  /** Canonical quaternion aligning local +X to `worldAxis`. */
++  readonly worldRotation: Quat;
++  readonly initialSeparationM: number;
++  readonly axialErrorM: number;
++  readonly lateralErrorM: number;
++  readonly limit: readonly [number, number];
++  readonly initialInsertionM: number;
++  readonly minInsertionM: number;
++  readonly maxInsertionM: number;
++  readonly minSleeveToHostBClearanceM: number;
++  readonly minRodToHostAClearanceM: number;
++  readonly sleeve: S1PartGeometry;
++  readonly rod: S1PartGeometry;
++}
++
++export interface S1ValidationResult {
++  readonly ok: boolean;
++  readonly unit: S1UnitGeometry | null;
++  readonly issues: S1ValidationIssue[];
++  readonly sweepInterferences: PairInterferenceResult[];
++}
++
++/**
++ * Single canonical right-handed unit quaternion aligning local +X to `unitX`.
++ * Pure algebraic implementation (zero trig calls), canonicalized via `canonicalizeQuat`.
++ */
++export function quatFromXAxis(unitX: ReadonlyVec3): Quat {
++  const nLen = vec3Norm(unitX);
++  if (!(nLen > 1e-12) || !Number.isFinite(nLen)) {
++    throw new RangeError('quatFromXAxis requires a non-zero finite axis');
++  }
++  const ex: Vec3 = [
++    normalizeZero(unitX[0] / nLen),
++    normalizeZero(unitX[1] / nLen),
++    normalizeZero(unitX[2] / nLen),
++  ];
++
++  const ref: Vec3 = Math.abs(ex[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1];
++  const rawZ = vec3Cross(ex, ref);
++  const zLen = vec3Norm(rawZ);
++  const ez: Vec3 = [
++    normalizeZero(rawZ[0] / zLen),
++    normalizeZero(rawZ[1] / zLen),
++    normalizeZero(rawZ[2] / zLen),
++  ];
++  const ey = vec3Cross(ez, ex);
++
++  // Columns are [ex, ey, ez] => row-major Mat3
++  const rotMat: Mat3 = [
++    ex[0],
++    ey[0],
++    ez[0],
++    ex[1],
++    ey[1],
++    ez[1],
++    ex[2],
++    ey[2],
++    ez[2],
++  ];
++
++  return canonicalizeQuat(mat3ToQuat(rotMat, { tol: 1e-8, canonicalize: false }));
++}
++
++/**
++ * Conservatively verify that `hostA` and translated `hostB(s)` do not interfere anywhere
++ * on the continuous stroke interval `[sMin, sMax]` (H-02).
++ *
++ * Uses the Lipschitz translation bound: for any `s` in `[sMid - halfSpan, sMid + halfSpan]`,
++ * every point of `hostB(s)` shifts by at most `halfSpan` relative to `hostB(sMid)`.
++ * - If `signedSeparation(hostA, hostB(sMid)) >= halfSpan`, the entire interval is proven clear.
++ * - Otherwise, adaptively bisects up to `SWEEP_MAX_SUBDIV_DEPTH` and checks exact interference.
++ */
++function checkHostSweepInterval(
++  hostA: InterferenceCollider,
++  hostB: InterferenceCollider,
++  worldAxis: ReadonlyVec3,
++  sMin: number,
++  sMax: number,
++  depth: number,
++): { readonly strokeM: number; readonly interference: PairInterferenceResult } | null {
++  const sMid = normalizeZero(0.5 * (sMin + sMax));
++  const halfSpan = Math.max(0, 0.5 * (sMax - sMin));
++
++  const shiftedMid: InterferenceCollider = {
++    ...hostB,
++    worldCenter: vec3Add(hostB.worldCenter, vec3Scale(worldAxis, sMid)),
++  };
++
++  const sepMid = computePairSeparation(hostA, shiftedMid);
++  // Strictly proven clear over the entire continuous interval [sMin, sMax]
++  if (sepMid.signedSeparation >= halfSpan + 1e-12) {
++    return null;
++  }
++
++  // Direct violation at midpoint
++  if (sepMid.penetrationDepth > 0) {
++    const resMid = evaluatePairInterference(hostA, shiftedMid);
++    if (!resMid.allowed) {
++      return { strokeM: sMid, interference: resMid };
++    }
++  }
++
++  if (depth >= SWEEP_MAX_SUBDIV_DEPTH || halfSpan <= 1e-6) {
++    // Check endpoints at leaf
++    for (const sEnd of [sMin, sMax]) {
++      const shiftedEnd: InterferenceCollider = {
++        ...hostB,
++        worldCenter: vec3Add(hostB.worldCenter, vec3Scale(worldAxis, sEnd)),
++      };
++      const resEnd = evaluatePairInterference(hostA, shiftedEnd);
++      if (!resEnd.allowed) {
++        return { strokeM: sEnd, interference: resEnd };
++      }
++    }
++    return null;
++  }
++
++  const leftHit = checkHostSweepInterval(hostA, hostB, worldAxis, sMin, sMid, depth + 1);
++  if (leftHit !== null) return leftHit;
++  return checkHostSweepInterval(hostA, hostB, worldAxis, sMid, sMax, depth + 1);
++}
++
++/**
++ * Validate an S1 slider joint, build its sleeve and rod geometries,
++ * and verify local interference across the entire continuous stroke `[limitMin, limitMax]`.
++ */
++export function validateAndBuildS1Unit(input: S1SliderInput): S1ValidationResult {
++  const issues: S1ValidationIssue[] = [];
++  const sweepInterferences: PairInterferenceResult[] = [];
++  const {
++    jointId,
++    hostA,
++    hostB,
++    anchorALocal,
++    anchorBLocal,
++    axisALocal,
++    axisBLocal,
++    limit,
++    spring,
++    skipAxisAlignmentCheck = false,
++    skipSurfaceAnchorCheck = false,
++    skipSeparationCheck = false,
++  } = input;
++
++  // 1. Validate limit in [-0.06, +0.06] containing 0
++  const [limitMin, limitMax] = limit;
++  if (
++    !Number.isFinite(limitMin) ||
++    !Number.isFinite(limitMax) ||
++    limitMin > limitMax ||
++    limitMin < S1_LIMIT_MIN_M - 1e-12 ||
++    limitMax > S1_LIMIT_MAX_M + 1e-12 ||
++    limitMin > 1e-12 ||
++    limitMax < -1e-12
++  ) {
++    issues.push({
++      code: 'S1_INVALID_LIMIT',
++      jointId,
++      path: `joints.${jointId}.limit`,
++      message: `S1 slider limit [${limitMin}, ${limitMax}] must lie within [${S1_LIMIT_MIN_M}, ${S1_LIMIT_MAX_M}] and include 0`,
++    });
++  }
++
++  // 2. Validate spring (if present: rest === 0, k in [0, 5000], c in [0, 300])
++  if (spring !== null) {
++    if (!Number.isFinite(spring.rest) || spring.rest !== 0) {
++      issues.push({
++        code: 'S1_INVALID_SPRING',
++        jointId,
++        path: `joints.${jointId}.spring.rest`,
++        message: `S1 slider spring.rest must be 0, got ${spring.rest}`,
++      });
++    }
++    if (!Number.isFinite(spring.k) || spring.k < S1_SPRING_K_MIN || spring.k > S1_SPRING_K_MAX) {
++      issues.push({
++        code: 'S1_INVALID_SPRING',
++        jointId,
++        path: `joints.${jointId}.spring.k`,
++        message: `S1 slider spring.k must be in [${S1_SPRING_K_MIN}, ${S1_SPRING_K_MAX}], got ${spring.k}`,
++      });
++    }
++    if (!Number.isFinite(spring.c) || spring.c < S1_SPRING_C_MIN || spring.c > S1_SPRING_C_MAX) {
++      issues.push({
++        code: 'S1_INVALID_SPRING',
++        jointId,
++        path: `joints.${jointId}.spring.c`,
++        message: `S1 slider spring.c must be in [${S1_SPRING_C_MIN}, ${S1_SPRING_C_MAX}], got ${spring.c}`,
++      });
++    }
++  }
++
++  // 3. Validate unit axes axisA, axisB and world alignment (zero trig: 2*sin(acos(d)/2) === sqrt(2*(1-d)))
++  const normA = vec3Norm(axisALocal);
++  const normB = vec3Norm(axisBLocal);
++  if (!skipAxisAlignmentCheck) {
++    if (!Number.isFinite(normA) || Math.abs(normA - 1) > S1_AXIS_NORM_TOL) {
++      issues.push({
++        code: 'S1_INVALID_AXIS',
++        jointId,
++        path: `joints.${jointId}.axisA`,
++        message: `S1 slider axisA must be a unit vector (|norm - 1| <= ${S1_AXIS_NORM_TOL}), got norm ${normA}`,
++      });
++    }
++    if (!Number.isFinite(normB) || Math.abs(normB - 1) > S1_AXIS_NORM_TOL) {
++      issues.push({
++        code: 'S1_INVALID_AXIS',
++        jointId,
++        path: `joints.${jointId}.axisB`,
++        message: `S1 slider axisB must be a unit vector (|norm - 1| <= ${S1_AXIS_NORM_TOL}), got norm ${normB}`,
++      });
++    }
++  }
++
++  if (normA <= 1e-12 || normB <= 1e-12) {
++    return { ok: false, unit: null, issues, sweepInterferences };
++  }
++
++  const unitAxisALocal = vec3Scale(axisALocal, 1 / normA);
++  const unitAxisBLocal = vec3Scale(axisBLocal, 1 / normB);
++  const worldAxisA = quatRotateVec3(hostA.worldRotation, unitAxisALocal);
++  const worldAxisB = quatRotateVec3(hostB.worldRotation, unitAxisBLocal);
++
++  if (!skipAxisAlignmentCheck) {
++    const axisDot = Math.max(-1, Math.min(1, vec3Dot(worldAxisA, worldAxisB)));
++    // Exact algebraic identity: 2 * sin(angle / 2) = sqrt(2 * (1 - cos(angle)))
++    const chordFactor = Math.sqrt(Math.max(0, 2 * (1 - axisDot)));
++    const leverTiltM = S1_SLEEVE_LENGTH_M * chordFactor;
++
++    if (axisDot < S1_AXIS_DOT_MIN || leverTiltM > S1_LEVER_TILT_TOL_M + 1e-12) {
++      issues.push({
++        code: 'S1_AXIS_MISMATCH',
++        jointId,
++        path: `joints.${jointId}.axisB`,
++        message: `S1 slider axes misaligned: dot=${axisDot.toFixed(8)} (min ${S1_AXIS_DOT_MIN}), lever tilt=${(leverTiltM * 1000).toFixed(4)}mm (max ${S1_LEVER_TILT_TOL_M * 1000}mm)`,
++      });
++    }
++  }
++
++  // Canonical world axis n (normalized worldAxisA)
++  const worldAxisLen = vec3Norm(worldAxisA);
++  const worldAxis: Vec3 = [
++    normalizeZero(worldAxisA[0] / worldAxisLen),
++    normalizeZero(worldAxisA[1] / worldAxisLen),
++    normalizeZero(worldAxisA[2] / worldAxisLen),
++  ];
++
++  // 4. World anchor positions and separation worldB - worldA = 0.30 * n
++  const worldAnchorA = vec3Add(
++    hostA.worldCenter,
++    quatRotateVec3(hostA.worldRotation, anchorALocal),
++  );
++  const worldAnchorB = vec3Add(
++    hostB.worldCenter,
++    quatRotateVec3(hostB.worldRotation, anchorBLocal),
++  );
++
++  const delta = vec3Sub(worldAnchorB, worldAnchorA);
++  const axialProj = vec3Dot(delta, worldAxis);
++  const axialErrorM = Math.abs(axialProj - S1_INITIAL_SEPARATION_M);
++  const lateralVec = vec3Sub(delta, vec3Scale(worldAxis, axialProj));
++  const lateralErrorM = vec3Norm(lateralVec);
++
++  if (!skipSeparationCheck) {
++    if (axialErrorM > S1_AXIAL_TOL_M + 1e-12) {
++      issues.push({
++        code: 'S1_SEPARATION_ERROR',
++        jointId,
++        path: `joints.${jointId}.anchorB`,
++        message: `S1 slider axial separation is ${axialProj.toFixed(6)}m, expected ${S1_INITIAL_SEPARATION_M}m ± ${S1_AXIAL_TOL_M}m along a->b axis`,
++      });
++    }
++    if (lateralErrorM > S1_LATERAL_TOL_M + 1e-12) {
++      issues.push({
++        code: 'S1_SEPARATION_ERROR',
++        jointId,
++        path: `joints.${jointId}.anchorB`,
++        message: `S1 slider lateral anchor offset is ${(lateralErrorM * 1000).toFixed(4)}mm, exceeds ${S1_LATERAL_TOL_M * 1000}mm`,
++      });
++    }
++  }
++
++  // 5. Anchors must lie on the exterior surface of hostA and hostB
++  if (!skipSurfaceAnchorCheck) {
++    const sdAnchorA = signedDistanceToCollider(hostA, worldAnchorA);
++    const sdAnchorB = signedDistanceToCollider(hostB, worldAnchorB);
++
++    if (Math.abs(sdAnchorA) > S1_SURFACE_ANCHOR_TOL_M + 1e-12) {
++      issues.push({
++        code: 'S1_ANCHOR_NOT_ON_SURFACE',
++        jointId,
++        path: `joints.${jointId}.anchorA`,
++        message: `S1 slider anchorA must lie on hostA exterior surface (|signedDist|=${(Math.abs(sdAnchorA) * 1000).toFixed(4)}mm > ${S1_SURFACE_ANCHOR_TOL_M * 1000}mm)`,
++      });
++    }
++    if (Math.abs(sdAnchorB) > S1_SURFACE_ANCHOR_TOL_M + 1e-12) {
++      issues.push({
++        code: 'S1_ANCHOR_NOT_ON_SURFACE',
++        jointId,
++        path: `joints.${jointId}.anchorB`,
++        message: `S1 slider anchorB must lie on hostB exterior surface (|signedDist|=${(Math.abs(sdAnchorB) * 1000).toFixed(4)}mm > ${S1_SURFACE_ANCHOR_TOL_M * 1000}mm)`,
++      });
++    }
++  }
++
++  // 6. Construct S1 sleeve (on hostA) and rod (on hostB)
++  const worldRotation = quatFromXAxis(worldAxis);
++  const sleeveCenter = vec3Add(worldAnchorA, vec3Scale(worldAxis, 0.5 * S1_SLEEVE_LENGTH_M));
++  const rodCenter = vec3Sub(worldAnchorB, vec3Scale(worldAxis, 0.5 * S1_ROD_LENGTH_M));
++
++  const sleeveCollider: InterferenceCollider = {
++    id: `s1_barrel:${jointId}`,
++    partId: hostA.partId,
++    shape: {
++      kind: 'cylinderX',
++      halfLength: 0.5 * S1_SLEEVE_LENGTH_M,
++      radius: S1_SLEEVE_OUTER_RADIUS_M,
++    },
++    worldCenter: sleeveCenter,
++    worldRotation,
++    s1JointId: jointId,
++    s1Role: 'sleeve',
++  };
++
++  const rodCollider: InterferenceCollider = {
++    id: `s1_rod:${jointId}`,
++    partId: hostB.partId,
++    shape: {
++      kind: 'cylinderX',
++      halfLength: 0.5 * S1_ROD_LENGTH_M,
++      radius: S1_ROD_RADIUS_M,
++    },
++    worldCenter: rodCenter,
++    worldRotation,
++    s1JointId: jointId,
++    s1Role: 'rod',
++  };
++
++  const sleeveInertia = cylinderXInertia(
++    S1_SLEEVE_MASS_KG,
++    S1_SLEEVE_LENGTH_M,
++    S1_SLEEVE_OUTER_RADIUS_M,
++    S1_SLEEVE_INNER_RADIUS_M,
++  );
++  const rodInertia = cylinderXInertia(
++    S1_ROD_MASS_KG,
++    S1_ROD_LENGTH_M,
++    S1_ROD_RADIUS_M,
++    0,
++  );
++
++  // Derived clearance / insertion metrics
++  const effectiveMin = Number.isFinite(limitMin) ? Math.max(S1_LIMIT_MIN_M, Math.min(0, limitMin)) : 0;
++  const effectiveMax = Number.isFinite(limitMax) ? Math.min(S1_LIMIT_MAX_M, Math.max(0, limitMax)) : 0;
++  const initialInsertionM = normalizeZero(S1_SLEEVE_LENGTH_M + S1_ROD_LENGTH_M - axialProj);
++  const minInsertionM = normalizeZero(S1_SLEEVE_LENGTH_M + S1_ROD_LENGTH_M - (axialProj + effectiveMax));
++  const maxInsertionM = normalizeZero(S1_SLEEVE_LENGTH_M + S1_ROD_LENGTH_M - (axialProj + effectiveMin));
++  const minSleeveToHostBClearanceM = normalizeZero(axialProj + effectiveMin - S1_SLEEVE_LENGTH_M);
++  const minRodToHostAClearanceM = normalizeZero(axialProj + effectiveMin - S1_ROD_LENGTH_M);
++
++  // 7. Full-stroke local interference check for {hostA, sleeve, rod, hostB}
++  //    (nested pair sleeve-vs-rod is the sole exception).
++  const checkLocalPair = (a: InterferenceCollider, b: InterferenceCollider, label: string): void => {
++    const res = evaluatePairInterference(a, b);
++    if (!res.allowed) {
++      sweepInterferences.push(res);
++      issues.push({
++        code: 'S1_SWEEP_INTERFERENCE',
++        jointId,
++        path: `joints.${jointId}`,
++        message: `S1 local interference (${label}): penetration=${(res.penetrationDepth * 1000).toFixed(3)}mm, volRatioUpper=${(res.volumeRatioUpper * 100).toFixed(4)}%`,
++      });
++    }
++  };
++
++  // 7a. Static sleeve vs hostA and rod vs hostB
++  checkLocalPair(sleeveCollider, hostA, 'sleeve vs hostA');
++  checkLocalPair(rodCollider, hostB, 'rod vs hostB');
++
++  // 7b. Exact continuous swept rod cylinder over [effectiveMin, effectiveMax] vs hostA
++  const strokeSpan = Math.max(0, effectiveMax - effectiveMin);
++  const strokeMid = 0.5 * (effectiveMin + effectiveMax);
++
++  const sweptRodCollider: InterferenceCollider = {
++    id: `${jointId}:s1_rod_swept`,
++    partId: hostB.partId,
++    shape: {
++      kind: 'cylinderX',
++      halfLength: 0.5 * (S1_ROD_LENGTH_M + strokeSpan),
++      radius: S1_ROD_RADIUS_M,
++    },
++    worldCenter: vec3Add(rodCenter, vec3Scale(worldAxis, strokeMid)),
++    worldRotation,
++  };
++  checkLocalPair(sweptRodCollider, hostA, `swept rod [${effectiveMin}, ${effectiveMax}] vs hostA`);
++
++  // 7c. Exact continuous swept sleeve cylinder (relative to hostB) vs hostB
++  const sweptSleeveCollider: InterferenceCollider = {
++    id: `${jointId}:s1_sleeve_swept`,
++    partId: hostA.partId,
++    shape: {
++      kind: 'cylinderX',
++      halfLength: 0.5 * (S1_SLEEVE_LENGTH_M + strokeSpan),
++      radius: S1_SLEEVE_OUTER_RADIUS_M,
++    },
++    worldCenter: vec3Sub(sleeveCenter, vec3Scale(worldAxis, strokeMid)),
++    worldRotation,
++  };
++  checkLocalPair(
++    sweptSleeveCollider,
++    hostB,
++    `swept sleeve [${effectiveMin}, ${effectiveMax}] vs hostB`,
++  );
++
++  // 7d. Conservative continuous sweep check for hostA vs hostB(s) across [effectiveMin, effectiveMax]
++  if (strokeSpan <= 1e-12) {
++    const hit = checkHostSweepInterval(hostA, hostB, worldAxis, 0, 0, SWEEP_MAX_SUBDIV_DEPTH);
++    if (hit !== null) {
++      sweepInterferences.push(hit.interference);
++      issues.push({
++        code: 'S1_SWEEP_INTERFERENCE',
++        jointId,
++        path: `joints.${jointId}`,
++        message: `S1 hostA vs hostB interference at stroke s=0.0000m: penetration=${(hit.interference.penetrationDepth * 1000).toFixed(3)}mm`,
++      });
++    }
++  } else {
++    const step = strokeSpan / SWEEP_SAMPLE_STEPS;
++    for (let i = 0; i < SWEEP_SAMPLE_STEPS; i++) {
++      const s0 = effectiveMin + i * step;
++      const s1 = i === SWEEP_SAMPLE_STEPS - 1 ? effectiveMax : effectiveMin + (i + 1) * step;
++      const hit = checkHostSweepInterval(hostA, hostB, worldAxis, s0, s1, 0);
++      if (hit !== null) {
++        sweepInterferences.push(hit.interference);
++        issues.push({
++          code: 'S1_SWEEP_INTERFERENCE',
++          jointId,
++          path: `joints.${jointId}`,
++          message: `S1 hostA vs hostB interference at stroke s=${hit.strokeM.toFixed(4)}m: penetration=${(hit.interference.penetrationDepth * 1000).toFixed(3)}mm`,
++        });
++        break;
++      }
++    }
++  }
++
++  const unit: S1UnitGeometry = {
++    jointId,
++    hostAPartId: hostA.partId,
++    hostBPartId: hostB.partId,
++    worldAnchorA,
++    worldAnchorB,
++    worldAxis,
++    worldRotation,
++    initialSeparationM: normalizeZero(axialProj),
++    axialErrorM: normalizeZero(axialErrorM),
++    lateralErrorM: normalizeZero(lateralErrorM),
++    limit: [normalizeZero(limitMin), normalizeZero(limitMax)],
++    initialInsertionM,
++    minInsertionM,
++    maxInsertionM,
++    minSleeveToHostBClearanceM,
++    minRodToHostAClearanceM,
++    sleeve: {
++      collider: sleeveCollider,
++      massKg: S1_SLEEVE_MASS_KG,
++      lengthM: S1_SLEEVE_LENGTH_M,
++      outerRadiusM: S1_SLEEVE_OUTER_RADIUS_M,
++      innerRadiusM: S1_SLEEVE_INNER_RADIUS_M,
++      localInertia: sleeveInertia,
++    },
++    rod: {
++      collider: rodCollider,
++      massKg: S1_ROD_MASS_KG,
++      lengthM: S1_ROD_LENGTH_M,
++      outerRadiusM: S1_ROD_RADIUS_M,
++      innerRadiusM: 0,
++      localInertia: rodInertia,
++    },
++  };
++
++  return {
++    ok: issues.length === 0,
++    unit,
++    issues,
++    sweepInterferences,
++  };
++}
+diff --git a/forge-arena/packages/assembly/src/spring-stability.ts b/forge-arena/packages/assembly/src/spring-stability.ts
+new file mode 100644
+index 0000000..a588a8a
+--- /dev/null
++++ b/forge-arena/packages/assembly/src/spring-stability.ts
+@@ -0,0 +1,254 @@
++/**
++ * Explicit spring-damper 6-DOF effective mass and numerical stability validator.
++ * Compliant with FORGE ARENA Design Spec v1.3 Section 6.3.
++ *
++ * Evaluates:
++ *   1 / m_eff = 1/m_a + 1/m_b + (r_a x n)^T I_a^-1 (r_a x n) + (r_b x n)^T I_b^-1 (r_b x n)
++ * and the conservative all-pose / all-stroke upper bound using:
++ *   maxInvPrincipalInertia * maxLeverLength^2
++ * verifying:
++ *   dt * sqrt(k / m_eff) <= 0.25   and   c * dt / m_eff <= 0.5   (dt = 1/240 s).
++ *
++ * Pure deterministic module: zero dependency on DOM, Three.js, Node built-ins, or wall-clock time.
++ */
++
++import {
++  InertiaNumericalError,
++  invertMat3,
++  mat3MulVec3,
++  normalizeZero,
++  vec3Cross,
++  vec3Dot,
++  vec3Norm,
++  vec3Scale,
++  type ReadonlyVec3,
++} from '@forge-arena/math';
++
++import {
++  SPRING_STABILITY_SPEC,
++  type MovableJointIR,
++  type RigidBodyIR,
++  type ValidationError,
++} from './types';
++
++export interface SpringStabilityEvaluation {
++  readonly jointId: string;
++  readonly k: number;
++  readonly c: number;
++  readonly dt: number;
++  /** Exact initial-pose 6-DOF inverse effective mass (1/kg). */
++  readonly invEffectiveMassInitial: number;
++  /** Exact initial-pose 6-DOF effective mass (kg). */
++  readonly effectiveMassInitialKg: number;
++  /** Conservative all-pose / all-stroke inverse effective mass upper bound (1/kg). */
++  readonly invEffectiveMassConservative: number;
++  /** Conservative 6-DOF effective mass lower bound (kg). */
++  readonly effectiveMassConservativeKg: number;
++  /** dt * sqrt(k / m_eff_conservative). Must be <= 0.25. */
++  readonly stiffnessRatio: number;
++  /** c * dt / m_eff_conservative. Must be <= 0.5. */
++  readonly dampingRatio: number;
++  readonly stable: boolean;
++}
++
++export interface SpringStabilityResult {
++  readonly ok: boolean;
++  readonly evaluations: readonly SpringStabilityEvaluation[];
++  readonly errors: readonly ValidationError[];
++}
++
++/**
++ * Evaluate 6-DOF effective mass (both initial-pose exact and conservative all-pose/stroke bound)
++ * and explicit integration stability bounds for a single spring-equipped slider joint.
++ */
++export function evaluateSpringStability(
++  joint: Pick<
++    MovableJointIR,
++    'jointId' | 'anchorA' | 'anchorB' | 'worldAxis' | 'spring'
++  >,
++  bodyA: Pick<RigidBodyIR, 'bodyId' | 'massKg' | 'inertiaTensor' | 'principalInertia'>,
++  bodyB: Pick<RigidBodyIR, 'bodyId' | 'massKg' | 'inertiaTensor' | 'principalInertia'>,
++  dt: number = SPRING_STABILITY_SPEC.defaultSubstepDtS,
++): SpringStabilityEvaluation {
++  if (!Number.isFinite(bodyA.massKg) || !(bodyA.massKg > 0)) {
++    throw new RangeError(
++      `Body "${bodyA.bodyId}" massKg must be positive finite, got ${bodyA.massKg}`,
++    );
++  }
++  if (!Number.isFinite(bodyB.massKg) || !(bodyB.massKg > 0)) {
++    throw new RangeError(
++      `Body "${bodyB.bodyId}" massKg must be positive finite, got ${bodyB.massKg}`,
++    );
++  }
++
++  const minPrincipalA = Math.min(
++    bodyA.principalInertia[0],
++    bodyA.principalInertia[1],
++    bodyA.principalInertia[2],
++  );
++  const minPrincipalB = Math.min(
++    bodyB.principalInertia[0],
++    bodyB.principalInertia[1],
++    bodyB.principalInertia[2],
++  );
++  if (!Number.isFinite(minPrincipalA) || !(minPrincipalA > 0)) {
++    throw new RangeError(
++      `Body "${bodyA.bodyId}" minPrincipal inertia must be positive finite, got ${minPrincipalA}`,
++    );
++  }
++  if (!Number.isFinite(minPrincipalB) || !(minPrincipalB > 0)) {
++    throw new RangeError(
++      `Body "${bodyB.bodyId}" minPrincipal inertia must be positive finite, got ${minPrincipalB}`,
++    );
++  }
++
++  const spring = joint.spring;
++  const k = spring ? spring.k : 0;
++  const c = spring ? spring.c : 0;
++
++  const axisNorm = vec3Norm(joint.worldAxis);
++  const n: ReadonlyVec3 =
++    axisNorm > 0 ? vec3Scale(joint.worldAxis, 1 / axisNorm) : [1, 0, 0];
++
++  // anchorA and anchorB in MovableJointIR are already r_a = anchorWorldA - comA, r_b = anchorWorldB - comB
++  const rA = joint.anchorA;
++  const rB = joint.anchorB;
++
++  const invIa = invertMat3(bodyA.inertiaTensor);
++  const invIb = invertMat3(bodyB.inertiaTensor);
++
++  const rxnA = vec3Cross(rA, n);
++  const rxnB = vec3Cross(rB, n);
++
++  const rotTermAInitial = Math.max(0, vec3Dot(rxnA, mat3MulVec3(invIa, rxnA)));
++  const rotTermBInitial = Math.max(0, vec3Dot(rxnB, mat3MulVec3(invIb, rxnB)));
++
++  const invLinear = 1 / bodyA.massKg + 1 / bodyB.massKg;
++  const invEffectiveMassInitial = normalizeZero(
++    invLinear + rotTermAInitial + rotTermBInitial,
++  );
++  const effectiveMassInitialKg = normalizeZero(1 / invEffectiveMassInitial);
++
++  // Conservative all-pose / all-stroke bound:
++  // max_{||n||=1} (r x n)^T I^-1 (r x n) <= (1 / I_min) * ||r||^2
++  const leverA = vec3Norm(rA);
++  const leverB = vec3Norm(rB);
++
++  const rotTermABound = (leverA * leverA) / minPrincipalA;
++  const rotTermBBound = (leverB * leverB) / minPrincipalB;
++
++  const invEffectiveMassConservative = normalizeZero(
++    invLinear +
++      Math.max(rotTermAInitial, rotTermABound) +
++      Math.max(rotTermBInitial, rotTermBBound),
++  );
++  const effectiveMassConservativeKg = normalizeZero(
++    1 / invEffectiveMassConservative,
++  );
++
++  const stiffnessRatio = normalizeZero(
++    k > 0 ? dt * Math.sqrt(k / effectiveMassConservativeKg) : 0,
++  );
++  const dampingRatio = normalizeZero(
++    c > 0 ? (c * dt) / effectiveMassConservativeKg : 0,
++  );
++
++  const stable =
++    Number.isFinite(stiffnessRatio) &&
++    Number.isFinite(dampingRatio) &&
++    stiffnessRatio <= SPRING_STABILITY_SPEC.maxStiffnessRatio &&
++    dampingRatio <= SPRING_STABILITY_SPEC.maxDampingRatio;
++
++  return {
++    jointId: joint.jointId,
++    k,
++    c,
++    dt,
++    invEffectiveMassInitial,
++    effectiveMassInitialKg,
++    invEffectiveMassConservative,
++    effectiveMassConservativeKg,
++    stiffnessRatio,
++    dampingRatio,
++    stable,
++  };
++}
++
++/**
++ * Validate explicit spring stability across all movable slider joints in an assembly.
++ */
++export function validateSpringStability(
++  bodies: readonly RigidBodyIR[],
++  movableJoints: readonly MovableJointIR[],
++  dt: number = SPRING_STABILITY_SPEC.defaultSubstepDtS,
++): SpringStabilityResult {
++  const bodyMap = new Map<string, RigidBodyIR>();
++  for (const body of bodies) {
++    bodyMap.set(body.bodyId, body);
++  }
++
++  const evaluations: SpringStabilityEvaluation[] = [];
++  const errors: ValidationError[] = [];
++
++  for (let i = 0; i < movableJoints.length; i++) {
++    const joint = movableJoints[i]!;
++    if (joint.kind !== 'slider' || joint.spring === null) {
++      continue;
++    }
++
++    const bodyA = bodyMap.get(joint.bodyA);
++    const bodyB = bodyMap.get(joint.bodyB);
++    if (!bodyA || !bodyB) {
++      continue;
++    }
++
++    const jointIndex = joint.jointIndex ?? i;
++    const diagnosticPath = `/joints/${jointIndex}/spring`;
++
++    let evalRes: SpringStabilityEvaluation;
++    try {
++      evalRes = evaluateSpringStability(joint, bodyA, bodyB, dt);
++    } catch (err) {
++      const msg =
++        err instanceof InertiaNumericalError || err instanceof Error
++          ? err.message
++          : String(err);
++      errors.push({
++        code: 'SPRING_UNSTABLE',
++        path: diagnosticPath,
++        message: `Spring stability evaluation failed for slider "${joint.jointId}": ${msg}`,
++        details: { jointId: joint.jointId, jointIndex },
++      });
++      continue;
++    }
++
++    evaluations.push(evalRes);
++
++    if (!evalRes.stable) {
++      errors.push({
++        code: 'SPRING_UNSTABLE',
++        path: diagnosticPath,
++        message: `Slider "${joint.jointId}" spring (k=${evalRes.k}, c=${evalRes.c}) violates stability bounds at dt=${dt}: dt*sqrt(k/m_eff)=${evalRes.stiffnessRatio.toFixed(6)} (limit ${SPRING_STABILITY_SPEC.maxStiffnessRatio}), c*dt/m_eff=${evalRes.dampingRatio.toFixed(6)} (limit ${SPRING_STABILITY_SPEC.maxDampingRatio}), m_eff_conservative=${evalRes.effectiveMassConservativeKg.toFixed(6)}kg.`,
++        details: {
++          jointId: joint.jointId,
++          jointIndex,
++          k: evalRes.k,
++          c: evalRes.c,
++          dt: evalRes.dt,
++          effectiveMassInitialKg: evalRes.effectiveMassInitialKg,
++          effectiveMassConservativeKg: evalRes.effectiveMassConservativeKg,
++          stiffnessRatio: evalRes.stiffnessRatio,
++          stiffnessLimit: SPRING_STABILITY_SPEC.maxStiffnessRatio,
++          dampingRatio: evalRes.dampingRatio,
++          dampingLimit: SPRING_STABILITY_SPEC.maxDampingRatio,
++        },
++      });
++    }
++  }
++
++  return {
++    ok: errors.length === 0,
++    evaluations,
++    errors,
++  };
++}
+diff --git a/forge-arena/packages/assembly/src/types.ts b/forge-arena/packages/assembly/src/types.ts
+new file mode 100644
+index 0000000..076623e
+--- /dev/null
++++ b/forge-arena/packages/assembly/src/types.ts
+@@ -0,0 +1,428 @@
++/**
++ * Core assembly IR types, input contracts, and normative constants for FORGE ARENA P1.
++ * Compliant with Design Spec v1.3 Sections 3.1, 3.2, 4, 5, 6.3, and 8.1.
++ * Pure deterministic module: zero dependency on DOM, Three.js, Node built-ins, or wall-clock time.
++ */
++
++import type {
++  Mat3,
++  Quat,
++  ReadonlyMat3,
++  ReadonlyQuat,
++  ReadonlyVec3,
++  Vec3,
++} from '@forge-arena/math';
++
++import type {
++  ControllerInstructionInput,
++  ValidationDiagnostic,
++  ValidationErrorCode,
++} from '@forge-arena/protocol';
++
++// ---------------------------------------------------------------------------
++// Normative Constants (Spec v1.3 Sections 3.2, 4, 5, 6.3, 8.1)
++// ---------------------------------------------------------------------------
++
++/** Maximum distance from fixed/hinge anchor point outside its own part shape (m). */
++export const ANCHOR_SHAPE_TOL_M = 1e-6;
++
++/**
++ * Single normative surface-anchor tolerance (m), aligned with Section 5's 0.5mm
++ * real-shape surface gap limit and shared with `s1-unit.ts`.
++ */
++export const ANCHOR_SURFACE_TOL_M = 0.0005;
++
++/** Maximum initial world-space separation between fixed/hinge anchors (m). */
++export const ANCHOR_WORLD_TOL_M = 0.001;
++
++/** Maximum initial real-shape surface gap for fixed/hinge connections (m). */
++export const SURFACE_GAP_TOL_M = 0.0005;
++
++/** Unit-vector norm error tolerance for joint axes (Section 3.1/3.2). */
++export const AXIS_UNIT_TOL = 1e-5;
++
++/** Coarse minimum dot product for aligned joint axes (Section 3.2). */
++export const AXIS_DOT_MIN = 0.99999;
++
++/** Maximum lever-arm tip deflection L * 2 * sin(angle / 2) for joint axes (Section 5). */
++export const AXIS_LEVER_TOL_M = 0.0005;
++
++/** Geometric distance tolerance for motor output anchor [lengthAlongAxis/2, 0, 0] (m). */
++export const MOTOR_ANCHOR_TOL_M = 1e-5;
++
++/** Fixed joint fastener total mass (kg), split 50/50 at anchorA and anchorB. */
++export const FIXED_FASTENER_MASS_KG = 0.02;
++
++/** Hinge joint fastener total mass (kg), split 50/50 at anchorA and anchorB. */
++export const HINGE_FASTENER_MASS_KG = 0.06;
++
++/** Equivalent sphere radius for fasteners and spring-damper mass allocations (m). */
++export const FASTENER_SPHERE_RADIUS_M = 0.01;
++
++/** Fixed physical minimum mass for any merged rigid body (Section 8.1). */
++export const MIN_BODY_MASS_KG = 0.05;
++
++/** Fixed physical maximum mass ratio across any movable joint (Section 8.1). */
++export const MAX_JOINT_MASS_RATIO = 100;
++
++/** S1 linear slider unit normative geometry and mass parameters (Sections 3.2 & 4). */
++export const S1_UNIT_SPEC = Object.freeze({
++  initialSeparationM: 0.3,
++  axialTolM: 0.001,
++  lateralTolM: 0.001,
++  strokeMinM: -0.06,
++  strokeMaxM: 0.06,
++  barrelLengthM: 0.2,
++  barrelOuterRadiusM: 0.025,
++  barrelInnerRadiusM: 0.014,
++  barrelMassKg: 0.24,
++  rodLengthM: 0.19,
++  rodRadiusM: 0.012,
++  rodMassKg: 0.24,
++  initialInsertionM: 0.09,
++  costCr: 20,
++} as const);
++
++/** Spring-damper stability bounds (Section 6.3). */
++export const SPRING_STABILITY_SPEC = Object.freeze({
++  defaultSubstepDtS: 1 / 240,
++  maxStiffnessRatio: 0.25,
++  maxDampingRatio: 0.5,
++  baseMassKg: 0.05,
++  massPerK: 0.00002,
++  massPerC: 0.0001,
++  sphereRadiusM: 0.01,
++} as const);
++
++/** Competition physical limits for terrain-open-1 (Section 8.1). */
++export const ASSEMBLY_LIMITS = Object.freeze({
++  minBodyMassKg: MIN_BODY_MASS_KG,
++  maxTotalMassKg: 50,
++  maxJointMassRatio: MAX_JOINT_MASS_RATIO,
++  maxEnvelopeM: [1.5, 1.2, 1.8] as ReadonlyVec3,
++  maxDynamicRadiusM: 1.75,
++  maxParts: 128,
++  maxBodies: 48,
++  maxColliders: 160,
++  maxMovableJoints: 47,
++  maxActuators: 16,
++  maxSensors: 32,
++  maxCostCr: 1000,
++  maxMotorRatedPowerW: 2000,
++  maxBatteryEnergyJ: 720000,
++  maxBatteryPowerW: 2000,
++} as const);
++
++// ---------------------------------------------------------------------------
++// Error & Validation Types (unified with @forge-arena/protocol)
++// ---------------------------------------------------------------------------
++
++export type AssemblyErrorCode = ValidationErrorCode;
++export type AssemblyDiagnostic = ValidationDiagnostic;
++export type ValidationError = ValidationDiagnostic;
++
++// ---------------------------------------------------------------------------
++// Shape & Input Types
++// ---------------------------------------------------------------------------
++
++export type PartKind =
++  | 'box'
++  | 'tube'
++  | 'wheel'
++  | 'motor'
++  | 'battery'
++  | 'computer'
++  | 'ballast';
++
++export type ContactMaterial = 'rubber' | 'metal' | 'polymer';
++
++export interface PoseInput {
++  readonly p: ReadonlyVec3;
++  readonly q: ReadonlyQuat;
++}
++
++export interface BoxShapeIR {
++  readonly kind: 'box';
++  /** Full box dimensions [sx, sy, sz] in meters. */
++  readonly size: Vec3;
++}
++
++export interface CylinderXShapeIR {
++  readonly kind: 'cylinderX';
++  /** Cylinder length along local +X axis in meters. */
++  readonly length: number;
++  /** Outer collision radius in meters. */
++  readonly radius: number;
++  /** Inner radius in meters (0 for solid cylinder/wheel, >0 for hollow tube/barrel). */
++  readonly innerRadius?: number;
++}
++
++export type ColliderShapeIR = BoxShapeIR | CylinderXShapeIR;
++
++export interface ResolvedPartInput {
++  readonly id: string;
++  readonly kind: PartKind;
++  readonly pose: PoseInput;
++  readonly shape: ColliderShapeIR;
++  readonly massKg: number;
++  readonly localInertia: ReadonlyMat3;
++  readonly contactMaterial: ContactMaterial;
++  readonly costCr: number;
++  /** For motor parts: housing length along local +X axis (includes gearbox extension). */
++  readonly motorLengthAlongAxisM?: number;
++  /** For motor parts: rated shaft power in W. */
++  readonly motorRatedPowerW?: number;
++  /** For motor parts: gearbox ratio (1 | 3 | 5 | 10 | 20). */
++  readonly motorRatio?: number;
++  /** For motor / wheel / battery / computer parts: catalog SKU. */
++  readonly sku?: string;
++  /** For battery parts: energy capacity in Joules. */
++  readonly batteryEnergyJ?: number;
++  /** For battery parts: maximum discharge power in Watts. */
++  readonly batteryPowerW?: number;
++}
++
++export interface SpringSpec {
++  readonly k: number;
++  readonly c: number;
++  readonly rest: number;
++}
++
++export interface FixedJointInput {
++  readonly id: string;
++  readonly kind: 'fixed';
++  readonly a: string;
++  readonly b: string;
++  readonly anchorA: ReadonlyVec3;
++  readonly anchorB: ReadonlyVec3;
++}
++
++export interface HingeJointInput {
++  readonly id: string;
++  readonly kind: 'hinge';
++  readonly a: string;
++  readonly b: string;
++  readonly anchorA: ReadonlyVec3;
++  readonly anchorB: ReadonlyVec3;
++  readonly axisA: ReadonlyVec3;
++  readonly axisB: ReadonlyVec3;
++  readonly limit: readonly [number, number] | null;
++}
++
++export interface SliderJointInput {
++  readonly id: string;
++  readonly kind: 'slider';
++  readonly a: string;
++  readonly b: string;
++  readonly anchorA: ReadonlyVec3;
++  readonly anchorB: ReadonlyVec3;
++  readonly axisA: ReadonlyVec3;
++  readonly axisB: ReadonlyVec3;
++  readonly limit: readonly [number, number];
++  readonly spring: SpringSpec | null;
++}
++
++export type JointInput = FixedJointInput | HingeJointInput | SliderJointInput;
++
++export interface ActuatorInput {
++  readonly id: string;
++  readonly joint: string;
++  readonly motor: string;
++}
++
++export interface SensorInput {
++  readonly id: string;
++  readonly kind: string;
++  readonly target: string;
++}
++
++// ---------------------------------------------------------------------------
++// Machine Intermediate Representation (IR) Types
++// ---------------------------------------------------------------------------
++
++export interface PartTransformIR {
++  readonly partId: string;
++  readonly partKind: PartKind;
++  readonly bodyId: string;
++  /** Part origin relative to its rigid body COM in the body frame (m). */
++  readonly localPosition: Vec3;
++  /** Part orientation relative to its rigid body frame [x, y, z, w]. */
++  readonly localRotation: Quat;
++  /** Initial machine-frame part origin (m). */
++  readonly worldPosition: Vec3;
++  /** Initial machine-frame part orientation [x, y, z, w]. */
++  readonly worldRotation: Quat;
++}
++
++export type ColliderOwnerKind = 'part' | 's1_barrel' | 's1_rod';
++
++export interface ColliderIR {
++  readonly colliderId: string;
++  readonly bodyId: string;
++  readonly partId: string;
++  readonly jointId?: string;
++  readonly ownerKind: ColliderOwnerKind;
++  readonly shape: ColliderShapeIR;
++  /** Collider center relative to its rigid body COM in the body frame (m). */
++  readonly localPosition: Vec3;
++  /** Collider orientation relative to its rigid body frame [x, y, z, w]. */
++  readonly localRotation: Quat;
++  /** Initial machine-frame collider center (m). */
++  readonly worldPosition: Vec3;
++  /** Initial machine-frame collider orientation [x, y, z, w]. */
++  readonly worldRotation: Quat;
++  readonly contactMaterial: ContactMaterial;
++  /** Always 0 because mass/inertia are set explicitly on the rigid body (Section 5 #6). */
++  readonly density: 0;
++}
++
++export interface RigidBodyIR {
++  readonly bodyId: string;
++  /** Canonical minimum part ID in this fixed-merged rigid body group. */
++  readonly canonicalKey: string;
++  readonly isRoot: boolean;
++  /** Sorted ascending part IDs belonging to this rigid body. */
++  readonly partIds: readonly string[];
++  readonly massKg: number;
++  /** Initial machine-frame center of mass (also serves as the rigid body origin). */
++  readonly centerOfMass: Vec3;
++  /** Symmetric 3x3 inertia tensor about COM in the body frame (kg*m^2). */
++  readonly inertiaTensor: Mat3;
++  /** Principal moments of inertia sorted ascending [I0, I1, I2] (kg*m^2). */
++  readonly principalInertia: Vec3;
++  /** Canonical principal-axes quaternion [x, y, z, w] for physics mass properties only. */
++  readonly principalAxesQuat: Quat;
++  readonly parts: readonly PartTransformIR[];
++  readonly colliders: readonly ColliderIR[];
++}
++
++export interface S1UnitIR {
++  readonly jointId: string;
++  readonly initialSeparationM: number;
++  readonly barrelLengthM: number;
++  readonly barrelOuterRadiusM: number;
++  readonly barrelInnerRadiusM: number;
++  readonly barrelMassKg: number;
++  readonly barrelColliderId: string;
++  readonly rodLengthM: number;
++  readonly rodRadiusM: number;
++  readonly rodMassKg: number;
++  readonly rodColliderId: string;
++  readonly initialInsertionM: number;
++}
++
++export interface MovableJointIR {
++  readonly jointId: string;
++  /** Original index in the normalized joints array (used for RFC 6901 JSON Pointer paths). */
++  readonly jointIndex?: number;
++  readonly kind: 'hinge' | 'slider';
++  readonly partA: string;
++  readonly partB: string;
++  readonly bodyA: string;
++  readonly bodyB: string;
++  /** Anchor position relative to bodyA COM in bodyA frame (m). */
++  readonly anchorA: Vec3;
++  /** Anchor position relative to bodyB COM in bodyB frame (m). */
++  readonly anchorB: Vec3;
++  /** Original anchor in partA local frame (m). */
++  readonly partAnchorA: Vec3;
++  /** Original anchor in partB local frame (m). */
++  readonly partAnchorB: Vec3;
++  /** Unit joint axis in bodyA frame. */
++  readonly axisA: Vec3;
++  /** Unit joint axis in bodyB frame. */
++  readonly axisB: Vec3;
++  /** Initial machine-frame unit joint axis. */
++  readonly worldAxis: Vec3;
++  readonly limit: readonly [number, number] | null;
++  readonly spring: SpringSpec | null;
++  readonly s1?: S1UnitIR;
++}
++
++export interface ActuatorIR {
++  readonly actuatorId: string;
++  readonly jointId: string;
++  readonly motorPartId: string;
++  readonly bodyA: string;
++  readonly bodyB: string;
++  readonly ratio: number;
++  readonly ratedPowerW: number;
++  readonly sku: string;
++}
++
++export interface SensorIR {
++  readonly sensorId: string;
++  readonly kind: string;
++  readonly targetId: string;
++  readonly bodyId?: string;
++  readonly partId?: string;
++  readonly jointId?: string;
++  readonly actuatorId?: string;
++}
++
++export type ExcludedPairReason =
++  | 'same_rigid_body'
++  | 's1_unit_internal'
++  | 'hinge_proven_non_intersecting';
++
++export interface ExcludedColliderPairIR {
++  readonly colliderA: string;
++  readonly colliderB: string;
++  readonly reason: ExcludedPairReason;
++  readonly jointId: string;
++}
++
++export interface ControllerIR {
++  readonly registers: number;
++  readonly program: readonly ControllerInstructionInput[];
++  /** Exact raw decimal tokens keyed by instruction index for deterministic fixed-point VM compilation. */
++  readonly constRawTokens: Readonly<Record<number, string>>;
++}
++
++export interface AssemblyMetrics {
++  readonly totalMassKg: number;
++  readonly totalCostCr: number;
++  /** Initial machine bounding box dimensions [widthX, heightY, lengthZ] in meters. */
++  readonly envelopeM: Vec3;
++  readonly envelopeMin: Vec3;
++  readonly envelopeMax: Vec3;
++  /** Maximum distance from overall machine COM to any point on any collider (m). */
++  readonly dynamicRadiusM: number;
++  readonly partCount: number;
++  readonly bodyCount: number;
++  readonly colliderCount: number;
++  readonly movableJointCount: number;
++  readonly actuatorCount: number;
++  readonly sensorCount: number;
++  readonly totalMotorRatedPowerW: number;
++  readonly batteryEnergyJ: number;
++  readonly batteryPowerW: number;
++  readonly centerOfMass: Vec3;
++}
++
++export interface MachineIR {
++  readonly schemaVersion: string;
++  readonly catalogVersion: string;
++  readonly name: string;
++  readonly rootPartId: string;
++  readonly rootBodyId: string;
++  readonly bodies: readonly RigidBodyIR[];
++  readonly movableJoints: readonly MovableJointIR[];
++  readonly actuators: readonly ActuatorIR[];
++  readonly sensors: readonly SensorIR[];
++  readonly excludedColliderPairs: readonly ExcludedColliderPairIR[];
++  readonly controller?: ControllerIR;
++  readonly metrics: AssemblyMetrics;
++}
++
++export type AssemblyResult =
++  | {
++      readonly ok: true;
++      readonly ir: MachineIR;
++      readonly errors: readonly [];
++    }
++  | {
++      readonly ok: false;
++      readonly ir?: undefined;
++      readonly errors: readonly ValidationError[];
++    };
+diff --git a/forge-arena/packages/catalog/package.json b/forge-arena/packages/catalog/package.json
+new file mode 100644
+index 0000000..915e4f0
+--- /dev/null
++++ b/forge-arena/packages/catalog/package.json
+@@ -0,0 +1,12 @@
++{
++  "name": "@forge-arena/catalog",
++  "version": "0.1.0-p1",
++  "private": true,
++  "type": "module",
++  "main": "src/index.ts",
++  "types": "src/index.ts",
++  "dependencies": {
++    "@forge-arena/math": "0.1.0-p0",
++    "@forge-arena/protocol": "0.1.0-p1"
++  }
++}
+diff --git a/forge-arena/packages/catalog/src/catalog-data.ts b/forge-arena/packages/catalog/src/catalog-data.ts
+new file mode 100644
+index 0000000..d226f13
+--- /dev/null
++++ b/forge-arena/packages/catalog/src/catalog-data.ts
+@@ -0,0 +1,617 @@
++/**
++ * FORGE ARENA Catalog Data (ground-1.1) per Design Spec v1.3 Sections 3.2, 4, 6.3.
++ *
++ * Pure deterministic data module: zero dependency on DOM, Three.js, Node builtins,
++ * wall-clock time, or Math.random.
++ */
++
++import { sha256Hex, type ReadonlyVec3 } from '@forge-arena/math';
++import { serializeJcs } from '@forge-arena/protocol';
++
++export const CATALOG_VERSION = 'ground-1.1' as const;
++
++export type MaterialId = 'AL6061' | 'STEEL' | 'HDPE';
++export type ContactClass =
++  | 'rubber'
++  | 'metal'
++  | 'polymer'
++  | 'asphalt'
++  | 'gravel'
++  | 'wet'
++  | 'rock';
++
++export type WheelSku = 'W140' | 'W090' | 'W210';
++export type BatterySku = 'B200' | 'B100' | 'B30' | 'B50';
++export type ComputerSku = 'C1';
++export type MotorSku = 'M200' | 'M400';
++export type GearRatio = 1 | 3 | 5 | 10 | 20;
++
++// Common minimum/maximum manufacturing dimensions (Sections 3.2 & 4)
++export const MIN_BOX_SIDE_M = 0.015;
++export const MAX_BOX_SIDE_M = 1.5;
++export const MIN_TUBE_LENGTH_M = 0.03;
++export const MAX_TUBE_LENGTH_M = 1.5;
++export const MIN_TUBE_RADIUS_M = 0.01;
++export const MAX_TUBE_RADIUS_M = 0.12;
++export const MIN_TUBE_WALL_M = 0.003;
++
++// Gear unit housing extension formula constants (Section 4): 0.02 + 0.001 * ratio
++export const GEAR_HOUSING_BASE_EXTRA_X_M = 0.02;
++export const GEAR_HOUSING_RATIO_SLOPE_X_M = 0.001;
++
++// Default contact restitution cap (Section 6.3)
++export const DEFAULT_RESTITUTION = 0.05;
++
++export interface MaterialSpec {
++  readonly id: MaterialId;
++  readonly densityKgM3: number;
++  readonly pricePerKgCr: number;
++  readonly volumePriceCrM3: number;
++  readonly refStrengthMpa: number;
++  readonly contactClass: ContactClass;
++}
++
++export interface WheelSpec {
++  readonly sku: WheelSku;
++  readonly radiusM: number;
++  readonly widthM: number;
++  readonly massKg: number;
++  readonly costCr: number;
++  readonly contactClass: 'rubber';
++}
++
++export interface BatterySpec {
++  readonly sku: BatterySku;
++  readonly sizeM: ReadonlyVec3;
++  readonly massKg: number;
++  readonly costCr: number;
++  readonly energyJ: number;
++  readonly energyWh: number;
++  readonly voltageV: number;
++  readonly maxPowerW: number;
++  readonly contactClass: ContactClass;
++}
++
++export interface ComputerSpec {
++  readonly sku: ComputerSku;
++  readonly sizeM: ReadonlyVec3;
++  readonly massKg: number;
++  readonly costCr: number;
++  readonly powerW: number;
++  readonly contactClass: ContactClass;
++}
++
++export interface MotorSpec {
++  readonly sku: MotorSku;
++  readonly baseSizeM: ReadonlyVec3;
++  readonly massKg: number;
++  readonly costCr: number;
++  readonly ratedPowerW: number;
++  readonly voltageV: number;
++  readonly noLoadRpmApprox: number;
++  readonly maxTorqueNm: number;
++  readonly resistanceOhm: number;
++  readonly kt: number;
++  readonly ke: number;
++  readonly contactClass: ContactClass;
++}
++
++export interface GearUnitSpec {
++  readonly ratio: GearRatio;
++  readonly extraMassKg: number;
++  readonly extraCostCr: number;
++  readonly efficiency: number;
++  readonly extraLengthXM: number;
++}
++
++export interface FastenerJointSpec {
++  readonly kind: 'fixed' | 'hinge';
++  readonly costCr: number;
++  readonly totalMassKg: number;
++  readonly perAnchorMassKg: number;
++  readonly equivalentSphereRadiusM: number;
++  readonly bearingResistanceMaxNm?: number;
++}
++
++export interface SliderComponentSpec {
++  readonly massKg: number;
++  readonly lengthM: number;
++  readonly outerRadiusM: number;
++  readonly innerRadiusM: number;
++  readonly contactClass: ContactClass;
++}
++
++export interface SliderS1Spec {
++  readonly sku: 'S1';
++  readonly costCr: number;
++  readonly totalMassKg: number;
++  readonly initialSpanM: number;
++  readonly strokeLimitM: readonly [number, number];
++  readonly outer: SliderComponentSpec;
++  readonly rod: SliderComponentSpec;
++}
++
++export interface SensorAccessorySpec {
++  readonly costCr: number;
++  readonly massKg: number;
++}
++
++export interface SpringDamperFormulaSpec {
++  readonly baseMassKg: number;
++  readonly kMassCoeff: number;
++  readonly cMassCoeff: number;
++  readonly baseCostCr: number;
++  readonly kCostCoeff: number;
++  readonly cCostCoeff: number;
++  readonly minK: number;
++  readonly maxK: number;
++  readonly minC: number;
++  readonly maxC: number;
++  readonly restM: number;
++  readonly equivalentSphereRadiusM: number;
++}
++
++export const MATERIAL_IDS: readonly MaterialId[] = ['AL6061', 'STEEL', 'HDPE'];
++
++export const MATERIALS: Readonly<Record<MaterialId, MaterialSpec>> = {
++  AL6061: {
++    id: 'AL6061',
++    densityKgM3: 2700,
++    pricePerKgCr: 8,
++    volumePriceCrM3: 21600,
++    refStrengthMpa: 240,
++    contactClass: 'metal',
++  },
++  STEEL: {
++    id: 'STEEL',
++    densityKgM3: 7850,
++    pricePerKgCr: 2,
++    volumePriceCrM3: 15700,
++    refStrengthMpa: 250,
++    contactClass: 'metal',
++  },
++  HDPE: {
++    id: 'HDPE',
++    densityKgM3: 950,
++    pricePerKgCr: 30,
++    volumePriceCrM3: 28500,
++    refStrengthMpa: 25,
++    contactClass: 'polymer',
++  },
++};
++
++export const WHEEL_SKUS: readonly WheelSku[] = ['W090', 'W140', 'W210'];
++
++export const WHEELS: Readonly<Record<WheelSku, WheelSpec>> = {
++  W140: {
++    sku: 'W140',
++    radiusM: 0.14,
++    widthM: 0.08,
++    massKg: 0.85,
++    costCr: 32,
++    contactClass: 'rubber',
++  },
++  W090: {
++    sku: 'W090',
++    radiusM: 0.09,
++    widthM: 0.055,
++    massKg: 0.4,
++    costCr: 19,
++    contactClass: 'rubber',
++  },
++  W210: {
++    sku: 'W210',
++    radiusM: 0.21,
++    widthM: 0.11,
++    massKg: 1.8,
++    costCr: 60,
++    contactClass: 'rubber',
++  },
++};
++
++export const BATTERY_SKUS: readonly BatterySku[] = ['B30', 'B50', 'B100', 'B200'];
++
++export const BATTERIES: Readonly<Record<BatterySku, BatterySpec>> = {
++  B200: {
++    sku: 'B200',
++    sizeM: [0.16, 0.1, 0.2],
++    massKg: 1.6,
++    costCr: 95,
++    energyJ: 720000,
++    energyWh: 200,
++    voltageV: 24,
++    maxPowerW: 2000,
++    contactClass: 'polymer',
++  },
++  B100: {
++    sku: 'B100',
++    sizeM: [0.12, 0.08, 0.16],
++    massKg: 0.85,
++    costCr: 60,
++    energyJ: 360000,
++    energyWh: 100,
++    voltageV: 24,
++    maxPowerW: 1000,
++    contactClass: 'polymer',
++  },
++  B30: {
++    sku: 'B30',
++    sizeM: [0.1, 0.06, 0.12],
++    massKg: 0.45,
++    costCr: 40,
++    energyJ: 108000,
++    energyWh: 30,
++    voltageV: 24,
++    maxPowerW: 1000,
++    contactClass: 'polymer',
++  },
++  B50: {
++    sku: 'B50',
++    sizeM: [0.12, 0.08, 0.16],
++    massKg: 0.85,
++    costCr: 72,
++    energyJ: 180000,
++    energyWh: 50,
++    voltageV: 24,
++    maxPowerW: 2000,
++    contactClass: 'polymer',
++  },
++};
++
++export const COMPUTER_SKUS: readonly ComputerSku[] = ['C1'];
++
++export const COMPUTERS: Readonly<Record<ComputerSku, ComputerSpec>> = {
++  C1: {
++    sku: 'C1',
++    sizeM: [0.08, 0.03, 0.06],
++    massKg: 0.12,
++    costCr: 15,
++    powerW: 2,
++    contactClass: 'polymer',
++  },
++};
++
++export const MOTOR_SKUS: readonly MotorSku[] = ['M200', 'M400'];
++
++export const MOTORS: Readonly<Record<MotorSku, MotorSpec>> = {
++  M200: {
++    sku: 'M200',
++    baseSizeM: [0.05, 0.05, 0.06],
++    massKg: 0.3,
++    costCr: 40,
++    ratedPowerW: 200,
++    voltageV: 24,
++    noLoadRpmApprox: 6000,
++    maxTorqueNm: 0.8,
++    resistanceOhm: 0.7,
++    kt: 0.0382,
++    ke: 0.0382,
++    contactClass: 'metal',
++  },
++  M400: {
++    sku: 'M400',
++    baseSizeM: [0.07, 0.06, 0.08],
++    massKg: 0.55,
++    costCr: 75,
++    ratedPowerW: 400,
++    voltageV: 24,
++    noLoadRpmApprox: 6000,
++    maxTorqueNm: 1.6,
++    resistanceOhm: 0.35,
++    kt: 0.0382,
++    ke: 0.0382,
++    contactClass: 'metal',
++  },
++};
++
++export const GEAR_RATIOS: readonly GearRatio[] = [1, 3, 5, 10, 20];
++
++/** Exact decimal housing X extension: 0.02 + 0.001 * ratio (m). */
++export function computeGearExtraLengthXM(ratio: GearRatio): number {
++  return (20 + ratio) / 1000;
++}
++
++export const GEAR_UNITS: Readonly<Record<GearRatio, GearUnitSpec>> = {
++  1: {
++    ratio: 1,
++    extraMassKg: 0.05,
++    extraCostCr: 5,
++    efficiency: 0.95,
++    extraLengthXM: 0.021,
++  },
++  3: {
++    ratio: 3,
++    extraMassKg: 0.08,
++    extraCostCr: 8,
++    efficiency: 0.92,
++    extraLengthXM: 0.023,
++  },
++  5: {
++    ratio: 5,
++    extraMassKg: 0.12,
++    extraCostCr: 12,
++    efficiency: 0.9,
++    extraLengthXM: 0.025,
++  },
++  10: {
++    ratio: 10,
++    extraMassKg: 0.18,
++    extraCostCr: 18,
++    efficiency: 0.87,
++    extraLengthXM: 0.03,
++  },
++  20: {
++    ratio: 20,
++    extraMassKg: 0.3,
++    extraCostCr: 30,
++    efficiency: 0.82,
++    extraLengthXM: 0.04,
++  },
++};
++
++export const FIXED_JOINT_SPEC: FastenerJointSpec = {
++  kind: 'fixed',
++  costCr: 2,
++  totalMassKg: 0.02,
++  perAnchorMassKg: 0.01,
++  equivalentSphereRadiusM: 0.01,
++};
++
++export const HINGE_JOINT_SPEC: FastenerJointSpec = {
++  kind: 'hinge',
++  costCr: 5,
++  totalMassKg: 0.06,
++  perAnchorMassKg: 0.03,
++  equivalentSphereRadiusM: 0.01,
++  bearingResistanceMaxNm: 0.01,
++};
++
++export const SLIDER_S1_SPEC: SliderS1Spec = {
++  sku: 'S1',
++  costCr: 20,
++  totalMassKg: 0.48,
++  initialSpanM: 0.3,
++  strokeLimitM: [-0.06, 0.06],
++  outer: {
++    massKg: 0.24,
++    lengthM: 0.2,
++    outerRadiusM: 0.025,
++    innerRadiusM: 0.014,
++    contactClass: 'metal',
++  },
++  rod: {
++    massKg: 0.24,
++    lengthM: 0.19,
++    outerRadiusM: 0.012,
++    innerRadiusM: 0,
++    contactClass: 'metal',
++  },
++};
++
++export const SENSOR_ACCESSORY_SPEC: SensorAccessorySpec = {
++  costCr: 2,
++  massKg: 0,
++};
++
++export const SPRING_DAMPER_SPEC: SpringDamperFormulaSpec = {
++  baseMassKg: 0.05,
++  kMassCoeff: 0.00002,
++  cMassCoeff: 0.0001,
++  baseCostCr: 5,
++  kCostCoeff: 0.002,
++  cCostCoeff: 0.02,
++  minK: 0,
++  maxK: 5000,
++  minC: 0,
++  maxC: 300,
++  restM: 0,
++  equivalentSphereRadiusM: 0.01,
++};
++
++export const CONTACT_CLASSES: readonly ContactClass[] = [
++  'rubber',
++  'metal',
++  'polymer',
++  'asphalt',
++  'gravel',
++  'wet',
++  'rock',
++];
++
++/** Contact friction coefficients per Section 6.3. */
++export const CONTACT_FRICTION_MU: Readonly<Record<ContactClass, number>> = {
++  rubber: 0.95,
++  metal: 0.35,
++  polymer: 0.3,
++  asphalt: 0.85,
++  gravel: 0.55,
++  wet: 0.35,
++  rock: 0.75,
++};
++
++/** Per-collider friction value sqrt(mu) for CoefficientCombineRule.Multiply (Section 6.3). */
++export function computeColliderFriction(contactClass: ContactClass): number {
++  return Math.sqrt(CONTACT_FRICTION_MU[contactClass]);
++}
++
++/** Effective pair contact friction sqrt(mu_a * mu_b) (Section 6.3). */
++export function computePairFriction(a: ContactClass, b: ContactClass): number {
++  return Math.sqrt(CONTACT_FRICTION_MU[a] * CONTACT_FRICTION_MU[b]);
++}
++
++/** Spring-damper additional mass: 0.05 + 0.00002*k + 0.0001*c (kg). */
++export function computeSpringDamperMassKg(k: number, c: number): number {
++  if (!Number.isFinite(k) || !Number.isFinite(c)) {
++    throw new RangeError(`Spring-damper parameters must be finite: k=${k}, c=${c}`);
++  }
++  if (k < SPRING_DAMPER_SPEC.minK || k > SPRING_DAMPER_SPEC.maxK) {
++    throw new RangeError(
++      `Spring stiffness k must be in [${SPRING_DAMPER_SPEC.minK}, ${SPRING_DAMPER_SPEC.maxK}], got ${k}`,
++    );
++  }
++  if (c < SPRING_DAMPER_SPEC.minC || c > SPRING_DAMPER_SPEC.maxC) {
++    throw new RangeError(
++      `Damper coefficient c must be in [${SPRING_DAMPER_SPEC.minC}, ${SPRING_DAMPER_SPEC.maxC}], got ${c}`,
++    );
++  }
++  return (
++    SPRING_DAMPER_SPEC.baseMassKg +
++    SPRING_DAMPER_SPEC.kMassCoeff * k +
++    SPRING_DAMPER_SPEC.cMassCoeff * c
++  );
++}
++
++export interface ExactRational {
++  readonly num: bigint;
++  readonly den: bigint;
++}
++
++/**
++ * Converts a finite JS number (via its ECMAScript shortest decimal string) to
++ * an exact decimal rational num / den with den = 10^scale >= 1n.
++ */
++export function decimalToRational(value: number): ExactRational {
++  if (!Number.isFinite(value)) {
++    throw new RangeError(`Expected finite number, got ${value}`);
++  }
++  if (value === 0) {
++    return { num: 0n, den: 1n };
++  }
++  const str = value.toString();
++  const negative = str.startsWith('-');
++  const unsigned = negative ? str.slice(1) : str;
++  const parts = unsigned.split(/[eE]/);
++  const mantissa = parts[0]!;
++  const exp = parts.length > 1 ? Number.parseInt(parts[1]!, 10) : 0;
++  const dotIdx = mantissa.indexOf('.');
++  let digits: string;
++  let fracDigits: number;
++  if (dotIdx === -1) {
++    digits = mantissa;
++    fracDigits = 0;
++  } else {
++    digits = mantissa.slice(0, dotIdx) + mantissa.slice(dotIdx + 1);
++    fracDigits = mantissa.length - dotIdx - 1;
++  }
++  let num = BigInt(digits);
++  if (negative) {
++    num = -num;
++  }
++  const netExp = exp - fracDigits;
++  if (netExp >= 0) {
++    return { num: num * 10n ** BigInt(netExp), den: 1n };
++  }
++  return { num, den: 10n ** BigInt(-netExp) };
++}
++
++/** Exact ceiling of a BigInt rational num / den (den > 0n) as a JS integer. */
++export function ceilRationalToNumber(num: bigint, den: bigint): number {
++  if (den <= 0n) {
++    throw new RangeError('Rational denominator must be > 0');
++  }
++  if (num >= 0n) {
++    return Number((num + den - 1n) / den);
++  }
++  return Number(num / den);
++}
++
++/**
++ * Spring-damper cost: 5 + ceil(0.002*k + 0.02*c) (cr).
++ * Evaluated with exact BigInt decimal rationals: ceil((2*k + 20*c) / 1000)
++ * to eliminate IEEE-754 rounding overshoot (e.g. k=100, c=140 -> 5 + 3 = 8 cr).
++ */
++export function computeSpringDamperCostCr(k: number, c: number): number {
++  if (!Number.isFinite(k) || !Number.isFinite(c)) {
++    throw new RangeError(`Spring-damper parameters must be finite: k=${k}, c=${c}`);
++  }
++  if (k < SPRING_DAMPER_SPEC.minK || k > SPRING_DAMPER_SPEC.maxK) {
++    throw new RangeError(
++      `Spring stiffness k must be in [${SPRING_DAMPER_SPEC.minK}, ${SPRING_DAMPER_SPEC.maxK}], got ${k}`,
++    );
++  }
++  if (c < SPRING_DAMPER_SPEC.minC || c > SPRING_DAMPER_SPEC.maxC) {
++    throw new RangeError(
++      `Damper coefficient c must be in [${SPRING_DAMPER_SPEC.minC}, ${SPRING_DAMPER_SPEC.maxC}], got ${c}`,
++    );
++  }
++  const rk = decimalToRational(k);
++  const rc = decimalToRational(c);
++  const num = 2n * rk.num * rc.den + 20n * rc.num * rk.den;
++  const den = 1000n * rk.den * rc.den;
++  return SPRING_DAMPER_SPEC.baseCostCr + ceilRationalToNumber(num, den);
++}
++
++// Lookup & type-guard helpers
++export function isMaterialId(value: string): value is MaterialId {
++  return Object.prototype.hasOwnProperty.call(MATERIALS, value);
++}
++
++export function isWheelSku(value: string): value is WheelSku {
++  return Object.prototype.hasOwnProperty.call(WHEELS, value);
++}
++
++export function isBatterySku(value: string): value is BatterySku {
++  return Object.prototype.hasOwnProperty.call(BATTERIES, value);
++}
++
++export function isComputerSku(value: string): value is ComputerSku {
++  return Object.prototype.hasOwnProperty.call(COMPUTERS, value);
++}
++
++export function isMotorSku(value: string): value is MotorSku {
++  return Object.prototype.hasOwnProperty.call(MOTORS, value);
++}
++
++export function isGearRatio(value: number): value is GearRatio {
++  return value === 1 || value === 3 || value === 5 || value === 10 || value === 20;
++}
++
++export function isContactClass(value: string): value is ContactClass {
++  return Object.prototype.hasOwnProperty.call(CONTACT_FRICTION_MU, value);
++}
++
++/**
++ * Full canonical catalog document hashed for CATALOG_HASH (Section 4 & 9).
++ */
++export const CATALOG_DATA = {
++  version: CATALOG_VERSION,
++  manufacturingLimits: {
++    minBoxSideM: MIN_BOX_SIDE_M,
++    maxBoxSideM: MAX_BOX_SIDE_M,
++    minTubeLengthM: MIN_TUBE_LENGTH_M,
++    maxTubeLengthM: MAX_TUBE_LENGTH_M,
++    minTubeRadiusM: MIN_TUBE_RADIUS_M,
++    maxTubeRadiusM: MAX_TUBE_RADIUS_M,
++    minTubeWallM: MIN_TUBE_WALL_M,
++  },
++  materials: MATERIALS,
++  wheels: WHEELS,
++  batteries: BATTERIES,
++  computers: COMPUTERS,
++  motors: MOTORS,
++  gearUnits: GEAR_UNITS,
++  gearHousingFormula: {
++    baseExtraXM: GEAR_HOUSING_BASE_EXTRA_X_M,
++    ratioSlopeXM: GEAR_HOUSING_RATIO_SLOPE_X_M,
++  },
++  joints: {
++    fixed: FIXED_JOINT_SPEC,
++    hinge: HINGE_JOINT_SPEC,
++    sliderS1: SLIDER_S1_SPEC,
++    springDamper: SPRING_DAMPER_SPEC,
++  },
++  sensor: SENSOR_ACCESSORY_SPEC,
++  contactFrictionMu: CONTACT_FRICTION_MU,
++  defaultRestitution: DEFAULT_RESTITUTION,
++} as const;
++
++/** Computes the deterministic JCS SHA-256 hash of a catalog object. */
++export function computeCatalogHash(catalog: unknown = CATALOG_DATA): string {
++  return sha256Hex(serializeJcs(catalog));
++}
++
++/** Canonical JCS string of CATALOG_DATA. */
++export const CATALOG_CANONICAL_JSON: string = serializeJcs(CATALOG_DATA);
++
++/** Deterministic SHA-256 hex digest of CATALOG_DATA in RFC 8785 JCS form. */
++export const CATALOG_HASH: string = sha256Hex(CATALOG_CANONICAL_JSON);
+diff --git a/forge-arena/packages/catalog/src/geometry.ts b/forge-arena/packages/catalog/src/geometry.ts
+new file mode 100644
+index 0000000..d83ce70
+--- /dev/null
++++ b/forge-arena/packages/catalog/src/geometry.ts
+@@ -0,0 +1,630 @@
++/**
++ * Pure deterministic part/joint geometry, volume, mass, cost, local inertia,
++ * collider shape, and motor output port calculations per FORGE ARENA Design Spec v1.3
++ * Sections 3.2, 4, and 5.
++ *
++ * Reuses `boxInertia`, `cylinderXInertia`, and `sphereInertia` from `@forge-arena/math`.
++ * Zero dependency on DOM, Three.js, Node builtins, wall-clock time, or Math.random.
++ */
++
++import {
++  assertFinite,
++  boxInertia,
++  cylinderXInertia,
++  sphereInertia,
++  type Mat3,
++  type ReadonlyVec3,
++  type Vec3,
++} from '@forge-arena/math';
++
++import {
++  BATTERIES,
++  COMPUTERS,
++  FIXED_JOINT_SPEC,
++  GEAR_UNITS,
