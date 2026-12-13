@@ -8,10 +8,13 @@
  */
 
 import { validateAndAssembleMachine } from '@forge-arena/assembly';
+import { CATALOG_HASH, TERRAIN_OPEN_1_RULESET, TERRAIN_OPEN_1_RULESET_HASH } from '@forge-arena/catalog';
+import { P0_WASM_SHA256 } from '@forge-arena/physics-rapier';
 import type { CourseBundle } from '@forge-arena/tracks';
 import { createP2CourseEnvironment } from './p2p3-course-environment';
 import {
   HeadlessSimulation,
+  getSimCoreHash,
   SIM_SNAPSHOT_EVERY_TICKS,
   SIM_TELEMETRY_EVERY_TICKS,
   createFlatAsphaltEnvironment,
@@ -152,11 +155,33 @@ export class P2WorkerSimSession {
       throw new Error('INVALID_INPUT: supply either a course or an environment, not both');
     }
     const env = msg.course ? createP2CourseEnvironment(msg.course) : (msg.environment ?? createFlatAsphaltEnvironment());
-    if (msg.course && msg.config?.hashes?.courseHash !== undefined &&
-        msg.config.hashes.courseHash !== env.courseHash) {
-      throw new Error('INVALID_INPUT: simulation courseHash conflicts with canonical course');
+    let config = msg.config;
+    if (msg.course) {
+      const course = msg.course.course;
+      if (course.rulesetId !== TERRAIN_OPEN_1_RULESET.id) {
+        throw new Error('INVALID_INPUT: unsupported canonical course ruleset');
+      }
+      const hashes = {
+        physicsHash: assembled.hashes.physicsHash,
+        rulesetHash: TERRAIN_OPEN_1_RULESET_HASH,
+        catalogHash: CATALOG_HASH,
+        engineHash: P0_WASM_SHA256,
+        courseHash: env.courseHash,
+        simCoreHash: getSimCoreHash(),
+      };
+      for (const key of Object.keys(hashes) as (keyof typeof hashes)[]) {
+        if (msg.config?.hashes?.[key] !== undefined && msg.config.hashes[key] !== hashes[key]) {
+          throw new Error('INVALID_INPUT: simulation ' + key + ' conflicts with canonical course or runtime');
+        }
+      }
+      config = {
+        ...msg.config,
+        settlingTicks: msg.config?.settlingTicks ?? course.limits.settlingTicks,
+        maxCompetitionTicks: msg.config?.maxCompetitionTicks ?? course.limits.maxRunTicks,
+        hashes,
+      };
     }
-    const sim = new HeadlessSimulation(assembled.ir, env, msg.config);
+    const sim = new HeadlessSimulation(assembled.ir, env, config);
     const layout = sim.getSnapshotLayout();
     const poolGeneration = pool.configure(layout.bodyCount, layout.continuousJointCount, msg.runId);
 

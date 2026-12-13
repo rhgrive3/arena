@@ -67,6 +67,7 @@ describe('canonical P3 courses in the real P2 Rapier environment', () => {
     try {
       expect(() => session.load({ ...load, environment: createP2CourseEnvironment(course) }, 1, pool)).toThrow(/either a course or an environment/);
       expect(() => session.load({ ...load, config: { hashes: { courseHash: '0'.repeat(64) } } }, 1, pool)).toThrow(/courseHash conflicts/);
+      expect(() => session.load({ ...load, config: { hashes: { physicsHash: '0'.repeat(64) } } }, 1, pool)).toThrow(/physicsHash conflicts/);
       const first = session.load(load, 1, pool);
       expect(first.snapshotLayout.bodyCount).toBeGreaterThan(0);
       const second = session.load(load, 1, pool);
