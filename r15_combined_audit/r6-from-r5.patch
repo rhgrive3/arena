@@ -1,0 +1,1023 @@
+--- /dev/null
++++ b/source/scripts/test-audit-r6.ts
+@@ -0,0 +1,74 @@
++import assert from 'node:assert/strict';
++import '../src/game/content';
++import '../src/game/content121';
++import { NbtByte,NbtShort,NbtInt,NbtLong,NbtFloat,NbtDouble,NbtString,NbtIntArray,NbtLongArray,NbtByteArray,NbtCompound,NbtList,NbtType } from '../src/world/deepslate/nbt/tags/index';
++import { NbtFile } from '../src/world/deepslate/nbt/NbtFile';
++import { NbtChunk } from '../src/world/deepslate/nbt/NbtChunk';
++import { Chunk } from '../src/world/deepslate/core/Chunk';
++import { BlockState } from '../src/world/deepslate/core/BlockState';
++import { exportLevelDat,importLevelDat,exportAnvilWorld,importAnvilWorld,exportAnvilRegion,importAnvilRegion } from '../src/game/anvilIO';
++import { stackFromAnvilItem,stackToAnvilItem } from '../src/game/anvilItems';
++import { itemsToNbt,itemsFromNbt } from '../src/game/nbt';
++import { sanitizeStack } from '../src/game/storage';
++import type { WorldSave,Stack } from '../src/game/types';
++const world={meta:{id:'test',name:'test',seed:'123',mode:'survival',difficulty:'normal',hardcore:false,structures:true,bonus:false,cheats:false,created:1,updated:1,playTime:0},position:[1,65,2],dimension:'overworld',yaw:0,pitch:0,time:.2,edits:[],inventory:[],hotbar:[],health:20,hunger:20,xp:0,selected:0,statistics:{},achievements:[]} as WorldSave;
++let passed=0;
++function check(name:string,fn:()=>void){fn();passed++;console.log('PASS '+name);}
++const tags=()=>new NbtCompound().set('byte',new NbtByte(-1)).set('short',new NbtShort(-1234)).set('int',new NbtInt(123456)).set('long',new NbtLong(9223372036854775807n)).set('float',new NbtFloat(.375)).set('double',new NbtDouble(.375)).set('bytes',new NbtByteArray([1,2,255])).set('ints',new NbtIntArray([1,2,3])).set('longs',new NbtLongArray([-9223372036854775808n,1n])).set('list',new NbtList([new NbtShort(2),new NbtShort(3)])).set('nested',new NbtCompound().set('n',new NbtLong(9007199254740993n)));
++check('typed NBT compound deep copy',()=>{const a=tags(),b=a.copy();assert.ok(a.equals(b));b.getCompound('nested').set('n',new NbtLong(1n));assert.ok(!a.equals(b));assert.equal(a.getCompound('nested').get('n')?.toString(),'9007199254740993L');});
++const importedItem=()=>new NbtCompound().set('id',new NbtString('minecraft:diamond_pickaxe')).set('count',new NbtInt(1)).set('components',new NbtCompound().set('minecraft:damage',new NbtInt(5)).set('minecraft:enchantments',new NbtCompound().set('levels',new NbtCompound().set('minecraft:efficiency',new NbtInt(2))).set('show_in_tooltip',new NbtByte(0))).set('minecraft:custom_data',tags()).set('test:raw',tags()));
++check('binary item preserves types/long precision through JSON save and count edits',()=>{const orig=importedItem(),s=stackFromAnvilItem(orig)!;const rt=sanitizeStack(JSON.parse(JSON.stringify(s)))!;assert.ok(stackToAnvilItem(rt).equals(orig));assert.ok(stackToAnvilItem({...rt,count:2}).getCompound('components').equals(orig.getCompound('components')));});
++check('binary component reconciliation changes enchant level and keeps opaque fields',()=>{const orig=importedItem(),s=stackFromAnvilItem(orig)!;s.ench={...s.ench,efficiency:3};const result=stackToAnvilItem(s);const comp=result.getCompound('components');assert.equal(comp.getCompound('minecraft:enchantments').getCompound('levels').getNumber('minecraft:efficiency'),3);assert.equal(comp.getCompound('minecraft:enchantments').get('show_in_tooltip')?.getId(),NbtType.Byte);assert.equal(comp.getCompound('minecraft:enchantments').getNumber('show_in_tooltip'),0);assert.ok(comp.getCompound('test:raw').equals(tags()));assert.ok(comp.getCompound('minecraft:custom_data').equals(tags()));});
++check('native Web inventory slot layout and binary component fields',()=>{
++ const hotbar=Array<Stack|null>(9).fill(null);hotbar[8]={name:'stone',count:99,components:{'minecraft:max_stack_size':99}};
++ const inventory=Array<Stack|null>(27).fill(null);inventory[26]=stackFromAnvilItem(importedItem());
++ const armor=['diamond_helmet','diamond_chestplate','diamond_leggings','diamond_boots'].map(name=>({name,count:1}));
++ const save={...world,hotbar,inventory,armor,offhand:{name:'shield',count:1}};
++ const bytes=exportLevelDat(save),p=NbtFile.read(bytes,{compression:'gzip'}).root.getCompound('Data').getCompound('Player');
++ const list=p.getList('Inventory',NbtType.Compound).getItems();assert.deepEqual(list.map(i=>i.getNumber('Slot')),[8,35,103,102,101,100,-106]);assert.ok(list.every(i=>i.get('Slot')?.isByte()&&i.get('count')?.isInt()));
++ const rt=importLevelDat(bytes);assert.deepEqual(rt.hotbar,hotbar);assert.deepEqual(rt.armor,armor);assert.deepEqual(rt.offhand,save.offhand);assert.ok(stackToAnvilItem(rt.inventory![26]!).equals(importedItem()));
++});
++check('EnderItems typed data, UUID and frozen ticks roundtrip',()=>{const slots=Array<Stack|null>(27).fill(null);slots[26]=stackFromAnvilItem(importedItem());const gameplay={DataVersion:3955,Player:{UUID:[-1,2,3,4],foodSaturationLevel:4,TicksFrozen:123,EnderItems:itemsToNbt(slots)},Dimensions:{}};
++ const rt=importLevelDat(exportLevelDat({...world,gameplay}));assert.deepEqual(rt.gameplay?.Player.UUID,gameplay.Player.UUID);assert.equal(rt.gameplay?.Player.TicksFrozen,123);const out=itemsFromNbt(rt.gameplay?.Player.EnderItems,27);assert.ok(stackToAnvilItem(out[26]!).equals(importedItem()));});
++check('effect duration, unsigned amplifier, hidden effect and particle flags',()=>{const effects={speed:{t:1.25,amp:255,ambient:true,hideParticles:true,showIcon:false,hiddenEffect:{t:-1,amp:1}},night_vision:{t:-1,amp:0}};const bytes=exportLevelDat({...world,effects});const p=NbtFile.read(bytes,{compression:'gzip'}).root.getCompound('Data').getCompound('Player');const e=p.getList('active_effects',NbtType.Compound).getItems()[0];assert.equal(e.get('amplifier')?.getId(),NbtType.Byte);assert.equal(e.getNumber('amplifier'),-1);assert.equal(e.getNumber('duration'),25);assert.ok(!e.getCompound('hidden_effect').has('id'));const rt=importLevelDat(bytes).effects!;assert.equal(rt.speed.amp,255);assert.equal(rt.speed.t,1.25);assert.equal(rt.speed.hiddenEffect?.t,-1);assert.equal(rt.speed.showIcon,false);assert.equal(rt.night_vision.t,-1);});
++check('raw auxiliary regions with separate dimension/type and negative coords',()=>{const aux=(name:string)=>{const c=new NbtChunk(-33,64,2,123,new Uint8Array());const r=new NbtCompound().set('DataVersion',new NbtInt(3955)).set('Position',new NbtIntArray([-33,64])).set(name,tags());c.setRoot(r,123);return c;};const a=aux('Entities'),b=aux('Sections'),c=aux('Other');const input=exportAnvilWorld(world,[],{overworld:{entities:[a],poi:[b]},nether:{entities:[c]}});assert.deepEqual(Object.keys(input.regions),['entities/r.-2.2.mca','poi/r.-2.2.mca','DIM-1/entities/r.-2.2.mca']);const rt=importAnvilWorld(input);assert.equal(rt.dimensions.overworld.length,0);assert.ok(rt.auxiliary.overworld.entities[0].getRoot().equals(a.getRoot()));assert.ok(rt.auxiliary.overworld.poi[0].getRoot().equals(b.getRoot()));assert.ok(rt.auxiliary.nether.entities[0].getRoot().equals(c.getRoot()));const out=exportAnvilWorld({...world,...rt.save},rt.dimensions,rt.auxiliary);for(const k of Object.keys(input.regions))assert.deepEqual(out.regions[k],input.regions[k],k);});
++check('world bundle rejects corrupted region, alias duplicates and misplaced chunk',()=>{const bundle=exportAnvilWorld(world,[new Chunk(-64,384,[0,0])]);const name='region/r.0.0.mca',region=bundle.regions[name];assert.throws(()=>importAnvilWorld({...bundle,regions:{[name]:region,'r.0.0.mca':region}}),/Duplicate/);assert.throws(()=>importAnvilWorld({...bundle,regions:{'region/r.1.0.mca':region}}),/position mismatch/);const bad=region.slice();bad[0]=255;assert.throws(()=>importAnvilWorld({...bundle,regions:{[name]:bad}}),/Corrupt/);});
++
++import { Terrain, MIN_Y } from '../src/world/terrain';
++import { ID } from '../src/game/data';
++import { makeCell } from '../src/game/blockState';
++import { placeEndPodium } from '../src/world/endPodium';
++import { ChunkJobRunner } from '../src/world/chunkJob';
++for (const vanilla of [false,true]) check('A182 inactive podium shape across four chunks; active portal same origin '+vanilla,()=>{
++ const t=new Terrain('123456','end',{vanilla,correctedEndPodium:true,structures:false});
++ const y=t.endPodiumY();
++ const chunks=new Map<string,Uint16Array>();
++ for(const [cx,cz] of [[-1,-1],[0,-1],[-1,0],[0,0]])chunks.set(`${cx},${cz}`,t.generate(cx,cz,[],false,0,false).data);
++ const actual=(x:number,yy:number,z:number)=>chunks.get(`${x>>4},${z>>4}`)![(yy-MIN_Y)*256+((z&15)<<4)+(x&15)];
++ const expected=new Map<string,number>();placeEndPodium(false,(x,dy,z,name,st=0)=>expected.set(`${x},${dy},${z}`,makeCell(name==='air'?0:ID[name],st)));
++ for(const [key,cell] of expected){const [x,dy,z]=key.split(',').map(Number);assert.equal(actual(x,y+dy,z),cell,key);}
++ assert.equal(t.endPodiumY(),y);assert.equal(actual(1,y+2,0),makeCell(ID.wall_torch,1));assert.equal(actual(1,y,0),0);assert.equal(actual(3,y,0),ID.bedrock);
++ const legacy=new Terrain('123456','end',{vanilla,structures:true});const ld=legacy.generate(0,0,[],true,0,false).data,ly=legacy.endPodiumY();
++ assert.equal(ld[(ly+2-MIN_Y)*256+1],ID.torch);
++});
++check('A182 worker terrain configuration changes cache identity',()=>{const runner=new ChunkJobRunner() as any;const a=runner.ensureTerrain('42','end',false,'default',undefined,undefined,false,false);const b=runner.ensureTerrain('42','end',false,'default',undefined,undefined,false,true);assert.notEqual(a,b);assert.equal(b.correctedEndPodium,true);assert.equal(runner.ensureTerrain('42','end',false,'default',undefined,undefined,false,true),b);runner.release();});
++check('Anvil partial chunk preserves metadata and boundary light sections',()=>{
++ const c=new Chunk(-64,384,[0,0]); c.getOrCreateSection(0);
++ const n=c.toNbt().set('DataVersion',new NbtInt(3955)).set('Status',new NbtString('minecraft:noise')).set('isLightOn',new NbtByte(1)).set('unmodeled',tags());
++ const sections=n.getList('sections',NbtType.Compound).getItems();sections[0].set('mod:extra',tags());
++ const boundary=new NbtCompound().set('Y',new NbtByte(-5)).set('SkyLight',new NbtByteArray(new Int8Array(2048).fill(-1)));
++ n.set('sections',new NbtList([boundary,...sections],NbtType.Compound));
++ const rt=importAnvilRegion(exportAnvilRegion([Chunk.fromNbt(n)],123))[0];const out=rt.toNbt();
++ assert.equal(out.getString('Status'),'minecraft:noise');assert.equal(out.getNumber('isLightOn'),1);assert.ok(out.getCompound('unmodeled').equals(tags()));
++ assert.ok(out.getList('sections',NbtType.Compound).getItems()[0].equals(boundary));assert.ok(out.getList('sections',NbtType.Compound).getItems()[1].getCompound('mod:extra').equals(tags()));
++ rt.setBlockState([0,-64,0],BlockState.fromNbt(new NbtCompound().set('Name',new NbtString('minecraft:stone'))));assert.equal(rt.toNbt().getNumber('isLightOn'),0);
++ n.set('sections',new NbtList([boundary,boundary],NbtType.Compound));assert.throws(()=>Chunk.fromNbt(n),/Duplicate Anvil section/);
++});
++check('flat level.dat exports real layers and biome and imports settings',()=>{
++ const layers=[{block:'bedrock',height:1},{block:'stone',height:59},{block:'snow_layer',height:1}];
++ const save={...world,meta:{...world.meta,worldType:'flat' as const,flatLayers:layers,flatBiome:'snowy_plains'}};
++ const bytes=exportLevelDat(save);const settings=NbtFile.read(bytes,{compression:'gzip'}).root.getCompound('Data').getCompound('WorldGenSettings').getCompound('dimensions').getCompound('minecraft:overworld').getCompound('generator').getCompound('settings');
++ assert.deepEqual(settings.getList('layers',NbtType.Compound).getItems().map(l=>[l.getString('block'),l.getNumber('height')]),[['minecraft:bedrock',1],['minecraft:stone',59],['minecraft:snow',1]]);assert.equal(settings.getString('biome'),'minecraft:snowy_plains');
++ const rt=importLevelDat(bytes);assert.deepEqual(rt.meta.flatLayers,[...layers.slice(0,2),{block:'snow',height:1}]);assert.equal(rt.meta.flatBiome,'snowy_plains');
++});
++console.log(`TOTAL R6: ${passed} checks passed`);
+--- a/source/src/App.tsx
++++ b/source/src/App.tsx
+@@ -344,7 +344,7 @@
+       if (cancelled) return;
+       const pos = s?.position;
+       const dim = s?.dimension === 'nether' || s?.dimension === 'end' ? s.dimension : 'overworld';
+-      g.setPrefetchHint({ seed: w.seed, dimension: dim, structures: w.structures, worldType: w.worldType, flatLayers: w.flatLayers, flatBiome: w.flatBiome, legacyEndGatewayFrame: w.legacyEndGatewayFrame ?? true, ...(Array.isArray(pos) && pos.length >= 3 ? { x: pos[0], z: pos[2] } : {}) });
++      g.setPrefetchHint({ seed: w.seed, dimension: dim, structures: w.structures, worldType: w.worldType, flatLayers: w.flatLayers, flatBiome: w.flatBiome, legacyEndGatewayFrame: w.legacyEndGatewayFrame ?? true, correctedEndPodium: w.correctedEndPodium ?? false, ...(Array.isArray(pos) && pos.length >= 3 ? { x: pos[0], z: pos[2] } : {}) });
+     });
+     return () => { cancelled = true; };
+   }, [screen, worlds]);
+--- a/source/src/entities/mobs.ts
++++ b/source/src/entities/mobs.ts
+@@ -11171,9 +11171,9 @@
+   private _podiumY?: { key: string; y: number };
+   dragonPodiumY(): number {
+     const t = this.host.terrain;
+-    const key = this.host.dimension + ':' + (t.seed ?? 0);
++    const key = this.host.dimension + ':' + (t.seed ?? 0) + ':' + Boolean(t.correctedEndPodium);
+     if (this._podiumY?.key !== key) {
+-      const top = t.useVanillaWorldgen ? Math.max(END_ISLAND_Y, t.vanillaSurfaceY(0, 0)) : END_ISLAND_Y;
++      const top = t.endPodiumY();
+       this._podiumY = { key, y: top + 4 };
+     }
+     return this._podiumY.y;
+--- a/source/src/game/anvilIO.ts
++++ b/source/src/game/anvilIO.ts
+@@ -3,9 +3,12 @@
+ import { NbtChunk } from '../world/deepslate/nbt/NbtChunk';
+ import { NbtFile } from '../world/deepslate/nbt/NbtFile';
+ import { NbtRegion, type NbtRegionReadOptions } from '../world/deepslate/nbt/NbtRegion';
+-import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtList, NbtLong, NbtShort, NbtString, NbtType } from '../world/deepslate/nbt/tags/index';
++import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtIntArray, NbtList, NbtLong, NbtShort, NbtString, NbtType } from '../world/deepslate/nbt/tags/index';
+ import { levelFromXp, xpProgress, xpForLevel, xpToNext } from './vanilla';
+-import type { Dimension, GameMode, Gamerules, WorldMeta, WorldSave } from './types'; // [670-11]
++import { decodeAnvilInventory, encodeAnvilInventory } from './anvilItems';
++import { itemsToNbt, itemsFromNbt } from './nbt';
++import { normalizeFlatLayers, normalizeFlatBiome, DEFAULT_FLAT_BIOME } from './flatWorld';
++import type { Dimension, GameMode, Gamerules, SavedEffect, WorldMeta, WorldSave } from './types'; // [670-11]
+ 
+ export const ANVIL_DATA_VERSION = 3955; // [497-19] Vanilla JE 1.21.1 DataVersion
+ export const ANVIL_NBT_VERSION = 19133; // [497-19] Vanilla Anvil level.dat version
+@@ -46,7 +49,8 @@
+   return NbtLong.pairToString(pair); // [670-11]
+ }
+ 
+-function buildVanillaDimensionsTag(worldType?: WorldMeta['worldType']): NbtCompound { // [670-11]
++function buildVanillaDimensionsTag(meta: WorldMeta): NbtCompound {
++  const worldType = meta.worldType; // [670-11]
+   const dims = new NbtCompound(); // [670-11]
+   // minecraft:overworld
+   const ow = new NbtCompound(); // [670-11]
+@@ -55,8 +59,10 @@
+   if (worldType === 'flat') { // [670-11]
+     owGen.set('type', new NbtString('minecraft:flat')); // [670-11]
+     const flatSettings = new NbtCompound(); // [670-11]
+-    flatSettings.set('biome', new NbtString('minecraft:plains')); // [670-11]
+-    flatSettings.set('layers', new NbtList([], NbtType.Compound)); // [670-11]
++    flatSettings.set('biome', new NbtString('minecraft:' + (normalizeFlatBiome(meta.flatBiome) ?? DEFAULT_FLAT_BIOME))); // [670-11]
++    flatSettings.set('layers', new NbtList(normalizeFlatLayers(meta.flatLayers).map(layer => new NbtCompound()
++      .set('block', new NbtString('minecraft:' + (layer.block === 'snow_layer' ? 'snow' : layer.block)))
++      .set('height', new NbtInt(layer.height))), NbtType.Compound)); // [670-11]
+     owGen.set('settings', flatSettings); // [670-11]
+   } else { // [670-11]
+     owGen.set('type', new NbtString('minecraft:noise')); // [670-11]
+@@ -107,6 +113,28 @@
+ export function javaRotationToWeb(yaw: number, pitch: number): [number, number] {
+   const rad = Math.PI - (Number.isFinite(yaw) ? yaw : 0) * Math.PI / 180;
+   return [((rad + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI, -Math.max(-90, Math.min(90, Number.isFinite(pitch) ? pitch : 0)) * Math.PI / 180];
++}
++
++// Web armor is head/chest/legs/feet; Java 1.21.1 slots are 103/102/101/100.
++const playerSlot = (index: number) => index < 36 ? index : index < 40 ? 139-index : -106;
++const playerIndex = (slot: number) => slot >= 0 && slot < 36 ? slot : slot >= 100 && slot <= 103 ? 139-slot : slot === -106 ? 40 : -1;
++function encodeEffect(effect: SavedEffect, depth = 0): NbtCompound {
++  if (depth > 64) throw new Error('Anvil hidden effect depth exceeds 64');
++  const e = new NbtCompound();
++  e.set('amplifier', new NbtByte(Math.max(0, Math.min(255, Math.round(effect.amp)))));
++  e.set('duration', new NbtInt(effect.t === -1 ? -1 : Math.max(0, Math.min(2147483647, Math.round(effect.t*20)))));
++  e.set('ambient',new NbtByte(!!effect.ambient));
++  e.set('show_particles',new NbtByte(!effect.hideParticles));
++  e.set('show_icon',new NbtByte(effect.showIcon ?? !effect.hideParticles));
++  if(effect.hiddenEffect)e.set('hidden_effect',encodeEffect(effect.hiddenEffect,depth+1));
++  return e;
++}
++function decodeEffect(e:NbtCompound, depth=0): SavedEffect {
++  if(depth>64)throw new Error('Anvil hidden effect depth exceeds 64');
++  const duration=e.getNumber('duration'), amplifier=e.getNumber('amplifier');
++  const particles=!e.has('show_particles')||e.getBoolean('show_particles');
++  return {t:duration===-1?-1:Math.max(0,duration)/20,amp:e.get('amplifier')?.isByte()?amplifier&255:Math.max(0,Math.min(255,amplifier)),ambient:e.getBoolean('ambient'),hideParticles:!particles,showIcon:e.has('show_icon')?e.getBoolean('show_icon'):particles,
++    ...(e.hasCompound('hidden_effect')?{hiddenEffect:decodeEffect(e.getCompound('hidden_effect'),depth+1)}:{})};
+ }
+ 
+ export function exportLevelDat(save: WorldSave): Uint8Array { // [497-19][670-11]
+@@ -180,7 +208,7 @@
+   worldGen.set('generate_features', new NbtByte(save.meta.structures ? 1 : 0)); // [497-19]
+   worldGen.set('bonus_chest', new NbtByte(save.meta.bonus ? 1 : 0)); // [497-19]
+   const rawDims = (save as { worldGenDimensions?: NbtCompound }).worldGenDimensions; // [670-11]
+-  worldGen.set('dimensions', rawDims instanceof NbtCompound ? rawDims : buildVanillaDimensionsTag(save.meta.worldType)); // [670-11]
++  worldGen.set('dimensions', rawDims instanceof NbtCompound ? rawDims : buildVanillaDimensionsTag(save.meta)); // [670-11]
+   data.set('WorldGenSettings', worldGen); // [497-19]
+ 
+   const player = new NbtCompound(); // [497-19]
+@@ -209,6 +237,16 @@
+   if (save.portalCooldownTicks !== undefined) player.set('PortalCooldown', new NbtInt(ticks(save.portalCooldownTicks)));
+   if (save.velocity?.length === 3) player.set('Motion', new NbtList(save.velocity.map(v => new NbtDouble(finite(v, 0) / 20)), NbtType.Double));
+   player.set('playerGameType', new NbtInt(MODE_TO_INT[save.meta.mode] ?? 0));
++  const playerSlots = [...Array.from({length:9},(_,i)=>save.hotbar?.[i]??null),...Array.from({length:27},(_,i)=>save.inventory?.[i]??null),...Array.from({length:4},(_,i)=>save.armor?.[i]??null),save.offhand??null];
++  player.set('Inventory',encodeAnvilInventory(playerSlots,playerSlot));
++  if(save.gameplay?.Player) {
++    const gp=save.gameplay.Player;
++    player.set('EnderItems',encodeAnvilInventory(itemsFromNbt(gp.EnderItems,27)));
++    if(gp.UUID?.length===4)player.set('UUID',new NbtIntArray(gp.UUID));
++    player.set('TicksFrozen',new NbtInt(ticks(gp.TicksFrozen)));
++  }
++  if(save.effects)player.set('active_effects',new NbtList(Object.entries(save.effects).map(([id,e])=>encodeEffect(e).set('id',new NbtString(id.includes(':')?id:'minecraft:'+id)))));
++
+ 
+   const rpRaw = save.respawnPoint as [number, number, number] | { x: number; y: number; z: number } | null | undefined; // [D796-19]
+   const rpCoords: [number, number, number] | null = Array.isArray(rpRaw) && rpRaw.length >= 3
+@@ -251,11 +289,18 @@
+   const structures = worldGen.hasNumber('generate_features') ? worldGen.getNumber('generate_features') !== 0 : true; // [497-19]
+   const bonus = worldGen.hasNumber('bonus_chest') ? worldGen.getNumber('bonus_chest') !== 0 : false; // [497-19]
+   const worldGenDimensions = worldGen.hasCompound('dimensions') ? worldGen.getCompound('dimensions') : undefined; // [670-11]
+-  let worldType: WorldMeta['worldType']; // [670-11]
++  let worldType: WorldMeta['worldType'];
++  let flatLayers: WorldMeta['flatLayers'];
++  let flatBiome: WorldMeta['flatBiome']; // [670-11]
+   if (worldGenDimensions?.hasCompound('minecraft:overworld')) { // [670-11]
+     const owGen = worldGenDimensions.getCompound('minecraft:overworld').getCompound('generator'); // [670-11]
+     const genType = owGen.getString('type'); // [670-11]
+-    if (genType === 'minecraft:flat') worldType = 'flat'; // [670-11]
++    if (genType === 'minecraft:flat') {
++      worldType = 'flat';
++      const settings = owGen.getCompound('settings');
++      flatLayers = normalizeFlatLayers(settings.getList('layers',NbtType.Compound).getItems().map(l => ({block:l.getString('block'),height:l.getNumber('height')})));
++      flatBiome = normalizeFlatBiome(settings.getString('biome')) ?? DEFAULT_FLAT_BIOME;
++    } // [670-11]
+     else if (owGen.getString('settings') === 'minecraft:amplified') worldType = 'amplified'; // [670-11]
+     else if (owGen.getString('settings') === 'minecraft:large_biomes') worldType = 'large_biomes'; // [670-11]
+   } // [670-11]
+@@ -321,6 +366,13 @@
+   const fireTicks = playerNumber('Fire'), portalCooldownTicks = playerNumber('PortalCooldown');
+   const motion = player.getList('Motion', NbtType.Double).getItems().map(v => v.getAsNumber() * 20);
+   const velocity = motion.length === 3 && motion.every(Number.isFinite) ? motion as [number, number, number] : undefined;
++  const playerInventory = player.hasList('Inventory') ? decodeAnvilInventory(player.getList('Inventory'),41,playerIndex) : undefined;
++  const importedEffects: Record<string,SavedEffect> = Object.create(null);
++  for(const tag of player.getList('active_effects').getItems())if(tag.isCompound()){
++    const id=tag.getString('id');if(/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id))importedEffects[id.startsWith('minecraft:')?id.slice(10):id]=decodeEffect(tag);
++  }
++  const hasGameplay = player.hasList('EnderItems') || player.has('UUID') || player.hasNumber('TicksFrozen');
++  const gameplay = hasGameplay ? {DataVersion:dataVersion,Player:{UUID:player.getIntArray('UUID').getItems().map(n=>n.getAsNumber()),foodSaturationLevel:saturation??5,TicksFrozen:player.getNumber('TicksFrozen'),EnderItems:itemsToNbt(decodeAnvilInventory(player.getList('EnderItems'),27))},Dimensions:{}} : undefined;
+   const respawnAngle = player.hasNumber('SpawnAngle') && Number.isFinite(player.getNumber('SpawnAngle')) ? player.getNumber('SpawnAngle') : undefined;
+   const meta: WorldMeta = { // [497-19]
+     id,
+@@ -333,7 +385,8 @@
+     structures,
+     bonus,
+     cheats,
+-    ...(worldType ? { worldType } : {}), // [670-11]
++    ...(worldType ? { worldType } : {}),
++    ...(flatLayers ? { flatLayers, flatBiome } : {}), // [670-11]
+     DataVersion: dataVersion,
+     dataVersion,
+     gameVersion: '1.21.1',
+@@ -363,6 +416,9 @@
+     ...(portalCooldownTicks !== undefined ? { portalCooldownTicks: Math.max(0, portalCooldownTicks) } : {}),
+     ...(velocity ? { velocity } : {}),
+     selected,
++    ...(playerInventory ? {hotbar:playerInventory.slice(0,9),inventory:playerInventory.slice(9,36),armor:playerInventory.slice(36,40),offhand:playerInventory[40]} : {}),
++    ...(player.hasList('active_effects')?{effects:importedEffects}:{}),
++    ...(gameplay?{gameplay}:{}),
+     ...(weatherCycle ? { weatherCycle, weather, weatherTimer: (weatherCycle.clearTime > 0 ? weatherCycle.clearTime : !weatherCycle.raining ? weatherCycle.rainTime : Math.min(weatherCycle.rainTime, weatherCycle.thunderTime > 0 ? weatherCycle.thunderTime : weatherCycle.rainTime)) / 20 } : {}),
+     ...(worldBorder ? { worldBorder } : {}),
+     ...(worldSpawnPoint ? { worldSpawnPoint, worldSpawnAngle: num('SpawnAngle',0) } : {}),
+@@ -397,8 +453,8 @@
+   } // [670-13]
+   const nbtChunks: NbtChunk[] = chunks.map(chunk => { // [497-19]
+     const nbt = chunk.toNbt(); // [497-19]
+-    nbt.set('DataVersion', new NbtInt(ANVIL_DATA_VERSION)); // [497-19]
+-    nbt.set('Status', new NbtString('minecraft:full')); // [497-19]
++    if (!nbt.has('DataVersion')) nbt.set('DataVersion', new NbtInt(ANVIL_DATA_VERSION)); // [497-19]
++    if (!nbt.has('Status')) nbt.set('Status', new NbtString('minecraft:full')); // [497-19]
+     if (!nbt.has('LastUpdate')) nbt.set('LastUpdate', new NbtLong(0n)); // [670-03]
+     if (!nbt.has('InhabitedTime')) nbt.set('InhabitedTime', new NbtLong(0n)); // [670-03]
+     if (!nbt.has('block_entities')) nbt.set('block_entities', new NbtList([], NbtType.Compound)); // [670-03][670-08]
+@@ -441,8 +497,13 @@
+ /** [497-19] Exports a WorldSave + Chunks to JE 1.21.1 level.dat (GZip NBT) + region/r.<rx>.<rz>.mca files. */
+ const ANVIL_DIMENSION_DIR: Record<Dimension, string> = { overworld: 'region', nether: 'DIM-1/region', end: 'DIM1/region' };
+ export type AnvilDimensionChunks = Partial<Record<Dimension, readonly Chunk[]>>;
+-
+-export function exportAnvilWorld(save: WorldSave, chunks: readonly Chunk[] | AnvilDimensionChunks): AnvilWorldBundle {
++export type AnvilAuxiliaryKind = 'entities' | 'poi';
++/** Raw Java entity and point-of-interest chunks; intentionally not conflated
++ * with the Web runtime's MobSave schema. The complete typed NBT is retained. */
++export type AnvilAuxiliaryChunks = Partial<Record<Dimension, Partial<Record<AnvilAuxiliaryKind, readonly NbtChunk[]>>>>;
++const auxiliaryDirectory = (dimension: Dimension, kind: AnvilAuxiliaryKind) => ANVIL_DIMENSION_DIR[dimension].replace(/region$/,kind);
++
++export function exportAnvilWorld(save: WorldSave, chunks: readonly Chunk[] | AnvilDimensionChunks, auxiliary?: AnvilAuxiliaryChunks): AnvilWorldBundle {
+   const levelDat = exportLevelDat(save);
+   // Preserve legacy callers: a flat list always represented Overworld chunks.
+   const dimensions: AnvilDimensionChunks = Array.isArray(chunks) ? { overworld: chunks } : chunks as AnvilDimensionChunks;
+@@ -463,24 +524,53 @@
+       for (const [name, bytes] of output.externalChunks) externalChunks[`${directory}/${name}`] = bytes;
+     }
+   }
++  for(const dim of Object.keys(ANVIL_DIMENSION_DIR) as Dimension[]) for(const kind of ['entities','poi'] as const) {
++    const directory=auxiliaryDirectory(dim,kind), grouped=new Map<string,NbtChunk[]>();
++    for(const ch of auxiliary?.[dim]?.[kind]??[]) {
++      const path=`${directory}/r.${Math.floor(ch.x/32)}.${Math.floor(ch.z/32)}.mca`;
++      const group=grouped.get(path);if(group)group.push(ch);else grouped.set(path,[ch]);
++    }
++    for(const [path,list] of grouped){
++      const output=new NbtRegion(list).writeWithExternal();regions[path]=output.region;
++      for(const [name,bytes] of output.externalChunks)externalChunks[`${directory}/${name}`]=bytes;
++    }
++  }
+   return { levelDat, regions, ...(Object.keys(externalChunks).length ? { externalChunks } : {}) };
+ }
+ 
+ /** Imports terrain regions by dimension; legacy `chunks` is the Overworld only. */
+-export function importAnvilWorld(bundle: AnvilWorldBundle, minY?: number, height = 384, legacyWebRotationRadians = false): { save: Partial<WorldSave> & { DataVersion: number; meta: WorldMeta }; chunks: Chunk[]; dimensions: Record<Dimension, Chunk[]> } {
++export function importAnvilWorld(bundle: AnvilWorldBundle, minY?: number, height = 384, legacyWebRotationRadians = false): { save: Partial<WorldSave> & { DataVersion: number; meta: WorldMeta }; chunks: Chunk[]; dimensions: Record<Dimension, Chunk[]>; auxiliary: Record<Dimension, Record<AnvilAuxiliaryKind, NbtChunk[]>> } {
+   const save = importLevelDat(bundle.levelDat, 'imported-anvil', legacyWebRotationRadians);
+   const dimensions: Record<Dimension, Chunk[]> = { overworld: [], nether: [], end: [] };
++  const auxiliary:Record<Dimension,Record<AnvilAuxiliaryKind,NbtChunk[]>>={overworld:{entities:[],poi:[]},nether:{entities:[],poi:[]},end:{entities:[],poi:[]}};
++  const seen=new Set<string>();
+   for (const [path, bytes] of Object.entries(bundle.regions)) {
+-    const match = /^(?:(DIM-1|DIM1)\/)?(?:region\/)?r\.(-?\d+)\.(-?\d+)\.mca$/.exec(path);
+-    if (!match) throw new Error(`Unsupported Anvil terrain region path: ${path}`);
++    const match = /^(?:(DIM-1|DIM1)\/)?(?:(region|entities|poi)\/)?r\.(-?\d+)\.(-?\d+)\.mca$/.exec(path);
++    if (!match) throw new Error(`Unsupported Anvil region path: ${path}`);
+     const dimension: Dimension = match[1] === 'DIM-1' ? 'nether' : match[1] === 'DIM1' ? 'end' : 'overworld';
+-    const directory = ANVIL_DIMENSION_DIR[dimension];
+-    const dimMinY = dimension === 'overworld' ? minY : 0;
+-    const dimHeight = dimension === 'overworld' ? height : 256;
+-    dimensions[dimension].push(...importAnvilRegion(bytes, dimMinY, dimHeight, {
+-      regionX: Number(match[2]), regionZ: Number(match[3]),
+-      externalResolver: (_x, _z, name) => bundle.externalChunks?.[`${directory}/${name}`] ?? (dimension === 'overworld' ? bundle.externalChunks?.[name] : undefined),
+-    }));
++    const kind=match[2]??'region';
++    const regionX=Number(match[3]),regionZ=Number(match[4]);
++    if(!Number.isSafeInteger(regionX)||!Number.isSafeInteger(regionZ))throw new Error(`Invalid Anvil region coordinates: ${path}`);
++    const directory=kind==='region'?ANVIL_DIMENSION_DIR[dimension]:auxiliaryDirectory(dimension,kind as AnvilAuxiliaryKind);
++    const key=`${directory}/r.${regionX}.${regionZ}.mca`;
++    if(seen.has(key))throw new Error(`Duplicate Anvil region path: ${path}`);seen.add(key);
++    const options:NbtRegionReadOptions={regionX,regionZ,strict:true,
++      externalResolver: (_x,_z,name)=>bundle.externalChunks?.[`${directory}/${name}`]??(dimension==='overworld'&&kind==='region'?bundle.externalChunks?.[name]:undefined)};
++    const region=NbtRegion.read(bytes,options);
++    if(kind!=='region') {
++      const list=region.map(ch=>{const root=ch.getRoot();if(kind==='entities'&&root.has('Position')){
++        const pos=root.getIntArray('Position').getItems();
++        if(pos.length!==2||pos[0].getAsNumber()!==ch.x||pos[1].getAsNumber()!==ch.z)throw new Error(`Anvil entity chunk position mismatch: ${path}`);
++      }return ch;});
++      auxiliary[dimension][kind as AnvilAuxiliaryKind].push(...list);
++    }else{
++      const dimMinY=dimension==='overworld'?minY:0,dimHeight=dimension==='overworld'?height:256;
++      dimensions[dimension].push(...region.map(ch=>{
++        const root=ch.getRoot();
++        if(!root.hasNumber('xPos')||!root.hasNumber('zPos')||root.getNumber('xPos')!==ch.x||root.getNumber('zPos')!==ch.z)throw new Error(`Anvil terrain chunk position mismatch: ${path}`);
++        return Chunk.fromNbt(root,dimMinY,dimHeight);
++      }));
++    }
+   }
+-  return { save, chunks: dimensions.overworld, dimensions };
+-}
++  return { save, chunks: dimensions.overworld, dimensions, auxiliary };
++}
+--- /dev/null
++++ b/source/src/game/anvilItems.ts
+@@ -0,0 +1,123 @@
++// Binary Anvil boundary. The in-game NbtItem representation is plain JSON, so
++// retain the original typed component compound on imported stacks. Reconcile
++// only edited components; untouched longs/arrays/floats and unknown fields do
++// not pass through the lossy JSON-number representation on export.
++import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtIntArray, NbtList, NbtString, NbtTag } from '../world/deepslate/nbt/tags/index';
++import type { JsonValue } from '../world/deepslate/util/Json';
++import { stackFromNbt, stackToNbt, type NbtItem, type NbtItemComponents } from './nbt';
++import type { Stack } from './types';
++
++type RecordValue = Record<string, unknown>;
++const record = (v: unknown): v is RecordValue => v !== null && typeof v === 'object' && !Array.isArray(v);
++const own = (v: object, k: string) => Object.prototype.hasOwnProperty.call(v, k);
++function equal(a: unknown, b: unknown): boolean {
++  if (Object.is(a, b)) return true;
++  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => equal(v, b[i]));
++  if (record(a) && record(b)) return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => own(b,k) && equal(a[k],b[k]));
++  return false;
++}
++const cloneTag = (tag: NbtTag) => NbtTag.fromJson(tag.toJson(), tag.getId());
++const noSnapshot = (stack: Stack): Stack => { const { anvilComponentsNbt: _snapshot, ...rest } = stack; return rest; };
++function componentSnapshot(tag: NbtCompound): NbtCompound | undefined {
++  const c = tag.get('components'); return c?.isCompound() ? c : undefined;
++}
++function decodeItem(tag: NbtCompound): NbtItem {
++  const c = componentSnapshot(tag);
++  return { id: tag.getString('id'), count: tag.hasNumber('count') ? tag.getNumber('count') : tag.hasNumber('Count') ? tag.getNumber('Count') : 1,
++    ...(c ? { components: c.toSimplifiedJson() as NbtItemComponents } : {}),
++    ...(tag.hasCompound('tag') ? { tag: tag.getCompound('tag').toSimplifiedJson() as NbtItem['tag'] } : {}) };
++}
++export function stackFromAnvilItem(tag: NbtCompound): Stack | null {
++  const item = decodeItem(tag);
++  if (!item.id || item.id === 'minecraft:air' || !Number.isInteger(item.count) || item.count < 1) return null;
++  const stack = stackFromNbt(item);
++  const c = componentSnapshot(tag);
++  if (c?.size) {
++    // Do not attach metadata to already lossless native components: this keeps
++    // plain imported items stack-compatible with their Web-created equivalents.
++    let exact = false;
++    try { exact = stackToAnvilItem(stack).getCompound('components').equals(c); } catch { /* retain typed source instead */ }
++    if (!exact) stack.anvilComponentsNbt = JSON.stringify({ id: item.id, components: c.toJson() }, (_k,v) => record(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
++  }
++  return stack;
++}
++// NBT lists are homogeneous. For native Web data, use the known vanilla field
++// types where available; imported values additionally have their exact type
++// template. Do not silently discard nonrepresentable values.
++function encodeValue(v: unknown, path: string[], template?: NbtTag): NbtTag {
++  if (template && equal(v, template.toSimplifiedJson())) return cloneTag(template);
++  const key = path.at(-1) ?? '';
++  if (typeof v === 'boolean') return new NbtByte(v);
++  if (typeof v === 'string') return new NbtString(v);
++  if (typeof v === 'number' && Number.isFinite(v)) {
++    const boolKeys = ['show_in_tooltip','ambient','show_particles','show_icon','can_always_eat','has_trail','has_twinkle','resolved','tracked'];
++    if (boolKeys.includes(key)) return new NbtByte(v !== 0);
++    if (key === 'saturation' || key === 'eat_seconds' || key === 'probability') return new NbtFloat(v);
++    if (key === 'amount') return new NbtDouble(v);
++    if (template?.isNumber() && !template.isLong()) return NbtTag.fromJson(v, template.getId());
++    return Number.isInteger(v) && v >= -2147483648 && v <= 2147483647 ? new NbtInt(v) : new NbtDouble(v);
++  }
++  if (Array.isArray(v)) {
++    if (template?.isIntArray() || ['colors','fade_colors','UUID'].includes(key)) return new NbtIntArray(v.map(x => Number(x)));
++    if (template?.isByteArray() || template?.isLongArray()) return NbtTag.fromJson(v as JsonValue,template.getId());
++    const old = template?.isList() ? template.getItems() : [];
++    let tags = v.map((x,i)=>encodeValue(x,[...path,String(i)],old[i]));
++    // Mixed numeric arrays in Web custom_data have no exact NBT list form;
++    // normalize numeric types, but reject mixed structures instead of losing them.
++    if (tags.length && tags.some(t=>t.getId()!==tags[0].getId()) && tags.every(t=>t.isNumber())) tags=tags.map(t=>new NbtDouble(t.getAsNumber()));
++    return new NbtList(tags);
++  }
++  if (record(v)) {
++    const out = new NbtCompound();
++    for (const [k,val] of Object.entries(v)) {
++      if (val === undefined) continue;
++      out.set(k,encodeValue(val,[...path,k],template?.isCompound()?template.get(k):undefined));
++    }
++    return out;
++  }
++  throw new Error(`Cannot represent Anvil component value at ${path.join('.')}`);
++}
++// Preserve original fields that were not projected to the Web model (e.g.
++// show_in_tooltip or multishot's additional projectile entries), even when
++// another field in the same compound changes. Explicit removals still win.
++function reconcile(current: unknown, baseline: unknown, original: NbtTag | undefined, path: string[]): NbtTag {
++  if (original && equal(current,baseline)) return cloneTag(original);
++  if (record(current) && record(baseline) && original?.isCompound()) {
++    const out = new NbtCompound();
++    original.forEach((k,v)=>{if(!own(baseline,k)&&!own(current,k))out.set(k,cloneTag(v));});
++    for(const [k,v] of Object.entries(current))if(v!==undefined)out.set(k,reconcile(v,baseline[k],original.get(k),[...path,k]));
++    return out;
++  }
++  return encodeValue(current,path,original);
++}
++export function stackToAnvilItem(stack: Stack, slot?: number): NbtCompound {
++  const item = stackToNbt(noSnapshot(stack));
++  const out = new NbtCompound().set('id',new NbtString(item.id)).set('count',new NbtInt(item.count));
++  if (slot !== undefined) out.set('Slot',new NbtByte(slot));
++  const now = item.components ?? {};
++  let original: NbtCompound | undefined, baseline: NbtItemComponents = {};
++  if (stack.anvilComponentsNbt) {
++    const snap = JSON.parse(stack.anvilComponentsNbt) as {id:string;components:JsonValue};
++    if (snap.id === item.id) {
++      original=NbtCompound.fromJson(snap.components);
++      baseline=stackToNbt(noSnapshot(stackFromNbt({id:item.id,count:item.count,components:original.toSimplifiedJson() as NbtItemComponents}))).components ?? {};
++    }
++  }
++  const components=new NbtCompound();
++  original?.forEach((k,v)=>{if(!own(baseline,k)&&!own(now,k))components.set(k,cloneTag(v));});
++  for(const [k,v] of Object.entries(now))if(v!==undefined)components.set(k,reconcile(v,baseline[k],original?.get(k),[k]));
++  if(components.size)out.set('components',components);
++  return out;
++}
++
++export function encodeAnvilInventory(slots: readonly (Stack|null|undefined)[], slotAt: (i:number)=>number = i=>i): NbtList<NbtCompound> {
++  return new NbtList(slots.flatMap((stack,i)=>stack?[stackToAnvilItem(stack,slotAt(i))]:[]));
++}
++export function decodeAnvilInventory(list: NbtList, size: number, indexOf: (slot:number)=>number = i=>i): (Stack|null)[] {
++  const slots:(Stack|null)[]=Array(size).fill(null);
++  for(const tag of list.getItems())if(tag.isCompound()&&tag.hasNumber('Slot')) {
++    const i=indexOf(tag.getNumber('Slot'));
++    if(Number.isInteger(i)&&i>=0&&i<size)slots[i]=stackFromAnvilItem(tag);
++  }
++  return slots;
++}
+--- a/source/src/game/engine.ts
++++ b/source/src/game/engine.ts
+@@ -14,7 +14,7 @@
+ import * as THREE from 'three';
+ import ChunkWorker from '../world/chunk.worker?worker&inline'; // [498-08]
+ import { MainThreadChunkWorker } from '../world/chunkJob';
+-import { Terrain, type GenBlockEntity, MIN_Y, HEIGHT, blockIndex, END_GATEWAY_MAIN, endGatewayMain, END_ISLAND_Y, END_FIRST_SHIP } from '../world/terrain';
++import { Terrain, type GenBlockEntity, MIN_Y, HEIGHT, blockIndex, END_GATEWAY_MAIN, endGatewayMain, END_FIRST_SHIP } from '../world/terrain';
+ const EMPTY_CHUNK_DATA = new Uint16Array(16 * 16 * HEIGHT);
+ import { linearRgb, normalizeBiomeId } from '../world/biomeColors'; // [481-18] // [506-20]
+ import { getCompiledStructureEntry, listCompiledStructures, placeCompiledStructure } from '../world/struct/nbtStructure';
+@@ -2421,7 +2421,7 @@
+   /** Worn armor: helmet, chestplate (or elytra), leggings, boots. */
+   armor: (Stack | null)[] = [null, null, null, null];
+   offhand: Stack | null = null;
+-  effects: Record<string, { t: number; amp: number; hideParticles?: boolean; hiddenEffect?: { t: number; amp: number; hideParticles?: boolean; hiddenEffect?: unknown } }> = {};
++  effects: NonNullable<WorldSave['effects']> = {};
+   absorption = 0;
+   attackAt = -10;
+   swingHeld = false;
+@@ -3846,6 +3846,7 @@
+     this.meta = saveMeta ? { ...meta, ...saveMeta } : { ...meta };
+     // Saves without the marker were created with the old pre-placed gateway frame.
+     this.meta.legacyEndGatewayFrame = this.meta.legacyEndGatewayFrame ?? Boolean(save);
++    this.meta.correctedEndPodium = this.meta.correctedEndPodium ?? !save;
+     if (this.meta.hardcore) { // [156-17][156-18][449-10] Hardcore forces hard difficulty, locks difficulty changes, disables cheats, and enforces survival mode on start
+       this.meta.difficulty = 'hard';
+       this.meta.difficultyLocked = true;
+@@ -3893,7 +3894,7 @@
+     }
+     if (save && ((save.meta as any)?.gen ?? (meta as any).gen ?? 0) < 3 && this.dimensionStores.overworld) SV.liftLegacyOverworld(this.dimensionStores.overworld);
+     this.attachDimensionStore(this.dimension);
+-    this.terrain = new Terrain(this.meta.seed, this.dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame }); // [535-19][550-16][550-17]
++    this.terrain = new Terrain(this.meta.seed, this.dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame, correctedEndPodium: this.meta.correctedEndPodium }); // [535-19][550-16][550-17]
+     this.mobs.host.terrain = this.terrain;
+     this.mobs.host.dimension = this.dimension;
+     if (!Object.getOwnPropertyDescriptor(this.mobs.host, 'time')) Object.defineProperty(this.mobs.host, 'time', { get: () => this.time, configurable: true });
+@@ -3971,7 +3972,7 @@
+         let affected = false;
+         ds.edits.forEach((cell) => { if (!affected && affectedByV1toV2(cell)) affected = true; });
+         if (!affected) continue;
+-        const terrainFor = new Terrain(this.meta.seed, dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame });
++        const terrainFor = new Terrain(this.meta.seed, dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame, correctedEndPodium: this.meta.correctedEndPodium });
+         const cache = new Map<string, Uint16Array>();
+         const genCellAt = (x: number, y: number, z: number): number | undefined => {
+           if (y < MIN_Y || y >= MIN_Y + HEIGHT) return undefined;
+@@ -4667,6 +4668,7 @@
+         this._prefetch.structures === metaStructures &&
+         normalizeWorldType(this._prefetch.worldType) === metaWorldType &&
+         Boolean(this._prefetch.legacyEndGatewayFrame) === Boolean(this.meta.legacyEndGatewayFrame) &&
++        Boolean(this._prefetch.correctedEndPodium) === Boolean(this.meta.correctedEndPodium) &&
+         (metaWorldType !== 'flat' || this._prefetch.flatKey === metaFlatKey)
+       );
+       if (!s.busy || s.epoch === this.worldEpoch || keepPrefetch || (s.doneEpoch === s.epoch && (s.jobsDone ?? 0) >= 3)) continue;
+@@ -7339,7 +7341,7 @@
+     const { minY: dimMinY, maxY: dimMaxY } = dimensionBounds(targetDim);
+     if (by < dimMinY || by > dimMaxY) return 0;
+     this._crossDimTerrains ??= {};
+-    const dimTerrain = (this._crossDimTerrains[targetDim] ??= new Terrain(this.meta.seed, targetDim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame })); // [535-19][550-16][550-17]
++    const dimTerrain = (this._crossDimTerrains[targetDim] ??= new Terrain(this.meta.seed, targetDim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame, correctedEndPodium: this.meta.correctedEndPodium })); // [535-19][550-16][550-17]
+     const cx = Math.floor(bx / 16);
+     const cz = Math.floor(bz / 16);
+     const cKey = `${targetDim}:${cx},${cz}`;
+@@ -7491,7 +7493,7 @@
+ 
+         if (!landed) {
+           this._crossDimTerrains ??= {};
+-          const dimTerrain = (this._crossDimTerrains[targetDim] ??= new Terrain(this.meta.seed, targetDim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame })); // [535-19][550-16][550-17]
++          const dimTerrain = (this._crossDimTerrains[targetDim] ??= new Terrain(this.meta.seed, targetDim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame, correctedEndPodium: this.meta.correctedEndPodium })); // [535-19][550-16][550-17]
+           const bx = Math.floor(nextX), bz = Math.floor(nextZ);
+           if (targetDim === 'nether') {
+             if (nextY >= 126) {
+@@ -7938,6 +7940,7 @@
+ 
+   private postChunkJob(slot: WorkerSlot, message: any, transfers?: Transferable[]) {
+     if (message.legacyEndGatewayFrame === undefined) message.legacyEndGatewayFrame = this.meta.legacyEndGatewayFrame;
++    if (message.correctedEndPodium === undefined) message.correctedEndPodium = this.meta.correctedEndPodium;
+     if (this.perfDebug?.enabled) {
+       const start = performance.now();
+       const inputBytes = transfers?.reduce<number>((n, v) => n + (v instanceof ArrayBuffer ? v.byteLength : 0), 0) ?? 0;
+@@ -8655,14 +8658,14 @@
+    * chunks inside the simulation distance, nearest first, 64 columns per job so chunk jobs never wait long behind it.
+    * Natural spawning reads one random column of every such chunk each tick; those lookups were ~15 % of the main thread.
+    */
+-  private _prefetch: { key: string; seed: string; dimension: Dimension; structures: boolean; worldType: WorldMeta['worldType']; flatLayers?: WorldMeta['flatLayers']; flatBiome?: string; flatKey?: string; legacyEndGatewayFrame?: boolean; cx: number; cz: number } | null = null;
++  private _prefetch: { key: string; seed: string; dimension: Dimension; structures: boolean; worldType: WorldMeta['worldType']; flatLayers?: WorldMeta['flatLayers']; flatBiome?: string; flatKey?: string; legacyEndGatewayFrame?: boolean; correctedEndPodium?: boolean; cx: number; cz: number } | null = null;
+   private _prefetchSent = new Set<string>();
+   /**
+    * Title screen: the world the player will most likely open next (App passes the most recent world, or the featured one).
+    * Idle workers then generate the chunks around that spot into their caches (world/chunk.worker.ts `prefetch`), so entering
+    * it skips the cold generation (~5 s → ~0.3 s until playable in the measurements). Without x/z the world spawn is used.
+    */
+-  setPrefetchHint(h: { seed: string; dimension?: Dimension; structures?: boolean; worldType?: WorldMeta['worldType']; flatLayers?: WorldMeta['flatLayers']; flatBiome?: string; legacyEndGatewayFrame?: boolean; x?: number; z?: number } | null) {
++  setPrefetchHint(h: { seed: string; dimension?: Dimension; structures?: boolean; worldType?: WorldMeta['worldType']; flatLayers?: WorldMeta['flatLayers']; flatBiome?: string; legacyEndGatewayFrame?: boolean; correctedEndPodium?: boolean; x?: number; z?: number } | null) {
+     if (!h) { this._prefetch = null; return; }
+     const dimension = h.dimension ?? 'overworld';
+     const worldType = normalizeWorldType(h.worldType);
+@@ -8682,17 +8685,18 @@
+         this.terrain.dimension === dimension &&
+         normalizeWorldType(this.meta.worldType) === worldType &&
+         Boolean(this.meta.legacyEndGatewayFrame) === Boolean(h.legacyEndGatewayFrame) &&
++        Boolean(this.meta.correctedEndPodium) === Boolean(h.correctedEndPodium) &&
+         (!isFlat || metaFlatKey === flatKey);
+       const t = canReuseTerrain
+         ? this.terrain
+-        : new Terrain(h.seed, dimension, { vanilla: true, worldType, flatLayers, flatBiome, legacyEndGatewayFrame: h.legacyEndGatewayFrame });
++        : new Terrain(h.seed, dimension, { vanilla: true, worldType, flatLayers, flatBiome, legacyEndGatewayFrame: h.legacyEndGatewayFrame, correctedEndPodium: h.correctedEndPodium });
+       const sp = t.spawnPosition(1.05);
+       x = sp[0]; z = sp[2];
+     }
+     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+-    const key = `${h.seed}|${dimension}|${cx},${cz}|${h.structures !== false}|${worldType}|${flatKey}|${Boolean(h.legacyEndGatewayFrame)}`;
++    const key = `${h.seed}|${dimension}|${cx},${cz}|${h.structures !== false}|${worldType}|${flatKey}|${Boolean(h.legacyEndGatewayFrame)}|${Boolean(h.correctedEndPodium)}`;
+     if (this._prefetch?.key === key) return;
+-    this._prefetch = { key, seed: h.seed, dimension, structures: h.structures !== false, worldType, flatLayers, flatBiome, flatKey: isFlat ? flatKey : undefined, legacyEndGatewayFrame: h.legacyEndGatewayFrame, cx, cz };
++    this._prefetch = { key, seed: h.seed, dimension, structures: h.structures !== false, worldType, flatLayers, flatBiome, flatKey: isFlat ? flatKey : undefined, legacyEndGatewayFrame: h.legacyEndGatewayFrame, correctedEndPodium: h.correctedEndPodium, cx, cz };
+     this._prefetchSent.clear();
+   }
+   private releasePendingForJob(key: string, jobId?: number) {
+@@ -8713,7 +8717,7 @@
+       this._prefetchSent.add(k);
+       const jobId = this.nextJobId++;
+       slot.busy = true; slot.jobId = jobId; slot.cancelled = false; slot.key = undefined; slot.epoch = this.worldEpoch; slot.prefetching = true;
+-      this.postChunkJob(slot, { prefetch: true, jobId, epoch: this.worldEpoch, cx: p.cx + dx, cz: p.cz + dz, seed: p.seed, dimension: p.dimension, worldType: p.worldType, flatLayers: p.flatLayers, flatBiome: p.flatBiome, structures: p.structures, legacyEndGatewayFrame: p.legacyEndGatewayFrame ?? false });
++      this.postChunkJob(slot, { prefetch: true, jobId, epoch: this.worldEpoch, cx: p.cx + dx, cz: p.cz + dz, seed: p.seed, dimension: p.dimension, worldType: p.worldType, flatLayers: p.flatLayers, flatBiome: p.flatBiome, structures: p.structures, legacyEndGatewayFrame: p.legacyEndGatewayFrame ?? false, correctedEndPodium: p.correctedEndPodium ?? false });
+       return true;
+     }
+     return false;
+@@ -13464,9 +13468,7 @@
+     // XP: EnderDragon.tickDeath pays 12,000 (first kill) / 500 in orbs during the death sequence (MobManager.tickDragonDeath).
+     this.achievement('dragon');
+     this.onToast('エンダードラゴンを討伐しました！エンドゲートウェイが出現！', 'Ender Dragon defeated! End Gateway opened!');
+-    const portalY = this.terrain.useVanillaWorldgen
+-      ? Math.max(END_ISLAND_Y, this.terrain.vanillaSurfaceY(0, 0))
+-      : END_ISLAND_Y;
++    const portalY = this.terrain.endPodiumY();
+     // A182: recreate only the podium at dragon defeat; do not rewrite saved terrain generation.
+     placeEndPodium(true, (dx, dy, dz, name, state = 0) => {
+       this.setBlockOrEdit(dx, portalY + dy, dz, name === 'air' ? 0 : ID[name], state);
+@@ -25486,7 +25488,7 @@
+         const getTerrainForDim = (dim: Dimension): Terrain => { // [460-06][460-16]
+           if (dim === this.dimension) return this.terrain; // [460-16]
+           let t = dimTerrainCache.get(dim); // [460-06][460-16]
+-          if (!t) { t = new Terrain(this.meta.seed, dim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame }); dimTerrainCache.set(dim, t); } // [460-06][460-16][535-19][550-16][550-17]
++          if (!t) { t = new Terrain(this.meta.seed, dim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame, correctedEndPodium: this.meta.correctedEndPodium }); dimTerrainCache.set(dim, t); } // [460-06][460-16][535-19][550-16][550-17]
+           return t; // [460-16]
+         };
+         const castStoreNum = (raw: number, numType: StoreNumType, scale: number): { value: number; tag: SnbtTag } => { // [460-17]
+@@ -31438,7 +31440,7 @@
+     this.gameplay?.invalidateIndex();
+     this.gameplay?.syncWaterloggedCoords();
+     this.attachDimensionStore(dimension);
+-    this.terrain = new Terrain(this.meta.seed, dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame }); // [535-19][550-16][550-17]
++    this.terrain = new Terrain(this.meta.seed, dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame, correctedEndPodium: this.meta.correctedEndPodium }); // [535-19][550-16][550-17]
+     this.mobs.host.terrain = this.terrain;
+     this.mobs.host.dimension = dimension;
+     this.activeMob = null; this.activeCommandCart = null; this.activeAdminBlock = null;
+--- a/source/src/game/storage.ts
++++ b/source/src/game/storage.ts
+@@ -2618,4 +2618,4 @@
+   }
+ }
+ 
+-export { ANVIL_DATA_VERSION, ANVIL_NBT_VERSION, exportLevelDat, importLevelDat, exportAnvilRegion, exportAnvilRegionWithExternal, importAnvilRegion, exportAnvilWorld, importAnvilWorld, type AnvilWorldBundle } from './anvilIO'; // [497-19]
++export { ANVIL_DATA_VERSION, ANVIL_NBT_VERSION, exportLevelDat, importLevelDat, exportAnvilRegion, exportAnvilRegionWithExternal, importAnvilRegion, exportAnvilWorld, importAnvilWorld, type AnvilWorldBundle, type AnvilAuxiliaryChunks, type AnvilAuxiliaryKind } from './anvilIO'; // [497-19]
+--- a/source/src/game/survival.ts
++++ b/source/src/game/survival.ts
+@@ -3660,7 +3660,7 @@
+ export function checkDragonRespawn(e: Engine) {
+   if (e.dimension !== 'end' || !e.dragonDefeated) return;
+   if (e.mobs.mobs.some(m => (m.species === 'dragon' || m.species === 'ender_dragon') && m.hp > 0)) return; // [S121-88] Vanilla EndDragonFight.tryRespawn: cannot start respawn ritual while an Ender Dragon is still alive
+-  const portalY = e.terrain.useVanillaWorldgen ? Math.max(60, e.terrain.vanillaSurfaceY(0, 0)) : 60;
++  const portalY = e.terrain.endPodiumY();
+   const crystals = (any(e.mobs).crystals ?? []) as { pos: THREE.Vector3 }[];
+   const rimTargets: readonly [string, number, number, number][] = [ // [655-08] Vanilla EndDragonFight.tryRespawn: 4 cardinal midpoints of exit portal rim
+     ['e', 3, portalY + 1, 0], ['w', -3, portalY + 1, 0], // [655-08]
+--- a/source/src/game/types.ts
++++ b/source/src/game/types.ts
+@@ -127,7 +127,7 @@
+ export type WorldType = 'default' | 'flat' | 'large_biomes' | 'amplified'; // [471-18]
+ export interface FlatLayer { block: string; height: number; } // [471-18]
+ export interface WorldVersionMeta { id: number; name: string; series?: string; snapshot?: boolean; } // [469-19]
+-export interface WorldMeta { id: string; name: string; seed: string; mode: GameMode; difficulty: 'peaceful'|'easy'|'normal'|'hard'; difficultyLocked?: boolean; /* [156-17] */ hardcore: boolean; structures: boolean; bonus: boolean; cheats: boolean; worldType?: WorldType; /* [471-18] */ flatLayers?: FlatLayer[]; /* [471-18] */ flatBiome?: string; /* [471-18] */ legacyEndGatewayFrame?: boolean; gen?: number; /* [469-13] */ DataVersion?: number; /* [497-16] */ dataVersion?: number; /* [469-19] */ gameVersion?: string; /* [469-19] */ version?: WorldVersionMeta; /* [469-19] */ created: number; updated: number; playTime: number; }
++export interface WorldMeta { id: string; name: string; seed: string; mode: GameMode; difficulty: 'peaceful'|'easy'|'normal'|'hard'; difficultyLocked?: boolean; /* [156-17] */ hardcore: boolean; structures: boolean; bonus: boolean; cheats: boolean; worldType?: WorldType; /* [471-18] */ flatLayers?: FlatLayer[]; /* [471-18] */ flatBiome?: string; /* [471-18] */ legacyEndGatewayFrame?: boolean; correctedEndPodium?: boolean; gen?: number; /* [469-13] */ DataVersion?: number; /* [497-16] */ dataVersion?: number; /* [469-19] */ gameVersion?: string; /* [469-19] */ version?: WorldVersionMeta; /* [469-19] */ created: number; updated: number; playTime: number; }
+ export interface BannerLayerData { p: string; c: string }
+ export interface Stack {
+   name: string;
+@@ -156,12 +156,15 @@
+   tag?: NbtItemTag;
+   /** Unmapped Java item components retained for export and item identity. */
+   components?: NbtItemComponents;
++  /** Typed original Anvil component data, only populated at binary import. */
++  anvilComponentsNbt?: string;
+   /** Legacy / helper RepairCost alias. */
+   repairCost?: number;
+   items?: (Stack | null)[];
+   flight?: number;
+   explosions?: Record<string, unknown>[];
+ }
++export interface SavedEffect { t: number; amp: number; ambient?: boolean; hideParticles?: boolean; showIcon?: boolean; hiddenEffect?: SavedEffect; }
+ export interface EffectView { id: string; t: number; amp: number; ambient?: boolean; showIcon?: boolean; } // [592-07][592-16]
+ export interface DimensionSave { edits:[string,number][]; containers:Record<string,(Stack|null)[]>; furnaces:Record<string,{burn:number;progress:number}>; redstoneState?: WorldSave['redstoneState']; }
+ export interface ProjectileSave {
+@@ -228,7 +231,7 @@
+   dimensions?: Partial<Record<Dimension,DimensionSave>>;
+   armor?: (Stack|null)[];
+   offhand?: Stack|null;
+-  effects?: Record<string,{t:number;amp:number}>;
++  effects?: Record<string,SavedEffect>;
+   absorption?: number;
+   enchantSeed?: number;
+   respawnPoint?: [number,number,number]|null;
+--- a/source/src/world/chunkJob.ts
++++ b/source/src/world/chunkJob.ts
+@@ -271,7 +271,7 @@
+   collectMissingBaseHalo(m: any): Int32Array | null {
+     if (!m || m.meshOnly || m.heights || m.type || m.dimension === "end") return null;
+     this.applyCacheConfig(m.cache);
+-    const t = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame);
++    const t = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame, m.correctedEndPodium);
+     if (!t.useVanillaWorldgen || t.worldType === "flat") return null;
+     const r: number = (t as any).getExpectedBaseRadius?.(m.cx, m.cz, Boolean(m.sideOnly)) ?? 0;
+     if (r <= 0) return null;
+@@ -342,12 +342,13 @@
+     flatLayers?: readonly FlatLayer[],
+     flatBiome?: string,
+     legacyEndGatewayFrame?: boolean,
++    correctedEndPodium?: boolean,
+   ): Terrain {
+     const wantStructures = structures !== false;
+     const normWorldType = normalizeWorldType(worldType);
+     const cfgKey = (normWorldType === "flat"
+       ? `${normWorldType}|${normalizeFlatBiome(flatBiome) ?? DEFAULT_FLAT_BIOME}|${normalizeFlatLayers(flatLayers).map(l => `${l.block}*${l.height}`).join(",")}`
+-      : String(normWorldType)) + (legacyEndGatewayFrame ? "|legacy-gateway" : "");
++      : String(normWorldType)) + (legacyEndGatewayFrame ? "|legacy-gateway" : "") + (correctedEndPodium ? "|corrected-podium" : "");
+     if (!this.terrain || this.seed !== seed || this.dimension !== dimension || this.structFlag !== wantStructures || this.worldConfigKey !== cfgKey) {
+       this.terrain = new Terrain(seed, dimension as any, {
+         vanilla: true,
+@@ -356,6 +357,7 @@
+         flatLayers,
+         flatBiome,
+         legacyEndGatewayFrame,
++        correctedEndPodium,
+       });
+       (this.terrain as any).setResultSharing(this.resultSharing, this.shareFlush);
+       this.seed = seed;
+@@ -811,7 +813,7 @@
+       let terrain: Terrain | undefined;
+       try {
+         this.applyCacheConfig(m.cache);
+-        terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame);
++        terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame, m.correctedEndPodium);
+         terrain.generate(m.cx, m.cz, [], m.structures, 2, false);
+         terrain.structTags.clear();
+         terrain.genBlockEntities.clear();
+@@ -825,7 +827,7 @@
+       let terrain: Terrain | undefined;
+       try {
+         this.applyCacheConfig(m.cache);
+-        terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame);
++        terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame, m.correctedEndPodium);
+         const h = terrain.computePreliminaryHeights(m.cx, m.cz, m.first, m.count);
+         const response: any = { type: "heights", cx: m.cx, cz: m.cz, first: m.first, epoch: m.epoch, jobId: m.jobId, dimension: m.dimension, h: h.buffer };
+         const transfers: Transferable[] = [h.buffer];
+@@ -844,7 +846,7 @@
+       if (m.tiles) this.tiles = m.tiles;
+       this.applyCacheConfig(m.cache);
+       if (!this.tiles) throw new Error("tile table missing");
+-      const terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame);
++      const terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame, m.correctedEndPodium);
+       terrain.structTags.clear(); // Neighbor generation from the previous job is not part of this request.
+       const sideCacheKey = ((m.cx | 0) + 1048576) * 2097152 + ((m.cz | 0) + 1048576);
+       if (m.meshSectionsDelta || m.meshSectionsFull) {
+--- a/source/src/world/deepslate/core/Chunk.ts
++++ b/source/src/world/deepslate/core/Chunk.ts
+@@ -1,4 +1,4 @@
+-import { NbtCompound, NbtInt, NbtList, NbtLong, NbtLongArray, NbtType } from '../nbt/index' // [555-17][555-18][670-03]
++import { NbtByte, NbtCompound, NbtInt, NbtList, NbtLong, NbtLongArray, NbtType } from '../nbt/index' // [555-17][555-18][670-03]
+ import type { BlockPos } from './BlockPos'
+ import { BlockState } from './BlockState'
+ import type { ChunkPos } from './ChunkPos'
+@@ -94,6 +94,9 @@
+ 	public lastUpdate: bigint = 0n // [670-03]
+ 	public inhabitedTime: bigint = 0n // [670-03]
+ 	public structures: NbtCompound // [670-03]
++	private anvilExtra?: NbtCompound
++	private anvilBoundarySections?: NbtCompound[]
++	private anvilBlocksChanged = false
+ 
+ 	constructor(
+ 		public readonly minY: number,
+@@ -212,6 +215,7 @@
+ 			section = this.getOrCreateSection(sectionIndex)
+ 		}
+ 		const lx = x & 0xF, lz = z & 0xF // [505-17]
++		if (this.anvilExtra && !section.getBlockState(lx, y & 0xF, lz).equals(state)) this.anvilBlocksChanged = true
+ 		section.setBlockState(lx, y & 0xF, lz, state)
+ 		this.updateHeightmapsAt(lx, y, lz, state) // [505-17]
+ 	}
+@@ -271,7 +275,8 @@
+ 	} // [555-18][670-06]
+ 
+ 	public toNbt(): NbtCompound { // [555-17][555-18][670-06][670-08][670-03]
+-		const root = new NbtCompound() // [555-17]
++		const root = this.anvilExtra?.copy() ?? new NbtCompound() // [555-17]
++		if (this.anvilBlocksChanged) root.set('isLightOn', new NbtByte(0))
+ 		root.set('xPos', new NbtInt(this.pos[0])) // [555-17]
+ 		root.set('zPos', new NbtInt(this.pos[1])) // [555-17]
+ 		root.set('yPos', new NbtInt(this.minSection)) // [555-17]
+@@ -281,6 +286,10 @@
+ 		for (const sec of this.sections) { // [555-17]
+ 			if (sec != null) secTags.push(sec.toNbt()) // [555-17]
+ 		} // [555-17]
++		if (this.anvilBoundarySections) {
++			for (const tag of this.anvilBoundarySections) secTags.push(tag.copy())
++			secTags.sort((a,b) => a.getNumber('Y') - b.getNumber('Y'))
++		}
+ 		root.set('sections', new NbtList(secTags, NbtType.Compound)) // [555-17]
+ 		root.set('block_entities', new NbtList(this.blockEntities, NbtType.Compound)) // [670-08][670-03]
+ 		root.set('block_ticks', new NbtList(this.blockTicks, NbtType.Compound)) // [670-03]
+@@ -302,6 +311,10 @@
+ 		const zPos = nbt.getNumber('zPos') // [555-17]
+ 		const resolvedMinY = minY !== undefined ? minY : (nbt.hasNumber('yPos') ? nbt.getNumber('yPos') << 4 : -64) // [555-17]
+ 		const chunk = new Chunk(resolvedMinY, height, [xPos, zPos]) // [555-17]
++		const known = new Set(['xPos','zPos','yPos','LastUpdate','InhabitedTime','sections','block_entities','TileEntities','block_ticks','fluid_ticks','structures','Heightmaps'])
++		const extra = new NbtCompound()
++		nbt.forEach((key,val) => { if (!known.has(key)) extra.set(key,val) })
++		chunk.anvilExtra = extra.copy()
+ 		const lastUpdTag = nbt.get('LastUpdate') // [670-03]
+ 		if (lastUpdTag?.isLong()) chunk.lastUpdate = lastUpdTag.toBigInt() // [670-03]
+ 		else if (nbt.hasNumber('LastUpdate')) chunk.lastUpdate = BigInt(Math.trunc(nbt.getNumber('LastUpdate'))) // [670-03]
+@@ -309,7 +322,15 @@
+ 		if (inhabTag?.isLong()) chunk.inhabitedTime = inhabTag.toBigInt() // [670-03]
+ 		else if (nbt.hasNumber('InhabitedTime')) chunk.inhabitedTime = BigInt(Math.trunc(nbt.getNumber('InhabitedTime'))) // [670-03]
+ 		const secList = nbt.getList('sections', NbtType.Compound) // [555-17]
++		const seenSections = new Set<number>()
+ 		for (const secTag of secList.getItems()) { // [555-17]
++			const sy = secTag.getNumber('Y')
++			if (seenSections.has(sy)) throw new Error(`Duplicate Anvil section Y=${sy}`)
++			seenSections.add(sy)
++			if (sy < chunk.minSection || sy >= chunk.maxSection) {
++				(chunk.anvilBoundarySections ??= []).push(secTag.copy())
++				continue
++			}
+ 			const sec = ChunkSection.fromNbt(secTag) // [555-17]
+ 			const idx = sec.minY - chunk.minSection // [555-17]
+ 			if (idx >= 0 && idx < chunk.sectionsCount) { // [555-17]
+--- a/source/src/world/deepslate/core/ChunkSection.ts
++++ b/source/src/world/deepslate/core/ChunkSection.ts
+@@ -14,6 +14,7 @@
+ 	private biomes: PalettedContainer<Identifier> // [555-18]
+ 	public blockLight?: Uint8Array // [670-05]
+ 	public skyLight?: Uint8Array // [670-05]
++	private anvilExtra?: NbtCompound
+ 
+ 	constructor(
+ 		public readonly minY: number
+@@ -93,7 +94,7 @@
+ 	} // [670-05]
+ 
+ 	public toNbt(): NbtCompound { // [555-17][555-18][670-05]
+-		const root = new NbtCompound() // [555-17]
++		const root = this.anvilExtra?.copy() ?? new NbtCompound() // [555-17]
+ 		root.set('Y', new NbtByte(this.minY)) // [555-17]
+ 		root.set('block_states', this.states.toNbt(s => s.toNbt(), 4, NbtType.Compound)) // [555-17]
+ 		root.set('biomes', this.biomes.toNbt(b => new NbtString(b.toString()), 1, NbtType.String)) // [555-18]
+@@ -109,6 +110,10 @@
+ 	public static fromNbt(nbt: NbtCompound): ChunkSection { // [555-17][555-18][670-05]
+ 		const y = nbt.getNumber('Y') // [555-17]
+ 		const section = new ChunkSection(y) // [555-17]
++		const extra = new NbtCompound()
++		const known = new Set(['Y','block_states','biomes','BlockLight','SkyLight'])
++		nbt.forEach((key,val) => { if (!known.has(key)) extra.set(key,val) })
++		section.anvilExtra = extra.copy()
+ 		if (nbt.hasCompound('block_states')) { // [555-17]
+ 			section.states = PalettedContainer.fromNbt( // [555-17]
+ 				nbt.getCompound('block_states'), // [555-17]
+--- a/source/src/world/deepslate/nbt/tags/NbtCompound.ts
++++ b/source/src/world/deepslate/nbt/tags/NbtCompound.ts
+@@ -80,7 +80,7 @@
+ 	public copy(): NbtCompound { // [D821-17] Deep copy of NbtCompound
+ 		const out = new Map<string, NbtTag>() // [D821-17]
+ 		for (const [k, v] of this.properties.entries()) { // [D821-17]
+-			out.set(k, v.isCompound() ? v.copy() : NbtTag.fromJson(v.toJson())) // [D821-17]
++			out.set(k, NbtTag.fromJson(v.toJson(), v.getId())) // [D821-17]
+ 		} // [D821-17]
+ 		return new NbtCompound(out) // [D821-17]
+ 	}
+--- a/source/src/world/terrain.ts
++++ b/source/src/world/terrain.ts
+@@ -1,4 +1,5 @@
+ import '../game/content';
++import { placeEndPodium } from './endPodium';
+ import { chunkTints, biomeGrassFoliage, writeLinear } from './biomeColors'; // [506-19]
+ import { Region as DecoRegion, blockPosAsLong, decorateChunk, noteDecoBlockEntity, placePlacedFeature, regionStructureLevel, createSharedBiomeCache, diffPredWrites, INC_STATS, TRK_WORDS, recordNaturalBlockEntity, type SharedBiomeCache, type DecoRec } from './vanillaDecoration'; // [485-04][485-19]
+ import { boundedMapSet } from './boundedCache';
+@@ -662,7 +663,7 @@
+  * Results one Terrain computed that another Terrain of the same seed, dimension and structure settings can reuse (chunk workers pass them to
+  * each other, see world/chunk.worker.ts). Keys are the cache keys ((cx + 2^20) * 2^21 + (cz + 2^20)).
+  */
+-export type SharedTerrainResults = { seed: string; dimension: string; structures: boolean; worldType?: VanillaWorldType; legacyEndGatewayFrame?: boolean; flatKey?: string; base: [number, BaseChunkEntry][]; deco: [number, number, DecoWrites][] };
++export type SharedTerrainResults = { seed: string; dimension: string; structures: boolean; worldType?: VanillaWorldType; legacyEndGatewayFrame?: boolean; correctedEndPodium?: boolean; flatKey?: string; base: [number, BaseChunkEntry][]; deco: [number, number, DecoWrites][] };
+ export type DecoWireSidecar = {
+   entities?: StructureEntity[];
+   blockEntities?: [number, number, number, GenBlockEntity][];
+@@ -676,6 +677,7 @@
+   structures: boolean;
+   worldType?: VanillaWorldType;
+   legacyEndGatewayFrame?: boolean;
++  correctedEndPodium?: boolean;
+   flatKey?: string;
+   baseBuf: ArrayBuffer;
+   decoBuf: ArrayBuffer;
+@@ -931,11 +933,13 @@
+   readonly flatBiome?: string; // [550-16]
+   readonly flatKey?: string;
+   readonly legacyEndGatewayFrame: boolean;
+-
+-  constructor(seed: string | number | bigint, dimension: Dimension = 'overworld', opts?: { vanilla?: boolean; structures?: boolean; worldType?: VanillaWorldType; flatLayers?: readonly FlatLayer[]; flatBiome?: string; legacyEndGatewayFrame?: boolean }) { // [535-19][550-16][550-17]
++  readonly correctedEndPodium: boolean;
++
++  constructor(seed: string | number | bigint, dimension: Dimension = 'overworld', opts?: { vanilla?: boolean; structures?: boolean; worldType?: VanillaWorldType; flatLayers?: readonly FlatLayer[]; flatBiome?: string; legacyEndGatewayFrame?: boolean; correctedEndPodium?: boolean }) { // [535-19][550-16][550-17]
+     this.useVanillaWorldgen = Boolean(opts?.vanilla); // [490-18] runtime Engine/chunk.worker pass { vanilla: true }; biomeAt/caveBiome use vanilla 3D biomes by default
+     this.structuresEnabled = opts?.structures !== false;
+     this.legacyEndGatewayFrame = opts?.legacyEndGatewayFrame === true;
++    this.correctedEndPodium = opts?.correctedEndPodium === true;
+     this.worldType = opts?.worldType ?? 'default'; // [535-19]
+     this.flatLayers = opts?.flatLayers; // [550-17]
+     this.flatBiome = opts?.flatBiome ? (normalizeFlatBiome(opts.flatBiome) ?? DEFAULT_FLAT_BIOME) : undefined; // [550-16][550-20]
+@@ -2779,6 +2783,13 @@
+     }
+     for (let i = 0; i < 256; i++) if (values[i] !== -32768 && arr[i] === -32768) arr[i] = values[i];
+   }
++  endPodiumY(): number {
++    if (!this.correctedEndPodium) return this.useVanillaWorldgen ? Math.max(END_ISLAND_Y, this.vanillaSurfaceY(0, 0)) : END_ISLAND_Y;
++    // The undecorated central End column is end stone. Use its actual highest
++    // block (motion-blocking height minus one), independent of chunk load order.
++    return this._endPortalY ??= Math.max(1, this.useVanillaWorldgen ? this.getVanillaBaseChunk(0, 0).colH[0] : this.height(0, 0));
++  }
++
+   /** Computes the authentic Java Edition 1.21.1 preliminary surface height at `(x, z)`. */
+   vanillaSurfaceY(x: number, z: number): number {
+     if (this.dimension === 'overworld' && this.worldType === 'flat') return this.height(x, z); // [550-16][550-19]
+@@ -4081,7 +4092,7 @@
+       dimension: this.dimension,
+       structures: this.structuresEnabled,
+       worldType: this.worldType,
+-      legacyEndGatewayFrame: this.legacyEndGatewayFrame,
++      legacyEndGatewayFrame: this.legacyEndGatewayFrame, correctedEndPodium: this.correctedEndPodium,
+       ...(this.flatKey !== undefined ? { flatKey: this.flatKey } : {}),
+       baseBuf,
+       decoBuf,
+@@ -4096,7 +4107,7 @@
+   }
+   /** Decodes a zero-copy transferred SharedWirePacket with per-entry owned slabs (0B receive slice, 0B sibling pinning). */
+   addSharedWire(pkt: SharedWirePacket): number {
+-    if (!pkt || pkt.kind !== 'wire' || pkt.seed !== this.seedKey || pkt.dimension !== this.dimension || pkt.structures !== this.structuresEnabled || Boolean(pkt.legacyEndGatewayFrame) !== this.legacyEndGatewayFrame || (pkt.worldType ?? 'default') !== this.worldType || (this.worldType === 'flat' && pkt.flatKey !== this.flatKey) || !this.useVanillaWorldgen) return 0;
++    if (!pkt || pkt.kind !== 'wire' || pkt.seed !== this.seedKey || pkt.dimension !== this.dimension || pkt.structures !== this.structuresEnabled || Boolean(pkt.legacyEndGatewayFrame) !== this.legacyEndGatewayFrame || Boolean(pkt.correctedEndPodium) !== this.correctedEndPodium || (pkt.worldType ?? 'default') !== this.worldType || (this.worldType === 'flat' && pkt.flatKey !== this.flatKey) || !this.useVanillaWorldgen) return 0;
+     let added = 0;
+ 
+     // 1. Store incoming peer base chunks compactly in _peerBaseRle (zero-copy owned per-entry slab)
+@@ -4263,11 +4274,11 @@
+       const [slot, k, , w] = out.decoAliases[i];
+       deco.push([slot, k, w]);
+     }
+-    return { seed: this.seedKey, dimension: this.dimension, structures: this.structuresEnabled, worldType: this.worldType, legacyEndGatewayFrame: this.legacyEndGatewayFrame, ...(this.flatKey !== undefined ? { flatKey: this.flatKey } : {}), base, deco };
++    return { seed: this.seedKey, dimension: this.dimension, structures: this.structuresEnabled, worldType: this.worldType, legacyEndGatewayFrame: this.legacyEndGatewayFrame, correctedEndPodium: this.correctedEndPodium, ...(this.flatKey !== undefined ? { flatKey: this.flatKey } : {}), base, deco };
+   }
+   /** Adds results another Terrain computed for the same seed, dimension and structure settings; entries already cached here are kept. */
+   addSharedResults(r: SharedTerrainResults): number {
+-    if (!r || r.seed !== this.seedKey || r.dimension !== this.dimension || r.structures !== this.structuresEnabled || Boolean(r.legacyEndGatewayFrame) !== this.legacyEndGatewayFrame || (r.worldType ?? 'default') !== this.worldType || (this.worldType === 'flat' && r.flatKey !== this.flatKey) || !this.useVanillaWorldgen || !Array.isArray(r.base) || !Array.isArray(r.deco)) return 0;
++    if (!r || r.seed !== this.seedKey || r.dimension !== this.dimension || r.structures !== this.structuresEnabled || Boolean(r.legacyEndGatewayFrame) !== this.legacyEndGatewayFrame || Boolean(r.correctedEndPodium) !== this.correctedEndPodium || (r.worldType ?? 'default') !== this.worldType || (this.worldType === 'flat' && r.flatKey !== this.flatKey) || !this.useVanillaWorldgen || !Array.isArray(r.base) || !Array.isArray(r.deco)) return 0;
+     let added = 0;
+     for (const [k, e] of r.base) {
+       if (this._insertPeerBase(k, e)) added++;
+@@ -6366,19 +6377,22 @@
+           }
+         }
+         if (Math.abs(ox + 8) < 16 && Math.abs(oz + 8) < 16) {
+-          const portalY = (this._endPortalY ??= Math.max(Y0, this.vanillaSurfaceY(0, 0)));
+-          for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+-            const r2 = dx * dx + dz * dz;
+-            if (r2 <= 10) {
+-              put(dx, portalY - 1, dz, ID.bedrock, true);
+-              if (r2 >= 5) put(dx, portalY, dz, ID.bedrock, true);
+-              else put(dx, portalY, dz, 0, true);
+-              for (let dy = 1; dy <= 8; dy++) put(dx, portalY + dy, dz, 0, true);
++          const portalY = this.correctedEndPodium ? this.endPodiumY() : (this._endPortalY ??= Math.max(Y0, this.vanillaSurfaceY(0, 0)));
++          if (this.correctedEndPodium) placeEndPodium(false, (dx, dy, dz, name, state = 0) => put(dx, portalY + dy, dz, makeCell(name === 'air' ? 0 : ID[name], state), true));
++          else {
++            for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
++              const r2 = dx * dx + dz * dz;
++              if (r2 <= 10) {
++                put(dx, portalY - 1, dz, ID.bedrock, true);
++                if (r2 >= 5) put(dx, portalY, dz, ID.bedrock, true);
++                else put(dx, portalY, dz, 0, true);
++                for (let dy = 1; dy <= 8; dy++) put(dx, portalY + dy, dz, 0, true);
++              }
+             }
+-          }
+-          for (let dy = 0; dy <= 3; dy++) put(0, portalY + dy, 0, ID.bedrock, true);
+-          put(1, portalY + 2, 0, ID.torch, false); put(-1, portalY + 2, 0, ID.torch, false);
+-          put(0, portalY + 2, 1, ID.torch, false); put(0, portalY + 2, -1, ID.torch, false);
++            for (let dy = 0; dy <= 3; dy++) put(0, portalY + dy, 0, ID.bedrock, true);
++            put(1, portalY + 2, 0, ID.torch, false); put(-1, portalY + 2, 0, ID.torch, false);
++            put(0, portalY + 2, 1, ID.torch, false); put(0, portalY + 2, -1, ID.torch, false);
++          }
+         }
+         const gwPos = (this._endGatewayMain ??= endGatewayMain(this.seed64 ?? this.seed));
+         if (this.legacyEndGatewayFrame && Math.abs(ox + 8 - gwPos[0]) < 16 && Math.abs(oz + 8 - gwPos[2]) < 16) {
+@@ -8453,6 +8467,10 @@
+       }
+     }
+ 
++    if (!structures && this.dimension === 'end' && this.correctedEndPodium && Math.abs(ox + 8) < 16 && Math.abs(oz + 8) < 16) {
++      const portalY = this.endPodiumY();
++      placeEndPodium(false, (dx, dy, dz, name, state = 0) => put(dx, portalY + dy, dz, makeCell(name === 'air' ? 0 : ID[name], state), true));
++    }
+     if (structures && this.dimension === 'end') {
+       const Y0 = END_ISLAND_Y;
+       if (Math.hypot(ox + 8, oz + 8) <= 120) {
+@@ -8483,17 +8501,20 @@
+         }
+         // Exit portal: bedrock disc with a raised rim and a 4-high bedrock pillar for the dragon egg, torches on the pillar.
+         if (Math.abs(ox + 8) < 16 && Math.abs(oz + 8) < 16) {
+-          for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+-            const r2 = dx * dx + dz * dz;
+-            if (r2 <= 10) {
+-              put(dx, Y0 - 1, dz, ID.bedrock, true);
+-              if (r2 >= 5) put(dx, Y0, dz, ID.bedrock, true);
+-              else put(dx, Y0, dz, 0, true);
++          if (this.correctedEndPodium) placeEndPodium(false, (dx, dy, dz, name, state = 0) => put(dx, this.endPodiumY() + dy, dz, makeCell(name === 'air' ? 0 : ID[name], state), true));
++          else {
++            for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
++              const r2 = dx * dx + dz * dz;
++              if (r2 <= 10) {
++                put(dx, Y0 - 1, dz, ID.bedrock, true);
++                if (r2 >= 5) put(dx, Y0, dz, ID.bedrock, true);
++                else put(dx, Y0, dz, 0, true);
++              }
+             }
+-          }
+-          for (let dy = 0; dy <= 3; dy++) put(0, Y0 + dy, 0, ID.bedrock, true);
+-          put(1, Y0 + 2, 0, ID.torch, false); put(-1, Y0 + 2, 0, ID.torch, false);
+-          put(0, Y0 + 2, 1, ID.torch, false); put(0, Y0 + 2, -1, ID.torch, false);
++            for (let dy = 0; dy <= 3; dy++) put(0, Y0 + dy, 0, ID.bedrock, true);
++            put(1, Y0 + 2, 0, ID.torch, false); put(-1, Y0 + 2, 0, ID.torch, false);
++            put(0, Y0 + 2, 1, ID.torch, false); put(0, Y0 + 2, -1, ID.torch, false);
++          }
+         }
+         // End gateway frame at radius 96, Y 75 (bedrock caps above and below the gateway block).
+         if (this.legacyEndGatewayFrame && Math.abs(ox + 8 - END_GATEWAY_MAIN[0]) < 16 && Math.abs(oz + 8 - END_GATEWAY_MAIN[2]) < 16) {

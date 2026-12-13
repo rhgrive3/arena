@@ -1,0 +1,858 @@
+diff --git a/scripts/test-audit-r11.ts b/scripts/test-audit-r11.ts
+index 6283d4d..2af119c 100644
+--- a/scripts/test-audit-r11.ts
++++ b/scripts/test-audit-r11.ts
+@@ -20,7 +20,7 @@ check('trial unsuccessful candidate retries exactly once per game tick; rule dis
+  let now=0,calls=0,allow=false,enabled=true,removed=0,id=0;const live=new Set<number>();
+  const sys=new TrialSystem({now:()=>now,rng:()=>.1,blockAt:()=> 'spawner',setPhase(){},playersNear:()=>[{id:'p',omen:0}],spawn:()=>{calls++;if(!allow)return null;live.add(++id);return id;},alive:i=>live.has(i),remove:i=>{live.delete(i);removed++;},eject(){},doMobSpawning:()=>enabled});
+  const s=sys.registerSpawner(0,0,0,'melee','zombie');const tick=(k:number)=>{for(let i=0;i<k;i++){now=Math.round((now+.05)*20)/20;sys.update(.05);}};
+- tick(44);assert.equal(calls,0);tick(1);assert.equal(calls,1);tick(8);assert.equal(calls,9);assert.equal(s.spawned,0);allow=true;tick(1);assert.equal(s.spawned,1);assert.equal(live.size,1);enabled=false;tick(1);assert.equal(s.phase,'waiting');assert.equal(s.alive.length,0);assert.equal(removed,0);assert.equal(live.size,1);
++ tick(59);assert.equal(calls,0);tick(1);assert.equal(calls,1);tick(8);assert.equal(calls,9);assert.equal(s.spawned,0);allow=true;tick(1);assert.equal(s.spawned,1);assert.equal(live.size,1);enabled=false;tick(1);assert.equal(s.phase,'waiting');assert.equal(s.alive.length,0);assert.equal(removed,0);assert.equal(live.size,1);
+ });
+ function mobWorld(){const cells=new Map<string,number>();let maxLoaded=999;const key=(x:number,y:number,z:number)=>`${x},${y},${z}`;const get=(x:number,y:number,z:number)=>cells.get(key(x,y,z))??(y<64?ID.stone:0);const host={terrain:{height:()=>63,biome:()=> 'plains'},position:new THREE.Vector3(0,64,30),camera:new THREE.PerspectiveCamera(),dimension:'overworld',getBlock:get,getCell:get,isEntityLoaded:(x:number)=>x<maxLoaded,isEntityTicking:(x:number)=>x<maxLoaded,damage(){},addItem:()=>true,toast(){},sound(){},explode(){},openTrade(){},particles:{burst(){},drop(){},spark(){}},difficulty:()=> 'hard'};return {m:new MobManager(new THREE.Scene(),host as never),set:(x:number,y:number,z:number,id:number)=>cells.set(key(x,y,z),id),limit:(v:number)=>maxLoaded=v};}
+ check('trial collision covers head, adjacent wall, liquid, existing mob and unloaded neighbor',()=>{
+diff --git a/scripts/test-audit-r12.ts b/scripts/test-audit-r12.ts
+new file mode 100644
+index 0000000..bfac10a
+--- /dev/null
++++ b/scripts/test-audit-r12.ts
+@@ -0,0 +1,82 @@
++import assert from 'node:assert/strict';
++import * as THREE from 'three';
++import '../src/game/content';
++import { trialDetectionDue, TrialSystem, ominousDispensingItems } from '../src/systems/trials';
++import { WaterPass,LAYER_SCENE,LAYER_LATE,invalidateWaterClassification } from '../src/render/waterPass';
++import { exportLevelDat, importLevelDat } from '../src/game/anvilIO';
++import { stackFromAnvilItem, stackToAnvilItem } from '../src/game/anvilItems';
++import { stackFromNbt,stackToNbt } from '../src/game/nbt';
++import { NbtCompound,NbtString,NbtInt,NbtLong,NbtFloat,NbtByte,NbtDouble,NbtIntArray,NbtList,NbtType } from '../src/world/deepslate/nbt/tags/index';
++import { NbtChunk } from '../src/world/deepslate/nbt/NbtChunk';
++import { projectAnvilEntities } from '../src/game/anvilEntityProjection';
++import { intArrayToUuid } from '../src/game/nbt';
++import { Engine } from './lib/headless-engine';
++import { NbtFile } from '../src/world/deepslate/nbt/NbtFile';
++import { ID } from '../src/game/data';
++import { migrateEdits } from '../src/game/saveMigrate';
++import type { WorldSave } from '../src/game/types';
++let n=0;const check=(name:string,f:()=>void)=>{f();console.log('PASS '+name);n++;};
++check('trial detection phase matches signed packed Java BlockPos',()=>{
++ for(const x of [-33554432,-30000000,-31,-1,0,1,31,30000000,33554431])for(const z of [-33554432,-30,-1,0,1,30,33554431])for(const y of [-64,-1,0,63,319])for(let t=0;t<40;t++){
++ const p=BigInt.asIntN(64,((BigInt(x)&0x3ffffffn)<<38n)|((BigInt(z)&0x3ffffffn)<<12n)|(BigInt(y)&0xfffn));
++ assert.equal(trialDetectionDue(x,y,z,t),(p+BigInt(t))%20n===0n,`${x}/${y}/${z}/${t}`);
++ }
++});
++check('nested water classification tracks attachment, reparent, removal and scene switch',()=>{
++ const s=new THREE.Scene(),s2=new THREE.Scene(),group=new THREE.Group(),nested=new THREE.Group();s.add(group);group.add(nested);
++ const a=new THREE.MeshBasicMaterial(),b=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false});const g=new THREE.BoxGeometry();const m=new THREE.Mesh(g,b);
++ const w=new WaterPass({} as never,new THREE.ShaderMaterial(),{}) as any;
++ w.classify(s);nested.add(m);w.classify(s);assert.equal(m.layers.mask,1<<LAYER_LATE);
++ m.material=a;invalidateWaterClassification(m);w.classify(s);assert.equal(m.layers.mask,1<<LAYER_SCENE);
++ m.material=b;invalidateWaterClassification(m);w.classify(s);assert.equal(m.layers.mask,1<<LAYER_LATE);
++ s2.add(nested);assert.equal(m.layers.mask,1<<LAYER_SCENE);w.classify(s2);assert.equal(m.layers.mask,1<<LAYER_LATE);w.dispose();assert.equal(m.layers.mask,1<<LAYER_SCENE);
++ g.dispose();a.dispose();b.dispose();
++});
++const world={meta:{id:'test',name:'test',seed:'42',mode:'creative',difficulty:'normal',structures:true,bonus:false,hardcore:false,cheats:false,created:1,updated:1,playTime:0},position:[1,65,2],dimension:'overworld',yaw:0,pitch:0,time:.2,edits:[],inventory:[],hotbar:[],health:20,hunger:20,xp:0,selected:0,statistics:{},achievements:[]} as WorldSave;
++check('player native game mode, abilities, death, fall, score and tags round trip',()=>{
++ const save:WorldSave={...world,defaultGamemode:'adventure',fallTop:69.5,gliding:true,flying:true,score:123,seenEndCredits:true,playerTags:['a','b'],abilities:{flySpeed:.075},lastDeath:{dim:'nether',pos:[-2,66,3]}};
++ const bytes=exportLevelDat(save),d=NbtFile.read(bytes,{compression:'gzip'}).root.getCompound('Data'),p=d.getCompound('Player');
++ assert.equal(d.getNumber('GameType'),2);assert.equal(p.getNumber('playerGameType'),1);assert.equal(p.getNumber('FallDistance'),4.5);assert.equal(p.get('FallFlying')?.getId(),NbtType.Byte);assert.equal(p.getCompound('LastDeathLocation').get('pos')?.getId(),NbtType.IntArray);assert.equal(p.getCompound('abilities').get('flySpeed')?.getId(),NbtType.Float);
++ const rt=importLevelDat(bytes);for(const k of ['defaultGamemode','fallTop','gliding','flying','score','seenEndCredits','playerTags','lastDeath'] as const)assert.deepEqual(rt[k],save[k],k);assert.equal(rt.meta.mode,'creative');assert.ok(Math.abs(rt.abilities!.flySpeed!-.075)<1e-7);
++});
++check('container children preserve typed long independently of parent; move/edit without leaking metadata',()=>{
++ const data=new NbtCompound().set('long',new NbtLong(9007199254740993n)).set('float',new NbtFloat(.375)).set('byte',new NbtByte(-1));
++ const child=new NbtCompound().set('id',new NbtString('minecraft:stone')).set('count',new NbtInt(1)).set('components',new NbtCompound().set('minecraft:custom_data',data));
++ const outer=new NbtCompound().set('id',new NbtString('minecraft:shulker_box')).set('count',new NbtInt(1)).set('components',new NbtCompound().set('minecraft:container',new NbtList([new NbtCompound().set('slot',new NbtInt(4)).set('item',child)],NbtType.Compound)));
++ const st=stackFromAnvilItem(outer)!;const nested=stackFromNbt(st.tag!.BlockEntityTag!.Items![0]);assert.ok(stackToAnvilItem(nested).equals(child));
++ assert.ok(stackToAnvilItem(st).equals(outer));
++ nested.count=2;st.tag!.BlockEntityTag!.Items=[stackToNbt(nested,9)];const output=stackToAnvilItem(st).getCompound('components').getList('minecraft:container',NbtType.Compound).get(0)!;
++ assert.equal(output.getNumber('slot'),9);assert.equal(output.getCompound('item').getNumber('count'),2);assert.ok(output.getCompound('item').getCompound('components').getCompound('minecraft:custom_data').equals(data));
++});
++check('local pet ownership and fence/player leads preserved; other owner stays raw',()=>{
++ const owner=[1,2,3,4],uuid=intArrayToUuid(owner);
++ const wolf=(x:number)=>new NbtCompound().set('id',new NbtString('minecraft:wolf')).set('Pos',new NbtList([x,65,1].map(v=>new NbtDouble(v)),NbtType.Double)).set('Health',new NbtFloat(10)).set('variant',new NbtString('minecraft:pale')).set('Owner',new NbtIntArray(owner));
++ const a=wolf(1).set('Sitting',new NbtByte(1)),b=wolf(2).set('leash',new NbtIntArray([3,65,-1])),c=wolf(3).set('leash',new NbtCompound().set('UUID',new NbtIntArray(owner))),d=wolf(4).set('Owner',new NbtIntArray([4,3,2,1]));
++ const chunk=new NbtChunk(0,0,2,1,new Uint8Array());chunk.setRoot(new NbtCompound().set('Entities',new NbtList([a,b,c,d],NbtType.Compound)),1);
++ const original=chunk.getRoot().copy(),out=projectAnvilEntities([chunk],uuid);assert.equal(out.converted,3);assert.equal(out.skipped['minecraft:wolf'],1);assert.ok(out.state.mobs.every(m=>m.ownerUuid===uuid&&m.tamed));assert.equal(out.state.mobs[0].sitting,true);assert.deepEqual(out.state.mobs[1].leashPos,[3,65,-1]);assert.equal(out.state.mobs[2].leashed,true);assert.equal(out.state.mobs[2].leashPos,null);assert.ok(original.equals(chunk.getRoot()));
++});
++check('non-shared worker cancellation terminates only obsolete slot, invalidates mirror, discards late reply',()=>{
++ const e:any=Object.create(Engine.prototype);let terminated=0,connected=0,cancelled=0,restored=0;
++ const old={worker:{terminate(){terminated++;},postMessage(){throw Error('non-shared worker must be stopped');},onmessage(){},onerror(){}},busy:true,key:'9,9',jobId:1,epoch:1};
++ const peer={worker:{},busy:true,key:'1,1',jobId:2,epoch:1};const replacement={worker:{},busy:false};
++ Object.assign(e,{workers:[old,peer],worldEpoch:1,disposed:false,pending:new Map([['9,9',1],['1,1',2]]),pendingJobIds:new Map([['9,9',1],['1,1',2]]),workerMirrorRev:new Map([['3,3',{wi:0}],['4,4',{wi:1}]]),chunkScheduler:{onCancel(i:number){assert.equal(i,0);cancelled++;}},createWorkerSlot:()=>replacement,connectWorkerPeers:()=>{connected++;},restoreInFlightDirty:(key:string)=>{assert.equal(key,'9,9');restored++;}});
++ assert.equal(e.cancelInFlightChunk('9,9'),true);assert.equal(terminated,1);assert.equal(connected,1);assert.equal(cancelled,1);assert.equal(restored,1);assert.deepEqual(e.workers,[replacement,peer]);assert.equal(e.workerMirrorRev.has('3,3'),false);assert.equal(e.workerMirrorRev.has('4,4'),true);assert.equal(e.pending.has('9,9'),false);assert.equal(e.pending.has('1,1'),true);
++ e.receive({type:'chunk',key:'1,1',epoch:1},old);assert.equal(peer.busy,true);assert.equal(e.pending.has('1,1'),true);
++});
++check('unambiguous old hopper states migrate without original terrain evidence',()=>{
++ const edits=new Map([["0,0,0",ID.hopper|(1<<12)],["1,0,0",ID.hopper|(2<<12)],["2,0,0",ID.hopper|(3<<12)]]);
++ const before=[...edits];const stats=migrateEdits(1,edits);assert.equal(stats.genUnavailable,0);assert.deepEqual([...edits],before);
++ edits.set('3,0,0',ID.hopper);assert.equal(migrateEdits(1,edits).genUnavailable,1);assert.equal(edits.get('3,0,0'),ID.hopper);
++});
++check('ominous loot uses 64-bit seed, coarse regions and count weights',()=>{
++ const seed=9007199254740993n;
++ assert.deepEqual(ominousDispensingItems(-30,0,30,seed),ominousDispensingItems(-1,19,59,seed));
++ const counts=new Set<number>(), pairs=new Set<string>();
++ for(let i=1;i<1000;i++){
++ const {pair,shotWeight}=ominousDispensingItems(30,20,-30,seed+BigInt(i));
++ pairs.add(pair[0]);pairs.add(pair[1]);
++ if(pair[1]==='small_fireball'||pair[1]==='wind_charge'){assert.ok(shotWeight>=1&&shotWeight<=3);counts.add(shotWeight);}else assert.equal(shotWeight,1);
++ }
++ assert.equal(pairs.size,12);assert.deepEqual([...counts].sort(),[1,2,3]);
++});
++console.log(`TOTAL R12: ${n} checks passed`);
+diff --git a/scripts/test-audit-r9.ts b/scripts/test-audit-r9.ts
+index 8058da0..ed99d73 100644
+--- a/scripts/test-audit-r9.ts
++++ b/scripts/test-audit-r9.ts
+@@ -96,9 +96,9 @@ test('trial first detection, death and disappearance intervals, rewards and cool
+  let now=0,id=0;const alive=new Set<number>(),ejected:number[]=[],players=[{id:'p',omen:0}];
+  const sys=new TrialSystem({now:()=>now,rng:()=>.1,blockAt:()=> 'spawner',setPhase(){},playersNear:()=>players,spawn:()=>{alive.add(++id);return id;},alive:i=>alive.has(i),remove:i=>{alive.delete(i);},eject:()=>{ejected.push(now);}});
+  const s=sys.registerSpawner(0,0,0,'slow_ranged','skeleton');const tick=(n:number)=>{for(let i=0;i<n;i++){now=Math.round((now+.05)*20)/20;sys.update(.05);}};
+- tick(5);assert.equal(s.nextSpawn,2.25);tick(39);assert.equal(id,0);tick(1);assert.equal(id,1);assert.equal(s.nextSpawn,10.25);
+- tick(5);alive.delete(1);sys.onMobDeath(1);assert.equal(s.nextSpawn,10.5);tick(159);assert.equal(id,1);tick(1);assert.equal(id,2);
+- alive.delete(2);tick(5);assert.equal(s.spawned,2);assert.equal(s.nextSpawn,18.55); // active spawners now process disappearance on the very next game tick
++ tick(20);assert.equal(s.nextSpawn,3);tick(39);assert.equal(id,0);tick(1);assert.equal(id,1);assert.equal(s.nextSpawn,11);
++ tick(5);alive.delete(1);sys.onMobDeath(1);assert.equal(s.nextSpawn,11.25);tick(159);assert.equal(id,1);tick(1);assert.equal(id,2);
++ alive.delete(2);tick(5);assert.equal(s.spawned,2);assert.equal(s.nextSpawn,19.3); // active spawners now process disappearance on the very next game tick
+  // A vanished entity counts in totalMobsSpawned; remaining kills need not equal total.
+  s.spawned=6;tick(1);assert.equal(s.phase,'waiting_for_reward_ejection');const start=s.rewardStartedAt!;assert.equal(s.cooldownUntil,start+TRIAL_COOLDOWN_SEC);
+  tick(39);assert.equal(s.phase,'waiting_for_reward_ejection');tick(1);assert.equal(s.phase,'ejecting');assert.equal(ejected.length,0);
+diff --git a/scripts/test-tricky-trials.ts b/scripts/test-tricky-trials.ts
+index fbe184d..fd340b6 100644
+--- a/scripts/test-tricky-trials.ts
++++ b/scripts/test-tricky-trials.ts
+@@ -101,7 +101,7 @@ function trials() {
+     omenUsed: p => { omens.push(p); },
+     emit: (type, payload) => events.emit(type, payload),
+   });
+-  const advance = (sec: number) => { for (let t = 0; t < sec - 1e-9; t += 0.25) { ctx.now += 0.25; sys.update(0.25); } };
++  const advance = (sec: number) => { for (let t = 0; t < sec - 1e-9; t += 0.05) { ctx.now = Math.round((ctx.now + 0.05) * 20) / 20; sys.update(0.05); } };
+   const killAll = () => { for (const id of [...alive]) { alive.delete(id); sys.onMobDeath(id); } };
+   const spawner = (x = 0, kind: 'melee' | 'breeze' = 'melee') => { blocks.set(k(x, 0, 0), 'spawner'); return sys.registerSpawner(x, 0, 0, kind, kind === 'breeze' ? 'breeze' : 'zombie'); };
+   return { sys, ctx, blocks, states, alive, removed, ejected, omens, events, advance, killAll, spawner, k };
+@@ -239,7 +239,7 @@ async function main() {
+     t.advance(1);
+     assert.equal(s.phase, 'waiting'); assert.equal(t.alive.size, 0);
+     t.ctx.players = [{ id: 'A', omen: 0 }];
+-    t.advance(0.5);
++    t.advance(1);
+     assert.equal(s.phase, 'active');
+     assert.equal(t.states.get('0,0,0'), 2);
+     t.advance(20);
+@@ -294,7 +294,7 @@ async function main() {
+     t.advance(6);
+     assert.equal(t.alive.size, 1); assert.equal(s.ominous, false);
+     t.ctx.players = [{ id: 'A', omen: 1 }];
+-    t.advance(0.5);
++    t.advance(1);
+     assert.equal(s.ominous, true);
+     assert.deepEqual(t.omens, ['A']);
+     assert.equal(t.removed.length, 1, 'the normal wave is removed');
+diff --git a/src/game/anvilEntityProjection.ts b/src/game/anvilEntityProjection.ts
+index 1c37f97..6475dee 100644
+--- a/src/game/anvilEntityProjection.ts
++++ b/src/game/anvilEntityProjection.ts
+@@ -7,7 +7,7 @@ import { NbtType, type NbtCompound } from '../world/deepslate/nbt/tags/index';
+ import type { Stack, WorldSave } from './types';
+ import { stackFromAnvilItem } from './anvilItems';
+ import { resolve, itemStackLimit, ID } from './data';
+-import { stackToNbt } from './nbt';
++import { stackToNbt, intArrayToUuid } from './nbt';
+ import { armorInfo, weaponInfo } from '../entities/behaviors';
+ import { boatItem, BOAT_WOODS, boatSeats, isCartKind, vehicleSlots, type VehicleSave, type VehicleKind } from '../entities/vehicles';
+ import { DYE_IDS } from '../entities/sheep';
+@@ -92,14 +92,26 @@ function projectEffects(tag:NbtCompound,mob:MobSave):boolean {
+   if(tag.hasNumber('AbsorptionAmount')){const hp=tag.getNumber('AbsorptionAmount');if(!Number.isFinite(hp)||hp<0||(hp>0&&!seen.has('absorption')))return false;mob.absorptionHp=hp;}
+   return true;
+ }
+-function projectMob(tag:NbtCompound,id:number):MobSave|undefined {
++function uuid(tag:NbtCompound,key:string):string|undefined {
++  const v=tag.get(key);return v?.isIntArray()&&v.length===4?intArrayToUuid(v.getItems().map(n=>n.getAsNumber())):undefined;
++}
++function projectMob(tag:NbtCompound,id:number,playerUuid?:string):MobSave|undefined {
+   const species=tag.getString('id').replace(/^minecraft:/,'') as Species;
+-  if(!tag.getString('id').startsWith('minecraft:')||!simpleMobs.has(species)||tag.has('Owner')||tag.has('Leash')||tag.has('leash')||tag.hasList('Passengers')&&tag.getList('Passengers').length)return undefined;
++  if(!tag.getString('id').startsWith('minecraft:')||!simpleMobs.has(species)||tag.has('Leash')||tag.hasList('Passengers')&&tag.getList('Passengers').length)return undefined;
++  const owner=uuid(tag,'Owner');
++  if(tag.has('Owner')&&(!owner||owner!==playerUuid||!['cat','wolf','parrot'].includes(species)))return undefined;
++  const leash=tag.get('leash');
++  let leashPos:[number,number,number]|null=null,leashed=false;
++  if(leash){
++    if(leash.isIntArray()&&leash.length===3)leashPos=leash.getItems().map(v=>v.getAsNumber()) as [number,number,number];
++    else if(!(leash.isCompound()&&playerUuid&&uuid(leash,'UUID')===playerUuid))return undefined;
++    leashed=true;
++  }
+   const pos=triple(tag,'Pos'),hp=tag.getNumber('Health'),eq=equipment(tag);
+   if(!pos||!Number.isFinite(hp)||hp<=0||!eq)return undefined;
+   const age=tag.getNumber('Age')/20,baby=age<0||tag.getBoolean('IsBaby');
+   if(!Number.isFinite(age))return undefined;
+-  const mob:MobSave={id,species,position:pos,hp,baby,age:Math.min(0,age),grow:baby?(age<0?-age:1200):0,tamed:false,saddled:tag.getBoolean('Saddle'),sitting:false,leashed:false,wool:species==='sheep'&&!tag.getBoolean('Sheared'),breedCooldown:Math.max(0,age),love:Math.max(0,tag.getNumber('InLove')/20),...eq};
++  const mob:MobSave={id,species,position:pos,hp,baby,age:Math.min(0,age),grow:baby?(age<0?-age:1200):0,tamed:!!owner,...(owner?{ownerUuid:owner}:{}),saddled:tag.getBoolean('Saddle'),sitting:!!owner&&tag.getBoolean('Sitting'),leashed,leashPos,wool:species==='sheep'&&!tag.getBoolean('Sheared'),breedCooldown:Math.max(0,age),love:Math.max(0,tag.getNumber('InLove')/20),...eq};
+   const rotation=yaw(tag);if(rotation!==undefined)mob.dir=rotation;
+   if(tag.has('Motion')) {
+     const motion=triple(tag,'Motion'); if(!motion||motion.some(v=>Math.abs(v)>10))return undefined;
+@@ -108,7 +120,7 @@ function projectMob(tag:NbtCompound,id:number):MobSave|undefined {
+   // These fields have native runtime counterparts. Unsupported ownership,
+   // body armor and carried-block state remain raw rather than being invented.
+   if(species==='cat'||species==='wolf') {
+-    const v=tag.getString('variant').replace(/^minecraft:/,'');if(!isValidMobVariant(species,v)||tag.getBoolean('Sitting')||tag.getCompound('body_armor_item').size)return undefined;
++    const v=tag.getString('variant').replace(/^minecraft:/,'');if(!isValidMobVariant(species,v)||(!owner&&tag.getBoolean('Sitting'))||tag.getCompound('body_armor_item').size)return undefined;
+     mob.variant=v;if(tag.hasNumber('CollarColor'))mob.collarColor=DYE_IDS[tag.getNumber('CollarColor')&15];
+   }
+   if(species==='panda') {
+@@ -181,7 +193,7 @@ function projectVehicle(tag:NbtCompound,name:string):VehicleSave|undefined {
+   if(kind==='hopper_minecart'&&tag.hasNumber('Enabled'))v.Enabled=tag.getBoolean('Enabled');
+   return v;
+ }
+-export function projectAnvilEntities(chunks:readonly NbtChunk[]): AnvilEntityProjection {
++export function projectAnvilEntities(chunks:readonly NbtChunk[],playerUuid?:string): AnvilEntityProjection {
+   const state:EntityState={mobs:[],vehicles:[],drops:[],crystals:[],fallingBlocks:[],primedTnt:[]};
+   const skipped:Record<string,number>=Object.create(null); let converted=0,nextMobId=1;
+   // Count unconverted descendants too, including unsupported passenger trees.
+@@ -191,7 +203,7 @@ export function projectAnvilEntities(chunks:readonly NbtChunk[]): AnvilEntityPro
+     if(!root.hasList('Entities',NbtType.Compound)) continue;
+     for(const tag of root.getList('Entities',NbtType.Compound).getItems()) {
+       const id=tag.getString('id'), name=id.startsWith('minecraft:')?id.slice(10):'', pos=triple(tag,'Pos');
+-      if(!pos || tag.has('Leash') || tag.has('leash')) {reject(tag);continue;}
++      if(!pos || tag.has('Leash') || (tag.has('leash')&&!simpleMobs.has(name as Species))) {reject(tag);continue;}
+       const [x,y,z]=pos;
+       const passengerTags=tag.getList('Passengers',NbtType.Compound).getItems();
+       if(tag.has('Passengers')&&!tag.hasList('Passengers',NbtType.Compound)&&!(tag.hasList('Passengers')&&tag.getList('Passengers').length===0)){reject(tag);continue;}
+@@ -220,11 +232,11 @@ export function projectAnvilEntities(chunks:readonly NbtChunk[]): AnvilEntityPro
+         else if(beam) {reject(tag);continue;}
+         state.crystals!.push({x:x-.5,y,z:z-.5,showBottom:!tag.hasNumber('ShowBottom')||tag.getBoolean('ShowBottom'),...(beamTarget?{beamTarget}:{})});
+       } else if(simpleMobs.has(name as Species)) {
+-        const mob=projectMob(tag,nextMobId);if(!mob){reject(tag);continue;}state.mobs.push(mob);nextMobId++;
++        const mob=projectMob(tag,nextMobId,playerUuid);if(!mob){reject(tag);continue;}state.mobs.push(mob);nextMobId++;
+       } else {
+         const vehicle=projectVehicle(tag,name);if(!vehicle){reject(tag);continue;}
+         const capacity=isCartKind(vehicle.kind)?1:boatSeats(vehicle.kind);
+-        const passengers=passengerTags.map((p,i)=>projectMob(p,nextMobId+i));
++        const passengers=passengerTags.map((p,i)=>projectMob(p,nextMobId+i,playerUuid));
+         if(passengers.length>capacity||passengers.some(p=>!p)){reject(tag);continue;}
+         if(passengers.length){vehicle.Passengers=passengers.map(p=>({type:'mob',id:p!.id}));for(const p of passengers)state.mobs.push(p!);nextMobId+=passengers.length;converted+=passengers.length;}
+         state.vehicles.push(vehicle);
+diff --git a/src/game/anvilIO.ts b/src/game/anvilIO.ts
+index 0ba4ead..9ccc750 100644
+--- a/src/game/anvilIO.ts
++++ b/src/game/anvilIO.ts
+@@ -7,7 +7,7 @@ import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtIntArray, NbtList
+ import { levelFromXp, xpProgress, xpForLevel, xpToNext } from './vanilla';
+ import { decodeAnvilInventory, encodeAnvilInventory } from './anvilItems';
+ import { projectAnvilEntities, type AnvilEntityProjection } from './anvilEntityProjection';
+-import { itemsToNbt, itemsFromNbt } from './nbt';
++import { itemsToNbt, itemsFromNbt, intArrayToUuid } from './nbt';
+ import { normalizeFlatLayers, normalizeFlatBiome, DEFAULT_FLAT_BIOME } from './flatWorld';
+ import type { Dimension, GameMode, Gamerules, SavedEffect, WorldMeta, WorldSave } from './types'; // [670-11]
+ 
+@@ -143,7 +143,7 @@ export function exportLevelDat(save: WorldSave): Uint8Array { // [497-19][670-11
+   data.set('DataVersion', new NbtInt(ANVIL_DATA_VERSION)); // [497-19]
+   data.set('version', new NbtInt(ANVIL_NBT_VERSION)); // [497-19]
+   data.set('LevelName', new NbtString(save.meta.name)); // [497-19]
+-  data.set('GameType', new NbtInt(MODE_TO_INT[save.meta.mode] ?? 0)); // [497-19]
++  data.set('GameType', new NbtInt(MODE_TO_INT[save.defaultGamemode ?? save.meta.mode] ?? 0)); // [497-19]
+   data.set('Difficulty', new NbtByte(DIFF_TO_INT[save.meta.difficulty] ?? 2)); // [497-19]
+   data.set('DifficultyLocked', new NbtByte(save.meta.difficultyLocked ? 1 : 0)); // [497-19]
+   data.set('hardcore', new NbtByte(save.meta.hardcore ? 1 : 0)); // [497-19]
+@@ -238,6 +238,15 @@ export function exportLevelDat(save: WorldSave): Uint8Array { // [497-19][670-11
+   if (save.portalCooldownTicks !== undefined) player.set('PortalCooldown', new NbtInt(ticks(save.portalCooldownTicks)));
+   if (save.velocity?.length === 3) player.set('Motion', new NbtList(save.velocity.map(v => new NbtDouble(finite(v, 0) / 20)), NbtType.Double));
+   player.set('playerGameType', new NbtInt(MODE_TO_INT[save.meta.mode] ?? 0));
++  if(save.score!==undefined)player.set('Score',new NbtInt(Math.trunc(finite(save.score,0))));
++  if(save.fallTop!==undefined)player.set('FallDistance',new NbtFloat(Math.max(0,finite(save.fallTop,save.position[1])-save.position[1])));
++  if(save.gliding!==undefined)player.set('FallFlying',new NbtByte(save.gliding));
++  if(save.seenEndCredits!==undefined)player.set('seenCredits',new NbtByte(save.seenEndCredits));
++  if(save.playerTags)player.set('Tags',new NbtList(save.playerTags.map(t=>new NbtString(t)),NbtType.String));
++  if(save.lastDeath)player.set('LastDeathLocation',new NbtCompound().set('dimension',new NbtString(DIM_TO_ID[save.lastDeath.dim])).set('pos',new NbtIntArray(save.lastDeath.pos.map(Math.floor))));
++  const creative=save.meta.mode==='creative',spectator=save.meta.mode==='spectator';
++  player.set('abilities',new NbtCompound().set('invulnerable',new NbtByte(creative||spectator)).set('mayfly',new NbtByte(creative||spectator)).set('flying',new NbtByte(spectator||(creative&&!!save.flying))).set('instabuild',new NbtByte(creative)).set('mayBuild',new NbtByte(creative||save.meta.mode==='survival')).set('flySpeed',new NbtFloat(finite(save.abilities?.flySpeed,.05))).set('walkSpeed',new NbtFloat(.1)));
++
+   const playerSlots = [...Array.from({length:9},(_,i)=>save.hotbar?.[i]??null),...Array.from({length:27},(_,i)=>save.inventory?.[i]??null),...Array.from({length:4},(_,i)=>save.armor?.[i]??null),save.offhand??null];
+   player.set('Inventory',encodeAnvilInventory(playerSlots,playerSlot));
+   if(save.gameplay?.Player) {
+@@ -277,7 +286,7 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+   const data = file.root.getCompound('Data'); // [497-19]
+   const dataVersion = data.hasNumber('DataVersion') ? data.getNumber('DataVersion') : ANVIL_DATA_VERSION; // [497-19]
+   const name = data.getString('LevelName') || 'Imported World'; // [497-19]
+-  const mode = INT_TO_MODE[data.getNumber('GameType')] ?? 'survival'; // [497-19]
++  const defaultGamemode = INT_TO_MODE[data.getNumber('GameType')] ?? 'survival'; // [497-19]
+   const difficulty = INT_TO_DIFF[data.getNumber('Difficulty')] ?? 'normal'; // [497-19]
+   const difficultyLocked = data.getNumber('DifficultyLocked') !== 0; // [497-19]
+   const hardcore = data.getNumber('hardcore') !== 0; // [497-19]
+@@ -321,6 +330,7 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+   } // [670-11]
+ 
+   const player = data.getCompound('Player'); // [497-19]
++  const mode = player.hasNumber('playerGameType') ? INT_TO_MODE[player.getNumber('playerGameType')] ?? defaultGamemode : defaultGamemode;
+   const posList = player.getList('Pos', NbtType.Double).getItems(); // [497-19]
+   const position: [number, number, number] = posList.length >= 3
+     ? [posList[0].getAsNumber(), posList[1].getAsNumber(), posList[2].getAsNumber()]
+@@ -362,6 +372,9 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+   } : undefined;
+   const worldSpawnPoint: [number,number,number] | undefined = ['SpawnX','SpawnY','SpawnZ'].every(k => data.hasNumber(k)) ? [num('SpawnX',0),num('SpawnY',64),num('SpawnZ',0)] : undefined;
+   const playerNumber = (key: string): number | undefined => player.hasNumber(key) && Number.isFinite(player.getNumber(key)) ? player.getNumber(key) : undefined;
++  const abilities=player.getCompound('abilities'),flySpeed=abilities.getNumber('flySpeed');
++  const death=player.getCompound('LastDeathLocation'),deathDim=ID_TO_DIM[death.getString('dimension')],deathPos=death.getIntArray('pos').getItems().map(v=>v.getAsNumber());
++  const fallDistance=playerNumber('FallDistance');
+   const saturation = playerNumber('foodSaturationLevel'), exhaustion = playerNumber('foodExhaustionLevel');
+   const enchantSeed = playerNumber('XpSeed'), absorption = playerNumber('AbsorptionAmount'), air = playerNumber('Air');
+   const fireTicks = playerNumber('Fire'), portalCooldownTicks = playerNumber('PortalCooldown');
+@@ -400,6 +413,15 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+   return {
+     DataVersion: dataVersion,
+     meta,
++    defaultGamemode,
++    ...(playerNumber('Score')!==undefined?{score:playerNumber('Score')}:{}),
++    ...(fallDistance!==undefined?{fallTop:position[1]+Math.max(0,fallDistance)}:{}),
++    ...(player.hasNumber('FallFlying')?{gliding:player.getBoolean('FallFlying')}:{}),
++    ...(player.hasNumber('seenCredits')?{seenEndCredits:player.getBoolean('seenCredits')}:{}),
++    ...(player.hasList('Tags',NbtType.String)?{playerTags:player.getList('Tags',NbtType.String).getItems().map(t=>t.getAsString())}:{}),
++    ...(deathDim&&deathPos.length===3?{lastDeath:{dim:deathDim,pos:deathPos as [number,number,number]}}:{}),
++    ...(abilities.hasNumber('flying')?{flying:mode==='spectator'||(mode==='creative'&&abilities.getBoolean('flying'))}:{}),
++    ...(abilities.hasNumber('flySpeed')&&Number.isFinite(flySpeed)&&flySpeed>=0?{abilities:{flySpeed}}:{}),
+     position,
+     yaw,
+     pitch,
+@@ -575,7 +597,10 @@ export function importAnvilWorld(bundle: AnvilWorldBundle, minY?: number, height
+   }
+   // Raw regions are authoritative. Callers may opt in to the partial runtime projection
+   // via entityProjection[dimension].state; unsupported entities must not be silently dropped.
+-  const entityProjection={overworld:projectAnvilEntities(auxiliary.overworld.entities),nether:projectAnvilEntities(auxiliary.nether.entities),end:projectAnvilEntities(auxiliary.end.entities)};
++  const uuidInts=save.gameplay?.Player.UUID;
++  const playerUuid=uuidInts?.length===4?intArrayToUuid(uuidInts):undefined;
++  const entityProjection={overworld:projectAnvilEntities(auxiliary.overworld.entities,playerUuid),nether:projectAnvilEntities(auxiliary.nether.entities,playerUuid),end:projectAnvilEntities(auxiliary.end.entities,playerUuid)};
++  if(includeRuntimeEntities&&playerUuid)save.w121={uuid:playerUuid,dims:{}};
+   // Explicit opt-in: raw auxiliary data is still returned; callers must retain it
+   // and consult the projection counts before accepting an incomplete conversion.
+   if (includeRuntimeEntities) save.entities = Object.fromEntries((Object.keys(entityProjection) as Dimension[]).map(d => [d,entityProjection[d].state]));
+diff --git a/src/game/anvilItems.ts b/src/game/anvilItems.ts
+index b3ac37c..470a398 100644
+--- a/src/game/anvilItems.ts
++++ b/src/game/anvilItems.ts
+@@ -2,7 +2,7 @@
+ // retain the original typed component compound on imported stacks. Reconcile
+ // only edited components; untouched longs/arrays/floats and unknown fields do
+ // not pass through the lossy JSON-number representation on export.
+-import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtIntArray, NbtList, NbtString, NbtTag } from '../world/deepslate/nbt/tags/index';
++import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtIntArray, NbtList, NbtLong, NbtString, NbtTag, NbtType } from '../world/deepslate/nbt/tags/index';
+ import type { JsonValue } from '../world/deepslate/util/Json';
+ import { stackFromNbt, stackToNbt, type NbtItem, type NbtItemComponents } from './nbt';
+ import type { Stack } from './types';
+@@ -60,6 +60,12 @@ export function stackFromAnvilItem(tag: NbtCompound): Stack | null {
+   if (!item.id || item.id === 'minecraft:air' || !Number.isInteger(item.count) || item.count < 1) return null;
+   const stack = decodeRuntimeItem(item);
+   const c = componentSnapshot(tag);
++  const entries=c?.getList('minecraft:container',NbtType.Compound).getItems();
++  if(entries?.length&&stack.tag?.BlockEntityTag?.Items){
++    // Nested items may leave the container independently of the outer snapshot.
++    const items=entries.map(e=>{const child=stackFromAnvilItem(e.getCompound('item'));return child?stackToNbt(child,e.getNumber('slot')):null;});
++    if(items.every(x=>x!==null))stack.tag.BlockEntityTag.Items=items as NbtItem[];
++  }
+   if (c?.size) {
+     // Do not attach metadata to already lossless native components: this keeps
+     // plain imported items stack-compatible with their Web-created equivalents.
+@@ -82,6 +88,7 @@ function encodeValue(v: unknown, path: string[], template?: NbtTag): NbtTag {
+     if (boolKeys.includes(key)) return new NbtByte(v !== 0);
+     if (key === 'saturation' || key === 'eat_seconds' || key === 'probability') return new NbtFloat(v);
+     if (key === 'amount') return new NbtDouble(v);
++    if (template?.isLong()) {if(!Number.isSafeInteger(v))throw new Error(`Unsafe modified long at ${path.join('.')}`);return new NbtLong(BigInt(v));}
+     if (template?.isNumber() && !template.isLong()) return NbtTag.fromJson(v, template.getId());
+     return Number.isInteger(v) && v >= -2147483648 && v <= 2147483647 ? new NbtInt(v) : new NbtDouble(v);
+   }
+@@ -134,6 +141,17 @@ export function stackToAnvilItem(stack: Stack, slot?: number): NbtCompound {
+   const components=new NbtCompound();
+   original?.forEach((k,v)=>{if(!own(baseline,k)&&!own(now,k))components.set(k,cloneTag(v));});
+   for(const [k,v] of Object.entries(now))if(v!==undefined && (!original||original.has(k)||!own(baseline,k)||!equal(v,baseline[k])))components.set(k,reconcile(v,baseline[k],original?.get(k),[k]));
++  // Re-encode individual children from their own typed snapshots rather than
++  // leaking the internal _ext metadata or relying on positional list matching.
++  const children=stack.tag?.BlockEntityTag?.Items;
++  if(children?.length&&own(now,'minecraft:container')){
++    const previous=original?.getList('minecraft:container',NbtType.Compound).getItems()??[];
++    components.set('minecraft:container',new NbtList(children.map(child=>{
++      const slot=child.Slot??0;
++      const entry=previous.find(e=>e.getNumber('slot')===slot)?.copy()??new NbtCompound();
++      return entry.set('slot',new NbtInt(slot)).set('item',stackToAnvilItem(stackFromNbt(child)));
++    }),NbtType.Compound));
++  }
+   if(components.size)out.set('components',components);
+   return out;
+ }
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 19d4dcc..e3fd9b0 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -7933,10 +7933,18 @@ export class Engine {
+         slot.cancelled = true; // Keep the slot occupied until its reply.
+         if (slot.cancelFlag) Atomics.store(slot.cancelFlag, 0, 1);
+         this.chunkScheduler.onCancel(wi);
+-        if (!this.disposed) {
+-          slot.worker?.postMessage?.({ type: 'cancel', key, epoch: slot.epoch ?? this.worldEpoch, jobId: slot.jobId }); // [498-08]
++        this.releasePendingForJob(key, slot.jobId);
++        if (!this.disposed && !slot.cancelFlag && !slot.fallback) {
++          // No SharedArrayBuffer: a synchronous worker cannot receive cancel
++          // until its current task finishes. Terminate the obsolete worker and
++          // rebuild only that slot; never run two workers in one slot.
++          this.disposeWorkerSlot(slot);
++          for (const [k,mirror] of this.workerMirrorRev) if (mirror.wi===wi) this.workerMirrorRev.delete(k);
++          this.workers[wi]=this.createWorkerSlot();
++          this.connectWorkerPeers();
++        } else if (!this.disposed) {
++          slot.worker?.postMessage?.({ type: 'cancel', key, epoch: slot.epoch ?? this.worldEpoch, jobId: slot.jobId });
+         }
+-        this.releasePendingForJob(key, slot.jobId); // [498-08]
+         cancelled = true; // [498-08]
+       } // [498-08]
+     } // [498-08]
+@@ -8812,6 +8820,7 @@ export class Engine {
+   }
+ 
+   receive(m: any, slot: WorkerSlot) { // [498-09]
++    if (slot && !this.workers.includes(slot)) return; // detached worker must not publish a queued reply
+     const msgJobId = m && typeof m === 'object' && !Array.isArray(m) && typeof m.jobId === 'number' ? m.jobId : undefined;
+     // Defense-in-depth: ignore any stale/out-of-band reply whose jobId does not match the slot's active job,
+     // so an old job completion can never prematurely clear slot.busy or corrupt pending/jobsDone of a newer job.
+diff --git a/src/game/saveMigrate.ts b/src/game/saveMigrate.ts
+index 997c5a2..3a2e425 100644
+--- a/src/game/saveMigrate.ts
++++ b/src/game/saveMigrate.ts
+@@ -62,11 +62,9 @@ export function convertCellV1toV2(cell: number): number {
+   return cell;
+ }
+ 
+-/** True when this cell is a door or a hopper, i.e. a cell version 1 -> 2 may touch. */
++/** Only cells whose bit pattern can change require original generation evidence. */
+ export function affectedByV1toV2(cell: number): boolean {
+-  const id = cell & 4095;
+-  const def = BLOCKS[id];
+-  return !!def && (def.shape === 'door' || id === (ID.hopper | 0));
++  return convertCellV1toV2(cell) !== cell;
+ }
+ 
+ /**
+diff --git a/src/game/types.ts b/src/game/types.ts
+index d0612e6..1d6788d 100644
+--- a/src/game/types.ts
++++ b/src/game/types.ts
+@@ -203,6 +203,8 @@ export interface RecipeBookState {
+   activeTab: RecipeBookTab;
+ }
+ export interface WorldSave {
++  defaultGamemode?: GameMode;
++  fallTop?: number;
+   DataVersion?: number; // [497-16]
+   meta: WorldMeta;
+   /** Block-state format version of the stored edits (hardprobs3 task C-2, game/saveMigrate.ts). Absent = version 1. */
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index 0853381..7c8d059 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -33,12 +33,14 @@ import { tickTurtleEgg, campfireBelow, HIVE_MAX_HONEY } from '../entities/behavi
+ import { CROPS, maxStage } from '../systems/farming';
+ import type { Mob, Species } from '../entities/mobs';
+ import type { Offer } from '../entities/mobdata';
++import { mobHitbox,babyScale } from '../systems/combatRules';
++import { potionEffects } from '../systems/magicEffects';
+ import { traceVoxelRay } from '../world/raycast';
+ import { collisionBoxesAt } from '../world/shapes';
+ import { cartographerLv3Selection } from '../entities/villagers';
+ 
+ interface SavedCloud { at: [number, number, number]; effect: string; sec: number; amp?: number; t: number; tick: number; radius?: number; effects?: [string, number, number?][]; color?: string; fxAcc?: number; ageTicks?: number; waitTicks?: number; tickAcc?: number; victims?: [string, number][] } // [174-S9]
+-interface SavedItemSpawner { at: [number, number, number]; item: string; t: number }
++interface SavedItemSpawner { at: [number, number, number]; item: string; t: number; warned?: boolean }
+ interface DimStore { trials?: TrialSave; beacons?: BeaconSave; released?: string[]; monsterSpawners?: [string, { x: number; y: number; z: number; delay: number; _gtInit?: boolean }][]; clouds?: SavedCloud[]; itemSpawners?: SavedItemSpawner[] }
+ export interface W121Save { uuid: string; dims: Record<string, DimStore> }
+ interface UseTarget { x: number; y: number; z: number; id: number }
+@@ -152,7 +154,7 @@ export class World121 {
+   private prevPlayerVy = 0;
+   private prevMobVy = new WeakMap<Mob, number>();
+   /** Pending ominous item spawners and lingering clouds (game-time driven, so they pause with the game). */
+-  private itemSpawners: { at: THREE.Vector3; item: string; t: number }[] = [];
++  private itemSpawners: { at: THREE.Vector3; item: string; t: number; warned?: boolean }[] = [];
+   clouds: { at: THREE.Vector3; effect: string; sec: number; amp?: number; t: number; tick: number; radius?: number; effects?: [string, number, number?][]; color?: string; mesh?: THREE.Mesh; fxAcc?: number; ageTicks?: number; waitTicks?: number; victims?: Map<object | string, number>; tickAcc?: number }[] = []; // [174-S9]
+ 
+   /**
+@@ -253,13 +255,13 @@ export class World121 {
+         }
+         return [{ id: this.playerUuid, omen: Math.max(SV.amp(e, 'bad_omen'), SV.amp(e, 'trial_omen')), badOmen: SV.amp(e, 'bad_omen'), trialOmen: SV.amp(e, 'trial_omen') }];
+       },
+-      playersNear: (x, y, z, r) => {
++      playersNear: (x, y, z, r, requireSight = true) => {
+         if (e.meta.difficulty === 'peaceful' || !trialPlayerActive() || (e.position.x - x) ** 2 + (e.position.y - (y - 0.9)) ** 2 + (e.position.z - z) ** 2 > r * r) return []; // [157-2]
+         const ox = Math.floor(x) + 0.5, oy = Math.floor(y) + 0.5, oz = Math.floor(z) + 0.5;
+         const tx = e.position.x, ty = e.position.y + 1.0, tz = e.position.z;
+         const dx = tx - ox, dy = ty - oy, dz = tz - oz;
+         const dist = Math.hypot(dx, dy, dz);
+-        if (dist > 0.001) {
++        if (requireSight && dist > 0.001) {
+           const sx = Math.floor(ox), sy = Math.floor(oy), sz = Math.floor(oz);
+           const ux = dx / dist, uy = dy / dist, uz = dz / dist;
+           let bx = sx, by = sy, bz = sz;
+@@ -359,19 +361,29 @@ export class World121 {
+         }
+         e.audio?.play(from === 'spawner' ? 'block.trial_spawner.eject_item' : 'block.vault.eject_item', { x: x + 0.5, y: y + 1, z: z + 0.5 }); // [DK-7][96-20]
+       },
+-      seed: () => e.terrain.seed,
++      seed: () => e.terrain.seed64 ?? e.terrain.seed,
+       ominousItem: (sx, sy, sz, item) => {
+-        // Targets: the player or a mob of this spawner within 14 blocks; the item spawner appears 2–5 blocks above it and
+-        // shoots after a 3–6 s telegraph (minecraft.wiki "Ominous Trial Spawner").
+         const c = new THREE.Vector3(sx + 0.5, sy + 0.5, sz + 0.5), key = `${sx},${sy},${sz}`;
+-        const targets: THREE.Vector3[] = [];
+-        if (trialPlayerActive() && e.position.distanceTo(c) <= 14) targets.push(e.position);
+-        for (const m of e.mobs.mobs) if ((m as { trial?: string }).trial === key && m.group.position.distanceTo(c) <= 14) targets.push(m.group.position);
+-        if (!targets.length) return;
+-        const t = targets[Math.floor(Math.random() * targets.length)];
+-        const at = new THREE.Vector3(t.x + (Math.random() - 0.5), t.y + 2 + Math.random() * 3, t.z + (Math.random() - 0.5));
+-        this.itemSpawners.push({ at, item, t: 3 + Math.random() * 3 });
++        // Java requires an eligible participant, then independently chooses
++        // the tracked-mob group or player group with equal probability.
++        if(!trialPlayerActive()||e.position.distanceTo(c)>14)return false;
++        let target=e.position,height=(e.gameplay?.height?.()??1.8)*e.getAttributeValue('generic.scale');
++        if(Math.random()<.5){
++          const mobs=e.mobs.mobs.filter(m=>m.hp>0&&m.trial===key&&m.group.position.distanceTo(c)<=14);
++          if(!mobs.length)return false;
++          const m=mobs[Math.floor(Math.random()*mobs.length)];target=m.group.position;height=mobHitbox(m.species,m.baby?babyScale(m.species):1,m.sitting,m.size)[1];
++        }
++        const reach=height+2+Math.floor(Math.random()*4),cellAt=(x:number,y:number,z:number)=>e.getCell(x,y,z);
++        const hit=traceVoxelRay([target.x,target.y,target.z],[0,1,0],reach,cellAt,(x,y,z,cell)=>{
++          const def=BLOCKS[blockId(cell)];return def&&!def.transparent?collisionBoxesAt(def,blockState(cell),cellAt,x,y,z):[];
++        });
++        const x=Math.floor(target.x),y=(hit?.y??Math.floor(target.y+reach))-1,z=Math.floor(target.z);
++        const cell=cellAt(x,y,z),def=BLOCKS[blockId(cell)];
++        if(y<MIN_Y||y>=MIN_Y+HEIGHT||!this.loaded(x,z)||def&&collisionBoxesAt(def,blockState(cell),cellAt,x,y,z).length)return false;
++        const at=new THREE.Vector3(x+.5,y+.5,z+.5);
++        this.itemSpawners.push({ at, item, t: (60 + Math.floor(Math.random() * 61)) / 20 });
+         e.audio?.play('block.trial_spawner.spawn_item_begin', at);
++        return true;
+       },
+       omenUsed: () => {
+         // [DK-4][DK-11][530-15][687-04] Exclude Peaceful/Creative/Spectator, convert Bad Omen to Trial Omen I (amp 0) and extend existing Trial Omen to max(remaining, 900 * lv).
+@@ -985,21 +997,23 @@ export class World121 {
+     for (let i = this.itemSpawners.length - 1; i >= 0; i--) {
+       const sp = this.itemSpawners[i];
+       sp.t -= dt;
+-      if (Math.random() < dt * 6) { e.particles.burst(sp.at, '#6fb7ff', 3, 0.6); e.particles.fx?.spawn('trial_spawner_detection', sp.at.x, sp.at.y + 0.5, sp.at.z); e.audio?.play('block.trial_spawner.about_to_spawn_item', sp.at); }
++      if(!sp.warned&&sp.t<=36/20){sp.warned=true;e.audio?.play('block.trial_spawner.about_to_spawn_item',sp.at);}
++      if (Math.random() < dt * 6) { e.particles.burst(sp.at, '#6fb7ff', 3, 0.6); e.particles.fx?.spawn('trial_spawner_detection', sp.at.x, sp.at.y + 0.5, sp.at.z); }
+       if (sp.t > 0) continue;
+       this.itemSpawners.splice(i, 1);
+       const down = new THREE.Vector3(0, -1, 0), from = sp.at.clone();
+       if (sp.item.startsWith('potion:')) {
+-        const effect = sp.item.slice(7);
++        const effect = sp.item.slice(7), potion = effect==='speed'?'swiftness':effect;
++        const effects=potionEffects('lingering_'+potion)?.effects??[];
+         e.mobs.launchProjectile('potion', from, down, 6, undefined, {
+           gravity: 12, color: resolve('potion_' + effect)?.color ?? '#9ab8ff',
+           // Lingering potion: a 3-block cloud; each pulse gives 1/4 of the potion's duration (3:00 → 0:45, Slow Falling 1:30 → 0:22).
+-          onEnd: (pos: THREE.Vector3) => { this.addLingeringCloud(pos, [[effect, effect === 'slow_falling' ? 22.5 : 45]], resolve('potion_' + effect)?.color ?? '#9ab8ff'); e.particles.burst(pos, resolve('potion_' + effect)?.color ?? '#9ab8ff', 30, 3); },
++          onEnd: (pos: THREE.Vector3) => { this.addLingeringCloud(pos, effects, resolve('potion_' + effect)?.color ?? '#9ab8ff'); e.particles.burst(pos, resolve('potion_' + effect)?.color ?? '#9ab8ff', 30, 3); },
+         });
+       } else if (sp.item === 'wind_charge') e.mobs.launchProjectile('wind_charge', from, down, 14, undefined, { damage: 1 });
+       else if (sp.item === 'small_fireball') e.mobs.launchProjectile('blaze_fireball', from, down, 12, undefined, { damage: 5 });
+       else {
+-        const effect: [string, number, number] | undefined = sp.item === 'arrow_poison' ? ['poison', 45, 0] : sp.item === 'arrow_slowness' ? ['slowness', 20, 3] : undefined;
++        const effect: [string, number, number] | undefined = sp.item === 'arrow_poison' ? SV.arrowEffect('tipped_arrow_poison') : sp.item === 'arrow_slowness' ? SV.arrowEffect('tipped_arrow_slowness_strong') : undefined;
+         e.mobs.launchProjectile('mob_arrow', from, down, 14, undefined, { damage: 3, effect });
+       }
+       e.audio?.play('block.trial_spawner.spawn_item', from);
+@@ -1691,6 +1705,7 @@ export class World121 {
+         at: [sp.at.x, sp.at.y, sp.at.z] as [number, number, number],
+         item: sp.item,
+         t: sp.t,
++        warned: sp.warned,
+       })),
+     } as DimStore;
+   }
+@@ -1741,6 +1756,7 @@ export class World121 {
+       at: new THREE.Vector3(sp.at[0], sp.at[1], sp.at[2]),
+       item: sp.item,
+       t: sp.t,
++      warned: sp.warned ?? sp.t < 36/20,
+     })) : [];
+     this.brush.reset(); this.netherRigs?.clear();
+   }
+diff --git a/src/render/waterPass.ts b/src/render/waterPass.ts
+index 4a6e0fc..174ad55 100644
+--- a/src/render/waterPass.ts
++++ b/src/render/waterPass.ts
+@@ -39,8 +39,9 @@ function getSharedFullscreenTri(): THREE.BufferGeometry {
+ // Route explicit mutations from pooled root objects without scanning the scene.
+ const sceneWaterPasses = new WeakMap<THREE.Scene, WaterPass>();
+ export function invalidateWaterClassification(object: THREE.Object3D): void {
+-  const parent = object.parent as THREE.Scene | null;
+-  if (parent?.isScene) sceneWaterPasses.get(parent)?.invalidateClassification(object);
++  for (let parent = object.parent; parent; parent = parent.parent) {
++    if ((parent as THREE.Scene).isScene) { sceneWaterPasses.get(parent as THREE.Scene)?.invalidateClassification(object); return; }
++  }
+ }
+ 
+ export class WaterPass {
+@@ -63,12 +64,39 @@ export class WaterPass {
+   private pendingClassification = new Set<THREE.Object3D>();
+   private mixed = new Map<THREE.Mesh, { original: THREE.Material[]; opaque: THREE.Material[]; late: THREE.Material[]; previousMask: number }>();
+   private automaticallyLate = new WeakMap<THREE.Object3D, number>();
+-  private readonly childAdded = (event: { child: THREE.Object3D }) => { this.pendingClassification.add(event.child); };
+-  private readonly childRemoved = (event: { child: THREE.Object3D }) => { this.pendingClassification.delete(event.child); this.restoreAutomaticLayer(event.child); };
++  private tracked = new Set<THREE.Object3D>();
++  private readonly childAdded = (event: { child: THREE.Object3D }) => { this.trackSubtree(event.child); };
++  private readonly childRemoved = (event: { child: THREE.Object3D }) => { this.untrackSubtree(event.child); };
++  private trackSubtree(root: THREE.Object3D) {
++    root.traverse(o => {
++      if (this.tracked.has(o)) return;
++      this.tracked.add(o);
++      o.addEventListener('childadded', this.childAdded);
++      o.addEventListener('childremoved', this.childRemoved);
++      this.pendingClassification.add(o);
++    });
++  }
++  private untrackSubtree(root: THREE.Object3D) {
++    root.traverse(o => {
++      this.tracked.delete(o);
++      o.removeEventListener('childadded', this.childAdded);
++      o.removeEventListener('childremoved', this.childRemoved);
++      this.pendingClassification.delete(o);
++      this.restoreAutomaticLayer(o);
++    });
++  }
++  private detachScene() {
++    if (this.lastScene && sceneWaterPasses.get(this.lastScene) === this) sceneWaterPasses.delete(this.lastScene);
++    this.lastScene?.removeEventListener('childadded', this.childAdded);
++    this.lastScene?.removeEventListener('childremoved', this.childRemoved);
++    if (this.lastScene) for (const child of this.lastScene.children) this.untrackSubtree(child);
++    this.lastScene = null;
++    this.pendingClassification.clear();
++  }
+ 
+   /** Call when a root object's material or water-routing flags change in place. */
+   invalidateClassification(object: THREE.Object3D): void {
+-    this.pendingClassification.add(object);
++    if (this.tracked.has(object)) object.traverse(o => this.pendingClassification.add(o));
+   }
+ 
+   constructor(private renderer: THREE.WebGLRenderer, private waterMat: THREE.ShaderMaterial, private uniforms: Record<string, THREE.IUniform>,
+@@ -210,7 +238,11 @@ export class WaterPass {
+     if (o === this.quad) { ud.lateChecked = true; return; }
+     if ((o as THREE.Light).isLight) { o.layers.enableAll(); ud.lateChecked = true; return; }
+     this.restoreAutomaticLayer(o);
+-    if (ud.fluid || ud.sky || ud.preWater) { ud.lateChecked = true; return; }
++    // A group can explicitly keep its entire subtree in the pre-water pass.
++    for (let parent: THREE.Object3D | null = o; parent && parent !== this.lastScene; parent = parent.parent) {
++      if (parent.userData.fluid || parent.userData.sky || parent.userData.preWater) { ud.lateChecked = true; return; }
++    }
++    if (!(o.layers.mask & (1 << LAYER_SCENE))) return;
+     const mat = (o as THREE.Mesh).material;
+     const isLate = (m: THREE.Material) => !!m && m.transparent && !m.depthWrite;
+     if ((o.layers.mask & (1 << LAYER_SCENE)) !== 0 && Array.isArray(mat) && mat.some(isLate) && mat.some(m => !isLate(m))) {
+@@ -227,7 +259,8 @@ export class WaterPass {
+         return;
+       }
+     }
+-    const late = (o as THREE.Points).isPoints || (Array.isArray(mat) ? mat.length > 0 && mat.every(isLate) : !!mat && isLate(mat));
++    const activeGroups = Array.isArray(mat) ? (o as THREE.Mesh).geometry?.groups.filter(g => g.count > 0 && mat[g.materialIndex ?? 0]) : undefined;
++    const late = (o as THREE.Points).isPoints || (Array.isArray(mat) ? (activeGroups?.length ? activeGroups.every(g => isLate(mat[g.materialIndex ?? 0])) : mat.length > 0 && mat.every(isLate)) : !!mat && isLate(mat));
+     if (late && o.layers.mask !== (1 << LAYER_LATE)) {
+       this.automaticallyLate.set(o, o.layers.mask);
+       o.layers.set(LAYER_LATE);
+@@ -252,22 +285,18 @@ export class WaterPass {
+   /** Moves see-through effects (points, sprites, depth-write-free transparent meshes) to the late layer. */
+   private classify(scene: THREE.Scene) {
+     if (scene !== this.lastScene) {
+-      if (this.lastScene && sceneWaterPasses.get(this.lastScene) === this) sceneWaterPasses.delete(this.lastScene);
+-      this.lastScene?.removeEventListener('childadded', this.childAdded);
+-      this.lastScene?.removeEventListener('childremoved', this.childRemoved);
+-      if (this.lastScene) for (const child of this.lastScene.children) this.restoreAutomaticLayer(child);
+-      this.pendingClassification.clear();
++      this.detachScene();
+       this.lastScene = scene;
+       sceneWaterPasses.set(scene, this);
+       scene.addEventListener('childadded', this.childAdded);
+       scene.addEventListener('childremoved', this.childRemoved);
+-      for (const child of scene.children) this.pendingClassification.add(child);
++      for (const child of scene.children) this.trackSubtree(child);
+     }
+     for (const [mesh, group] of this.mixed) {
+       if (mesh.material !== group.original || group.original.length !== group.opaque.length || group.original.some((m, i) => (m?.transparent && !m.depthWrite ? group.late[i] : group.opaque[i]) !== m)) this.pendingClassification.add(mesh);
+     }
+     for (const child of this.pendingClassification) {
+-      if (child.parent === scene) this.classifyObject(child);
++      if (this.tracked.has(child)) this.classifyObject(child);
+     }
+     this.pendingClassification.clear();
+   }
+@@ -494,12 +523,7 @@ export class WaterPass {
+   }
+ 
+   dispose() {
+-    if (this.lastScene && sceneWaterPasses.get(this.lastScene) === this) sceneWaterPasses.delete(this.lastScene);
+-    this.lastScene?.removeEventListener('childadded', this.childAdded);
+-    this.lastScene?.removeEventListener('childremoved', this.childRemoved);
+-    if (this.lastScene) for (const child of this.lastScene.children) this.restoreAutomaticLayer(child);
+-    this.lastScene = null;
+-    this.pendingClassification.clear();
++    this.detachScene();
+     if (this.quad.parent) this.quad.parent.remove(this.quad);
+     this.quadOwnerScene = null;
+     this.rt?.dispose();
+diff --git a/src/systems/trials.ts b/src/systems/trials.ts
+index 725579c..6827751 100644
+--- a/src/systems/trials.ts
++++ b/src/systems/trials.ts
+@@ -1,7 +1,8 @@
+ import { TRIAL_PHASE_STATE } from './trialVisual';
++import { LegacyRandom, toSeedLong } from '../world/struct/javaRandom';
+ // Trial spawners & vaults (1.21). Pure game logic: no three.js, no DOM — the engine supplies a small host (see game/world121.ts)
+ // and the headless tests supply a stub. Nothing here scans the world: only blocks that were registered (chunk scan / placement)
+-// are ticked, at 4 Hz, so the cost is O(registered spawners) and independent of render distance.
++// are ticked, with position-staggered player detection at 1 Hz and active simulation at 20 Hz.
+ import type { SpawnerKind } from '../world/dungeons';
+ import type { GameEvents, SpawnerPhase, VaultPhase } from '../game/events';
+ import { ENCHANT_BY_ID, rollEnchants } from './magic';
+@@ -19,7 +20,12 @@ export const VAULT_EJECT_INTERVAL = 0.5;  // [530-19] 10gt interval for 2nd+ vau
+ export const VAULT_ACTIVATION_RANGE = 4.0;   // [530-18] Vanilla VaultConfig.activationRange
+ export const VAULT_DEACTIVATION_RANGE = 4.5; // [530-18] Vanilla VaultConfig.deactivationRange
+ export const VAULT_RANGE = VAULT_DEACTIVATION_RANGE; // [530-18]
+-export const TICK = 0.25;
++export const TICK = 0.25; // vault idle scan
++/** JE BlockPos.asLong + gameTime modulo 20, without allocating BigInts in the tick loop. */
++export function trialDetectionDue(x: number, y: number, z: number, gameTick: number): boolean {
++  const sx = (x << 6) >> 6;
++  return (sx * 4 + (z & 0x3ffffff) * 16 + (y & 0xfff) + gameTick % 20) % 20 === 0;
++}
+ /** JE TrialSpawner.spawnMob: triangular horizontal distribution, 3 vertical levels. */
+ export function trialSpawnPosition(x: number, y: number, z: number, rng: () => number): [number, number, number] {
+   return [x + (rng() - rng()) * SPAWN_RANGE + .5, y + Math.floor(rng() * 3) - 1, z + (rng() - rng()) * SPAWN_RANGE + .5];
+@@ -30,9 +36,20 @@ export const OMINOUS_ITEM_INTERVAL = 8;
+ /** Each ominous spawner owns two projectiles, fixed per position and seed: a lingering potion and one of five shots. */
+ export const OMINOUS_POTIONS = ['wind_charged', 'oozing', 'weaving', 'infested', 'strength', 'speed', 'slow_falling'] as const;
+ export const OMINOUS_SHOTS = ['arrow', 'arrow_poison', 'arrow_slowness', 'small_fireball', 'wind_charge'] as const;
+-export function ominousProjectiles(x: number, y: number, z: number, seed: number): [string, string] {
+-  const h = mixPos(x, y, z, seed ^ 0x5bd1e995);
+-  return ['potion:' + OMINOUS_POTIONS[h % OMINOUS_POTIONS.length], OMINOUS_SHOTS[(h >>> 8) % OMINOUS_SHOTS.length]];
++/** Two fixed loot pools: the item count becomes its subsequent selection weight. */
++export function ominousDispensingItems(x: number, y: number, z: number, seed: number | bigint): { pair: [string, string]; shotWeight: number } {
++  const cx = Math.floor(Math.fround(Math.fround(x) / 30)), cy = Math.floor(Math.fround(Math.fround(y) / 20)), cz = Math.floor(Math.fround(Math.fround(z) / 30));
++  const packed = ((BigInt(cx) & 0x3ffffffn) << 38n) | ((BigInt(cz) & 0x3ffffffn) << 12n) | (BigInt(cy) & 0xfffn);
++  const lootSeed = BigInt.asIntN(64, toSeedLong(seed) + packed);
++  // JE uses its persistent loot random sequence when this seed equals zero.
++  // The Web runtime has no equivalent persistent sequence yet; use a stable fallback there.
++  const rng = new LegacyRandom(lootSeed);
++  const potion = OMINOUS_POTIONS[rng.nextInt(OMINOUS_POTIONS.length)];
++  const shot = OMINOUS_SHOTS[rng.nextInt(OMINOUS_SHOTS.length)];
++  return { pair: ['potion:' + potion, shot], shotWeight: shot === 'small_fireball' || shot === 'wind_charge' ? 1 + rng.nextInt(3) : 1 };
++}
++export function ominousProjectiles(x: number, y: number, z: number, seed: number | bigint): [string, string] {
++  return ominousDispensingItems(x, y, z, seed).pair;
+ }
+ 
+ export interface SpawnerConfig { species: string[]; total: number; totalPer: number; simultaneous: number; simultaneousPer: number; ominousSimultaneous?: number; ominousSimultaneousPer?: number } // [651-14]
+@@ -185,7 +202,7 @@ export interface TrialHost {
+   /** null = the chunk is not loaded (state is left untouched). */
+   blockAt(x: number, y: number, z: number): 'spawner' | 'vault' | 'ominous_vault' | 'other' | null;
+   setPhase(x: number, y: number, z: number, state: number): void;
+-  playersNear(x: number, y: number, z: number, r: number): TrialPlayer[];
++  playersNear(x: number, y: number, z: number, r: number, requireSight?: boolean): TrialPlayer[];
+   /** [245-S3] Vault player detection includes Creative & Peaceful (excludes only Spectator). */
+   vaultPlayersNear?(x: number, y: number, z: number, r: number): TrialPlayer[];
+   spawn(species: string, x: number, y: number, z: number, ominous: boolean, key: string): number | null;
+@@ -195,9 +212,9 @@ export interface TrialHost {
+   /** Bad Omen was consumed to turn a spawner ominous (the engine converts it into Trial Omen). */
+   omenUsed?(player: string): void;
+   /** Ominous trial: an item spawner above a player / trial mob near the spawner shoots `item` ('potion:<effect>' or a shot). */
+-  ominousItem?(x: number, y: number, z: number, item: string): void;
++  ominousItem?(x: number, y: number, z: number, item: string): boolean;
+   /** World seed (numeric) — fixes each spawner's projectile pair. */
+-  seed?(): number;
++  seed?(): number | bigint;
+   /** [157-2] True when world difficulty is Peaceful (trial spawners stay in waiting_for_players). */
+   peaceful?(): boolean;
+   /** [687-01] False when gamerule doMobSpawning is disabled (trial spawner does not spawn mobs). */
+@@ -261,20 +278,19 @@ export class TrialSystem {
+   }
+ 
+   update(dt: number) {
++    // The production engine calls this once per game tick. The clock is shared
++    // with cooldowns and survives loading, so detection has no local phase drift.
++    const now = this.host.now(), tick = Math.round(now * 20);
++    for (const s of this.spawners.values()) {
++      const detect = trialDetectionDue(s.x, s.y, s.z, tick);
++      if (s.phase === 'waiting' && !detect) continue;
++      if (s.phase === 'cooldown' && now + 1e-9 < s.cooldownUntil && (s.ominous || !detect)) continue;
++      this.tickSpawner(s, detect);
++    }
+     this.acc += dt;
+-    if (this.acc + 1e-9 < TICK) { // [530-14] Keep 1gt precision for reward ejection delay/interval while scanning idle spawners at 4 Hz
+-      for (const s of this.spawners.values()) { // [530-14]
+-        if (s.phase === 'active' || s.phase === 'waiting_for_reward_ejection' || s.phase === 'ejecting') this.tickSpawner(s, false); // [530-14]
+-      } // [530-14]
+-      for (const v of this.vaults.values()) { // [D789-20]
+-        if (v.phase === 'unlocking' || v.phase === 'ejecting') this.tickVault(v); // [D789-20]
+-      } // [D789-20]
+-      return; // [530-14]
+-    } // [530-14]
+-    this.acc %= TICK;
+-    if (this.acc >= TICK - 1e-9) this.acc = 0;
+-    for (const s of this.spawners.values()) this.tickSpawner(s);
+-    for (const v of this.vaults.values()) this.tickVault(v);
++    const scanVaults = this.acc + 1e-9 >= TICK;
++    if (scanVaults) { this.acc %= TICK; if (this.acc >= TICK - 1e-9) this.acc = 0; }
++    for (const v of this.vaults.values()) if (scanVaults || v.phase === 'unlocking' || v.phase === 'ejecting') this.tickVault(v);
+   }
+ 
+   private setPhase(s: TrialSpawner, phase: SpawnerPhase) {
+@@ -285,6 +301,7 @@ export class TrialSystem {
+   private resetTrial(s: TrialSpawner, now: number, removeEntities = true) {
+     for (const id of s.alive) { this.owners.delete(id); if (removeEntities) this.host.remove(id); }
+     s.rewardStartedAt = undefined; s.alive = []; s.spawned = 0; s.killed = 0; s.nextSpawn = now + trialSpawnInterval(s.kind, s.ominous);
++    s.nextItem = s.ominous ? now + OMINOUS_ITEM_INTERVAL : undefined;
+   }
+ 
+   private beginRewards(s: TrialSpawner, now: number) {
+@@ -302,7 +319,7 @@ export class TrialSystem {
+     if (s.phase === 'cooldown') {
+       if (now >= s.cooldownUntil) { s.ominous = false; s.players = []; s.rewardStartedAt = undefined; this.setPhase(s, 'inactive'); return; }
+       // [114-15] Vanilla JE 1.21.1: non-ominous TrialSpawnerState.COOLDOWN skips remaining cooldown when a Trial Omen / Bad Omen player enters range
+-      if (!s.ominous && !this.host.peaceful?.() && this.host.doMobSpawning?.() !== false) {
++      if (detect && !s.ominous && !this.host.peaceful?.() && this.host.doMobSpawning?.() !== false) {
+         const near = this.host.playersNear(s.x + 0.5, s.y + 0.5, s.z + 0.5, PLAYER_RANGE);
+         const omen = near.find(p => p.omen > 0 || (p.trialOmen ?? 0) > 0 || (p.badOmen ?? 0) > 0);
+         if (omen) {
+@@ -341,7 +358,11 @@ export class TrialSystem {
+       if (s.phase !== 'waiting') this.setPhase(s, 'waiting');
+       return;
+     }
+-    const near = detect ? this.host.playersNear(s.x + 0.5, s.y + 0.5, s.z + 0.5, PLAYER_RANGE) : [];
++    if (s.phase === 'inactive') { this.setPhase(s, 'waiting'); return; }
++    const visible = detect ? this.host.playersNear(s.x + 0.5, s.y + 0.5, s.z + 0.5, PLAYER_RANGE, true) : [];
++    // After the first visible participant, players joining the trial need only
++    // be in range. Omen activation still requires a visible player.
++    const near = detect && s.players.length ? this.host.playersNear(s.x + 0.5, s.y + 0.5, s.z + 0.5, PLAYER_RANGE, false) : visible;
+     if (s.phase !== 'active') {
+       if (!near.length) { if (s.phase !== 'waiting') this.setPhase(s, 'waiting'); return; }
+       s.players = []; s.rewardStartedAt = undefined; s.alive = []; s.spawned = 0; s.killed = 0; s.nextSpawn = now + PLAYER_DETECTION_DELAY;
+@@ -351,7 +372,7 @@ export class TrialSystem {
+     let grew = false;
+     for (const p of near) if (!s.players.includes(p.id)) { s.players.push(p.id); grew = true; }
+     if (grew) s.nextSpawn = Math.max(s.nextSpawn, now + PLAYER_DETECTION_DELAY);
+-    const omen = near.find(p => p.omen > 0 || (p.trialOmen ?? 0) > 0 || (p.badOmen ?? 0) > 0);
++    const omen = visible.find(p => p.omen > 0 || (p.trialOmen ?? 0) > 0 || (p.badOmen ?? 0) > 0);
+     if (omen && !s.ominous) {                                           // Bad Omen / Trial Omen → the running trial restarts as an ominous one
+       s.ominous = true;
+       this.resetTrial(s, now);
+@@ -374,12 +395,13 @@ export class TrialSystem {
+       this.beginRewards(s, now);
+       return;
+     }
+-    if (s.ominous && near.length && this.host.ominousItem) {
++    if (s.ominous && this.host.ominousItem) {
+       if (s.nextItem === undefined || s.nextItem > now + OMINOUS_ITEM_INTERVAL * 2) s.nextItem = now + OMINOUS_ITEM_INTERVAL;
+-      if (now >= s.nextItem) {
+-        s.nextItem = now + OMINOUS_ITEM_INTERVAL * (0.75 + this.host.rng() * 0.5);
+-        const pair = ominousProjectiles(s.x, s.y, s.z, this.host.seed?.() ?? 0);
+-        this.host.ominousItem(s.x, s.y, s.z, pair[this.host.rng() < 0.5 ? 0 : 1]);
++      if (now + 1e-9 >= s.nextItem) {
++        const { pair, shotWeight } = ominousDispensingItems(s.x, s.y, s.z, this.host.seed?.() ?? 0);
++        // Failed placement must not advance the 160gt deadline. The Java
++        // state machine tries again on the next tick until a target succeeds.
++        if (this.host.ominousItem(s.x, s.y, s.z, pair[this.host.rng() < 1 / (1 + shotWeight) ? 0 : 1])) s.nextItem = now + OMINOUS_ITEM_INTERVAL;
+       }
+     }
+     if (this.host.doMobSpawning?.() !== false && s.spawned < total && s.alive.length < simultaneous && now + 1e-9 >= s.nextSpawn) { // [687-01]

@@ -1,0 +1,1851 @@
+diff --git a/scripts/test-audit-r5-idb.ts b/scripts/test-audit-r5-idb.ts
+new file mode 100644
+index 0000000..a3f20f6
+--- /dev/null
++++ b/scripts/test-audit-r5-idb.ts
+@@ -0,0 +1,20 @@
++import { idbImportLegacyWorld, idbDeleteWorld, idbGetSave, readLegacyIdbRecords } from '../src/game/idb';
++import type { WorldMeta } from '../src/game/types';
++async function test(){
++ const ensure=(v:unknown,m:string)=>{if(!v)throw new Error(m);};
++ const id='audit-old';const key='voxel.save.'+id;
++ ensure((await readLegacyIdbRecords([key]))?.size===0,'absent legacy db');
++ await new Promise<void>((ok,bad)=>{const r=indexedDB.open('voxel.idb',1);r.onupgradeneeded=()=>{r.result.createObjectStore('saves').put('original',key);};r.onerror=()=>bad(r.error);r.onsuccess=()=>{r.result.close();ok();};});
++ ensure((await readLegacyIdbRecords([key]))?.get(key)==='original','legacy read');
++ const meta={id,name:id,seed:'1',updated:1} as WorldMeta;
++ const record={id,updated:1,schemaVersion:1 as const,encoding:'json' as const,payload:'original'};
++ ensure(await idbImportLegacyWorld(meta,record)==='imported','atomic import');
++ ensure(await idbImportLegacyWorld(meta,{...record,payload:'bad'})==='skipped','duplicate import');
++ ensure((await idbGetSave(id))?.payload==='original','canonical record unchanged');
++ ensure(await idbDeleteWorld(id),'delete');
++ ensure(await idbImportLegacyWorld(meta,record)==='skipped','tombstone');
++ ensure((await idbGetSave(id))===undefined,'no resurrection');
++ ensure((await readLegacyIdbRecords([key]))?.get(key)==='original','legacy source untouched');
++ document.body.textContent='PASS 9 real IndexedDB assertions';
++}
++test().catch(e=>{document.body.textContent='FAIL '+String(e);});
+diff --git a/scripts/test-audit-r5.ts b/scripts/test-audit-r5.ts
+new file mode 100644
+index 0000000..0831e29
+--- /dev/null
++++ b/scripts/test-audit-r5.ts
+@@ -0,0 +1,73 @@
++import assert from 'node:assert/strict';
++import * as THREE from 'three';
++import '../src/game/content';
++import '../src/game/content121';
++import { ID, itemStackLimit } from '../src/game/data';
++import { migrateDimensionsAtomically, convertCellV1toV2 } from '../src/game/saveMigrate';
++import { Redstone } from '../src/systems/redstone';
++import { stackFromNbt, stackToNbt, type NbtItem } from '../src/game/nbt';
++import { insertStack } from '../src/systems/automation';
++import { cachedMaxStack } from '../src/systems/deviceOptimizations';
++import { poseNativeHeldSprite } from '../src/render/heldSpriteParity';
++import { buildMobHeadMesh } from '../src/render/entities3d';
++import { isPistonImmovable } from '../src/game/vanilla';
++import { Terrain, END_GATEWAY_MAIN, MIN_Y } from '../src/world/terrain';
++import { applySlotRightClick } from '../src/game/inventorySlotOps';
++import { insertWholeStack, distributeCursor } from '../src/ui/inventoryTransfer';
++import { sanitizeStack } from '../src/game/storage';
++import { World121 } from '../src/game/world121';
++import { celestialAngleOf } from '../src/game/worldClock';
++let count=0;
++function check(name:string,fn:()=>void){fn();count++;console.log('PASS '+name);}
++check('A469 all-or-nothing three dimension migration',()=>{
++ const old=ID.hopper, a=new Map([['0,65,0',old]]),b=new Map([['1,65,0',old]]),c=new Map([['2,65,0',old]]);
++ const args=[{dimension:'overworld',edits:a,genCellAt:()=>0},{dimension:'nether',edits:b,genCellAt:()=>undefined},{dimension:'end',edits:c,genCellAt:()=>old}];
++ assert.equal(migrateDimensionsAtomically(1,args).complete,false); assert.equal(a.get('0,65,0'),old);assert.equal(b.get('1,65,0'),old);
++ args[1].genCellAt=()=>0;assert.equal(migrateDimensionsAtomically(1,args).complete,true);assert.equal(a.get('0,65,0'),convertCellV1toV2(old));assert.equal(b.get('1,65,0'),convertCellV1toV2(old));assert.equal(c.get('2,65,0'),old);
++});
++for (const receiverY of [63,65]) check('A232 empty hopper insertion cooldown order '+receiverY,()=>{
++ const cells=new Map<string,number>();const k=(x:number,y:number,z:number)=>`${x},${y},${z}`;
++ let transferred=false; const r=new Redstone({getCell:(x,y,z)=>cells.get(k(x,y,z))??0,setBlock:(x,y,z,id,state=0)=>{cells.set(k(x,y,z),id|(state<<12));return true;},transfer:(x,y,z)=>{if(y!==64||transferred)return false;transferred=true;r.notifyHopper(0,receiverY,0);return true;}});
++ r.set(0,64,0,ID.hopper,0);r.set(0,receiverY,0,ID.hopper,0);r.tick();assert.ok(transferred);assert.equal(r.getHopperCooldownRemaining(0,receiverY,0),7);assert.equal(r.getHopperCooldownRemaining(0,64,0),8);
++ for(let i=0;i<7;i++)r.tick();assert.equal(r.getHopperCooldownRemaining(0,receiverY,0),0);
++});
++check('A463 unhandled namespaced components are not lost or wrapped in custom_data',()=>{
++ const item:NbtItem={id:'minecraft:stone',count:5,components:{'minecraft:max_stack_size':16,'minecraft:custom_model_data':123,'minecraft:food':{nutrition:2,saturation:0.5},'example:extension':{text:'abc',nested:[1,2]}}};
++ const stack=stackFromNbt(item);assert.equal(itemStackLimit(stack),16);assert.equal(cachedMaxStack(stack),16);assert.deepEqual(stackToNbt(stack),item);assert.notEqual(stack.components,item.components);
++});
++check('A461 component stack limits respected on actual insertion',()=>{
++ const item=stackFromNbt({id:'minecraft:stone',count:20,components:{'minecraft:max_stack_size':8}});const slots=[null,null,null];
++ assert.equal(insertStack(slots,item),false); assert.deepEqual(slots,[null,null,null]);
++ for(const n of [8,8,4])assert.equal(insertStack(slots,{...item,count:n}),true);assert.deepEqual(slots.map((s:any)=>s?.count),[8,8,4]);assert.ok(slots.every((s:any)=>s.components['minecraft:max_stack_size']===8));
++ assert.equal(itemStackLimit({name:'stone',components:{'minecraft:max_stack_size':0}}),64);assert.equal(itemStackLimit({name:'stone',components:{'minecraft:max_stack_size':99}}),99);
++});
++check('A031 left and right native sprite swing phases produce finite non-reflected matrices',()=>{
++ for(const kind of ['generated','handheld','handheld_rod'] as const)for(const side of [-1,1] as const){const m=new THREE.Group();poseNativeHeldSprite(m,kind,side,1,0,0);m.updateMatrix();const rest=m.matrix.clone();poseNativeHeldSprite(m,kind,side,.25,0,0);m.updateMatrix();assert.ok(m.matrix.elements.every(Number.isFinite));assert.ok(m.matrix.determinant()>0);assert.notDeepEqual(m.matrix.elements,rest.elements);}
++});
++check('A067 adult skull render scale uses native CustomHeadLayer multiplier',()=>{
++ for(const name of ['skeleton_skull','wither_skeleton_skull','player_head','zombie_head','creeper_head','piglin_head'])assert.equal(buildMobHeadMesh(name)?.scale.x,1.1875,name);
++});
++check('A220 representative piston block veto table',()=>{for(const name of ['lodestone','anvil','chipped_anvil','damaged_anvil','end_gateway','moving_piston','sculk_sensor','trial_spawner','vault'])assert.equal(isPistonImmovable(name),true,name);});
++check('A440 nonlinear solar angle noon and midnight',()=>{assert.equal(celestialAngleOf(6000),0);assert.equal(celestialAngleOf(18000),.5);assert.ok(celestialAngleOf(0)>.7&&celestialAngleOf(0)<1);});
++check('A181 initial gateway absent in new fallback world, legacy frame retained',()=>{
++ const [x,y,z]=END_GATEWAY_MAIN,cx=x>>4,cz=z>>4,idx=(y+2-MIN_Y)*256+((z&15)<<4)+(x&15);
++ const newTerrain=new Terrain('audit','end',{vanilla:false}),oldTerrain=new Terrain('audit','end',{vanilla:false,legacyEndGatewayFrame:true});
++ assert.notEqual(newTerrain.generate(cx,cz).data[idx]&4095,ID.bedrock);assert.equal(oldTerrain.generate(cx,cz).data[idx]&4095,ID.bedrock);
++});
++check('A461 UI right-click and bulk insertion observe component limits',()=>{
++ const item={name:'stone',count:8,components:{'minecraft:max_stack_size':8}};
++ assert.equal(applySlotRightClick({...item,count:1},item).slot?.count,8);
++ const slots:any[]=[null,null,null];const read=(i:number)=>slots[i],write=(i:number,s:any)=>{slots[i]=s;};
++ assert.equal(insertWholeStack({...item,count:17},3,read,write),true);assert.deepEqual(slots.map(s=>s.count),[8,8,1]);
++ assert.equal(distributeCursor({...item,count:7},[0,1,2],'single',read,write)?.count,6);assert.equal(slots[2].count,2);
++});
++check('A461 save sanitizer preserves component stacks above registry defaults',()=>{
++ assert.equal(sanitizeStack({name:'stone',count:99,components:{'minecraft:max_stack_size':99}})?.count,99);
++ assert.equal(sanitizeStack({name:'stone',count:20,components:{'minecraft:max_stack_size':8}})?.count,20);
++});
++check('A446 exposed entity selection, covered entity exclusion, dry biome exclusion',()=>{
++ const hit:THREE.Vector3[]=[];let biome='plains';const e={getBlock:(x:number,y:number,z:number)=>y===63||(x===1&&y===68)?ID.stone:0,position:new THREE.Vector3(50,64,50),health:20,meta:{mode:'survival',difficulty:'normal'},gamerules:{doMobSpawning:false},dimension:'overworld',getBiomeAt:()=>biome,localDifficulty:()=>({effective:1}),mobs:{mobs:[{hp:10,group:{position:new THREE.Vector3(1.5,64,.5)}},{hp:10,group:{position:new THREE.Vector3(2.5,64,.5)}}],behaviors:{lightning:(p:THREE.Vector3)=>hit.push(p)}}};
++ assert.equal(World121.prototype.lightning.call({e} as any,0,0),true);assert.deepEqual(hit[0].toArray(),[2.5,64,.5]);
++ biome='desert';assert.equal(World121.prototype.lightning.call({e} as any,0,0),false);assert.equal(hit.length,1);
++});
++console.log(`${count} checks passed`);
+diff --git a/scripts/test-player-physics.ts b/scripts/test-player-physics.ts
+index c95de9b..5608467 100644
+--- a/scripts/test-player-physics.ts
++++ b/scripts/test-player-physics.ts
+@@ -147,7 +147,7 @@ check('sweet_berry_bush has 0 fall damage multiplier; sugar_cane is 1 (Java pari
+   const swim = steady(env({ water: true }), inp(), 200);
+   check('walking through water 1.96 m/s (wiki: 1.97 partially submerged)', near(swim.top, 1.96, 0.03), `${f3(swim.top)} m/s`);
+   const sprintSwim = steady(env({ water: true, swimming: true, waterAbove: true }), inp({ sprint: true }), 300, PP.newBody(0.5, 5, 0.5), new World(-1e9));
+-  console.log(`      sprint-swimming (drag 0.9): ${f3(sprintSwim.top)} m/s — wiki states 5.612 m/s → 未確認 / mismatch reported`);
++  check('sprint swimming ~3.918 m/s', near(sprintSwim.top, 3.918, 0.03), `${f3(sprintSwim.top)} m/s`);
+   const b = PP.newBody(0.5, 10, 0.5);
+   let vy = 0;
+   for (let t = 0; t < 100; t++) vy = PP.playerTick(b, inp({ mz: 0 }), env({ water: true }), new World(-1e9)).dy * PP.TPS;
+diff --git a/src/App.tsx b/src/App.tsx
+index 513db07..616c598 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -344,7 +344,7 @@ function Game() {
+       if (cancelled) return;
+       const pos = s?.position;
+       const dim = s?.dimension === 'nether' || s?.dimension === 'end' ? s.dimension : 'overworld';
+-      g.setPrefetchHint({ seed: w.seed, dimension: dim, structures: w.structures, worldType: w.worldType, flatLayers: w.flatLayers, flatBiome: w.flatBiome, ...(Array.isArray(pos) && pos.length >= 3 ? { x: pos[0], z: pos[2] } : {}) });
++      g.setPrefetchHint({ seed: w.seed, dimension: dim, structures: w.structures, worldType: w.worldType, flatLayers: w.flatLayers, flatBiome: w.flatBiome, legacyEndGatewayFrame: w.legacyEndGatewayFrame ?? true, ...(Array.isArray(pos) && pos.length >= 3 ? { x: pos[0], z: pos[2] } : {}) });
+     });
+     return () => { cancelled = true; };
+   }, [screen, worlds]);
+diff --git a/src/entities/vehicles.ts b/src/entities/vehicles.ts
+index 288c727..fac9955 100644
+--- a/src/entities/vehicles.ts
++++ b/src/entities/vehicles.ts
+@@ -1,7 +1,7 @@
+ import * as THREE from 'three';
+ import { VANILLA_MODEL_DEFS, buildVanillaModel } from '../render/vanillaModelDefs';
+ import { getVanillaEntityMaterial } from '../render/vanillaTextures';
+-import { BLOCKS, ID, resolve } from '../game/data';
++import { itemStackLimit,  BLOCKS, ID, resolve } from '../game/data';
+ import { fluidFlow } from '../systems/fluids'; // [128-14]
+ import { boxAt, rayAABB } from '../systems/combatRules';
+ import { itemsFromNbt, itemsToNbt, type NbtItem } from '../game/nbt';
+@@ -1640,7 +1640,7 @@ export class VehicleManager {
+       let drag = this.isOccupied(v) ? MINECART_DRAG_OCCUPIED : MINECART_DRAG_EMPTY;
+       if ((v.kind === 'chest_minecart' || v.kind === 'hopper_minecart') && v.items) {
+         let fullness = 0;
+-        for (const it of v.items) if (it) fullness += it.count / Math.max(1, resolve(it.name)?.stack ?? 64);
++        for (const it of v.items) if (it) fullness += it.count / Math.max(1, itemStackLimit(it));
+         const compSig = fullness > 0 ? Math.min(15, 1 + Math.floor((fullness / v.items.length) * 14)) : 0;
+         drag = 0.98 + (15 - compSig) * 0.001;
+       }
+diff --git a/src/game/data.ts b/src/game/data.ts
+index a5d355a..0bfd6cd 100644
+--- a/src/game/data.ts
++++ b/src/game/data.ts
+@@ -657,3 +657,12 @@ export function faceRule(b: BlockDef): FaceRule {
+ /** [667-03] Vanilla JE 1.21.1 BlockBehaviour.isSuffocating: full opaque solid cube excluding non-suffocating blocks (tnt, piston, sticky_piston, slime_block, soul_sand). */
+ export function isSuffocatingBlock(b: BlockDef | undefined): boolean { return Boolean(b && b.solid && !b.transparent && (!b.shape || b.shape === 'cube') && b.suffocates !== false); } // [667-03]
+ export { BLOCK_TAGS, ITEM_TAGS, ENTITY_TAGS, syncMineableBlockTags } from './tags'; // [543-14][543-16][610-06]
++
++/** Java component overrides the registry default; invalid overrides do not truncate existing stacks. */
++export function stackLimitOverride(stack: { components?: { 'minecraft:max_stack_size'?: unknown } }): number | undefined {
++  const value = stack.components?.['minecraft:max_stack_size'];
++  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 99 ? value : undefined;
++}
++export function itemStackLimit(stack: { name: string; components?: { 'minecraft:max_stack_size'?: unknown } }): number {
++  return stackLimitOverride(stack) ?? resolve(stack.name)?.stack ?? 64;
++}
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index e1b2999..bfc4d63 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -21,7 +21,7 @@ import { getCompiledStructureEntry, listCompiledStructures, placeCompiledStructu
+ import { assembleJigsawPieces, assembleVanillaJigsawStructure, getTemplatePool, placeVanillaJigsawAssembly, VANILLA_JIGSAW_STRUCTURES } from '../world/struct/vanillaJigsaw'; // [459-16]
+ import { extractAssemblyBlockEntities, type GeneratedBlockEntity } from '../world/struct/structureBlockEntities';
+ import { LegacyRandom as JigsawRandom } from '../world/struct/javaRandom';
+-import { ALL_BLOCKS, BLOCKS, blockById, ID, resolve, isFlammable, isSuffocatingBlock } from './data'; // [667-03]
++import { ALL_BLOCKS, BLOCKS, blockById, ID, resolve, itemStackLimit, isFlammable, isSuffocatingBlock } from './data'; // [667-03]
+ import { isClimbable, campfireBelow } from '../entities/behaviors'; // [667-12][668-07]
+ import { hasActiveModelOrBlockstateOverrides, resolveBiomeGrassFoliage, resolveTranslationTemplate, translateMinecraftKey } from '../systems/resourcePack'; // [481-18] // [484-08][484-09]
+ import { isValidEditCell, sanitizeStack, DATA_VERSION, stampWorldVersionMeta, disposeSaveWorker } from './storage'; // [297-10][469-14][469-19]
+@@ -31,7 +31,7 @@ import { NaturalSpawner, SPAWN_CATEGORIES, mobCap, categoryOf, LLAMA_VARIANTS, H
+ import { blockId, blockState, canSnowSurviveOn, canSnowSurviveOnCell, doubleChestPartner, doubleChestPartnerInto, isOpaqueFullBlockCell, facingForYaw, hasFullBottomFace, hasFullTopFace, isFaceSturdy, isAttachable, isAxisBlock, isDirectional, isHorizontalFacing, isReplaceableBlock, isConnectablePane, isFenceBlock, isWallBlock, isSlabBlock, paneCollisionBoxesAt, paneSelectionBoxesAt, fenceCollisionBoxesAt, fenceSelectionBoxesAt, wallCollisionBoxesAt, wallSelectionBoxesAt, chainBoxes, pointedDripstoneCollisionBoxes, bambooCollisionBoxAt, bambooSelectionBoxAt, seaPickleBoxes, LILY_PAD_COLLISION_BOX, cocoaBoxes, /* [364-18][365-19] */ CACTUS_COLLISION_BOXES, chorusPlantCollisionBoxesAt, wallHangingSignCollisionBox, canWaterlog, isInteractableWaterloggableBlock, isWaterloggedAt, makeCell, setWaterloggedAt, stateForPlacement, makeLeafState, usesStateBit3ForWaterlog, bellAttachment, bellFacing, makeBellState, BELL_ATTACHMENTS, BELL_FACING_OFFSETS, isProperBellHit, bellCollisionBoxes, /* [415-14] */ setOpenablePoweredAt, isOpenablePoweredAt, clearOpenablePoweredAt, clearCrafterStateAt, /* [579-06] */ setFaceAttachedFacingAt, clearFaceAttachedFacingAt, setExactMultifaceMaskAt, clearExactMultifaceMaskAt, transformOrientedBlockState, setVineMaskAt, getVineMaskAt, explicitVineMaskAt, vineRenderMaskAt, vineSelectionBoxes, VINE_SOUTH, VINE_WEST, VINE_NORTH, VINE_EAST, VINE_UP } from './blockState'; // [511-06][201-19][S131-52][S132-63][248-S2][273-2][273-4][D290][364-15][373-11][373-17][415-14][511-11][511-13][511-14][511-15][656-12]
+ import { chestBoxesAt, collisionBoxes, collisionBoxesAt, FULL_BOUNDS, intersectsBox, selectionBoxesAt, fireSelectionBoxesAt, stairBoxesAt, isThinFloorBlock, doorEdge } from '../world/shapes'; // [336-02][479-08][511-05]
+ import { clickInCell, doorIdForHinge, hingeForPlacement, isFullCollisionBlock, isDoorHingeRight } from './doors';
+-import { SAVE_BLOCKSTATE_VERSION, affectedByV1toV2, migrateEdits, type MigrationStats } from './saveMigrate';
++import { SAVE_BLOCKSTATE_VERSION, affectedByV1toV2, migrateDimensionsAtomically, BlockStateMigrationIncompleteError, type MigrationStats } from './saveMigrate';
+ import { traceVoxelRay } from '../world/raycast';
+ import { resolveTorchAttachment } from '../world/torchPlacement';
+ import { placeEndPodium } from '../world/endPodium';
+@@ -3785,6 +3785,7 @@ export class Engine {
+    * the single failing field is found) and left at their defaults, so one broken entry never costs the whole world.
+    */
+   start(meta: WorldMeta, save?: WorldSave) {
++    this._suppressSave = false;
+     const rep: SaveRepairReport = { repaired: [] };
+     const clean = save === undefined ? undefined : sanitizeWorldSave(save, rep, meta);
+     if (save !== undefined && clean === undefined) {
+@@ -3795,11 +3796,11 @@ export class Engine {
+     if (rep.repaired.length) console.warn(`[engine] Save repaired on load: ${rep.repaired.slice(0, 20).join(', ')}${rep.repaired.length > 20 ? ', …' : ''}`);
+     if (clean === undefined) { this.startFrom(meta, undefined); return; }
+     let firstError: unknown;
+-    try { this.startFrom(meta, clean); return; } catch (err) { firstError = err; }
++    try { this.startFrom(meta, clean); return; } catch (err) { if (err instanceof BlockStateMigrationIncompleteError) { this.pendingPlay = false; throw err; } firstError = err; }
+     console.warn('[engine] Restoring the save failed; isolating the field(s) responsible:', firstError);
+     const all = clean as unknown as Record<string, unknown>;
+     const pick = (keys: Iterable<string>) => { const o: Record<string, unknown> = {}; for (const k of keys) if (k in all) o[k] = all[k]; return o as unknown as WorldSave; };
+-    const tryStart = (keys: Iterable<string>) => { try { this.startFrom(meta, pick(keys)); return true; } catch { return false; } };
++    const tryStart = (keys: Iterable<string>) => { try { this.startFrom(meta, pick(keys)); return true; } catch (err) { if (err instanceof BlockStateMigrationIncompleteError) throw err; return false; } };
+     this._suppressSave = true;
+     try {
+       const good = new Set<string>();
+@@ -3821,8 +3822,11 @@ export class Engine {
+       // Final state: everything that restores cleanly.
+       if (!tryStart(good)) this.startFrom(meta, undefined);
+       console.warn(`[engine] Save restored without: ${dropped.join(', ') || '(none)'}`);
++    } catch (err) {
++      if (err instanceof BlockStateMigrationIncompleteError) { this.pendingPlay = false; throw err; }
++      throw err;
+     } finally {
+-      this._suppressSave = false;
++      if (this.pendingPlay || this.active) this._suppressSave = false;
+     }
+   }
+ 
+@@ -3840,6 +3844,8 @@ export class Engine {
+     this.ready = false; this.loadNear = 0;
+     const saveMeta = save?.meta && typeof save.meta === 'object' && !Array.isArray(save.meta) ? save.meta : undefined; // [進行-R18-T1-5]
+     this.meta = saveMeta ? { ...meta, ...saveMeta } : { ...meta };
++    // Saves without the marker were created with the old pre-placed gateway frame.
++    this.meta.legacyEndGatewayFrame = this.meta.legacyEndGatewayFrame ?? Boolean(save);
+     if (this.meta.hardcore) { // [156-17][156-18][449-10] Hardcore forces hard difficulty, locks difficulty changes, disables cheats, and enforces survival mode on start
+       this.meta.difficulty = 'hard';
+       this.meta.difficultyLocked = true;
+@@ -3887,7 +3893,7 @@ export class Engine {
+     }
+     if (save && ((save.meta as any)?.gen ?? (meta as any).gen ?? 0) < 3 && this.dimensionStores.overworld) SV.liftLegacyOverworld(this.dimensionStores.overworld);
+     this.attachDimensionStore(this.dimension);
+-    this.terrain = new Terrain(this.meta.seed, this.dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName() }); // [535-19][550-16][550-17]
++    this.terrain = new Terrain(this.meta.seed, this.dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame }); // [535-19][550-16][550-17]
+     this.mobs.host.terrain = this.terrain;
+     this.mobs.host.dimension = this.dimension;
+     if (!Object.getOwnPropertyDescriptor(this.mobs.host, 'time')) Object.defineProperty(this.mobs.host, 'time', { get: () => this.time, configurable: true });
+@@ -3958,14 +3964,14 @@ export class Engine {
+       ? (save as unknown as { blockStateVersion: number }).blockStateVersion : 1;
+     this.blockStateMigration = null;
+     if (save && !legacyTerrain && savedBsv < SAVE_BLOCKSTATE_VERSION) {
+-      const stats: Record<string, MigrationStats> = {};
++      const migrations: Parameters<typeof migrateDimensionsAtomically<string>>[1][number][] = [];
+       for (const dimension of ['overworld', 'nether', 'end'] as const) {
+         const ds = this.dimensionStores[dimension];
+         if (!ds) continue;
+         let affected = false;
+         ds.edits.forEach((cell) => { if (!affected && affectedByV1toV2(cell)) affected = true; });
+         if (!affected) continue;
+-        const terrainFor = new Terrain(this.meta.seed, dimension, { vanilla: true });
++        const terrainFor = new Terrain(this.meta.seed, dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame });
+         const cache = new Map<string, Uint16Array>();
+         const genCellAt = (x: number, y: number, z: number): number | undefined => {
+           if (y < MIN_Y || y >= MIN_Y + HEIGHT) return undefined;
+@@ -3977,9 +3983,14 @@ export class Engine {
+           }
+           return d[(y - MIN_Y) * 256 + ((z & 15) << 4) + (x & 15)];
+         };
+-        stats[dimension] = migrateEdits(savedBsv, ds.edits, genCellAt);
++        migrations.push({ dimension, edits: ds.edits, genCellAt });
+       }
+-      this.blockStateMigration = { from: savedBsv, to: SAVE_BLOCKSTATE_VERSION, perDimension: stats };
++      const result = migrateDimensionsAtomically(savedBsv, migrations);
++      if (!result.complete) {
++        this._suppressSave = true;
++        throw new BlockStateMigrationIncompleteError("Block state migration incomplete; original save retained");
++      }
++      this.blockStateMigration = { from: savedBsv, to: SAVE_BLOCKSTATE_VERSION, perDimension: result.perDimension as Record<string, MigrationStats> };
+     }
+     this.rebuildEditBuckets(); // [91-19] restore lightningRods & farming tracking after clearChunks()
+     for (const ck of Object.keys(this.containers)) { // [A-13][B-17][188-19]
+@@ -4655,6 +4666,7 @@ export class Engine {
+         this._prefetch.dimension === this.dimension &&
+         this._prefetch.structures === metaStructures &&
+         normalizeWorldType(this._prefetch.worldType) === metaWorldType &&
++        Boolean(this._prefetch.legacyEndGatewayFrame) === Boolean(this.meta.legacyEndGatewayFrame) &&
+         (metaWorldType !== 'flat' || this._prefetch.flatKey === metaFlatKey)
+       );
+       if (!s.busy || s.epoch === this.worldEpoch || keepPrefetch || (s.doneEpoch === s.epoch && (s.jobsDone ?? 0) >= 3)) continue;
+@@ -7327,7 +7339,7 @@ export class Engine {
+     const { minY: dimMinY, maxY: dimMaxY } = dimensionBounds(targetDim);
+     if (by < dimMinY || by > dimMaxY) return 0;
+     this._crossDimTerrains ??= {};
+-    const dimTerrain = (this._crossDimTerrains[targetDim] ??= new Terrain(this.meta.seed, targetDim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName() })); // [535-19][550-16][550-17]
++    const dimTerrain = (this._crossDimTerrains[targetDim] ??= new Terrain(this.meta.seed, targetDim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame })); // [535-19][550-16][550-17]
+     const cx = Math.floor(bx / 16);
+     const cz = Math.floor(bz / 16);
+     const cKey = `${targetDim}:${cx},${cz}`;
+@@ -7479,7 +7491,7 @@ export class Engine {
+ 
+         if (!landed) {
+           this._crossDimTerrains ??= {};
+-          const dimTerrain = (this._crossDimTerrains[targetDim] ??= new Terrain(this.meta.seed, targetDim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName() })); // [535-19][550-16][550-17]
++          const dimTerrain = (this._crossDimTerrains[targetDim] ??= new Terrain(this.meta.seed, targetDim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame })); // [535-19][550-16][550-17]
+           const bx = Math.floor(nextX), bz = Math.floor(nextZ);
+           if (targetDim === 'nether') {
+             if (nextY >= 126) {
+@@ -7925,6 +7937,7 @@ export class Engine {
+   } // [498-10]
+ 
+   private postChunkJob(slot: WorkerSlot, message: any, transfers?: Transferable[]) {
++    if (message.legacyEndGatewayFrame === undefined) message.legacyEndGatewayFrame = this.meta.legacyEndGatewayFrame;
+     if (this.perfDebug?.enabled) {
+       const start = performance.now();
+       const inputBytes = transfers?.reduce<number>((n, v) => n + (v instanceof ArrayBuffer ? v.byteLength : 0), 0) ?? 0;
+@@ -8642,14 +8655,14 @@ export class Engine {
+    * chunks inside the simulation distance, nearest first, 64 columns per job so chunk jobs never wait long behind it.
+    * Natural spawning reads one random column of every such chunk each tick; those lookups were ~15 % of the main thread.
+    */
+-  private _prefetch: { key: string; seed: string; dimension: Dimension; structures: boolean; worldType: WorldMeta['worldType']; flatLayers?: WorldMeta['flatLayers']; flatBiome?: string; flatKey?: string; cx: number; cz: number } | null = null;
++  private _prefetch: { key: string; seed: string; dimension: Dimension; structures: boolean; worldType: WorldMeta['worldType']; flatLayers?: WorldMeta['flatLayers']; flatBiome?: string; flatKey?: string; legacyEndGatewayFrame?: boolean; cx: number; cz: number } | null = null;
+   private _prefetchSent = new Set<string>();
+   /**
+    * Title screen: the world the player will most likely open next (App passes the most recent world, or the featured one).
+    * Idle workers then generate the chunks around that spot into their caches (world/chunk.worker.ts `prefetch`), so entering
+    * it skips the cold generation (~5 s → ~0.3 s until playable in the measurements). Without x/z the world spawn is used.
+    */
+-  setPrefetchHint(h: { seed: string; dimension?: Dimension; structures?: boolean; worldType?: WorldMeta['worldType']; flatLayers?: WorldMeta['flatLayers']; flatBiome?: string; x?: number; z?: number } | null) {
++  setPrefetchHint(h: { seed: string; dimension?: Dimension; structures?: boolean; worldType?: WorldMeta['worldType']; flatLayers?: WorldMeta['flatLayers']; flatBiome?: string; legacyEndGatewayFrame?: boolean; x?: number; z?: number } | null) {
+     if (!h) { this._prefetch = null; return; }
+     const dimension = h.dimension ?? 'overworld';
+     const worldType = normalizeWorldType(h.worldType);
+@@ -8668,17 +8681,18 @@ export class Engine {
+         this.meta.seed === h.seed &&
+         this.terrain.dimension === dimension &&
+         normalizeWorldType(this.meta.worldType) === worldType &&
++        Boolean(this.meta.legacyEndGatewayFrame) === Boolean(h.legacyEndGatewayFrame) &&
+         (!isFlat || metaFlatKey === flatKey);
+       const t = canReuseTerrain
+         ? this.terrain
+-        : new Terrain(h.seed, dimension, { vanilla: true, worldType, flatLayers, flatBiome });
++        : new Terrain(h.seed, dimension, { vanilla: true, worldType, flatLayers, flatBiome, legacyEndGatewayFrame: h.legacyEndGatewayFrame });
+       const sp = t.spawnPosition(1.05);
+       x = sp[0]; z = sp[2];
+     }
+     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+-    const key = `${h.seed}|${dimension}|${cx},${cz}|${h.structures !== false}|${worldType}|${flatKey}`;
++    const key = `${h.seed}|${dimension}|${cx},${cz}|${h.structures !== false}|${worldType}|${flatKey}|${Boolean(h.legacyEndGatewayFrame)}`;
+     if (this._prefetch?.key === key) return;
+-    this._prefetch = { key, seed: h.seed, dimension, structures: h.structures !== false, worldType, flatLayers, flatBiome, flatKey: isFlat ? flatKey : undefined, cx, cz };
++    this._prefetch = { key, seed: h.seed, dimension, structures: h.structures !== false, worldType, flatLayers, flatBiome, flatKey: isFlat ? flatKey : undefined, legacyEndGatewayFrame: h.legacyEndGatewayFrame, cx, cz };
+     this._prefetchSent.clear();
+   }
+   private releasePendingForJob(key: string, jobId?: number) {
+@@ -8699,7 +8713,7 @@ export class Engine {
+       this._prefetchSent.add(k);
+       const jobId = this.nextJobId++;
+       slot.busy = true; slot.jobId = jobId; slot.cancelled = false; slot.key = undefined; slot.epoch = this.worldEpoch; slot.prefetching = true;
+-      this.postChunkJob(slot, { prefetch: true, jobId, epoch: this.worldEpoch, cx: p.cx + dx, cz: p.cz + dz, seed: p.seed, dimension: p.dimension, worldType: p.worldType, flatLayers: p.flatLayers, flatBiome: p.flatBiome, structures: p.structures });
++      this.postChunkJob(slot, { prefetch: true, jobId, epoch: this.worldEpoch, cx: p.cx + dx, cz: p.cz + dz, seed: p.seed, dimension: p.dimension, worldType: p.worldType, flatLayers: p.flatLayers, flatBiome: p.flatBiome, structures: p.structures, legacyEndGatewayFrame: p.legacyEndGatewayFrame ?? false });
+       return true;
+     }
+     return false;
+@@ -14477,7 +14491,7 @@ const tdef = blockById(t.id);
+         const pk = `${this.dimension}:${t.x},${t.y},${t.z}`;
+         const slots = this.containerAt(t.x, t.y, t.z);
+         const slot = slots?.[0] ?? null;
+-        const maxS = held ? (resolve(held.name)?.stack ?? 64) : 64;
++        const maxS = held ? (itemStackLimit(held)) : 64;
+         if (held && slots && (!slot || (SV.sameStack(slot, held) && slot.count < maxS))) {
+           if (!slot) {
+             slots[0] = {
+@@ -25472,7 +25486,7 @@ const tdef = blockById(t.id);
+         const getTerrainForDim = (dim: Dimension): Terrain => { // [460-06][460-16]
+           if (dim === this.dimension) return this.terrain; // [460-16]
+           let t = dimTerrainCache.get(dim); // [460-06][460-16]
+-          if (!t) { t = new Terrain(this.meta.seed, dim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName() }); dimTerrainCache.set(dim, t); } // [460-06][460-16][535-19][550-16][550-17]
++          if (!t) { t = new Terrain(this.meta.seed, dim, { vanilla: true, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame }); dimTerrainCache.set(dim, t); } // [460-06][460-16][535-19][550-16][550-17]
+           return t; // [460-16]
+         };
+         const castStoreNum = (raw: number, numType: StoreNumType, scale: number): { value: number; tag: SnbtTag } => { // [460-17]
+@@ -29348,7 +29362,7 @@ const tdef = blockById(t.id);
+ 
+   returnOrDropStack(stack: Stack | null): { stored: number; dropped: number } {
+     if (!stack || stack.count <= 0) return { stored: 0, dropped: 0 };
+-    const maxS = resolve(stack.name)?.stack ?? 64;
++    const maxS = itemStackLimit(stack);
+     let remaining = stack.count;
+     const total = stack.count;
+     if (maxS > 1) {
+@@ -29390,7 +29404,7 @@ const tdef = blockById(t.id);
+     const src = SV.slotAt(this, slotIdx); // [568-11]
+     if (!src) return null; // [568-11]
+     if (this.meta.mode === 'creative') { // [568-11]
+-      const maxS = resolve(src.name)?.stack ?? 64; // [568-11]
++      const maxS = itemStackLimit(src); // [568-11]
+       return { ...structuredClone(src), count: maxS }; // [568-11]
+     } // [568-11]
+     return null; // [568-11] Vanilla JE 1.21.1: middle-click slot is a no-op outside Creative (matches UI applySlotMiddleClick)
+@@ -29419,7 +29433,7 @@ const tdef = blockById(t.id);
+         const dest = canSmeltInStation(item.name, fkind) ? 0 : (FUEL[item.name] || item.name === 'bucket') ? 1 : -1; // [355-07][507-04]
+         if (dest >= 0) { // [355-07]
+           const dst = fSlots[dest]; // [355-07]
+-          const maxS = resolve(item.name)?.stack ?? 64; // [355-07]
++          const maxS = itemStackLimit(item); // [355-07]
+           if (!dst || (dst.count < maxS && SV.stacksCanMerge(dst, item))) { // [355-07]
+             const move = Math.min(maxS - (dst?.count ?? 0), item.count); // [355-07]
+             if (move > 0) { // [355-07]
+@@ -29469,7 +29483,7 @@ const tdef = blockById(t.id);
+         ? Array.from({ length: 9 }, (_, k) => k)
+         : [...Array.from({ length: 27 }, (_, k) => k + 9), ...Array.from({ length: 9 }, (_, k) => k)];
+     let moved = false;
+-    const maxS = resolve(item.name)?.stack ?? 64;
++    const maxS = itemStackLimit(item);
+     for (const t of targets) {
+       const cur = get(idx);
+       if (!cur) break;
+@@ -29527,7 +29541,7 @@ const tdef = blockById(t.id);
+         src.count -= 1;
+         return picked;
+       }
+-      const maxS = resolve(dst.name)?.stack ?? 64;
++      const maxS = itemStackLimit(dst);
+       if (SV.stacksCanMerge(dst, src)) { // [651-01]
+         if (dst.count < maxS) { // [651-01]
+           dst.count += 1; // [651-01]
+@@ -29551,7 +29565,7 @@ const tdef = blockById(t.id);
+           else cur.count -= 1; // [507-02]
+           return null; // [507-02]
+         } // [507-02]
+-        const maxS = resolve(item.name)?.stack ?? 64; // [507-02]
++        const maxS = itemStackLimit(item); // [507-02]
+         if (SV.stacksCanMerge(item, cur) && item.count < maxS) { // [507-02]
+           item.count += 1; // [507-02]
+           if (cur.count <= 1) this.cursor = null; // [507-02]
+@@ -29592,7 +29606,7 @@ const tdef = blockById(t.id);
+     };
+     const target = get(slotIdx);
+     if (!target) return false;
+-    const maxS = resolve(target.name)?.stack ?? 64;
++    const maxS = itemStackLimit(target);
+     if (maxS <= 1 || target.count >= maxS) return false;
+     let moved = false;
+     // [274-15][355-08] Vanilla JE 1.21.1 AbstractContainerMenu.doClick(PICKUP_ALL): pass 0 collects partial stacks (< maxS), pass 1 collects full stacks across player (0..35), offhand (40), and any open container slots.
+@@ -29655,7 +29669,7 @@ const tdef = blockById(t.id);
+     const srcSlot = sourceIdx ?? (this.hotbar[this.selected] ? this.selected : slots.find(i => !!get(i)) ?? -1);
+     const src = srcSlot >= 0 ? get(srcSlot) : null;
+     if (!src || src.count <= 0) return false;
+-    const maxS = resolve(src.name)?.stack ?? 64;
++    const maxS = itemStackLimit(src);
+     const dests = slots.filter(i => { // [568-09][568-10]
+       if (i === srcSlot || i < 0 || i >= 36) return false; // [568-09][568-10]
+       const d = get(i); // [568-09][568-10]
+@@ -31424,7 +31438,7 @@ const tdef = blockById(t.id);
+     this.gameplay?.invalidateIndex();
+     this.gameplay?.syncWaterloggedCoords();
+     this.attachDimensionStore(dimension);
+-    this.terrain = new Terrain(this.meta.seed, dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName() }); // [535-19][550-16][550-17]
++    this.terrain = new Terrain(this.meta.seed, dimension, { vanilla: true, structures: this.meta.structures !== false, worldType: this.meta.worldType, flatLayers: this.meta.flatLayers, flatBiome: this.flatBiomeName(), legacyEndGatewayFrame: this.meta.legacyEndGatewayFrame }); // [535-19][550-16][550-17]
+     this.mobs.host.terrain = this.terrain;
+     this.mobs.host.dimension = dimension;
+     this.activeMob = null; this.activeCommandCart = null; this.activeAdminBlock = null;
+@@ -32394,19 +32408,12 @@ const tdef = blockById(t.id);
+       } // [631-20]
+ 
+       if (this.weather === 'storm' && this.dimension === 'overworld') {
+-        const chunkCount = this.chunks.size;
+-        let strike = false;
+-        for (let t = 0; t < clockTicks && !strike; t++) {
+-          for (let c = 0; c < chunkCount; c++) {
+-            if (Math.random() < 1 / 100000) { strike = true; break; }
+-          }
+-        }
+-        if (strike) {
+-          this.environment.triggerLightning();
+-          const strikeAngle = Math.random() * Math.PI * 2, strikeDist = Math.random() * 40; // [T2-17] Vanilla JE 1.21.1: allow natural thunderstorm strikes within 10m of player
+-          const strikeX = this.position.x + Math.cos(strikeAngle) * strikeDist;
+-          const strikeZ = this.position.z + Math.sin(strikeAngle) * strikeDist;
+-          const rod = this.findAttractingLightningRod(strikeX, strikeZ, 128); // [91-9]
++        for (let t = 0; t < clockTicks; t++) for (const chunk of this.chunks.values()) {
++          if (!this.isChunkTicking(chunk.cx, chunk.cz) || Math.random() >= 1 / 100000) continue;
++          const strikeX = chunk.cx * 16 + Math.floor(Math.random() * 16) + 0.5;
++          const strikeZ = chunk.cz * 16 + Math.floor(Math.random() * 16) + 0.5;
++          const strikeY = this.visualSurfaceAt(strikeX, strikeZ)?.y ?? this.terrain.height(strikeX, strikeZ);
++          const rod = this.findAttractingLightningRod(strikeX, strikeZ, 128, strikeY);
+           // [71-B-6][216-7] Natural storm lightning requires rain at the target rod/block (excludes desert/dry & snowy biomes)
+           const rodCanRain = rod ? precipitationAt(String(this.terrain.biome(rod[0] + 0.5, rod[2] + 0.5)), rod[1] + 1, this.dimension) === 'rain' : false;
+           if (rod && rodCanRain) {
+@@ -32419,16 +32426,13 @@ const tdef = blockById(t.id);
+               .map(m => ({ mob: m, hp: m.hp }));
+             this.particles.fx?.spawn('electric_spark', rod[0] + 0.5, rod[1] + 0.5, rod[2] + 0.5);
+             this.particles.fx?.spawn('flash', rod[0] + 0.5, rod[1] + 1, rod[2] + 0.5);
+-            this.redstone.triggerLightningRod(rod[0], rod[1], rod[2], 8);
+             this.mobs.behaviors.lightning(rodPos);
+             if ((this.mobs.behaviors.lastLightningFires ?? 0) === 0 && nearbyVillagers.length > 0 && nearbyVillagers.every(({ mob, hp }) => this.mobs.mobs.includes(mob) && mob.species === 'villager' && mob.hp > 0 && mob.hp >= hp)) {
+               this.achievement('lightning_rod_with_villager_no_fire');
+             }
+             // [281-S3] behaviors.lightning(rodPos) above already runs deoxidizeCopperAround on lightningRodAttachedPos(rod)
+-            if (this.audio?.playThunder) this.audio.playThunder({ x: rod[0], y: rod[1], z: rod[2] });
+-            else this.audio?.play('thunder');
+           } else {
+-            this.w121.lightning(strikeX, strikeZ); // [W-242]
++            if (this.w121.lightning(strikeX, strikeZ)) this.environment.triggerLightning(); // [W-242]
+           }
+         }
+       }
+@@ -33875,7 +33879,7 @@ const tdef = blockById(t.id);
+           useHand === 'off' && this.useItemName === offName ? this.useTime : this.w121?.brushViewSeconds('off') ?? null,
+           1, 0, vm.neutralY);
+       } else if (nativeOffSprite || standardOffSprite) {
+-        poseNativeHeldSprite(this.offhandItem3D, nativeOffSprite ?? 'generated', -1, 1, 0, vm.neutralY);
++        poseNativeHeldSprite(this.offhandItem3D, nativeOffSprite ?? 'generated', -1, this.offhandUseSwing, 0, vm.neutralY);
+       } else {
+         if (isFirstPersonGeneratedBlockItem(offName)) poseHeldItem(this.offhandItem3D, 'bow', 0, 0, 0, 0, 0, 0, true);
+         else applyDisplayTransform(this.offhandItem3D, FIRST_PERSON_GENERATED);
+@@ -33899,7 +33903,7 @@ const tdef = blockById(t.id);
+           obj.rotation.x -= .5 * reach;
+           obj.rotation.z -= .2 * reach;
+         };
+-        if (!offUsesMeleePose) applyUseSwing(this.offhandItem3D);
++        if (!offUsesMeleePose && !nativeOffSprite && !standardOffSprite) applyUseSwing(this.offhandItem3D);
+         applyUseSwing(this.offhandBlock3D);
+         applyUseSwing(this.offhandSpecial3D);
+         applyUseSwing(this.offhandTrident3D);
+diff --git a/src/game/idb.ts b/src/game/idb.ts
+index ca4326d..87f95b9 100644
+--- a/src/game/idb.ts
++++ b/src/game/idb.ts
+@@ -2,9 +2,10 @@
+ import type { WorldMeta } from './types';
+ 
+ const DB_NAME = 'voxel-worlds-db';
+-const DB_VERSION = 1;
++const DB_VERSION = 2;
+ const STORE_WORLDS = 'worlds';
+ const STORE_SAVES = 'saves';
++const STORE_LEGACY_TOMBSTONES = 'legacy-tombstones';
+ 
+ export interface StoredSaveRecord {
+   id: string;
+@@ -43,6 +44,7 @@ export function openWorldsDb(): Promise<IDBDatabase | null> {
+           const ws = db.createObjectStore(STORE_WORLDS, { keyPath: 'id' });
+           ws.createIndex('by_updated', 'updated', { unique: false });
+         }
++        if (!db.objectStoreNames.contains(STORE_LEGACY_TOMBSTONES)) db.createObjectStore(STORE_LEGACY_TOMBSTONES);
+         if (!db.objectStoreNames.contains(STORE_SAVES)) {
+           db.createObjectStore(STORE_SAVES, { keyPath: 'id' });
+         }
+@@ -119,7 +121,8 @@ export async function idbDeleteWorld(id: string): Promise<boolean> {
+   if (!db) return false;
+   return new Promise<boolean>(resolve => {
+     try {
+-      const tx = db.transaction([STORE_SAVES, STORE_WORLDS], 'readwrite');
++      const tx = db.transaction([STORE_SAVES, STORE_WORLDS, STORE_LEGACY_TOMBSTONES], 'readwrite');
++      tx.objectStore(STORE_LEGACY_TOMBSTONES).put(true, id);
+       tx.objectStore(STORE_SAVES).delete(id);
+       tx.objectStore(STORE_WORLDS).delete(id);
+       tx.oncomplete = () => resolve(true);
+@@ -130,3 +133,58 @@ export async function idbDeleteWorld(id: string): Promise<boolean> {
+     }
+   });
+ }
++
++/** Import only if the canonical save is absent and the world has never been deleted in this schema.
++ * All checks and writes share one transaction, including with concurrent delete/save operations. */
++export async function idbImportLegacyWorld(meta: WorldMeta, record: StoredSaveRecord): Promise<'imported' | 'skipped' | 'failed'> {
++  if (meta.id !== record.id) return 'failed';
++  const db = await openWorldsDb();
++  if (!db) return 'failed';
++  return new Promise(resolve => {
++    try {
++      const tx = db.transaction([STORE_SAVES, STORE_WORLDS, STORE_LEGACY_TOMBSTONES], 'readwrite');
++      const saves = tx.objectStore(STORE_SAVES), worlds = tx.objectStore(STORE_WORLDS);
++      const existing = saves.get(record.id), deleted = tx.objectStore(STORE_LEGACY_TOMBSTONES).get(record.id);
++      let status: 'imported' | 'skipped' = 'skipped';
++      let pending = 2;
++      const decide = () => {
++        if (--pending !== 0 || existing.result !== undefined || deleted.result !== undefined) return;
++        saves.put(record);
++        worlds.put(meta);
++        status = 'imported';
++      };
++      existing.onsuccess = deleted.onsuccess = decide;
++      tx.oncomplete = () => resolve(status);
++      tx.onerror = tx.onabort = () => resolve('failed');
++    } catch { resolve('failed'); }
++  });
++}
++
++/** Read the old database without creating it or rewriting its original records. */
++export async function readLegacyIdbRecords(keys: readonly string[]): Promise<Map<string, unknown> | null> {
++  if (!keys.length) return new Map();
++  if (!isIndexedDBAvailable()) return null;
++  return new Promise(resolve => {
++    try {
++      const req = indexedDB.open('voxel.idb');
++      let missing = false;
++      req.onupgradeneeded = () => { missing = true; req.transaction?.abort(); };
++      req.onerror = () => resolve(missing ? new Map() : null);
++      req.onblocked = () => resolve(null);
++      req.onsuccess = () => {
++        const db = req.result;
++        try {
++          if (!db.objectStoreNames.contains('saves')) { db.close(); resolve(new Map()); return; }
++          const tx = db.transaction('saves', 'readonly'), store = tx.objectStore('saves');
++          const records = new Map<string, unknown>();
++          for (const key of keys) {
++            const get = store.get(key);
++            get.onsuccess = () => { if (get.result !== undefined) records.set(key, get.result); };
++          }
++          tx.oncomplete = () => { db.close(); resolve(records); };
++          tx.onerror = tx.onabort = () => { db.close(); resolve(null); };
++        } catch { db.close(); resolve(null); }
++      };
++    } catch { resolve(null); }
++  });
++}
+diff --git a/src/game/inventorySlotOps.ts b/src/game/inventorySlotOps.ts
+index a23d903..0cf2351 100644
+--- a/src/game/inventorySlotOps.ts
++++ b/src/game/inventorySlotOps.ts
+@@ -1,5 +1,5 @@
+ // [366-07] Pure inventory slot stack-merge and right-click (including bundle insert/extract) helpers.
+-import { resolve } from './data'; // [366-07]
++import { resolve, stackLimitOverride } from './data'; // [366-07]
+ import type { Stack } from './types'; // [366-07]
+ import { bundleClickSlot, bundleContents, bundleInsert, bundleRemoveOne, bundleWeight } from '../systems/vanillaPlus'; // [366-07]
+ import { stacksCanMerge } from './survival'; // [568-03]
+@@ -79,7 +79,7 @@ export function applySlotRightClick( // [366-07]
+     };
+   }
+   if (canMergeStacks(cursor, slot)) {
+-    const maxS = maxStackFor(slot.name);
++    const maxS = stackLimitOverride(slot) ?? maxStackFor(slot.name);
+     if (slot.count < maxS) {
+       const rem = cursor.count - 1;
+       return {
+diff --git a/src/game/nbt.ts b/src/game/nbt.ts
+index 73be768..68615f0 100644
+--- a/src/game/nbt.ts
++++ b/src/game/nbt.ts
+@@ -46,7 +46,9 @@ export interface NbtItemTag {
+   trail?: boolean;
+   Explosion?: Record<string, unknown>;
+ }
+-export interface NbtItemComponents { // [472-17] Java Edition 1.21.1 item data components
++export interface NbtItemComponents {
++  [id: string]: unknown;
++  'minecraft:max_stack_size'?: number; // [472-17] Java Edition 1.21.1 item data components
+   'minecraft:damage'?: number;
+   'minecraft:unbreakable'?: { show_in_tooltip?: boolean }; // [454-03]
+   'minecraft:repair_cost'?: number;
+@@ -257,7 +259,8 @@ function cloneJsonValue<T>(v: T): T {
+   }
+   const src = v as Record<string, unknown>;
+   const out: Record<string, unknown> = {};
+-  for (const k in src) {
++  for (const k of Object.keys(src)) {
++    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+     const val = src[k];
+     if (val !== undefined) {
+       out[k] = val !== null && typeof val === 'object' ? cloneJsonValue(val) : val;
+@@ -399,7 +402,7 @@ let lastStackTagClean = false;
+ const KNOWN_STACK_KEYS = new Set([
+   'name', 'count', 'durability', 'ench', 'label', 'loaded', 'tag',
+   'lore', 'repairCost', 'trim', 'sherds', 'bannerBase', 'patterns',
+-  'map', 'mapId', 'pages', 'title', 'author', 'gen', 'loadedAmmo', 'items',
++  'map', 'mapId', 'pages', 'title', 'author', 'gen', 'loadedAmmo', 'items', 'components',
+ ]);
+ 
+ const UNPACKED_NBT_KEYS = new Set([
+@@ -451,7 +454,7 @@ export function stackToNbt(stack: Stack, slot?: number): NbtItem {
+     extraProps[sk] = sv !== null && typeof sv === 'object' ? cloneJsonValue(sv) : sv;
+   }
+ 
+-  if (!srcTag && dur === undefined && !ench && !label && !loaded && !hasExt && !extraProps) {
++  if (!srcTag && dur === undefined && !ench && !label && !loaded && !hasExt && !extraProps && !stack.components) {
+     lastStackTagClean = true;
+     lastNsIdUnsafe = idUnsafe;
+     return slot !== undefined ? { Slot: slot, id, count: Count } : { id, count: Count }; // [472-17][512-06]
+@@ -536,13 +539,13 @@ export function stackToNbt(stack: Stack, slot?: number): NbtItem {
+     cleanTag = false;
+   }
+ 
+-  lastStackTagClean = cleanTag;
++  lastStackTagClean = cleanTag && !stack.components;
+   lastNsIdUnsafe = idUnsafe;
+ 
+   // [472-17] Build pure JE 1.21.1 data components (id / count / components without legacy Count / tag coexistence)
+-  let components: NbtItemComponents | undefined;
++  let components: NbtItemComponents | undefined = stack.components ? cloneJsonValue(stack.components) : undefined;
+   if (tag !== undefined) {
+-    const c: NbtItemComponents = {};
++    const c: NbtItemComponents = components ?? {};
+     if (tag.Damage !== undefined) c['minecraft:damage'] = tag.Damage; // [472-17]
+     if (tag.Unbreakable) c['minecraft:unbreakable'] = {}; // [472-17]
+     if (tag.RepairCost !== undefined || stack.repairCost !== undefined) c['minecraft:repair_cost'] = tag.RepairCost ?? stack.repairCost; // [472-17]
+@@ -601,6 +604,11 @@ export function stackFromNbt(nbt: NbtItem): Stack {
+   const stack: Stack = { name, count: nbt.count ?? nbt.Count ?? 1 }; // [472-17]
+   const comp = nbt.components; // [472-17]
+   const src = nbt.tag;
++  if (comp) {
++    const mapped = new Set(['minecraft:damage', 'minecraft:unbreakable', 'minecraft:repair_cost', 'minecraft:enchantments', 'minecraft:stored_enchantments', 'minecraft:custom_name', 'minecraft:lore', 'minecraft:dyed_color', 'minecraft:container', 'minecraft:charged_projectiles', 'minecraft:instrument', 'minecraft:ominous_bottle_amplifier', 'minecraft:custom_data']);
++    const extra = Object.fromEntries(Object.entries(comp).filter(([key]) => !mapped.has(key)));
++    if (Object.keys(extra).length) stack.components = cloneJsonValue(extra);
++  }
+   if (!src && comp) { // [472-17] Support component-only JE 1.21.1 item compounds
+     if (comp['minecraft:damage'] !== undefined) {
+       const maxDur = durabilityCache[name] ?? durabilityOf(name);
+@@ -676,7 +684,7 @@ export function stackFromNbt(nbt: NbtItem): Stack {
+       if (cd._ext && typeof cd._ext === 'object') { // [472-17]
+         const dst = stack as unknown as Record<string, unknown>; // [472-17]
+         for (const [ek, ev] of Object.entries(cd._ext as Record<string, unknown>)) { // [472-17]
+-          if (ev !== undefined) dst[ek] = ev !== null && typeof ev === 'object' ? cloneJsonValue(ev) : ev; // [472-17]
++          if (ev !== undefined && !KNOWN_STACK_KEYS.has(ek) && ek !== "__proto__" && ek !== "constructor" && ek !== "prototype") dst[ek] = ev !== null && typeof ev === 'object' ? cloneJsonValue(ev) : ev; // [472-17]
+         } // [472-17]
+       } // [472-17]
+       for (const [ck, cv] of Object.entries(cd)) { // [472-17]
+diff --git a/src/game/playerPhysics.ts b/src/game/playerPhysics.ts
+index 80e8f9c..82d6e0b 100644
+--- a/src/game/playerPhysics.ts
++++ b/src/game/playerPhysics.ts
+@@ -13,7 +13,7 @@ import { BLOCK_TAGS } from './tags'; // [610-11]
+  *   void below (world floor − 64): 4 damage per half second, nether portal 80 ticks (creative 1).
+  * Not confirmed on the wiki (taken from the decompiled code paths named above, marked 未確認 in the report):
+  *   ice 0.98 / blue ice 0.989 / slime 0.8 slipperiness, soul sand & honey speed factor 0.4, honey jump factor 0.5,
+- *   air acceleration 0.02 (0.026 sprinting), water drag 0.8 (0.9 sprint-swimming → 3.92 m/s, the wiki says 5.612),
++ *   air acceleration 0.02 (0.026 sprinting), water drag 0.8 (0.9 sprint-swimming → 3.92 m/s),
+  *   lava 0.5 drag, flight thrust 0.15 / tick with ×0.6 vertical damping (→ 7.5 m/s), bed bounce 0.66.
+  */
+ 
+@@ -41,7 +41,7 @@ export const CLIMB_SPEED = 0.2;
+ export const CLIMB_MAX_FALL = 0.15000000596046448;
+ export const CLIMB_MAX_H = 0.15000000596046448;
+ export const WATER_ACCEL = 0.02;
+-export const WATER_ACCEL_SPRINT_SWIM = 0.028632653;
++export const WATER_ACCEL_SPRINT_SWIM = WATER_ACCEL; // A413: Java water acceleration is 0.02 even while sprint-swimming.
+ export const WATER_DRAG = 0.8;
+ export const WATER_DRAG_SPRINT = 0.9;
+ export const WATER_DRAG_Y = 0.800000011920929;
+diff --git a/src/game/saveMigrate.ts b/src/game/saveMigrate.ts
+index 3609080..997c5a2 100644
+--- a/src/game/saveMigrate.ts
++++ b/src/game/saveMigrate.ts
+@@ -107,3 +107,28 @@ export function migrateEdits(
+   }
+   return stats;
+ }
++
++/** Stage all conversions, then commit only when every dimension can be resolved. */
++export function migrateDimensionsAtomically<T extends string>(from: number, dimensions: readonly {
++  dimension: T;
++  edits: { forEach(cb: (cell: number, key: string) => void): void; set(key: string, cell: number): void };
++  genCellAt: (x: number, y: number, z: number) => number | undefined;
++}[]): { complete: boolean; perDimension: Partial<Record<T, MigrationStats>> } {
++  const staged: { apply: () => void; stats: MigrationStats }[] = [];
++  const perDimension: Partial<Record<T, MigrationStats>> = {};
++  for (const d of dimensions) {
++    const changes = new Map<string, number>();
++    const stats = migrateEdits(from, {
++      forEach: cb => d.edits.forEach(cb),
++      set: (key, cell) => { changes.set(key, cell); },
++    }, d.genCellAt);
++    perDimension[d.dimension] = stats;
++    staged.push({ stats, apply: () => changes.forEach((cell, key) => d.edits.set(key, cell)) });
++  }
++  const complete = staged.every(s => s.stats.genUnavailable === 0);
++  if (complete) for (const s of staged) s.apply();
++  return { complete, perDimension };
++}
++
++/** Incomplete generation lookup is not a corrupt field and must never trigger field dropping. */
++export class BlockStateMigrationIncompleteError extends Error {}
+diff --git a/src/game/storage.ts b/src/game/storage.ts
+index cbc8251..291c979 100644
+--- a/src/game/storage.ts
++++ b/src/game/storage.ts
+@@ -1,10 +1,10 @@
+ import SaveWorker from './save.worker?worker&inline';
+ import { normalizeChunkWorkers } from './performance';
+ import { BLOCK_ID_MASK } from './blockState';
+-import { BLOCKS, resolve } from './data';
++import { BLOCKS, resolve, stackLimitOverride } from './data';
+ import { normalizeWorldType, normalizeFlatLayers, normalizeFlatBiome } from './flatWorld'; // [471-18][550-20]
+ import { HEIGHT, MIN_Y } from '../world/terrain';
+-import { isIndexedDBAvailable, idbListWorlds, idbGetSave, idbPutWorld, idbDeleteWorld, type StoredSaveRecord } from './idb'; // [C-1]
++import { isIndexedDBAvailable, idbListWorlds, idbGetSave, idbPutWorld, idbDeleteWorld, idbImportLegacyWorld, readLegacyIdbRecords, type StoredSaveRecord } from './idb'; // [C-1]
+ import { clampGamma, clampBiomeBlend, clampFov, clampFovEffects, clampDarknessEffectScale, /* [553-15] */ clampRenderDistance, clampSensitivity, clampSimulationDistance, DEFAULT_KEYBINDS, DEFAULT_SETTINGS, DEFAULT_SOUND_VOLUMES, normalizeChatVisibility, normalizeChunkBuilder, SOUND_CATEGORIES, type ResourcePackEntryConfig, type Settings, type SoundCategoryVolumes, type Stack, type WorldMeta, type WorldSave } from './types'; // [465-20][480-13][480-14][481-20][507-16][507-17]
+ import { salvageJson as salvageJsonParsed } from './jsonSalvage';
+ import { sanitizeWorldSave as sanitizeWorldSaveRep, unusableTopLevelFields, type SaveRepairReport } from './saveSanitize';
+@@ -1465,7 +1465,9 @@ export function sanitizeStack(raw: unknown, depth = 0, visited?: WeakSet<object>
+     if (!def || def.name === 'air' || def.stack <= 0) return null;
+     const rawCount = obj.count;
+     if (typeof rawCount !== 'number' || !Number.isFinite(rawCount) || rawCount <= 0) return null;
+-    const maxStack = Math.max(1, Math.min(64, Math.floor(def.stack || 64))); // [497-12]
++    // Component-defined stacks may exceed the registry default. Preserve even an
++    // already oversize component stack up to the JE codec maximum; insertion enforces the actual cap.
++    const maxStack = stackLimitOverride({ components: obj.components as Stack["components"] }) !== undefined ? 99 : Math.max(1, Math.min(64, Math.floor(def.stack || 64))); // [497-12]
+     const count = Math.max(1, Math.min(maxStack, Math.floor(rawCount))); // [497-12]
+     const out: Record<string, unknown> = {}; // [497-14]
+     for (const k of Object.keys(obj)) { // [497-14]
+@@ -2277,6 +2279,10 @@ export function migrateLegacyLocalStorage(): Promise<{ migrated: number; failed:
+     const legacyIds = new Set<string>();
+     const legacyMeta = loadWorlds();
+     for (const w of legacyMeta) legacyIds.add(w.id);
++    // Only migrate old IDB saves whose world is still listed. An unlisted old row may
++    // have been deleted by a pre-v2 client (no tombstone), so never revive it automatically.
++    const oldRecords = await readLegacyIdbRecords(legacyMeta.map(w => saveStorageKey(w.id)));
++
+     const backupKeysToRemove: string[] = []; // [497-15]
+     try {
+       for (let i = 0; i < localStorage.length; i++) {
+@@ -2299,6 +2305,21 @@ export function migrateLegacyLocalStorage(): Promise<{ migrated: number; failed:
+     for (const id of legacyIds) {
+       if (!id || isBackupStorageKey(id)) continue; // [497-15]
+       const save = loadSave(id);
++      if (!save && oldRecords) {
++        const record = oldRecords.get(saveStorageKey(id));
++        const parsed = typeof record === 'string' ? parseAndSanitizeSave(record)?.save :
++          isValidWorldSaveObject(record) ? sanitizeWorldSave(record as ExtendedWorldSave) : undefined;
++        if (parsed?.meta.id === id) {
++          const hydrated = hydrateWorldSave(parsed);
++          const { saveJson } = stringifyWorldSave(deduplicateSaveForStorage(hydrated));
++          const encoded = await compressJsonPayload(saveJson, true);
++          const status = await idbImportLegacyWorld({ ...hydrated.meta }, { id, updated: hydrated.meta.updated ?? Date.now(), schemaVersion: 1, encoding: encoded.encoding, payload: encoded.payload });
++          if (status === 'imported') { migrated++; migratedIds.add(id); continue; }
++          // An existing canonical save always wins. A skipped tombstoned world
++          // must not be marked as migrated or have its local metadata erased here.
++          if (status === 'skipped' && await idbGetSave(id)) { migrated++; migratedIds.add(id); continue; }
++        }
++      }
+       if (!save) { failed++; continue; }
+       const hydrated = hydrateWorldSave(save);
+       const idbUpd = idbUpdatedById.get(id) ?? -1;
+diff --git a/src/game/survival.ts b/src/game/survival.ts
+index 96c814f..07dc2c3 100644
+--- a/src/game/survival.ts
++++ b/src/game/survival.ts
+@@ -16,7 +16,7 @@ import {
+ import * as THREE from 'three';
+ import type { Engine } from './engine';
+ import { sanitizeStack } from './storage'; // [469-14]
+-import { BLOCKS, ID, ITEM_ALIASES, resolve, type BlockDef } from './data'; // [483-05]
++import { BLOCKS, ID, ITEM_ALIASES, resolve, itemStackLimit, type BlockDef } from './data'; // [483-05]
+ import { BLOCK_TAGS, resolveBlockTag, resolveItemTag } from './tags'; // [454-09][610-07]
+ import { makeCell, blockId, blockState, canWaterlog, isInteractableWaterloggableBlock, isAxisBlock, isSlabBlock, isCellWaterlogged, isLeavesBlock, leafDistance, leafPersistent, makeLeafState, setWaterloggedAt, isWaterloggedAt, usesStateBit3ForWaterlog, doubleChestPartner, doubleChestPartnerInto, WATERLOGGED_BIT, doorStateFromProps, isOpaqueFullBlockCell, setOpenablePoweredAt, setFaceAttachedFacingAt, setExactMultifaceMaskAt, clearAllExactMultifaceMasks, setVineMaskAt, VINE_SOUTH, VINE_WEST, VINE_NORTH, VINE_EAST, VINE_UP, type Facing } from './blockState'; // [S132-71][176-15][D290][330-14][511-11][511-13][511-15][656-12]
+ import { doorIdForHinge } from './doors';
+@@ -96,7 +96,7 @@ export function setSlot(e: Engine, i: number, s: Stack | null) {
+     if (cnt <= 0) {
+       s = null;
+     } else {
+-      const max = resolve(s.name)?.stack ?? 64;
++      const max = itemStackLimit(s);
+       const clamped = Math.min(cnt, max);
+       if (clamped !== s.count) s = { ...s, count: clamped };
+     }
+@@ -149,7 +149,7 @@ export const hasMeta = (s: Stack) => extraMetaSignature(s).length > 0;
+ /** True when two stacks have identical item identity and metadata and may safely merge. */
+ export function stacksCanMerge(a: Stack, b: Stack): boolean {
+   if (a.name !== b.name) return false;
+-  if ((resolve(a.name)?.stack ?? 64) <= 1) return false;
++  if ((itemStackLimit(a)) <= 1) return false;
+   if (a.durability !== b.durability) return false;
+   if (!!a.glint !== !!b.glint || a.trim || b.trim || a.loaded || b.loaded || a.items || b.items) return false;
+   const ap = (a as { bannerPatterns?: unknown[] }).bannerPatterns ?? a.patterns;
+@@ -209,7 +209,7 @@ export function swapSlots(e: Engine, a: number, b: number, allowMerge = true) {
+   if (e.meta?.mode === 'spectator') return false; // [645-20]
+   if (!isValidSlotIndex(a) || !isValidSlotIndex(b) || a === b) return false;
+   const sa = slotAt(e, a), sb = slotAt(e, b);
+-  const max = sa ? resolve(sa.name)?.stack ?? 64 : 64;
++  const max = sa ? itemStackLimit(sa) : 64;
+   const canMerge = Boolean(allowMerge && sa && sb && max > 1 && stacksCanMerge(sa, sb) && sb.count < max && !(b >= 36 && b < 40));
+   if (canMerge) {
+     if (!accepts(b, sa)) { e.onToast('そのスロットには装備できません', 'That item does not fit there'); return false; }
+@@ -237,7 +237,7 @@ export function swapSlots(e: Engine, a: number, b: number, allowMerge = true) {
+ export function addStack(e: Engine, s: Stack): boolean {
+   const def = resolve(s.name);
+   if (!def || s.count <= 0) return false;
+-  const max = def.stack;
++  const max = itemStackLimit(s);
+   const hb = Array.isArray(e.hotbar) ? e.hotbar : [];
+   const inv = Array.isArray(e.inventory) ? e.inventory : [];
+   const slots = [...hb, ...inv];
+@@ -279,7 +279,7 @@ export function addStack(e: Engine, s: Stack): boolean {
+ export function addStackPartial(e: Engine, s: Stack): number {
+   const def = resolve(s.name);
+   if (!def || s.count <= 0) return 0;
+-  const max = def.stack;
++  const max = itemStackLimit(s);
+   const hb = Array.isArray(e.hotbar) ? e.hotbar : [];
+   const inv = Array.isArray(e.inventory) ? e.inventory : [];
+   const slots = [...hb, ...inv];
+@@ -4069,7 +4069,7 @@ export function brewPut(e: Engine, i: number): boolean {
+   if (!s || !slots || slots.length !== 5) return false;
+   const stackInto = (dest: number) => {
+     if (slots[dest] && !stacksCanMerge(slots[dest]!, s)) return false; // [651-09]
+-    const maxS = resolve(s.name)?.stack ?? 64; // [651-09]
++    const maxS = itemStackLimit(s); // [651-09]
+     const n = Math.min(maxS - (slots[dest]?.count ?? 0), s.count); // [651-09]
+     if (n <= 0) return false;
+     if (slots[dest]) slots[dest]!.count += n; else slots[dest] = { ...structuredClone(s), count: n }; // [651-09]
+@@ -4161,7 +4161,7 @@ export function onFurnaceResultTaken(e: Engine, slots: (Stack | null)[], i: numb
+ export function containerTake(e: Engine, slots: (Stack | null)[], i: number): boolean {
+   const s = slots[i];
+   if (!s || s.count <= 0) return false;
+-  const max = resolve(s.name)?.stack ?? 64;
++  const max = itemStackLimit(s);
+   let remaining = s.count;
+   const orig = s.count;
+   const hb = Array.isArray(e.hotbar) ? e.hotbar : [];
+@@ -4209,7 +4209,7 @@ export function containerPut(e: Engine, i: number, slots: (Stack | null)[]): boo
+     const [sx, sy, sz] = e.stationKey.split(',').map(Number);
+     if (Number.isFinite(sx) && /shulker_box$/.test(BLOCKS[e.getBlock?.(sx, sy, sz) ?? 0]?.name ?? '')) return false;
+   }
+-  const max = resolve(s.name)?.stack ?? 64;
++  const max = itemStackLimit(s);
+   let remaining = s.count;
+   const orig = s.count;
+   if (max > 1) {
+@@ -4296,7 +4296,7 @@ export function doCartography(e: Engine, mi: number, oi: number): boolean {
+     const copy: Stack = structuredClone({ ...map, count: 1, scale: md.scale, ...(md.locked ? { locked: true } : {}) }); // [539-17][608-15]
+     if (!addStack(e, copy)) { // [608-15]
+       const slots = [...(Array.isArray(e.hotbar) ? e.hotbar : []), ...(Array.isArray(e.inventory) ? e.inventory : []), ...(e.offhand ? [e.offhand] : [])]; // [608-15]
+-      const maxStack = resolve(copy.name)?.stack ?? 64; // [608-15]
++      const maxStack = itemStackLimit(copy); // [608-15]
+       const sameMap = slots.find(s => s && s.name === copy.name && s.mapId === copy.mapId && s.count < maxStack && !s.ench && !s.label); // [608-15]
+       if (sameMap) { sameMap.count += 1; if (sameMap.scale === undefined) sameMap.scale = md.scale; if (md.locked) sameMap.locked = true; } // [608-15]
+       else { rememberDrop(e, copy); e.particles.drop(e.position.clone(), copy.name, 1, '#d8c89a', copy); } // [608-15]
+@@ -6801,7 +6801,7 @@ export function analogSignal(e: Engine, x: number, y: number, z: number, expecte
+   if (typeof any(e).getContainerAnalogSignal === 'function') {
+     return any(e).getContainerAnalogSignal(key, slots);
+   }
+-  return V.fullnessSignal(slots.map(s => (s ? { count: s.count, max: resolve(s.name)?.stack ?? 64 } : null)));
++  return V.fullnessSignal(slots.map(s => (s ? { count: s.count, max: itemStackLimit(s) } : null)));
+ }
+ 
+ /** [DU-18] Compare two item stacks for stackability including metadata/NBT. */
+diff --git a/src/game/types.ts b/src/game/types.ts
+index 02d3eb5..2b506db 100644
+--- a/src/game/types.ts
++++ b/src/game/types.ts
+@@ -1,6 +1,6 @@
+ import type { MobSave, RaidState } from '../entities/mobs';
+ import type { VehicleSave } from '../entities/vehicles';
+-import type { NbtItemTag } from './nbt';
++import type { NbtItemTag, NbtItemComponents } from './nbt';
+ import type { GameplaySave } from '../systems/gameplay';
+ import type { W121Save } from './world121';
+ import { DEFAULT_GAMERULES as BASE_GAMERULES, type Gamerules as BaseGamerules } from '../systems/vanillaPlus';
+@@ -127,7 +127,7 @@ export const DEFAULT_SETTINGS: Settings = { gamma: 0.5, quality: 'high', adaptiv
+ export type WorldType = 'default' | 'flat' | 'large_biomes' | 'amplified'; // [471-18]
+ export interface FlatLayer { block: string; height: number; } // [471-18]
+ export interface WorldVersionMeta { id: number; name: string; series?: string; snapshot?: boolean; } // [469-19]
+-export interface WorldMeta { id: string; name: string; seed: string; mode: GameMode; difficulty: 'peaceful'|'easy'|'normal'|'hard'; difficultyLocked?: boolean; /* [156-17] */ hardcore: boolean; structures: boolean; bonus: boolean; cheats: boolean; worldType?: WorldType; /* [471-18] */ flatLayers?: FlatLayer[]; /* [471-18] */ flatBiome?: string; /* [471-18] */ gen?: number; /* [469-13] */ DataVersion?: number; /* [497-16] */ dataVersion?: number; /* [469-19] */ gameVersion?: string; /* [469-19] */ version?: WorldVersionMeta; /* [469-19] */ created: number; updated: number; playTime: number; }
++export interface WorldMeta { id: string; name: string; seed: string; mode: GameMode; difficulty: 'peaceful'|'easy'|'normal'|'hard'; difficultyLocked?: boolean; /* [156-17] */ hardcore: boolean; structures: boolean; bonus: boolean; cheats: boolean; worldType?: WorldType; /* [471-18] */ flatLayers?: FlatLayer[]; /* [471-18] */ flatBiome?: string; /* [471-18] */ legacyEndGatewayFrame?: boolean; gen?: number; /* [469-13] */ DataVersion?: number; /* [497-16] */ dataVersion?: number; /* [469-19] */ gameVersion?: string; /* [469-19] */ version?: WorldVersionMeta; /* [469-19] */ created: number; updated: number; playTime: number; }
+ export interface BannerLayerData { p: string; c: string }
+ export interface Stack {
+   name: string;
+@@ -154,6 +154,8 @@ export interface Stack {
+   map?: { kind: string; x: number; z: number; icon: string; /** map scale (cartographer maps 2, chest treasure maps 1) */ scale?: number };
+   /** Vanilla item NBT that has no runtime field: RepairCost, display.color, BlockEntityTag. */
+   tag?: NbtItemTag;
++  /** Unmapped Java item components retained for export and item identity. */
++  components?: NbtItemComponents;
+   /** Legacy / helper RepairCost alias. */
+   repairCost?: number;
+   items?: (Stack | null)[];
+diff --git a/src/game/vanilla.ts b/src/game/vanilla.ts
+index 3696e6a..f7bfa30 100644
+--- a/src/game/vanilla.ts
++++ b/src/game/vanilla.ts
+@@ -186,7 +186,7 @@ export function fullnessSignal(slots: ({ count: number; max: number } | null)[])
+ export const PISTON_IMMOVABLE = new Set([
+   'bedrock', 'barrier', 'obsidian', 'crying_obsidian', 'reinforced_deepslate', 'sculk_shrieker', 'trial_spawner', 'vault', 'ominous_vault', 'respawn_anchor', 'command_block', 'chain_command_block', 'repeating_command_block',
+   'structure_block', 'jigsaw', 'end_portal', 'end_portal_frame', 'end_gateway', 'portal', 'nether_portal', 'spawner', 'trial_spawner', 'vault', // [613-20] light is piston-breakable, not immovable
+-  'enchanting_table', 'ender_chest', 'beacon', 'jukebox', 'grindstone', 'creaking_heart', // [S130-146] Vanilla Blocks.LODESTONE has PushReaction.NORMAL (movable by pistons)
++  'enchanting_table', 'ender_chest', 'beacon', 'jukebox', 'grindstone', 'creaking_heart', // Java block entities and immovable blocks.
+   'sculk_sensor', 'calibrated_sculk_sensor', 'sculk_shrieker', 'sculk_catalyst', 'moving_piston', 'piston_head',
+   // blocks that own a block entity cannot be moved in Java
+   'chest', 'trapped_chest', 'barrel', 'furnace', 'lit_furnace', 'blast_furnace', 'lit_blast_furnace', 'smoker', 'lit_smoker', 'hopper', 'dropper', 'dispenser', 'crafter', 'brewing_stand', 'lectern', // [136-15][S130-91]
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index 17c1cbb..1b86820 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -9,7 +9,7 @@
+ import { doubleChestModel, chestModelYaw, doubleChestTexture } from '../render/chestModelOrientation';
+ import * as THREE from 'three';
+ import type { Engine } from './engine';
+-import { BLOCKS, ID, isFlammable, resolve } from './data';
++import { itemStackLimit,  BLOCKS, ID, resolve } from './data';
+ import { blockId, blockState, doubleChestPartner, WATERLOGGED_BIT } from './blockState';
+ import type { Stack } from './types';
+ import * as SV from './survival';
+@@ -19,7 +19,7 @@ import { extraLootTable, sitesNear } from '../world/structures';
+ import { mineshaftLayout, mineshaftVariantFor } from '../world/struct/mineshaft';
+ import { chamberLayout, type SpawnerKind } from '../world/dungeons';
+ import { EventBus } from './events';
+-import { deoxidizeCopperAround, ominousBottleStack } from '../systems/vanillaPlus';
++import { ominousBottleStack } from '../systems/vanillaPlus';
+ import { TrialSystem, spawnerProfile, NO_EQUIPMENT, SPAWNER_CONFIG, type TrialSave } from '../systems/trials';
+ import { placedBannerYaw, standingBannerYaw, NetherBlockRigMeshes, OMINOUS_VAULT_DISPLAY_ITEMS, VAULT_DISPLAY_ITEMS, type NetherRigKind, type NetherRigOptions } from '../render/banners3d';
+ import type { SkullKind, BrushFaceDirection, DynamicBlockEntityKind } from '../render/blockEntities3d'; // [493-03][493-05][493-16]
+@@ -1326,47 +1326,33 @@ export class World121 {
+       }
+     }
+   }
+-  /** A storm bolt: lands on a random nearby mob about a third of the time, otherwise somewhere around the player. */
++  /** Natural lightning selects an exposed surface or a nearby exposed living entity. */
+   lightning(strikeX?: number, strikeZ?: number) { // [W-242]
+-    const e = this.e, near = e.mobs.mobs.filter(m => m.group.position.distanceTo(e.position) < 48); // [T2-17]
+-    let pos: THREE.Vector3;
+-    if (strikeX === undefined && near.length && Math.random() < 0.35) pos = near[Math.floor(Math.random() * near.length)].group.position.clone();
+-    else {
+-      const a = Math.random() * Math.PI * 2, d = Math.random() * 40; // [T2-17]
+-      const x = strikeX ?? (e.position.x + Math.cos(a) * d), z = strikeZ ?? (e.position.z + Math.sin(a) * d); // [W-242]
+-      pos = new THREE.Vector3(x, e.terrain.height(x, z) + 1, z);
+-    }
++    const e = this.e;
+     const maxY = MIN_Y + HEIGHT;
+-    const bx = Math.floor(pos.x), bz = Math.floor(pos.z), startY = Math.floor(pos.y);
+-    // [EO-4] Strike the highest exposed solid block in the column instead of aborting when a block is above.
+-    let topSolidY = startY - 1;
+-    for (let yy = maxY - 1; yy >= MIN_Y; yy--) {
+-      const b = e.getBlock(bx, yy, bz);
+-      if (b > 0 && BLOCKS[b]?.solid) { topSolidY = yy; break; }
++    const angle = strikeX === undefined || strikeZ === undefined ? Math.random() * Math.PI * 2 : 0;
++    const distance = strikeX === undefined || strikeZ === undefined ? Math.random() * 40 : 0;
++    const x = strikeX ?? (e.position.x + Math.cos(angle) * distance), z = strikeZ ?? (e.position.z + Math.sin(angle) * distance);
++    const surface = (bx: number, bz: number) => {
++      for (let y = maxY - 1; y >= MIN_Y; y--) {
++        const id = e.getBlock(bx, y, bz);
++        if (BLOCKS[id]?.solid || id === ID.water || id === ID.lava) return y + 1;
++      }
++      return MIN_Y;
++    };
++    let bx = Math.floor(x), bz = Math.floor(z), strikeY = surface(bx, bz);
++    // Java adjusts the selected column to an exposed living entity in the local search box.
++    const candidates = [ ...e.mobs.mobs.filter(m => m.hp > 0).map(m => m.group.position), ...(e.health > 0 && e.meta.mode !== 'spectator' ? [e.position] : []) ].filter(p =>
++      Math.abs(p.x - (bx + .5)) <= 3 && Math.abs(p.z - (bz + .5)) <= 3 &&
++      p.y >= strikeY - 3 && p.y <= maxY + 3 && p.y >= surface(Math.floor(p.x), Math.floor(p.z)));
++    if (candidates.length) {
++      const picked = candidates[Math.floor(Math.random() * candidates.length)];
++      bx = Math.floor(picked.x); bz = Math.floor(picked.z); strikeY = Math.floor(picked.y);
+     }
+-    const strikeY = topSolidY + 1;
+-    pos.y = strikeY;
++    const pos = new THREE.Vector3(bx + .5, strikeY, bz + .5);
+     const biome = e.getBiomeAt(pos.x, pos.y, pos.z); // [459-14]
+-    if (precipitationAt(biome, pos.y, e.dimension, pos.x, pos.z) !== 'rain') return; // [459-14]
++    if (precipitationAt(biome, pos.y, e.dimension, pos.x, pos.z) !== 'rain') return false; // [459-14]
+     e.mobs.behaviors.lightning(pos, false);
+-    // [EO-4] Ensure fire on top of the highest exposed block if air and not extinguished by rain (or on flammable surface),
+-    // and deoxidize nearby unwaxed oxidized copper blocks even on non-rod strikes.
+-    if (topSolidY >= MIN_Y) {
+-      const topId = e.getBlock(bx, topSolidY, bz);
+-      const topName = BLOCKS[topId]?.name ?? '';
+-      const raining = e.weather === 'rain' || e.weather === 'storm';
+-      // [168-3][71-B-8][216-15] Vanilla LightningBolt.spawnFire: Normal/Hard only, respects doFireTick, no fire on partial snow_layer
+-      const wDiff = (e.meta.difficulty ?? 'normal').toLowerCase();
+-      const topFullBase = BLOCKS[topId]?.solid && ((topName !== 'snow_layer' && topName !== 'snow') || (blockState(e.getCell(bx, topSolidY, bz)) & 7) === 7);
+-      if ((wDiff === 'normal' || wDiff === 'hard') && e.gamerules.doFireTick !== false && ID.fire !== undefined && e.getBlock(bx, strikeY, bz) === 0 && topFullBase && (!raining || isFlammable(topName))) {
+-        e.setBlock(bx, strikeY, bz, ID.fire, 0);
+-      }
+-      deoxidizeCopperAround(
+-        (x, y, z) => e.getCell(x, y, z),
+-        (x, y, z, id, st = 0) => e.setBlock(x, y, z, id, st),
+-        bx, topSolidY, bz,
+-      );
+-    }
+     // [237-12] Vanilla JE 1.21.1 ServerLevel.tickChunk: skeleton trap chance = localDifficulty.effective * 0.01 (0 in peaceful or doMobSpawning=false).
+     const diff = e.meta.difficulty ?? 'normal';
+     const localDiff = diff === 'peaceful' ? 0 : e.localDifficulty(pos.x, pos.z).effective;
+@@ -1375,6 +1361,7 @@ export class World121 {
+       const trap = e.mobs.spawn('skeleton_horse', pos.x, pos.z, false, pos.y);
+       if (trap) { trap.skeletonTrap = true; trap.persistent = true; }
+     }
++    return true;
+   }
+ 
+   // ===== player half of the 1.21 effects ==================================================================================
+@@ -1577,7 +1564,7 @@ export class World121 {
+       e.audio?.play('block.decorated_pot.insert_fail', { x, y, z });
+       return true;
+     }
+-    const r = potInsert(cur, held, resolve(held.name)?.stack ?? 64, 1);
++    const r = potInsert(cur, held, itemStackLimit(held), 1);
+     if (!r) {
+       e.onToast('飾り壺には1種類・1スタックまでしか入りません', 'A decorated pot holds a single stack of one item');
+       (e as unknown as { pm?: { triggerWobble?: (k: string, pos: boolean) => void } }).pm?.triggerWobble?.(pk, false); // [B-22][207-20]
+diff --git a/src/render/entities3d.ts b/src/render/entities3d.ts
+index d5a3d7d..9cfaa30 100644
+--- a/src/render/entities3d.ts
++++ b/src/render/entities3d.ts
+@@ -688,7 +688,7 @@ export function buildMobHeadMesh(name: string): THREE.Object3D | null { // [329-
+   const head = built.parts.head;
+   if (!head) return null;
+   head.position.set(0, 0, 0);
+-  head.scale.setScalar(1.06);
++  head.scale.setScalar(1.1875);
+   head.userData.mobHeadType = name; // [329-11]
+   head.userData.mobHeadParts = built.parts; // [329-11]
+   return head;
+diff --git a/src/render/environment.ts b/src/render/environment.ts
+index 3fb3e86..df09bbe 100644
+--- a/src/render/environment.ts
++++ b/src/render/environment.ts
+@@ -12,7 +12,7 @@ import type { RegionArenaManager } from './regionArena';
+ import { PostFX, shaderFlags, syncTarget, NO_SHADERS, type ShaderFlags, type PostParams } from './postfx';
+ const NV_WATER = new THREE.Color('#37a9c4');
+ import { clampGamma, type Settings, type Dimension } from '../game/types';
+-import { vanillaClientSkyBrightness, DAY_TICKS } from '../game/worldClock';
++import { vanillaClientSkyBrightness, celestialAngleOf, DAY_TICKS } from '../game/worldClock';
+ import { createPackedQuadMaterials, type PackedQuadMaterialSet } from './packedQuadShader';
+ 
+ 
+@@ -450,6 +450,9 @@ export class Environment {
+     uFar: { value: 120 },
+     uDay: { value: 1 },
+     uSkyDarken: { value: 1 },
++    uSkyFlash: { value: 0 },
++    uDim: { value: 0 },
++    uNight: { value: 0 },
+     uGamma: { value: 0.5 },
+     uSkyTop: { value: new THREE.Color('#5eaee0') },
+     uSkyHorizon: { value: new THREE.Color('#cce4dc') },
+@@ -1288,7 +1291,7 @@ export class Environment {
+         vFluid = tile; vDepth = wind; vShore = color.b; vFlow = color.rg * 2.0 - 1.0; vLight = aLight;
+         gl_Position = projectionMatrix * viewMatrix * world;
+       }`,
+-      fragmentShader: `uniform float uTime; uniform float uDay; uniform float uSkyDarken; uniform float uUnderwater; uniform float uNear; uniform float uFar;
++      fragmentShader: `uniform float uTime; uniform float uDay; uniform float uSkyDarken; uniform float uSkyFlash; uniform float uDim; uniform float uNight; uniform float uUnderwater; uniform float uNear; uniform float uFar;
+       uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uSkyTop; uniform vec3 uSkyHorizon;
+       uniform sampler2D uScene; uniform sampler2D uDepthTex; uniform vec2 uRes; uniform vec2 uCamNF; uniform float uRefract; uniform float uSceneLinear; uniform float uLavaBoost; uniform float uWaterFx; uniform mat4 uViewProj;
+       varying float vFluid; varying vec3 vWorld; varying vec3 vNormal; varying float vDepth; varying float vShore; varying float vTop;
+@@ -1403,7 +1406,7 @@ export class Environment {
+             // Java LiquidBlockRenderer shades the faces like blocks: top 1.0, north/south 0.8, east/west 0.6, bottom 0.5.
+             float faceShade = vNormal.y > 0.5 ? 1.0 : vNormal.y < -0.5 ? 0.5 : abs(vNormal.z) > 0.5 ? 0.8 : 0.6;
+             // The same Java lightmap as the terrain (sky term scaled by getSkyDarken, warm block light, Brightness 50 %), in sRGB.
+-            vec3 lightS = mcLightmap(clamp(vLight.x, 0.0, 1.0) * 15.0, clamp(vLight.y, 0.0, 1.0) * 15.0, uSkyDarken, 0.0, 0.0, 0.0, 0.0, 1.5) * faceShade;
++            vec3 lightS = mcLightmap(clamp(vLight.x, 0.0, 1.0) * 15.0, clamp(vLight.y, 0.0, 1.0) * 15.0, uSkyDarken, uSkyFlash, uDim > 0.5 && uDim < 1.5 ? 0.1 : 0.0, uDim > 1.5 ? 1.0 : 0.0, uNight, 1.5) * faceShade;
+             vec3 lightCol = s2l(lightS);
+             // ---- surface normal from the wave field (advected along the current), calmer in the distance
+             vec2 wp = along - flowDir * t * (side ? 2.6 : 1.5) * flowAmt;
+@@ -2215,7 +2218,7 @@ export class Environment {
+       this._shadowAngle = NaN;
+     }
+     this._lastDimension = dimension;
+-    this.uniforms.uNight.value = nightVision;
++    this.uniforms.uNight.value = this.waterUniforms.uNight.value = nightVision;
+     this.uniforms.uGamma.value = this.waterUniforms.uGamma.value = clampGamma(settings.gamma);
+     const envDt = Math.max(0, elapsed - this.waterClock);
+     const waterDt = Math.min(0.1, envDt);
+@@ -2232,26 +2235,26 @@ export class Environment {
+     this.waterUniforms.uTime.value = elapsed;
+     this.rainMat.uniforms.uTime.value = elapsed;
+     this.ambientMat.uniforms.uTime.value = elapsed;
+-    this.uniforms.uDim.value = dimension === 'nether' ? 1 : dimension === 'end' ? 2 : 0;
++    this.uniforms.uDim.value = this.waterUniforms.uDim.value = dimension === 'nether' ? 1 : dimension === 'end' ? 2 : 0;
+     this.uniforms.uRain.value = dimension === 'overworld' && weather !== 'clear' ? (weather === 'storm' ? 1 : 0.7) : 0;
+     this.uniforms.uHeldLight.value.set(camera.position.x, camera.position.y, camera.position.z, heldLightIntensity);
+ 
+     if (this.failed) { this.material.visible = false; this.solidMaterial.visible = false; }
+ 
+-    const angle = time * Math.PI * 2;
++    const angle = (celestialAngleOf(time * DAY_TICKS) + 0.25) * Math.PI * 2;
+     const sinA = Math.sin(angle);
+     const day = Math.max(0, sinA);
+     const rainDim = weather === 'storm' ? 0.55 : weather === 'rain' ? 0.78 : 1.0;
+     const effDay = Math.min(1, day * rainDim + flashIntensity * 0.85);
+     const twilight = dimension === 'overworld' ? Math.max(0, 1 - Math.abs(sinA) * 3.2) : 0;
+-    this._sunDir.set(-0.6, sinA, Math.cos(angle) * 0.55).normalize();
++    this._sunDir.set(Math.cos(angle), sinA, 0).normalize();
+     this.daylight = day;
+     this.uniforms.uDay.value = effDay;
+     // A439: use the client lightmap curve, not the linear shader-pack sun elevation.
+     {
+       this.uniforms.uSkyDarken.value = dimension === 'overworld' ? vanillaClientSkyBrightness(time * DAY_TICKS, rainLevel, thunderLevel) : 0.2;
+       this.waterUniforms.uSkyDarken.value = this.uniforms.uSkyDarken.value;
+-      this.uniforms.uSkyFlash.value = dimension === 'overworld' && flashIntensity > 1e-6 ? 1 : 0;
++      this.uniforms.uSkyFlash.value = this.waterUniforms.uSkyFlash.value = dimension === 'overworld' && flashIntensity > 1e-6 ? 1 : 0;
+       // Sun shadows (shader-pack extra): at most 10 % on sun-facing faces, fading in with the sun's height, weak under clouds.
+       const rise = Math.min(1, Math.max(0, sinA / 0.5)), sm = rise * rise * (3 - 2 * rise);
+       this.uniforms.uShadowK.value = dimension === 'overworld' ? 0.10 * sm * (weather === 'clear' ? 1 : 0.3) : 0;
+@@ -2293,7 +2296,7 @@ export class Environment {
+       const qAngle = Math.round(angle / SHADOW_SUN_STEP) * SHADOW_SUN_STEP;
+       if (qAngle !== this._shadowAngle) {
+         this._shadowAngle = qAngle;
+-        this._shadowDir.set(-0.6, Math.sin(qAngle), Math.cos(qAngle) * 0.55).normalize();
++        this._shadowDir.set(Math.cos(qAngle), Math.sin(qAngle), 0).normalize();
+         this.markShadow();
+       }
+     }
+diff --git a/src/systems/automation.ts b/src/systems/automation.ts
+index ff702a8..16fd2d4 100644
+--- a/src/systems/automation.ts
++++ b/src/systems/automation.ts
+@@ -1,5 +1,5 @@
+ import type { Stack } from '../game/types';
+-import { resolve } from '../game/data';
++import { resolve, stackLimitOverride } from '../game/data';
+ import { shieldDecoration, bannerCopy, decoratedPotCraft, repairItemCraft, shulkerBoxDyeCraft, matchGrid, FUEL, bookCopy, leatherArmorDyeCraft, fireworkStarCraft, fireworkStarFadeCraft, fireworkRocketCraft, tippedArrowCraft, mapCopy, mapExtend, buildCraftOutputStack } from './crafting'; // [614-08][614-20][528-14][528-20]
+ import { BREW_INGREDIENTS, isBottle, refuelBrewingStand } from './magic';
+ 
+@@ -85,7 +85,7 @@ export function transferToBrewingStand(
+     if (direction === 'top') {
+       if (!isBrewingIngredient(s.name)) continue;
+       const cur = brewingStand[3];
+-      const max = maxStackOf(s.name);
++      const max = maxStackOf(s);
+       if (!cur) {
+         brewingStand[3] = structuredClone({ ...s, count: 1 });
+       } else if (cur.count < max && sameStackMeta(cur, s)) {
+@@ -130,7 +130,9 @@ export function transferToBrewingStand(
+ const MAX_STACK_CACHE_CAP = 4096;
+ const maxStackCache: Record<string, number> = Object.create(null);
+ let maxStackCacheCount = 0;
+-function maxStackOf(name: string): number {
++function maxStackOf(input: string | Stack): number {
++  if (typeof input !== "string") { const override = stackLimitOverride(input); if (override !== undefined) return override; }
++  const name = typeof input === "string" ? input : input.name;
+   let m = maxStackCache[name];
+   if (m === undefined) {
+     m = resolve(name)?.stack ?? 64;
+@@ -150,7 +152,7 @@ export function canInsertStack( // [579-17]
+   forbidShulker = false, // [579-17]
+ ): boolean { // [579-17]
+   if (forbidShulker && isShulkerBoxName(stack.name)) return false; // [579-17]
+-  const max = maxStackOf(stack.name); // [579-17]
++  const max = maxStackOf(stack); // [579-17]
+   const addCount = stack.count; // [579-17]
+   if (addCount > max) return false; // [579-17]
+   for (let idx = 0; idx < slots.length; idx++) { // [579-17]
+@@ -170,7 +172,7 @@ export function insertStack(
+   forbidShulker = false,
+ ): boolean {
+   if (forbidShulker && isShulkerBoxName(stack.name)) return false;
+-  const max = maxStackOf(stack.name);
++  const max = maxStackOf(stack);
+   const addCount = stack.count;
+   const len = slots.length;
+   let firstEmpty = -1;
+@@ -291,7 +293,7 @@ export function transferOne(
+ 
+   if (singleDestSlot >= 0) {
+     const destSlot = destination[singleDestSlot];
+-    if (destSlot && destSlot.count >= maxStackOf(destSlot.name)) return false;
++    if (destSlot && destSlot.count >= maxStackOf(destSlot)) return false;
+   }
+ 
+   let blockedDest = disabled;
+@@ -337,7 +339,7 @@ export function transferOne(
+         if (!okFuel) continue;
+       }
+       const s = destination[singleDestSlot];
+-      const max = maxStackOf(stack.name);
++      const max = maxStackOf(stack);
+       if (!s) {
+         if (1 > max) continue;
+         destination[singleDestSlot] = structuredClone({ ...stack, count: 1 });
+@@ -354,7 +356,7 @@ export function transferOne(
+     }
+ 
+     if (balanced) {
+-      const max = maxStackOf(stack.name);
++      const max = maxStackOf(stack);
+       let bestIdx = -1;
+       let bestCount = Infinity;
+       let destCanAccept = checkedDestCapacity;
+@@ -366,7 +368,7 @@ export function transferOne(
+             if (0 < bestCount) { bestCount = 0; bestIdx = j; break; }
+             continue;
+           }
+-          if (!destCanAccept && s.count < maxStackOf(s.name)) destCanAccept = true;
++          if (!destCanAccept && s.count < maxStackOf(s)) destCanAccept = true;
+           if (s.count >= max || !sameStackMeta(s, stack)) continue;
+           if (s.count < bestCount) { bestCount = s.count; bestIdx = j; }
+         }
+@@ -379,7 +381,7 @@ export function transferOne(
+             if (0 < bestCount) { bestCount = 0; bestIdx = j; break; }
+             continue;
+           }
+-          if (!destCanAccept && s.count < maxStackOf(s.name)) destCanAccept = true;
++          if (!destCanAccept && s.count < maxStackOf(s)) destCanAccept = true;
+           if (s.count >= max || !sameStackMeta(s, stack)) continue;
+           if (s.count < bestCount) { bestCount = s.count; bestIdx = j; }
+         }
+@@ -397,7 +399,7 @@ export function transferOne(
+             if (0 < bestCount) { bestCount = 0; bestIdx = j; break; }
+             continue;
+           }
+-          if (!destCanAccept && s.count < maxStackOf(s.name)) destCanAccept = true;
++          if (!destCanAccept && s.count < maxStackOf(s)) destCanAccept = true;
+           if (s.count >= max || !sameStackMeta(s, stack)) continue;
+           if (s.count < bestCount) { bestCount = s.count; bestIdx = j; }
+         }
+@@ -408,7 +410,7 @@ export function transferOne(
+       if (destination[bestIdx]) destination[bestIdx]!.count++;
+       else destination[bestIdx] = structuredClone({ ...stack, count: 1 });
+     } else {
+-      const max = maxStackOf(stack.name);
++      const max = maxStackOf(stack);
+       let firstEmpty = -1;
+       let merged = false;
+       let destCanAccept = checkedDestCapacity;
+@@ -420,7 +422,7 @@ export function transferOne(
+             if (firstEmpty < 0) firstEmpty = j;
+             continue;
+           }
+-          if (!destCanAccept && s.count < maxStackOf(s.name)) destCanAccept = true;
++          if (!destCanAccept && s.count < maxStackOf(s)) destCanAccept = true;
+           if (s.count + 1 <= max && sameStackMeta(s, stack)) {
+             s.count++;
+             merged = true;
+@@ -436,7 +438,7 @@ export function transferOne(
+             if (firstEmpty < 0) firstEmpty = j;
+             continue;
+           }
+-          if (!destCanAccept && s.count < maxStackOf(s.name)) destCanAccept = true;
++          if (!destCanAccept && s.count < maxStackOf(s)) destCanAccept = true;
+           if (s.count + 1 <= max && sameStackMeta(s, stack)) {
+             s.count++;
+             merged = true;
+@@ -457,7 +459,7 @@ export function transferOne(
+             if (firstEmpty < 0) firstEmpty = j;
+             continue;
+           }
+-          if (!destCanAccept && s.count < maxStackOf(s.name)) destCanAccept = true;
++          if (!destCanAccept && s.count < maxStackOf(s)) destCanAccept = true;
+           if (s.count + 1 <= max && sameStackMeta(s, stack)) {
+             s.count++;
+             merged = true;
+diff --git a/src/systems/deviceOptimizations.ts b/src/systems/deviceOptimizations.ts
+index 9f65dd0..5a619a4 100644
+--- a/src/systems/deviceOptimizations.ts
++++ b/src/systems/deviceOptimizations.ts
+@@ -1,4 +1,4 @@
+-import { resolve } from '../game/data';
++import { resolve, stackLimitOverride } from '../game/data';
+ import type { Stack } from '../game/types';
+ 
+ export interface ContainerSummary {
+@@ -20,7 +20,9 @@ const MAX_STACK_CACHE_CAP = 4096;
+ const maxStackCache: Record<string, number> = Object.create(null);
+ let maxStackCacheCount = 0;
+ 
+-export function cachedMaxStack(name: string): number {
++export function cachedMaxStack(input: string | Stack): number {
++  if (typeof input !== "string") { const override = stackLimitOverride(input); if (override !== undefined) return override; }
++  const name = typeof input === "string" ? input : input.name;
+   let m = maxStackCache[name];
+   if (m === undefined) {
+     m = resolve(name)?.stack ?? 64;
+@@ -45,7 +47,7 @@ function recomputeSummary(slots: readonly (Stack | null)[], out: ContainerSummar
+       continue;
+     }
+     nonEmpty++;
+-    const max = cachedMaxStack(s.name);
++    const max = cachedMaxStack(s);
+     if (s.count < max) hasPartial = true;
+     sum += s.count / (max > 1 ? max : 1);
+   }
+@@ -161,7 +163,7 @@ export class ContainerMetaTable {
+     for (let i = 0; i < leftLen; i++) {
+       const s = left[i];
+       if (s && s.count > 0) {
+-        const max = cachedMaxStack(s.name);
++        const max = cachedMaxStack(s);
+         sum += s.count / (max > 1 ? max : 1);
+         any = true;
+       }
+@@ -169,7 +171,7 @@ export class ContainerMetaTable {
+     for (let i = 0; i < rightLen; i++) {
+       const s = right[i];
+       if (s && s.count > 0) {
+-        const max = cachedMaxStack(s.name);
++        const max = cachedMaxStack(s);
+         sum += s.count / (max > 1 ? max : 1);
+         any = true;
+       }
+diff --git a/src/systems/gameplay.ts b/src/systems/gameplay.ts
+index 7cf6277..cccbf5b 100644
+--- a/src/systems/gameplay.ts
++++ b/src/systems/gameplay.ts
+@@ -1,5 +1,5 @@
+ import { washBannerLayer } from './banners'; // [575-16]
+-import { ALL_BLOCKS, BLOCKS, ID, resolve, type BlockDef } from '../game/data';
++import { itemStackLimit,  ALL_BLOCKS, BLOCKS, ID, resolve, type BlockDef } from '../game/data';
+ import '../game/content';
+ import { blockId, blockState, canSnowSurviveOn, canWaterlog, isInteractableWaterloggableBlock, clearWaterloggedCoords, isAxisBlock, isFenceBlock, isWallBlock, isSlabBlock, fenceConnectionMaskAt, wallConnectionMaskAt, wallHasCenterPostAt, setWaterloggedAt, WATERLOGGED_BIT, isLeavesBlock, leafDistance, leafPersistent, isWaterloggedAt, usesStateBit3ForWaterlog, isOpaqueFullBlockCell } from '../game/blockState'; // [S131-52][201-19][D290][656-12]
+ import { collisionBoxes, stairShapeAt } from '../world/shapes'; // [472-10][578-15]
+@@ -1945,7 +1945,7 @@ export class Gameplay {
+       const cart = this.io.entities().find(v => v.kind === 'vehicle' && (v.kindName === 'chest_minecart' || v.kindName === 'hopper_minecart') && Math.floor(v.x) === x && Math.floor(v.z) === z && Math.abs(v.y - y) < 1.25);
+       if (!cart?.items?.length) return 0;
+       let sum = 0;
+-      for (const s of cart.items) if (s) sum += s.count / (resolve(s.name)?.stack ?? 64);
++      for (const s of cart.items) if (s) sum += s.count / (itemStackLimit(s));
+       return sum === 0 ? 0 : Math.floor((sum / cart.items.length) * 14) + 1;
+     }
+     return -1;
+diff --git a/src/systems/redstone.ts b/src/systems/redstone.ts
+index 32a4ab0..6055108 100644
+--- a/src/systems/redstone.ts
++++ b/src/systems/redstone.ts
+@@ -3349,9 +3349,26 @@ export class Redstone {
+    *  Vanilla JE 1.21.1 HopperBlockEntity.tryMoveInItem: pushing into an empty hopper during a hopper tick applies 8 - 1 = 7gt
+    *  so opposing hoppers alternate cleanly instead of colliding on the exact same tick. */
+   notifyHopper(x: number, y: number, z: number) {
+-    if (!this.isHopperOnCooldown(x, y, z)) {
+-      this.setHopperCooldown(x, y, z, 8); // [310-04] Symmetric 8gt cooldown for facing hoppers ([8,8,8])
++    if (this.cooldown.getOr(x, y, z, 0) - this.ticks > 8) return;
++    const alreadyTicked = this.inHopperTransfer && this.hopperTicked.getOr(x, y, z, 0) === 1;
++    this.cooldown.set(x, y, z, this.ticks + (alreadyTicked ? 7 : 8));
++    if (this.inHopperTransfer && !alreadyTicked) this.hopperPendingDecrement.set(x, y, z, 1);
++    this.dirty = true;
++  }
++
++  private tickOrderedHopper(x: number, y: number, z: number, state: number): void {
++    this.hopperTicked.set(x, y, z, 1);
++    if (this.hopperPendingDecrement.getOr(x, y, z, 0) === 1) {
++      this.hopperPendingDecrement.delete(x, y, z);
++      this.cooldown.set(x, y, z, this.cooldown.getOr(x, y, z, 0) - 1);
+     }
++    if ((state & 16) !== 0 || this.isHopperOnCooldown(x, y, z)) return;
++    this.inHopperTransfer = true;
++    try {
++      const transferred = this.host.transfer?.(x, y, z, state & 7);
++      const sucked = this.host.suckDrops?.(x, y, z);
++      if (transferred || sucked) this.setHopperCooldown(x, y, z, 8);
++    } finally { this.inHopperTransfer = false; }
+   }
+ 
+   /** [A245] Activate a sculk sensor at (x, y, z) with power 1..15; defaults to Vanilla JE 1.21.1 active duration (30gt normal, 10gt calibrated). */
+@@ -3673,6 +3690,9 @@ export class Redstone {
+   private pistonRetracts: number[] = [];
+   private pistonExtends: number[] = [];
+   private hopperWork: number[] = [];
++  private hopperTicked = new CoordNumMap();
++  private hopperPendingDecrement = new CoordNumMap();
++  private inHopperTransfer = false;
+   private _hasTorches = false;
+ 
+   private addConductivePower(px: number, py: number, pz: number, srcX: number, srcY: number, srcZ: number, isStrong: boolean, level = 15) {
+@@ -5115,9 +5135,8 @@ export class Redstone {
+         // [DM-11][266-S5] Locked while powered. Defer ready hoppers so lower hoppers pull before upper hoppers push sideways.
+         const hopperPowered = this.powerOf(wire, blockPower, x, y, z) > 0; // [S130-62]
+         this.setEdge(x, y, z, hopperPowered); // [S130-62] Track Hopper ENABLED (lock) state for Observer detection
+-        if (!this.isHopperOnCooldown(x, y, z) && !hopperPowered) {
+-          hopperWork.push(x, y, z, state);
+-        }
++        // Even a locked/cooling hopper ticks before a later sender. Bit 4 marks locked.
++        hopperWork.push(x, y, z, state | (hopperPowered ? 16 : 0));
+         continue;
+       }
+       case 15: {
+@@ -5236,17 +5255,13 @@ export class Redstone {
+ 
+     // [266-S5] Execute ready hoppers in ascending Y order (lower hopper pulls before upper hopper pushes sideways)
+     // and re-check cooldown before each transfer so hopper-to-hopper push cooldown propagation takes effect immediately.
++    this.hopperTicked.clear();
++    this.hopperPendingDecrement.clear();
+     if (hopperWork.length > 0) {
+       const hCount = hopperWork.length >> 2;
+       if (hCount === 1) {
+         const hx = hopperWork[0], hy = hopperWork[1], hz = hopperWork[2], hst = hopperWork[3];
+-        if (!this.isHopperOnCooldown(hx, hy, hz)) {
+-          const transferred = this.host.transfer?.(hx, hy, hz, hst & 7);
+-          const sucked = this.host.suckDrops?.(hx, hy, hz);
+-          if (transferred || sucked) {
+-            this.setHopperCooldown(hx, hy, hz, 8);
+-          }
+-        }
++        this.tickOrderedHopper(hx, hy, hz, hst);
+       } else {
+         if (hCount > this._hopperOrder.length) {
+           let cap = this._hopperOrder.length;
+@@ -5298,13 +5313,7 @@ export class Redstone {
+         for (let oi = 0; oi < hCount; oi++) {
+           const base = order[oi] << 2;
+           const hx = hopperWork[base], hy = hopperWork[base + 1], hz = hopperWork[base + 2], hst = hopperWork[base + 3];
+-          if (!this.isHopperOnCooldown(hx, hy, hz)) {
+-            const transferred = this.host.transfer?.(hx, hy, hz, hst & 7);
+-            const sucked = this.host.suckDrops?.(hx, hy, hz);
+-            if (transferred || sucked) {
+-              this.setHopperCooldown(hx, hy, hz, 8);
+-            }
+-          }
++          this.tickOrderedHopper(hx, hy, hz, hst);
+         }
+       }
+     }
+diff --git a/src/systems/vanillaPlus.ts b/src/systems/vanillaPlus.ts
+index e20f225..4ff77aa 100644
+--- a/src/systems/vanillaPlus.ts
++++ b/src/systems/vanillaPlus.ts
+@@ -12,7 +12,7 @@
+ // 10. Suspicious Stew flower effect table, Bundle (64 weight units mixed storage), Spyglass (1/10 FOV zoom), Chorus Flower branching growth (age 0..5) & arrow harvest
+ // 11. Gamerules (`keepInventory`, `doDaylightCycle`, `doWeatherCycle`, `mobGriefing`, `doFireTick`, `naturalRegeneration`, `doWardenSpawning`) & `/gamerule`, `/setblock`, `/fill`, `/clone`, `/summon` with `~` / `^` and `@p` / `@e` selectors
+ 
+-import { BLOCKS, ID, resolve } from '../game/data';
++import { itemStackLimit,  BLOCKS, ID, resolve } from '../game/data';
+ import { blockId, blockState } from '../game/blockState';
+ import type { Dimension, Stack } from '../game/types';
+ 
+@@ -846,7 +846,7 @@ export function bundleInsert(bundle: Stack, incoming: Stack): number {
+     } // [564-16]
+     return JSON.stringify(o); // [564-16]
+   }; // [564-16]
+-  const incomingMaxStack = resolve(incoming.name)?.stack ?? 64; // [564-16]
++  const incomingMaxStack = itemStackLimit(incoming); // [564-16]
+   const incomingSig = compSig(incoming); // [564-16]
+   const at = incomingMaxStack > 1 && incoming.name !== 'bundle' // [564-16]
+     ? items.findIndex(s => s.name === incoming.name && compSig(s) === incomingSig) : -1; // [564-16]
+diff --git a/src/ui/Inventory.tsx b/src/ui/Inventory.tsx
+index 6d2c37a..e55b1ab 100644
+--- a/src/ui/Inventory.tsx
++++ b/src/ui/Inventory.tsx
+@@ -9,7 +9,7 @@ import { PlayerPreview } from './PlayerPreview';
+ import { distributeCursor, insertWholeStack, transactionalRecipePlacement } from './inventoryTransfer';
+ import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+ import { Search, Package, ArrowRight, X, BookOpen, Shield, Trash2, FlaskConical, ChevronLeft, ChevronRight } from 'lucide-react';
+-import { resolve } from '../game/data'; // [500-01]
++import { itemStackLimit, stackLimitOverride,  resolve } from '../game/data'; // [500-01]
+ import { getCreativeCatalogTabs, getCreativeCatalog, filterCreativeCatalog, type CreativeCatalogTab, type CreativeCatalogEntry } from '../game/creativeCatalog'; // [500-01][500-15][500-18]
+ export { CREATIVE_CATALOG_TABS, getCreativeCatalogTabs, creativeCatalogCategory, creativeCatalogCategories, buildCreativeCatalog, getCreativeCatalog, filterCreativeCatalog, matchesCreativeSearch, type CreativeCatalogTab, type CreativeItemCategory, type CreativeCatalogEntry } from "../game/creativeCatalog"; // [500-01][500-15][500-18]
+ import { RECIPES, canCraft, buildCraftOutputStack, matchGrid, recipeCounts, planAutoPlaceRecipe, // [303-19]
+@@ -98,7 +98,7 @@ export function applySlotMiddleClick(
+   maxStackFor = (name: string) => resolve(name)?.stack ?? 64,
+ ): Stack | null {
+   if (!creative || cursor || !slot) return cursor;
+-  return { ...structuredClone(slot), count: maxStackFor(slot.name) };
++  return { ...structuredClone(slot), count: (stackLimitOverride(slot) ?? maxStackFor(slot.name)) };
+ }
+ 
+ export function flushInventoryHeldItems(
+@@ -207,7 +207,7 @@ export function applySlotLeftClick(
+     return { cursor: null, slot: { ...cursor } };
+   }
+   if (canMergeStacks(cursor, slot)) {
+-    const maxS = maxStackFor(slot.name);
++    const maxS = (stackLimitOverride(slot) ?? maxStackFor(slot.name));
+     const space = maxS - slot.count;
+     if (space > 0) {
+       const move = Math.min(space, cursor.count);
+@@ -571,7 +571,7 @@ export function Inventory({
+     const held = cursorRef.current;
+     const active = held ?? getPlayerSlot(targetIdx);
+     if (!active || active.ench || active.trim || active.durability !== undefined) return;
+-    const maxS = resolve(active.name)?.stack ?? 64;
++    const maxS = itemStackLimit(active);
+     if (maxS <= 1 || active.count >= maxS) return;
+     const gathered = { ...active };
+     const scanOrder = [...Array.from({ length: 36 }, (_, k) => k), 40]; // [274-15]
+@@ -605,7 +605,7 @@ export function Inventory({
+     const idx = Number(el.dataset.slotIdx);
+     if ((idx >= 36 && idx < 41) || e.button === 1 && !creative) return;
+     const old = readDragSlot(idx);
+-    if (old && (!canMergeStacks(old, cur) || old.count >= (resolve(cur.name)?.stack ?? 64))) return;
++    if (old && (!canMergeStacks(old, cur) || old.count >= (itemStackLimit(cur)))) return;
+     dragRef.current = { pointerId: e.pointerId, visited: [idx], cursor: cur, mode: e.button === 1 ? 'clone' : e.button === 2 ? 'single' : 'even' };
+   };
+   finishDragRef.current = e => {
+@@ -656,7 +656,7 @@ export function Inventory({
+     if (e.shiftKey) {
+       if (!cell) return;
+       let rem = cell.count;
+-      const maxS = resolve(cell.name)?.stack ?? 64;
++      const maxS = itemStackLimit(cell);
+       for (let i = 0; i < 36 && rem > 0; i++) {
+         const dst = getPlayerSlot(i);
+         if (dst && canMergeStacks(cell, dst) && dst.count < maxS) {
+@@ -727,7 +727,7 @@ export function Inventory({
+     const probe = (m: CraftGridMatch, raw: Stack): Stack =>
+       m.extendMap || (raw.mapId === undefined && isFilledMapItem(raw.name)) ? {...raw, mapId: -1} : raw;
+     const rawOut: Stack = craftMatch.stack ? {...craftMatch.stack} : {name: craftMatch.result, count: craftMatch.count};
+-    const maxS = resolve(rawOut.name)?.stack ?? 64;
++    const maxS = itemStackLimit(rawOut);
+     const _recId = craftMatch.recipeId ?? RECIPES.find(r => r.result === craftMatch.result)?.id ?? craftMatch.result; // [180-L4][180-16]
+     if (engine.gamerules?.doLimitedCrafting && !creative && !engine.unlockedRecipes?.has(_recId)) return; // [180-16]
+     const recordCrafted = (name: string, count: number, stack?: Stack) => { // [180-12][B-13][207-18]
+@@ -851,7 +851,7 @@ export function Inventory({
+       if (slot >= 0) engine.select(slot);
+       return;
+     }
+-    const full = resolve(entry.name)?.stack ?? 64;
++    const full = itemStackLimit(entry.stack);
+     const next = structuredClone(entry.stack);
+     // Never replace a held stack of unrelated contents. Different variants
+     // of an item are distinct for enchanted books, horns, arrows, fireworks.
+diff --git a/src/ui/Stations.tsx b/src/ui/Stations.tsx
+index 9f19fa0..1f7dcd9 100644
+--- a/src/ui/Stations.tsx
++++ b/src/ui/Stations.tsx
+@@ -11,7 +11,7 @@ import { Package, Check, Shield, Trophy, Clock3 } from 'lucide-react';
+ import { ADVANCEMENTS, type AdvancementDef, type AdvancementTab } from '../game/advancements';
+ import type { Engine } from '../game/engine';
+ import { DEFAULT_KEYBINDS, type GameSnapshot, type Stack } from '../game/types';
+-import { ID, resolve } from '../game/data';
++import { itemStackLimit,  ID, resolve } from '../game/data';
+ import { canMergeStacks } from '../game/inventorySlotOps';
+ import { FUEL, canSmeltInStation, SMELTING } from '../systems/crafting';
+ import { EFFECTS, roman, enchLabel } from '../systems/magic';
+@@ -278,7 +278,7 @@ function OtherStations({engine,snapshot,kind,onClose,inputMode='desktop'}:Statio
+     const src = getInv(picked);
+     if (!src || src.ench || src.trim || src.name === 'bundle') return;
+     const dst = getInv(idx);
+-    const maxS = resolve(src.name)?.stack ?? 64;
++    const maxS = itemStackLimit(src);
+     if (dst && (!canMergeStacks(src, dst) || dst.count >= maxS)) return;
+     dragRef.current = { mode, visited: [idx], initialTotal: src.count, baseCounts: new Map([[idx, dst?.count ?? 0]]) };
+     if (mode === 'single') setPicked(engine.rightClickSlot(picked, idx));
+@@ -292,7 +292,7 @@ function OtherStations({engine,snapshot,kind,onClose,inputMode='desktop'}:Statio
+     const src = getInv(picked);
+     if (!src || src.ench || src.trim) return;
+     const dst = getInv(idx);
+-    const maxS = resolve(src.name)?.stack ?? 64;
++    const maxS = itemStackLimit(src);
+     if (dst && (!canMergeStacks(src, dst) || dst.count >= maxS)) return;
+     d.visited.push(idx);
+     d.baseCounts.set(idx, dst?.count ?? 0);
+@@ -339,7 +339,7 @@ function OtherStations({engine,snapshot,kind,onClose,inputMode='desktop'}:Statio
+     if (!s) return false;
+     const dest = canSmeltInStation(s.name, furnaceType()) ? 0 : (FUEL[s.name] || s.name === 'bucket') ? 1 : -1;
+     if (dest < 0 || (slots[dest] && !canMergeStacks(s, slots[dest]!))) return false;
+-    const maxStack = resolve(s.name)?.stack ?? 64;
++    const maxStack = itemStackLimit(s);
+     const n = Math.min(maxStack - (slots[dest]?.count ?? 0), s.count, limit);
+     if (n <= 0) return false;
+     if (slots[dest]) slots[dest]!.count += n; else slots[dest] = { ...s, count: n };
+diff --git a/src/ui/inventoryChest.tsx b/src/ui/inventoryChest.tsx
+index b9a6870..c1ca443 100644
+--- a/src/ui/inventoryChest.tsx
++++ b/src/ui/inventoryChest.tsx
+@@ -1,7 +1,7 @@
+ import {useEffect,useRef,useState,type CSSProperties} from 'react';
+ import type {Engine} from '../game/engine';
+ import {DEFAULT_KEYBINDS,type Stack} from '../game/types';
+-import {BLOCKS,resolve} from '../game/data';
++import { itemStackLimit, BLOCKS,resolve} from '../game/data';
+ import {applySlotRightClick,canMergeStacks} from '../game/inventorySlotOps';
+ import {getContainerSlots} from '../game/survival';
+ import {findCrafterRecipe} from '../systems/automation';
+@@ -29,7 +29,7 @@ export function chestSwipe(from:number,to:number,visits:readonly number[],cur:St
+ 
+ /** Prefer partial stacks before opening full stacks, and keep item metadata intact. */
+ export function collectChestMatches(cur:Stack,count:number,read:(i:number)=>Stack|null,write:(i:number,s:Stack|null)=>void):Stack{
+-  const cap=resolve(cur.name)?.stack??64;
++  const cap=itemStackLimit(cur);
+   let n=cur.count;
+   for(let pass=0;pass<2;pass++)for(let j=0;j<count&&n<cap;j++){
+     const v=read(j);if(!v||!canMergeStacks(cur,v)||(v.count===cap)!==(pass===1))continue;
+diff --git a/src/ui/inventoryTransfer.ts b/src/ui/inventoryTransfer.ts
+index 4bcb505..3ef8782 100644
+--- a/src/ui/inventoryTransfer.ts
++++ b/src/ui/inventoryTransfer.ts
+@@ -1,11 +1,11 @@
+-import { resolve } from '../game/data';
++import { itemStackLimit } from '../game/data';
+ import { canMergeStacks } from '../game/inventorySlotOps';
+ import type { Stack } from '../game/types';
+ 
+ /** A crafting output is indivisible: plan every destination before touching even one slot. */
+ export function insertWholeStack(stack: Stack, n: number, read: (i: number) => Stack | null, write: (i: number, s: Stack) => void): boolean {
+   let remaining = stack.count;
+-  const cap = resolve(stack.name)?.stack ?? 64;
++  const cap = itemStackLimit(stack);
+   const writes: [number, Stack][] = [];
+   for (const empty of [false, true]) {
+     for (let i = 0; i < n && remaining > 0; i++) {
+@@ -23,7 +23,7 @@ export function insertWholeStack(stack: Stack, n: number, read: (i: number) => S
+ }
+ 
+ export function distributeCursor(cursor: Stack, slots: readonly number[], mode: 'even'|'single'|'clone', read: (i: number) => Stack | null, write: (i: number, s: Stack) => void): Stack | null {
+-  const cap = resolve(cursor.name)?.stack ?? 64;
++  const cap = itemStackLimit(cursor);
+   const targets = [...new Set(slots)].filter(i => {
+     const old = read(i);
+     return !old || (canMergeStacks(old, cursor) && old.count < cap);
+@@ -57,7 +57,7 @@ export function transactionalRecipePlacement(
+   const read=(i:number)=>i<h.length?h[i]:inv[i-h.length];
+   const write=(i:number,s:Stack)=>{if(i<h.length) h[i]=s;else inv[i-h.length]=s;};
+   const result=place(g,h,inv,s=>{
+-    const cap=resolve(s.name)?.stack??64;
++    const cap=itemStackLimit(s);
+     let rem=s.count;
+     for(const empty of [false,true]) for(let i=0;i<h.length+inv.length&&rem;i++){
+       const old=read(i);if(empty?!!old:(!old||!canMergeStacks(s,old)))continue;
+diff --git a/src/ui/storageLayout.ts b/src/ui/storageLayout.ts
+index 1797aa2..d515eb7 100644
+--- a/src/ui/storageLayout.ts
++++ b/src/ui/storageLayout.ts
+@@ -1,4 +1,4 @@
+-import { resolve } from '../game/data';
++import { itemStackLimit } from '../game/data';
+ import { canMergeStacks } from '../game/inventorySlotOps';
+ import type { Stack } from '../game/types';
+ import { isShulkerBoxName } from '../systems/automation';
+@@ -30,7 +30,7 @@ export function storageCanPlace(name: string, disabled: number, index: number, s
+ 
+ /** Shift-to-crafter must use the same slot restriction as cursor placement. */
+ export function quickMoveIntoCrafter(source: Stack, slots: (Stack | null)[], disabled: number): Stack | null {
+-  const cap = resolve(source.name)?.stack ?? 64;
++  const cap = itemStackLimit(source);
+   let remaining = source.count;
+   for (const empty of [false, true]) {
+     for (let index = 0; index < slots.length && remaining > 0; index++) {
+diff --git a/src/world/chunkJob.ts b/src/world/chunkJob.ts
+index 7246277..8b50961 100644
+--- a/src/world/chunkJob.ts
++++ b/src/world/chunkJob.ts
+@@ -271,7 +271,7 @@ export class ChunkJobRunner {
+   collectMissingBaseHalo(m: any): Int32Array | null {
+     if (!m || m.meshOnly || m.heights || m.type || m.dimension === "end") return null;
+     this.applyCacheConfig(m.cache);
+-    const t = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome);
++    const t = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame);
+     if (!t.useVanillaWorldgen || t.worldType === "flat") return null;
+     const r: number = (t as any).getExpectedBaseRadius?.(m.cx, m.cz, Boolean(m.sideOnly)) ?? 0;
+     if (r <= 0) return null;
+@@ -341,12 +341,13 @@ export class ChunkJobRunner {
+     worldType?: string,
+     flatLayers?: readonly FlatLayer[],
+     flatBiome?: string,
++    legacyEndGatewayFrame?: boolean,
+   ): Terrain {
+     const wantStructures = structures !== false;
+     const normWorldType = normalizeWorldType(worldType);
+-    const cfgKey = normWorldType === "flat"
++    const cfgKey = (normWorldType === "flat"
+       ? `${normWorldType}|${normalizeFlatBiome(flatBiome) ?? DEFAULT_FLAT_BIOME}|${normalizeFlatLayers(flatLayers).map(l => `${l.block}*${l.height}`).join(",")}`
+-      : String(normWorldType);
++      : String(normWorldType)) + (legacyEndGatewayFrame ? "|legacy-gateway" : "");
+     if (!this.terrain || this.seed !== seed || this.dimension !== dimension || this.structFlag !== wantStructures || this.worldConfigKey !== cfgKey) {
+       this.terrain = new Terrain(seed, dimension as any, {
+         vanilla: true,
+@@ -354,6 +355,7 @@ export class ChunkJobRunner {
+         worldType: normWorldType,
+         flatLayers,
+         flatBiome,
++        legacyEndGatewayFrame,
+       });
+       (this.terrain as any).setResultSharing(this.resultSharing, this.shareFlush);
+       this.seed = seed;
+@@ -809,7 +811,7 @@ export class ChunkJobRunner {
+       let terrain: Terrain | undefined;
+       try {
+         this.applyCacheConfig(m.cache);
+-        terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome);
++        terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame);
+         terrain.generate(m.cx, m.cz, [], m.structures, 2, false);
+         terrain.structTags.clear();
+         terrain.genBlockEntities.clear();
+@@ -823,7 +825,7 @@ export class ChunkJobRunner {
+       let terrain: Terrain | undefined;
+       try {
+         this.applyCacheConfig(m.cache);
+-        terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome);
++        terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame);
+         const h = terrain.computePreliminaryHeights(m.cx, m.cz, m.first, m.count);
+         const response: any = { type: "heights", cx: m.cx, cz: m.cz, first: m.first, epoch: m.epoch, jobId: m.jobId, dimension: m.dimension, h: h.buffer };
+         const transfers: Transferable[] = [h.buffer];
+@@ -842,7 +844,7 @@ export class ChunkJobRunner {
+       if (m.tiles) this.tiles = m.tiles;
+       this.applyCacheConfig(m.cache);
+       if (!this.tiles) throw new Error("tile table missing");
+-      const terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome);
++      const terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame);
+       terrain.structTags.clear(); // Neighbor generation from the previous job is not part of this request.
+       const sideCacheKey = ((m.cx | 0) + 1048576) * 2097152 + ((m.cz | 0) + 1048576);
+       if (m.meshSectionsDelta || m.meshSectionsFull) {
+diff --git a/src/world/terrain.ts b/src/world/terrain.ts
+index 4f09f0d..f360fac 100644
+--- a/src/world/terrain.ts
++++ b/src/world/terrain.ts
+@@ -662,7 +662,7 @@ export type DecoWrites = { _packedPos: Int32Array; _packedId: Uint16Array; _secI
+  * Results one Terrain computed that another Terrain of the same seed, dimension and structure settings can reuse (chunk workers pass them to
+  * each other, see world/chunk.worker.ts). Keys are the cache keys ((cx + 2^20) * 2^21 + (cz + 2^20)).
+  */
+-export type SharedTerrainResults = { seed: string; dimension: string; structures: boolean; worldType?: VanillaWorldType; flatKey?: string; base: [number, BaseChunkEntry][]; deco: [number, number, DecoWrites][] };
++export type SharedTerrainResults = { seed: string; dimension: string; structures: boolean; worldType?: VanillaWorldType; legacyEndGatewayFrame?: boolean; flatKey?: string; base: [number, BaseChunkEntry][]; deco: [number, number, DecoWrites][] };
+ export type DecoWireSidecar = {
+   entities?: StructureEntity[];
+   blockEntities?: [number, number, number, GenBlockEntity][];
+@@ -675,6 +675,7 @@ export type SharedWirePacket = {
+   dimension: string;
+   structures: boolean;
+   worldType?: VanillaWorldType;
++  legacyEndGatewayFrame?: boolean;
+   flatKey?: string;
+   baseBuf: ArrayBuffer;
+   decoBuf: ArrayBuffer;
+@@ -929,10 +930,12 @@ export class Terrain {
+   readonly flatLayers?: readonly FlatLayer[]; // [550-17]
+   readonly flatBiome?: string; // [550-16]
+   readonly flatKey?: string;
++  readonly legacyEndGatewayFrame: boolean;
+ 
+-  constructor(seed: string | number | bigint, dimension: Dimension = 'overworld', opts?: { vanilla?: boolean; structures?: boolean; worldType?: VanillaWorldType; flatLayers?: readonly FlatLayer[]; flatBiome?: string }) { // [535-19][550-16][550-17]
++  constructor(seed: string | number | bigint, dimension: Dimension = 'overworld', opts?: { vanilla?: boolean; structures?: boolean; worldType?: VanillaWorldType; flatLayers?: readonly FlatLayer[]; flatBiome?: string; legacyEndGatewayFrame?: boolean }) { // [535-19][550-16][550-17]
+     this.useVanillaWorldgen = Boolean(opts?.vanilla); // [490-18] runtime Engine/chunk.worker pass { vanilla: true }; biomeAt/caveBiome use vanilla 3D biomes by default
+     this.structuresEnabled = opts?.structures !== false;
++    this.legacyEndGatewayFrame = opts?.legacyEndGatewayFrame === true;
+     this.worldType = opts?.worldType ?? 'default'; // [535-19]
+     this.flatLayers = opts?.flatLayers; // [550-17]
+     this.flatBiome = opts?.flatBiome ? (normalizeFlatBiome(opts.flatBiome) ?? DEFAULT_FLAT_BIOME) : undefined; // [550-16][550-20]
+@@ -4078,6 +4081,7 @@ export class Terrain {
+       dimension: this.dimension,
+       structures: this.structuresEnabled,
+       worldType: this.worldType,
++      legacyEndGatewayFrame: this.legacyEndGatewayFrame,
+       ...(this.flatKey !== undefined ? { flatKey: this.flatKey } : {}),
+       baseBuf,
+       decoBuf,
+@@ -4092,7 +4096,7 @@ export class Terrain {
+   }
+   /** Decodes a zero-copy transferred SharedWirePacket with per-entry owned slabs (0B receive slice, 0B sibling pinning). */
+   addSharedWire(pkt: SharedWirePacket): number {
+-    if (!pkt || pkt.kind !== 'wire' || pkt.seed !== this.seedKey || pkt.dimension !== this.dimension || pkt.structures !== this.structuresEnabled || (pkt.worldType ?? 'default') !== this.worldType || (this.worldType === 'flat' && pkt.flatKey !== this.flatKey) || !this.useVanillaWorldgen) return 0;
++    if (!pkt || pkt.kind !== 'wire' || pkt.seed !== this.seedKey || pkt.dimension !== this.dimension || pkt.structures !== this.structuresEnabled || Boolean(pkt.legacyEndGatewayFrame) !== this.legacyEndGatewayFrame || (pkt.worldType ?? 'default') !== this.worldType || (this.worldType === 'flat' && pkt.flatKey !== this.flatKey) || !this.useVanillaWorldgen) return 0;
+     let added = 0;
+ 
+     // 1. Store incoming peer base chunks compactly in _peerBaseRle (zero-copy owned per-entry slab)
+@@ -4259,11 +4263,11 @@ export class Terrain {
+       const [slot, k, , w] = out.decoAliases[i];
+       deco.push([slot, k, w]);
+     }
+-    return { seed: this.seedKey, dimension: this.dimension, structures: this.structuresEnabled, worldType: this.worldType, ...(this.flatKey !== undefined ? { flatKey: this.flatKey } : {}), base, deco };
++    return { seed: this.seedKey, dimension: this.dimension, structures: this.structuresEnabled, worldType: this.worldType, legacyEndGatewayFrame: this.legacyEndGatewayFrame, ...(this.flatKey !== undefined ? { flatKey: this.flatKey } : {}), base, deco };
+   }
+   /** Adds results another Terrain computed for the same seed, dimension and structure settings; entries already cached here are kept. */
+   addSharedResults(r: SharedTerrainResults): number {
+-    if (!r || r.seed !== this.seedKey || r.dimension !== this.dimension || r.structures !== this.structuresEnabled || (r.worldType ?? 'default') !== this.worldType || (this.worldType === 'flat' && r.flatKey !== this.flatKey) || !this.useVanillaWorldgen || !Array.isArray(r.base) || !Array.isArray(r.deco)) return 0;
++    if (!r || r.seed !== this.seedKey || r.dimension !== this.dimension || r.structures !== this.structuresEnabled || Boolean(r.legacyEndGatewayFrame) !== this.legacyEndGatewayFrame || (r.worldType ?? 'default') !== this.worldType || (this.worldType === 'flat' && r.flatKey !== this.flatKey) || !this.useVanillaWorldgen || !Array.isArray(r.base) || !Array.isArray(r.deco)) return 0;
+     let added = 0;
+     for (const [k, e] of r.base) {
+       if (this._insertPeerBase(k, e)) added++;
+@@ -6377,7 +6381,7 @@ export class Terrain {
+           put(0, portalY + 2, 1, ID.torch, false); put(0, portalY + 2, -1, ID.torch, false);
+         }
+         const gwPos = (this._endGatewayMain ??= endGatewayMain(this.seed64 ?? this.seed));
+-        if (Math.abs(ox + 8 - gwPos[0]) < 16 && Math.abs(oz + 8 - gwPos[2]) < 16) {
++        if (this.legacyEndGatewayFrame && Math.abs(ox + 8 - gwPos[0]) < 16 && Math.abs(oz + 8 - gwPos[2]) < 16) {
+           const [gx, gy, gz] = gwPos;
+           for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+             put(gx + dx, gy - 1, gz + dz, ID.bedrock, true);
+@@ -8492,7 +8496,7 @@ export class Terrain {
+           put(0, Y0 + 2, 1, ID.torch, false); put(0, Y0 + 2, -1, ID.torch, false);
+         }
+         // End gateway frame at radius 96, Y 75 (bedrock caps above and below the gateway block).
+-        if (Math.abs(ox + 8 - END_GATEWAY_MAIN[0]) < 16 && Math.abs(oz + 8 - END_GATEWAY_MAIN[2]) < 16) {
++        if (this.legacyEndGatewayFrame && Math.abs(ox + 8 - END_GATEWAY_MAIN[0]) < 16 && Math.abs(oz + 8 - END_GATEWAY_MAIN[2]) < 16) {
+           const [gx, gy, gz] = END_GATEWAY_MAIN;
+           for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+             put(gx + dx, gy - 1, gz + dz, ID.bedrock, true);

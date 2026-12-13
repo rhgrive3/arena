@@ -1,0 +1,590 @@
+diff --git a/scripts/test-audit-r11.ts b/scripts/test-audit-r11.ts
+new file mode 100644
+index 0000000..6283d4d
+--- /dev/null
++++ b/scripts/test-audit-r11.ts
+@@ -0,0 +1,42 @@
++import assert from 'node:assert/strict';
++import * as THREE from 'three';
++import '../src/game/content';
++import { WaterPass, LAYER_SCENE, LAYER_LATE, invalidateWaterClassification } from '../src/render/waterPass';
++import { TrialSystem, trialSpawnPosition } from '../src/systems/trials';
++import { MobManager } from '../src/entities/mobs';
++import { ID } from '../src/game/data';
++import { NbtChunk } from '../src/world/deepslate/nbt/NbtChunk';
++import { NbtCompound,NbtType,NbtList,NbtString,NbtFloat,NbtDouble,NbtInt,NbtByte } from '../src/world/deepslate/nbt/tags/index';
++import { projectAnvilEntities } from '../src/game/anvilEntityProjection';
++let n=0; const check=(name:string,f:()=>void)=>{f();console.log('PASS '+name);n++;};
++check('trial triangular coordinates: five RNG draws in Java order',()=>{
++ const rng=[.9,.2,.8,.15,.65];let i=0;const p=trialSpawnPosition(10,32,-10,()=>rng[i++]);
++ assert.ok(Math.abs(p[0]-13.3)<1e-9);assert.equal(p[1],33);assert.equal(p[2],-11.5);assert.equal(i,5);
++ let seed=123,sum=0,sum2=0;const r=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
++ for(let i=0;i<100000;i++){const [x,y,z]=trialSpawnPosition(0,0,0,r);assert.ok(x>=-3.5&&x<4.5&&z>=-3.5&&z<4.5&&[-1,0,1].includes(y));sum+=x-.5;sum2+=(x-.5)**2;}
++ assert.ok(Math.abs(sum/100000)<.025);assert.ok(Math.abs(sum2/100000-16/6)<.06);
++});
++check('trial unsuccessful candidate retries exactly once per game tick; rule disable does not delete mobs',()=>{
++ let now=0,calls=0,allow=false,enabled=true,removed=0,id=0;const live=new Set<number>();
++ const sys=new TrialSystem({now:()=>now,rng:()=>.1,blockAt:()=> 'spawner',setPhase(){},playersNear:()=>[{id:'p',omen:0}],spawn:()=>{calls++;if(!allow)return null;live.add(++id);return id;},alive:i=>live.has(i),remove:i=>{live.delete(i);removed++;},eject(){},doMobSpawning:()=>enabled});
++ const s=sys.registerSpawner(0,0,0,'melee','zombie');const tick=(k:number)=>{for(let i=0;i<k;i++){now=Math.round((now+.05)*20)/20;sys.update(.05);}};
++ tick(44);assert.equal(calls,0);tick(1);assert.equal(calls,1);tick(8);assert.equal(calls,9);assert.equal(s.spawned,0);allow=true;tick(1);assert.equal(s.spawned,1);assert.equal(live.size,1);enabled=false;tick(1);assert.equal(s.phase,'waiting');assert.equal(s.alive.length,0);assert.equal(removed,0);assert.equal(live.size,1);
++});
++function mobWorld(){const cells=new Map<string,number>();let maxLoaded=999;const key=(x:number,y:number,z:number)=>`${x},${y},${z}`;const get=(x:number,y:number,z:number)=>cells.get(key(x,y,z))??(y<64?ID.stone:0);const host={terrain:{height:()=>63,biome:()=> 'plains'},position:new THREE.Vector3(0,64,30),camera:new THREE.PerspectiveCamera(),dimension:'overworld',getBlock:get,getCell:get,isEntityLoaded:(x:number)=>x<maxLoaded,isEntityTicking:(x:number)=>x<maxLoaded,damage(){},addItem:()=>true,toast(){},sound(){},explode(){},openTrade(){},particles:{burst(){},drop(){},spark(){}},difficulty:()=> 'hard'};return {m:new MobManager(new THREE.Scene(),host as never),set:(x:number,y:number,z:number,id:number)=>cells.set(key(x,y,z),id),limit:(v:number)=>maxLoaded=v};}
++check('trial collision covers head, adjacent wall, liquid, existing mob and unloaded neighbor',()=>{
++ const {m,set,limit}=mobWorld();assert.ok(m.canTrialSpawnAt('zombie',.5,64,.5,false));set(0,65,0,ID.stone);assert.equal(m.canTrialSpawnAt('zombie',.5,64,.5,true),false);set(0,65,0,0);set(1,64,0,ID.stone);assert.equal(m.canTrialSpawnAt('zombie',.9,64,.5,false),false);set(1,64,0,0);set(0,64,0,ID.water);assert.equal(m.canTrialSpawnAt('zombie',.5,64,.5,false),false);set(0,64,0,0);assert.ok(m.spawn('zombie',.5,.5,false,64));assert.equal(m.canTrialSpawnAt('zombie',.5,64,.5,false),false);limit(16);assert.equal(m.canTrialSpawnAt('zombie',15.9,64,.5,false),false);m.clear();
++});
++check('mixed material groups render once each on respective pass with original geometry and restoration',()=>{
++ const s=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),g=new THREE.BufferGeometry();g.addGroup(0,3,0);g.addGroup(3,3,1);const a=new THREE.MeshBasicMaterial(),b=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false}),mat=[a,b],mesh=new THREE.Mesh(g,mat);s.add(mesh);let fail=false;const seen:THREE.Material[][]=[];const r={render(){assert.equal(mesh.geometry,g);seen.push(g.groups.map(q=>(mesh.material as THREE.Material[])[q.materialIndex??0]).filter(Boolean));if(fail)throw Error('mock draw failure');}};
++ const w=new WaterPass(r as never,new THREE.ShaderMaterial(),{}) as any;w.classify(s);assert.equal(mesh.layers.mask,(1<<LAYER_SCENE)|(1<<LAYER_LATE));w.renderMaterialPass(s,camera,'opaque');w.renderMaterialPass(s,camera,'late');assert.deepEqual(seen,[[a],[b]]);assert.equal(mesh.material,mat);fail=true;assert.throws(()=>w.renderMaterialPass(s,camera,'opaque'));assert.equal(mesh.material,mat);b.depthWrite=true;invalidateWaterClassification(mesh);w.classify(s);assert.equal(mesh.layers.mask,1<<LAYER_SCENE);s.remove(mesh);w.dispose();assert.equal(mesh.material,mat);g.dispose();a.dispose();b.dispose();
++});
++const base=(id:string,x=0)=>new NbtCompound().set('id',new NbtString('minecraft:'+id)).set('Pos',new NbtList([x+.5,64,1.5].map(v=>new NbtDouble(v)),NbtType.Double)).set('Health',new NbtFloat(5));
++check('Anvil species fields, asymmetric horns, motion, timers survive actual bulk load and portal',()=>{
++ const goat=base('goat').set('HasLeftHorn',new NbtByte(1)).set('HasRightHorn',new NbtByte(0)).set('IsScreamingGoat',new NbtByte(1)).set('Motion',new NbtList([.1,-.2,.3].map(v=>new NbtDouble(v)),NbtType.Double));
++ const panda=base('panda',2).set('MainGene',new NbtString('brown')).set('HiddenGene',new NbtString('normal'));
++ const chick=base('chicken',4).set('EggLayTime',new NbtInt(4321));const snow=base('snow_golem',6).set('Pumpkin',new NbtByte(0));const squid=base('glow_squid',8).set('DarkTicksRemaining',new NbtInt(73));const cat=base('cat',10).set('variant',new NbtString('minecraft:black'));
++ const chunk=new NbtChunk(0,0,2,1,new Uint8Array());chunk.setRoot(new NbtCompound().set('Entities',new NbtList([goat,panda,chick,snow,squid,cat],NbtType.Compound)),1);const raw=chunk.getRoot().copy();const p=projectAnvilEntities([chunk]);assert.equal(p.converted,6);assert.ok(raw.equals(chunk.getRoot()));
++ const {m}=mobWorld();m.load(p.state.mobs);const live=()=>Object.fromEntries(m.mobs.map(x=>[x.species,x]));let a=live();assert.equal(a.goat.horns,1);assert.equal(a.goat.goatHornSide,'left');assert.equal(a.goat.screaming,true);assert.equal(a.goat.vy,-4);assert.deepEqual(a.goat.kb,{x:2,y:0,z:6});assert.equal(a.panda.mainGene,'brown');assert.equal(a.panda.variant,'normal');assert.equal(a.chicken.egg,216.05);assert.equal(a.snow_golem.shearedHead,true);assert.equal(a.glow_squid.darkTicks,73);assert.equal(a.cat.variant,'black');
++ m.load(m.save());a=live();assert.equal(a.goat.vy,-4);assert.equal(a.goat.goatHornSide,'left');for(const k of ['goat','snow_golem','glow_squid','chicken','panda'] as const){const orig=a[k];const s=m.saveOne(orig)!;const restored=m.spawnFromSave(s,20,64,20)!;for(const key of ['goatHornSide','horns','screaming','vy','shearedHead','darkTicks','egg','mainGene','hiddenGene'] as const){if(s[key]!==undefined)assert.equal(restored[key],s[key],`${k}/${key}`);}}m.clear();
++});
++console.log(`TOTAL R11: ${n} checks passed`);
+diff --git a/scripts/test-audit-r9.ts b/scripts/test-audit-r9.ts
+index ac5e314..8058da0 100644
+--- a/scripts/test-audit-r9.ts
++++ b/scripts/test-audit-r9.ts
+@@ -98,9 +98,9 @@ test('trial first detection, death and disappearance intervals, rewards and cool
+  const s=sys.registerSpawner(0,0,0,'slow_ranged','skeleton');const tick=(n:number)=>{for(let i=0;i<n;i++){now=Math.round((now+.05)*20)/20;sys.update(.05);}};
+  tick(5);assert.equal(s.nextSpawn,2.25);tick(39);assert.equal(id,0);tick(1);assert.equal(id,1);assert.equal(s.nextSpawn,10.25);
+  tick(5);alive.delete(1);sys.onMobDeath(1);assert.equal(s.nextSpawn,10.5);tick(159);assert.equal(id,1);tick(1);assert.equal(id,2);
+- alive.delete(2);tick(5);assert.equal(s.spawned,2);assert.equal(s.nextSpawn,18.75);
++ alive.delete(2);tick(5);assert.equal(s.spawned,2);assert.equal(s.nextSpawn,18.55); // active spawners now process disappearance on the very next game tick
+  // A vanished entity counts in totalMobsSpawned; remaining kills need not equal total.
+- s.spawned=6;tick(5);assert.equal(s.phase,'waiting_for_reward_ejection');const start=s.rewardStartedAt!;assert.equal(s.cooldownUntil,start+TRIAL_COOLDOWN_SEC);
++ s.spawned=6;tick(1);assert.equal(s.phase,'waiting_for_reward_ejection');const start=s.rewardStartedAt!;assert.equal(s.cooldownUntil,start+TRIAL_COOLDOWN_SEC);
+  tick(39);assert.equal(s.phase,'waiting_for_reward_ejection');tick(1);assert.equal(s.phase,'ejecting');assert.equal(ejected.length,0);
+  tick(19);assert.equal(ejected.length,0);tick(1);assert.deepEqual(ejected,[start+3]);tick(30);assert.equal(s.phase,'cooldown');assert.equal(s.cooldownUntil,start+TRIAL_COOLDOWN_SEC);
+ });
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 0201e7d..0a9355f 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -473,10 +473,12 @@ export interface MobSave {
+   attack?: number;
+   special?: number;
+   horns?: number;
++  goatHornSide?: 'left' | 'right';
+   jumpCd?: number; // [138-19]
+   strafeTimer?: number; // [169-19]
+   strafeDir?: number; // [169-19]
+   vy?: number; // [169-19]
++  kb?: Vel; // Saved horizontal velocity in blocks/second
+   hornVariant?: string; // [138-16][138-19]
+   digCooldown?: number;
+   rolledUp?: number;
+@@ -1033,6 +1035,7 @@ export interface Mob {
+   drinkPotion?: 'water_breathing' | 'fire_resistance' | 'healing' | 'swiftness' | 'invisibility' | 'milk_bucket' | null; // [134-12]
+   /** BD-14: Goat remaining horns (up to 2) and periodic high-jump cooldown. */
+   horns?: number;
++  goatHornSide?: 'left' | 'right';
+   jumpCd?: number;
+   hornVariant?: string; // [138-16]
+   prepareRam?: number; // [138-11]
+@@ -5399,6 +5402,33 @@ export class MobManager {
+     return false;
+   }
+ 
++  /** Trial spawner candidate: exact position, full entity AABB and loaded chunks. */
++  canTrialSpawnAt(species: Species, x: number, y: number, z: number, baby: boolean): boolean {
++    // EntityType.getSpawnAABB uses adult dimensions even for baby spawn data.
++    const [w, h] = mobHitbox(species), r = w / 2;
++    if (y < MOB_MIN_Y || y + h > MOB_MIN_Y + MOB_HEIGHT) return false;
++    for (let cz = Math.floor((z-r)/16); cz <= Math.floor((z+r)/16); cz++)
++      for (let cx = Math.floor((x-r)/16); cx <= Math.floor((x+r)/16); cx++)
++        if ((this.host.isEntityLoaded && !this.host.isEntityLoaded(cx*16+.5, cz*16+.5)) || (this.host.isEntityTicking && !this.host.isEntityTicking(cx*16+.5, cz*16+.5))) return false;
++    const eps = 1e-5;
++    if (this.hitsBoxRange(x-r+eps,y+eps,z-r+eps,x+r-eps,y+h-eps,z+r-eps)) return false;
++    const cell = this.getCellAtFn();
++    for (let bz = Math.floor(z-r+eps); bz <= Math.floor(z+r-eps); bz++)
++      for (let by = Math.floor(y); by <= Math.floor(y+h-eps); by++)
++        for (let bx = Math.floor(x-r+eps); bx <= Math.floor(x+r-eps); bx++) {
++          const c = cell(bx,by,bz), bid = c & 4095;
++          if (c < 0 || bid === ID.lava || this.isWaterBlockAt(bx,by,bz)) return false;
++        }
++    const [bw,bh] = mobHitbox(species,baby?babyScale(species):1);
++    const box = boxAt(x,y,z,bw,bh);
++    for (const m of this.mobs) {
++      if (m.hp <= 0) continue;
++      const p=m.group.position, [mw,mh]=mobHitbox(m.species,m.baby?babyScale(m.species):1,m.sitting,m.size), b=boxAt(p.x,p.y,p.z,mw,mh);
++      if (box.minX < b.maxX && box.maxX > b.minX && box.minY < b.maxY && box.maxY > b.minY && box.minZ < b.maxZ && box.maxZ > b.minZ) return false;
++    }
++    return true;
++  }
++
+   hitsBlockAt(wx: number, wy: number, wz: number, r = 0.05, ignoreUnloaded = false, forProjectile = false, ignoreGlass = false): boolean { // [206-06] // [371-13]
+     return this.hitsBoxRange(wx - r, wy - r, wz - r, wx + r, wy + r, wz + r, ignoreUnloaded, forProjectile, ignoreGlass); // [206-06]
+   }
+@@ -5797,12 +5827,13 @@ export class MobManager {
+     if (m.glowing) { o.glowing = true; } // [455-04]
+     if (m.ticksFrozen) { o.ticksFrozen = m.ticksFrozen; }
+     if (m.horns !== undefined) { o.horns = m.horns; }
++    if (m.species === 'goat' && m.horns === 1 && m.goatHornSide) o.goatHornSide = m.goatHornSide;
+     if (m.species === 'goat' && m.hornVariant) { o.hornVariant = m.hornVariant; } // [138-16][138-19]
+     if ((m.species === 'goat' || m.species === 'breeze') && m.jumpCd !== undefined && Number.isFinite(m.jumpCd)) { o.jumpCd = m.jumpCd; } // [138-19][169-19]
+     if ((m.species === 'goat' || m.species === 'breeze') && Number.isFinite(m.attack) && m.attack >= 0) { o.attack = m.attack; } // [138-19][169-19]
+     if (m.species === 'breeze' && m.strafeTimer !== undefined && Number.isFinite(m.strafeTimer)) { o.strafeTimer = m.strafeTimer; } // [169-19]
+     if (m.species === 'breeze' && m.strafeDir !== undefined && Number.isFinite(m.strafeDir)) { o.strafeDir = m.strafeDir; } // [169-19]
+-    if (m.species === 'breeze' && Number.isFinite(m.vy) && m.vy !== 0) { o.vy = m.vy; } // [169-19]
++    if (Number.isFinite(m.vy) && m.vy !== 0) { o.vy = m.vy; } // [169-19]
+     if (m.rolledUp !== undefined) { o.rolledUp = m.rolledUp; }
+     if (m.anger > 0) { o.anger = m.anger; }
+     if (m.barter > 0) { o.barter = m.barter; }
+@@ -5915,6 +5946,24 @@ export class MobManager {
+     m.puffTickRemainder=Math.max(0,Math.min(.999999,Number.isFinite(s.puffTickRemainder)?s.puffTickRemainder!:0));
+   }
+ 
++  /** Restore shared fields on both ordinary load and cross-dimension respawn. */
++  private restoreProjectedFields(m: Mob, s: MobSave): void {
++    if (typeof s.vy === 'number' && Number.isFinite(s.vy)) m.vy = Math.max(-200, Math.min(200, s.vy));
++    if (s.kb && [s.kb.x,s.kb.y,s.kb.z].every(Number.isFinite)) m.kb = { x: Math.max(-200,Math.min(200,s.kb.x)), y: Math.max(-200,Math.min(200,s.kb.y)), z: Math.max(-200,Math.min(200,s.kb.z)) };
++    if (s.shearedHead !== undefined) m.shearedHead = s.shearedHead;
++    if (s.darkTicks !== undefined && m.species === 'glow_squid' && Number.isFinite(s.darkTicks)) m.darkTicks = Math.max(0,s.darkTicks);
++    if (s.horns !== undefined && m.species === 'goat' && Number.isFinite(s.horns)) m.horns = Math.max(0,Math.min(2,s.horns));
++    if (s.screaming !== undefined && m.species === 'goat') m.screaming = s.screaming;
++    if (m.species === 'goat' && (s.goatHornSide === 'left' || s.goatHornSide === 'right')) m.goatHornSide = s.goatHornSide;
++    if (s.airTicks !== undefined && Number.isFinite(s.airTicks)) m.airTicks = s.airTicks;
++    if (s.fireT !== undefined && Number.isFinite(s.fireT)) m.fireT = Math.max(0,s.fireT);
++    if (s.ticksFrozen !== undefined && Number.isFinite(s.ticksFrozen)) m.ticksFrozen = Math.max(0,s.ticksFrozen);
++    if (s.canBreakDoors !== undefined) (m as Mob & {canBreakDoors?: boolean}).canBreakDoors = s.canBreakDoors;
++    if (s.immuneToZombification) { m.immuneToZombification = true; m.zombify = 0; }
++    else if (s.zombify !== undefined && Number.isFinite(s.zombify)) m.zombify = Math.max(0,s.zombify);
++    if (s.collarColor && (m.species === 'wolf' || m.species === 'cat')) this.applyCollarColor(m,s.collarColor);
++  }
++
+   spawnFromSave(s: MobSave, x: number, y: number, z: number): Mob | null {
+     if (!s || !(SPECIES.includes(s.species) || Object.prototype.hasOwnProperty.call(NEW_SPECIES, s.species))) return null;
+     const sx = Number.isFinite(x) ? x : 0, sy = Number.isFinite(y) ? y : 64, sz = Number.isFinite(z) ? z : 0;
+@@ -5996,6 +6045,7 @@ export class MobManager {
+     } // [142-19]
+     if (s.size && (m.species === 'slime' || m.species === 'magma_cube')) { const hp = s.hp ?? m.hp; this.setSlimeSize(m, s.size); m.hp = Math.max(1, Math.min(m.maxHp, hp)); } // [151-S5]
+     this.restorePufferfishPuff(m,s);
++    this.restoreProjectedFields(m,s);
+     this.behaviors.loadExtra(m, s.extra); // [141-6] Restore turtle pregnant/home extra fields
+     return m;
+   }
+@@ -6215,6 +6265,7 @@ export class MobManager {
+         }
+       }
+       this.restorePufferfishPuff(m,s);
++      this.restoreProjectedFields(m,s);
+       if (m.species === 'glow_squid' && s.darkTicks !== undefined && Number.isFinite(s.darkTicks)) {
+         m.darkTicks = Math.max(0, s.darkTicks);
+       }
+@@ -22617,8 +22668,8 @@ export class MobManager {
+       } else if (m.species === 'goat') {
+         const horns = m.baby ? 0 : (m.horns ?? 2);
+         for (const ex of m.extras) {
+-          if (ex.name === 'left_horn') ex.visible = horns >= 2;
+-          else if (ex.name === 'right_horn') ex.visible = horns >= 1;
++          if (ex.name === 'left_horn') ex.visible = horns >= 2 || (horns === 1 && m.goatHornSide === 'left');
++          else if (ex.name === 'right_horn') ex.visible = horns >= 2 || (horns === 1 && m.goatHornSide !== 'left');
+         }
+       } else if (m.species === 'polar_bear') {
+         // Vanilla PolarBearModel.setupAnim: standing lifts body to y=11 and tilts xRot = PI/2 - 0.35*PI.
+diff --git a/src/game/anvilEntityProjection.ts b/src/game/anvilEntityProjection.ts
+index d1959d3..1c37f97 100644
+--- a/src/game/anvilEntityProjection.ts
++++ b/src/game/anvilEntityProjection.ts
+@@ -11,11 +11,12 @@ import { stackToNbt } from './nbt';
+ import { armorInfo, weaponInfo } from '../entities/behaviors';
+ import { boatItem, BOAT_WOODS, boatSeats, isCartKind, vehicleSlots, type VehicleSave, type VehicleKind } from '../entities/vehicles';
+ import { DYE_IDS } from '../entities/sheep';
++import { isValidMobVariant, PANDA_VARIANTS, resolvePandaPhenotype } from '../entities/spawning';
+ import type { MobSave, Species, MobHiddenEffect } from '../entities/mobs';
+ 
+ type EntityState = NonNullable<NonNullable<WorldSave['entities']>['overworld']>;
+ export interface AnvilEntityProjection { state: EntityState; converted: number; skipped: Record<string, number>; }
+-const simpleMobs = new Set<Species>(['cow','pig','sheep','chicken','zombie','drowned','skeleton','creeper','spider','cave_spider','husk','stray','bogged','silverfish','endermite','blaze','ghast','squid','glow_squid','cod','salmon','pufferfish','bat','rabbit','slime','magma_cube','wither_skeleton','zombified_piglin','pillager','vindicator','evoker','witch','breeze','guardian','elder_guardian','polar_bear','iron_golem','snow_golem','wandering_trader','giant','frog','axolotl','parrot','ocelot','mooshroom']);
++const simpleMobs = new Set<Species>(['cow','pig','sheep','chicken','zombie','drowned','skeleton','creeper','spider','cave_spider','husk','stray','bogged','silverfish','endermite','blaze','ghast','squid','glow_squid','cod','salmon','pufferfish','bat','rabbit','slime','magma_cube','wither_skeleton','zombified_piglin','pillager','vindicator','evoker','witch','breeze','guardian','elder_guardian','polar_bear','iron_golem','snow_golem','wandering_trader','giant','frog','axolotl','parrot','ocelot','mooshroom','goat','cat','wolf','panda','piglin','piglin_brute','hoglin','zoglin','strider','enderman','ravager']);
+ function triple(tag:NbtCompound,key:string):[number,number,number] | undefined {
+   if (!tag.hasList(key,NbtType.Double,3)) return undefined;
+   const l=tag.getList(key,NbtType.Double); const a:[number,number,number]=[l.getNumber(0),l.getNumber(1),l.getNumber(2)];
+@@ -100,6 +101,36 @@ function projectMob(tag:NbtCompound,id:number):MobSave|undefined {
+   if(!Number.isFinite(age))return undefined;
+   const mob:MobSave={id,species,position:pos,hp,baby,age:Math.min(0,age),grow:baby?(age<0?-age:1200):0,tamed:false,saddled:tag.getBoolean('Saddle'),sitting:false,leashed:false,wool:species==='sheep'&&!tag.getBoolean('Sheared'),breedCooldown:Math.max(0,age),love:Math.max(0,tag.getNumber('InLove')/20),...eq};
+   const rotation=yaw(tag);if(rotation!==undefined)mob.dir=rotation;
++  if(tag.has('Motion')) {
++    const motion=triple(tag,'Motion'); if(!motion||motion.some(v=>Math.abs(v)>10))return undefined;
++    mob.vy=motion[1]*20; if(motion[0]||motion[2])mob.kb={x:motion[0]*20,y:0,z:motion[2]*20};
++  }
++  // These fields have native runtime counterparts. Unsupported ownership,
++  // body armor and carried-block state remain raw rather than being invented.
++  if(species==='cat'||species==='wolf') {
++    const v=tag.getString('variant').replace(/^minecraft:/,'');if(!isValidMobVariant(species,v)||tag.getBoolean('Sitting')||tag.getCompound('body_armor_item').size)return undefined;
++    mob.variant=v;if(tag.hasNumber('CollarColor'))mob.collarColor=DYE_IDS[tag.getNumber('CollarColor')&15];
++  }
++  if(species==='panda') {
++    const a=tag.getString('MainGene'),b=tag.getString('HiddenGene');
++    if(!PANDA_VARIANTS.some(g=>g===a)||!PANDA_VARIANTS.some(g=>g===b))return undefined;
++    mob.mainGene=a;mob.hiddenGene=b;mob.variant=resolvePandaPhenotype(a,b);
++  }
++  if(species==='goat') {
++    const left=!tag.hasNumber('HasLeftHorn')||tag.getBoolean('HasLeftHorn'),right=!tag.hasNumber('HasRightHorn')||tag.getBoolean('HasRightHorn');
++    mob.horns=Number(left)+Number(right);if(left!==right)mob.goatHornSide=left?'left':'right';mob.screaming=tag.getBoolean('IsScreamingGoat');
++  }
++  if(species==='enderman'&&tag.has('carriedBlockState'))return undefined;
++  if(['piglin','piglin_brute','hoglin'].includes(species)) {
++    if(tag.getBoolean('CannotHunt')||tag.getBoolean('CannotBeHunted'))return undefined;
++    if(tag.hasNumber('IsImmuneToZombification'))mob.immuneToZombification=tag.getBoolean('IsImmuneToZombification');
++    if(tag.hasNumber('TimeInOverworld')) {const t=tag.getNumber('TimeInOverworld');if(!Number.isInteger(t)||t<0||t>300)return undefined;mob.zombify=(300-t)/20;}
++  }
++  if(species==='chicken') {if(tag.getBoolean('IsChickenJockey'))return undefined;if(tag.hasNumber('EggLayTime'))mob.egg=Math.max(0,tag.getNumber('EggLayTime')/20);}
++  if(species==='glow_squid'&&tag.hasNumber('DarkTicksRemaining'))mob.darkTicks=Math.max(0,tag.getNumber('DarkTicksRemaining'));
++  if(species==='snow_golem'&&tag.hasNumber('Pumpkin'))mob.shearedHead=!tag.getBoolean('Pumpkin');
++  if(species==='bogged'&&tag.hasNumber('sheared'))mob.shearedHead=tag.getBoolean('sheared');
++  if(species==='iron_golem'&&tag.hasNumber('PlayerCreated'))mob.playerCreated=tag.getBoolean('PlayerCreated');
+   for(const [key,field] of [['NoAI','noAI'],['PersistenceRequired','persistent'],['CanPickUpLoot','canPickUpLoot'],['Silent','silent'],['Glowing','glowing'],['CanBreakDoors','canBreakDoors']] as const)if(tag.hasNumber(key))mob[field]=tag.getBoolean(key);
+   if(tag.hasString('CustomName'))mob.CustomName=tag.getString('CustomName');
+   if(tag.hasNumber('CustomNameVisible'))mob.CustomNameVisible=tag.getBoolean('CustomNameVisible');
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 289bbe2..19d4dcc 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -1496,6 +1496,7 @@ function cloneMobSave(m: MobSave): MobSave {
+   const out: MobSave = { ...m };
+   const pos = m.position;
+   if (pos) out.position = [pos[0], pos[1], pos[2]];
++  if (m.kb) out.kb = { ...m.kb };
+   if (m.leashPos) out.leashPos = [m.leashPos[0], m.leashPos[1], m.leashPos[2]];
+   if (m.chestItems) out.chestItems = fastCloneValue(m.chestItems);
+   if (m.villager) out.villager = fastCloneValue(m.villager);
+@@ -32116,6 +32117,7 @@ const tdef = blockById(t.id);
+       this.farming.tick(subDt); // [492-02] 3) Random ticks / farming
+       this.catalystAcc = Math.min(this.catalystAcc + subDt, 0.25); // [492-02]
+       while (this.catalystAcc >= 0.05) { this.catalystAcc -= 0.05; this.catalysts.tick(); } // [492-02]
++      this.meta.playTime += subDt;
+       this.mobs.update(subDt, this.environment.daylight, this.meta.difficulty === 'peaceful', this.perfDebug?.enabled ? this.perfDebug : undefined); // [492-02] 4) Entities
+       this.w121.update(subDt); // [492-02] 4) Entities/Events
+     } // [492-02]
+@@ -32518,13 +32520,16 @@ const tdef = blockById(t.id);
+           while (this.catalystAcc >= 0.05) { this.catalystAcc -= 0.05; this.catalysts.tick(); }
+           perf?.spanEnd('farming-gameplay-sculk', perfFarm);
+           const perfMob = perf?.spanStart() ?? 0;
+-          this.mobs.update(subDt, this.environment.daylight, this.meta.difficulty === 'peaceful', this.perfDebug?.enabled ? this.perfDebug : undefined);
+-          perf?.spanEnd('mob-update', perfMob);
+-          const perfExtra = perf?.spanStart() ?? 0; // [179-S8][179-7][492-02]
+-          this.tickCrossDimensionEnderPearls(subDt); // [200-06][492-02]
+-          this.w121.update(subDt); // [179-S8][179-7][492-02]
+-          this.tickFishing(subDt);
+-          perf?.spanEnd('world121-and-fishing', perfExtra); // [179-S8][179-7][492-02]
++          this.w121.setTrialTickTime(this.meta.playTime - (subStepCount - 1 - st) * subDt);
++          try {
++            this.mobs.update(subDt, this.environment.daylight, this.meta.difficulty === 'peaceful', this.perfDebug?.enabled ? this.perfDebug : undefined);
++            perf?.spanEnd('mob-update', perfMob);
++            const perfExtra = perf?.spanStart() ?? 0; // [179-S8][179-7][492-02]
++            this.tickCrossDimensionEnderPearls(subDt); // [200-06][492-02]
++            this.w121.update(subDt); // [179-S8][179-7][492-02]
++            this.tickFishing(subDt);
++            perf?.spanEnd('world121-and-fishing', perfExtra); // [179-S8][179-7][492-02]
++          } finally { this.w121.setTrialTickTime(undefined); }
+         } // [492-01][492-02]
+       }
+       if (this.useItemName === 'bow' && !(this.input as any).useHeld && this.meta.mode !== 'creative' && !SV.findAmmo(this)) { // [135-7]
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index 95ccd66..0853381 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -10,7 +10,7 @@ import { doubleChestModel, chestModelYaw, doubleChestTexture } from '../render/c
+ import * as THREE from 'three';
+ import type { Engine } from './engine';
+ import { itemStackLimit,  BLOCKS, ID, resolve } from './data';
+-import { blockId, blockState, doubleChestPartner, WATERLOGGED_BIT } from './blockState';
++import { blockId, blockState, doubleChestPartner, WATERLOGGED_BIT, hasFullTopFace, isOpaqueFullBlockCell } from './blockState';
+ import type { Stack } from './types';
+ import * as SV from './survival';
+ import { HEIGHT, MIN_Y } from '../world/terrain';
+@@ -33,6 +33,8 @@ import { tickTurtleEgg, campfireBelow, HIVE_MAX_HONEY } from '../entities/behavi
+ import { CROPS, maxStage } from '../systems/farming';
+ import type { Mob, Species } from '../entities/mobs';
+ import type { Offer } from '../entities/mobdata';
++import { traceVoxelRay } from '../world/raycast';
++import { collisionBoxesAt } from '../world/shapes';
+ import { cartographerLv3Selection } from '../entities/villagers';
+ 
+ interface SavedCloud { at: [number, number, number]; effect: string; sec: number; amp?: number; t: number; tick: number; radius?: number; effects?: [string, number, number?][]; color?: string; fxAcc?: number; ageTicks?: number; waitTicks?: number; tickAcc?: number; victims?: [string, number][] } // [174-S9]
+@@ -91,6 +93,8 @@ function allayPotionKey(stack?: Stack | null): string | null {
+ export class World121 {
+   readonly events = new EventBus();
+   readonly trials: TrialSystem;
++  private trialTickTime: number | undefined;
++  setTrialTickTime(now: number | undefined) { this.trialTickTime = now; }
+   readonly beacons: BeaconSystem;
+   readonly netherRigs: NetherBlockRigMeshes | null;
+   private rigKinds = new Map<number, NetherRigKind>();
+@@ -196,7 +200,6 @@ export class World121 {
+       const bid = B[bName]; // [493-03][493-05]
+       if (bid !== undefined) this.berKindArr[bid] = bKind; // [493-03][493-05]
+     } // [493-03][493-05]
+-    const solid = (x: number, y: number, z: number) => { const id = e.getBlock(x, y, z); return id > 0 && !!BLOCKS[id]?.solid; };
+     const setState = (x: number, y: number, z: number, state: number) => {
+       const cell = e.getCell(x, y, z), id = blockId(cell);
+       if (id <= 0) return;
+@@ -209,7 +212,7 @@ export class World121 {
+     const emit: EventBus['emit'] = (type, payload) => this.events.emit(type, payload);
+ 
+     this.trials = new TrialSystem({
+-      now: () => e.meta.playTime,
++      now: () => this.trialTickTime ?? e.meta.playTime,
+       rng: Math.random,
+       blockAt: (x, y, z) => {
+         const id = e.getBlock(x, y, z);
+@@ -248,7 +251,7 @@ export class World121 {
+             if (bid > 0 && bdef?.solid && !bdef.transparent) return [];
+           }
+         }
+-        return [{ id: this.playerUuid, omen: Math.max(SV.amp(e, 'bad_omen'), SV.amp(e, 'trial_omen')) }];
++        return [{ id: this.playerUuid, omen: Math.max(SV.amp(e, 'bad_omen'), SV.amp(e, 'trial_omen')), badOmen: SV.amp(e, 'bad_omen'), trialOmen: SV.amp(e, 'trial_omen') }];
+       },
+       playersNear: (x, y, z, r) => {
+         if (e.meta.difficulty === 'peaceful' || !trialPlayerActive() || (e.position.x - x) ** 2 + (e.position.y - (y - 0.9)) ** 2 + (e.position.z - z) ** 2 > r * r) return []; // [157-2]
+@@ -279,20 +282,29 @@ export class World121 {
+             if (bid > 0 && bdef?.solid && !bdef.transparent) return [];
+           }
+         }
+-        return [{ id: this.playerUuid, omen: Math.max(SV.amp(e, 'bad_omen'), SV.amp(e, 'trial_omen')) }];
++        return [{ id: this.playerUuid, omen: Math.max(SV.amp(e, 'bad_omen'), SV.amp(e, 'trial_omen')), badOmen: SV.amp(e, 'bad_omen'), trialOmen: SV.amp(e, 'trial_omen') }];
+       },
+       peaceful: () => e.meta.difficulty === 'peaceful', // [157-2]
+       doMobSpawning: () => e.gamerules?.doMobSpawning !== false, // [687-01] Vanilla TrialSpawner.canSpawnInLevel checks gamerule doMobSpawning
+       spawn: (species, x, y, z, ominous, key) => {
+         if (e.meta.difficulty === 'peaceful' || e.gamerules?.doMobSpawning === false || e.mobs.mobs.length >= 64) return null; // [687-01]
+         const bx = Math.floor(x), bz = Math.floor(z);
+-        let fy: number | null = null;
+-        for (const dy of [0, 1, -1, 2, -2]) if (solid(bx, y + dy - 1, bz) && !solid(bx, y + dy, bz) && !solid(bx, y + dy + 1, bz)) { fy = y + dy; break; }
+-        if (fy === null) return null;
+-        // [157-3] Support baby_zombie in small_melee pool by spawning a baby zombie
+         const isBabyZombie = species === 'baby_zombie';
+         const spawnSpecies = (isBabyZombie ? 'zombie' : species) as Species;
+-        const m = e.mobs.spawn(spawnSpecies, x, z, isBabyZombie, fy);
++        const floor = e.getCell(bx, y - 1, bz);
++        if (floor <= 0 || (!isOpaqueFullBlockCell(floor) && !hasFullTopFace(BLOCKS[blockId(floor)], blockState(floor)))) return null;
++        if (!e.mobs.canTrialSpawnAt(spawnSpecies,x,y,z,isBabyZombie)) return null;
++        const [sx,sy,sz] = key.split(',').map(Number);
++        const dx=sx+.5-x,dy=sy+.5-y,dz=sz+.5-z;
++        const cellAt=(xx:number,yy:number,zz:number)=>e.getCell(xx,yy,zz);
++        const hit=traceVoxelRay([x,y+1e-5,z],[dx,dy,dz],Math.hypot(dx,dy,dz),cellAt,
++          (xx,yy,zz,cell)=>{
++            const def=BLOCKS[blockId(cell)];
++            return def && !def.transparent ? collisionBoxesAt(def,blockState(cell),cellAt,xx,yy,zz) : [];
++          });
++        if(hit && (hit.x!==sx || hit.y!==sy || hit.z!==sz)) return null;
++        const fy = y;
++        const m = e.mobs.spawn(spawnSpecies, x, z, isBabyZombie, fy, undefined, 'trial_spawner');
+         if (!m) return null;
+         m.trial = key;
+         if (ominous) {
+diff --git a/src/render/waterPass.ts b/src/render/waterPass.ts
+index 0a26a45..4a6e0fc 100644
+--- a/src/render/waterPass.ts
++++ b/src/render/waterPass.ts
+@@ -61,6 +61,7 @@ export class WaterPass {
+   private lastFar = -1;
+   private lastScene: THREE.Scene | null = null;
+   private pendingClassification = new Set<THREE.Object3D>();
++  private mixed = new Map<THREE.Mesh, { original: THREE.Material[]; opaque: THREE.Material[]; late: THREE.Material[]; previousMask: number }>();
+   private automaticallyLate = new WeakMap<THREE.Object3D, number>();
+   private readonly childAdded = (event: { child: THREE.Object3D }) => { this.pendingClassification.add(event.child); };
+   private readonly childRemoved = (event: { child: THREE.Object3D }) => { this.pendingClassification.delete(event.child); this.restoreAutomaticLayer(event.child); };
+@@ -211,7 +212,21 @@ export class WaterPass {
+     this.restoreAutomaticLayer(o);
+     if (ud.fluid || ud.sky || ud.preWater) { ud.lateChecked = true; return; }
+     const mat = (o as THREE.Mesh).material;
+-    const isLate = (m: THREE.Material) => m.transparent && !m.depthWrite;
++    const isLate = (m: THREE.Material) => !!m && m.transparent && !m.depthWrite;
++    if ((o.layers.mask & (1 << LAYER_SCENE)) !== 0 && Array.isArray(mat) && mat.some(isLate) && mat.some(m => !isLate(m))) {
++      const mesh = o as THREE.Mesh;
++      // No geometry clone or extra object: Three skips empty group-material slots.
++      // Preserve group indices, render callbacks, sorting, skinning and transforms.
++      if (mesh.geometry.groups.some(g => g.count > 0 && mat[g.materialIndex ?? 0] && isLate(mat[g.materialIndex ?? 0])) &&
++          mesh.geometry.groups.some(g => g.count > 0 && mat[g.materialIndex ?? 0] && !isLate(mat[g.materialIndex ?? 0]))) {
++        const opaque = new Array<THREE.Material>(mat.length), late = new Array<THREE.Material>(mat.length);
++        mat.forEach((m, i) => (isLate(m) ? late : opaque)[i] = m);
++        this.mixed.set(mesh, { original: mat, opaque, late, previousMask: o.layers.mask });
++        o.layers.enable(LAYER_LATE);
++        ud.lateChecked = true;
++        return;
++      }
++    }
+     const late = (o as THREE.Points).isPoints || (Array.isArray(mat) ? mat.length > 0 && mat.every(isLate) : !!mat && isLate(mat));
+     if (late && o.layers.mask !== (1 << LAYER_LATE)) {
+       this.automaticallyLate.set(o, o.layers.mask);
+@@ -221,6 +236,11 @@ export class WaterPass {
+   }
+ 
+   private restoreAutomaticLayer(o: THREE.Object3D) {
++    const mixed = this.mixed.get(o as THREE.Mesh);
++    if (mixed) {
++      if (o.layers.mask === (mixed.previousMask | (1 << LAYER_LATE))) o.layers.mask = mixed.previousMask;
++      this.mixed.delete(o as THREE.Mesh);
++    }
+     const previous = this.automaticallyLate.get(o);
+     if (previous !== undefined) {
+       // Don't undo a caller's explicit layer assignment.
+@@ -243,12 +263,35 @@ export class WaterPass {
+       scene.addEventListener('childremoved', this.childRemoved);
+       for (const child of scene.children) this.pendingClassification.add(child);
+     }
++    for (const [mesh, group] of this.mixed) {
++      if (mesh.material !== group.original || group.original.length !== group.opaque.length || group.original.some((m, i) => (m?.transparent && !m.depthWrite ? group.late[i] : group.opaque[i]) !== m)) this.pendingClassification.add(mesh);
++    }
+     for (const child of this.pendingClassification) {
+       if (child.parent === scene) this.classifyObject(child);
+     }
+     this.pendingClassification.clear();
+   }
+ 
++  private renderMaterialPass(scene: THREE.Scene, camera: THREE.Camera, pass: 'opaque' | 'late') {
++    if (!this.mixed.size) { this.renderer.render(scene, camera); return; }
++    // A render callback may change a material. Only restore our own temporary array.
++    const changed: [THREE.Mesh, THREE.Material[], THREE.Material[]][] = [];
++    try {
++      for (const [mesh, group] of this.mixed) {
++        if (mesh.material !== group.original) continue;
++        const selected = group[pass];
++        changed.push([mesh, group.original, selected]);
++        mesh.material = selected;
++      }
++      this.renderer.render(scene, camera);
++    } finally {
++      for (const [mesh, original, selected] of changed) {
++        if (mesh.material === selected) mesh.material = original;
++        else this.invalidateClassification(mesh);
++      }
++    }
++  }
++
+   private invalidateTarget(gl: WebGL2RenderingContext, withDepth: boolean) {
+     if (typeof gl.invalidateFramebuffer !== 'function') return;
+     if (!invColorDepth) invColorDepth = [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT];
+@@ -334,7 +377,7 @@ export class WaterPass {
+     const sceneStart = perf?.spanStart?.() ?? 0;
+     perf?.beginGpuPass?.('water_scene');
+     this.prepareTerrainAA?.(rt, postComposite);
+-    try { r.render(scene, camera); } finally { perf?.endGpuPass?.(); }
++    try { this.renderMaterialPass(scene, camera, 'opaque'); } finally { perf?.endGpuPass?.(); }
+     perf?.spanEnd?.('render-opaque-scene', sceneStart);
+ 
+     // Switching render target resolves `rt`'s 4x MSAA color+depth (and discards multisampled depth) and binds `target`.
+@@ -415,7 +458,7 @@ export class WaterPass {
+         camera.layers.enable(LAYER_LATE);
+         const fluidStart = perf?.spanStart?.() ?? 0;
+         perf?.beginGpuPass?.('water_fluid_late');
+-        try { r.render(scene, camera); } finally { perf?.endGpuPass?.(); }
++        try { this.renderMaterialPass(scene, camera, 'late'); } finally { perf?.endGpuPass?.(); }
+         perf?.spanEnd?.('render-fluid', fluidStart);
+       } else {
+         this.ensureQuadInScene(scene);
+@@ -430,7 +473,7 @@ export class WaterPass {
+         camera.layers.enable(LAYER_LATE);
+         const fluidStart = perf?.spanStart?.() ?? 0;
+         perf?.beginGpuPass?.('water_pass2');
+-        try { r.render(scene, camera); } finally { perf?.endGpuPass?.(); }
++        try { this.renderMaterialPass(scene, camera, 'late'); } finally { perf?.endGpuPass?.(); }
+         perf?.spanEnd?.('render-fluid', fluidStart);
+       }
+       if (isWebGL2 && srcFb && typeof gl.invalidateFramebuffer === 'function') {
+diff --git a/src/systems/trials.ts b/src/systems/trials.ts
+index 538ce0b..725579c 100644
+--- a/src/systems/trials.ts
++++ b/src/systems/trials.ts
+@@ -20,6 +20,10 @@ export const VAULT_ACTIVATION_RANGE = 4.0;   // [530-18] Vanilla VaultConfig.act
+ export const VAULT_DEACTIVATION_RANGE = 4.5; // [530-18] Vanilla VaultConfig.deactivationRange
+ export const VAULT_RANGE = VAULT_DEACTIVATION_RANGE; // [530-18]
+ export const TICK = 0.25;
++/** JE TrialSpawner.spawnMob: triangular horizontal distribution, 3 vertical levels. */
++export function trialSpawnPosition(x: number, y: number, z: number, rng: () => number): [number, number, number] {
++  return [x + (rng() - rng()) * SPAWN_RANGE + .5, y + Math.floor(rng() * 3) - 1, z + (rng() - rng()) * SPAWN_RANGE + .5];
++}
+ /** Ominous trials periodically drop an "ominous item spawner" above a participating player (Java 1.21 TrialSpawnerConfig
+  *  ticks_between_item_spawners). The item (lingering potion / wind charge) falls and bursts where it lands. */
+ export const OMINOUS_ITEM_INTERVAL = 8;
+@@ -260,14 +264,15 @@ export class TrialSystem {
+     this.acc += dt;
+     if (this.acc + 1e-9 < TICK) { // [530-14] Keep 1gt precision for reward ejection delay/interval while scanning idle spawners at 4 Hz
+       for (const s of this.spawners.values()) { // [530-14]
+-        if (s.phase === 'waiting_for_reward_ejection' || s.phase === 'ejecting') this.tickSpawner(s); // [530-14]
++        if (s.phase === 'active' || s.phase === 'waiting_for_reward_ejection' || s.phase === 'ejecting') this.tickSpawner(s, false); // [530-14]
+       } // [530-14]
+       for (const v of this.vaults.values()) { // [D789-20]
+         if (v.phase === 'unlocking' || v.phase === 'ejecting') this.tickVault(v); // [D789-20]
+       } // [D789-20]
+       return; // [530-14]
+     } // [530-14]
+-    this.acc = 0;
++    this.acc %= TICK;
++    if (this.acc >= TICK - 1e-9) this.acc = 0;
+     for (const s of this.spawners.values()) this.tickSpawner(s);
+     for (const v of this.vaults.values()) this.tickVault(v);
+   }
+@@ -277,8 +282,8 @@ export class TrialSystem {
+     this.host.setPhase(s.x, s.y, s.z, spawnerCellState(phase, s.ominous));
+     this.host.emit?.('trial_spawner_state', { x: s.x, y: s.y, z: s.z, phase, ominous: s.ominous, players: s.players.length });
+   }
+-  private resetTrial(s: TrialSpawner, now: number) {
+-    for (const id of s.alive) { this.owners.delete(id); this.host.remove(id); }
++  private resetTrial(s: TrialSpawner, now: number, removeEntities = true) {
++    for (const id of s.alive) { this.owners.delete(id); if (removeEntities) this.host.remove(id); }
+     s.rewardStartedAt = undefined; s.alive = []; s.spawned = 0; s.killed = 0; s.nextSpawn = now + trialSpawnInterval(s.kind, s.ominous);
+   }
+ 
+@@ -290,14 +295,14 @@ export class TrialSystem {
+     this.setPhase(s, 'waiting_for_reward_ejection');
+   }
+ 
+-  private tickSpawner(s: TrialSpawner) {
++  private tickSpawner(s: TrialSpawner, detect = true) {
+     const here = this.host.blockAt(s.x, s.y, s.z), now = this.host.now();
+     if (here === null) return;
+     if (here !== 'spawner') { this.remove(s.x, s.y, s.z); return; }
+     if (s.phase === 'cooldown') {
+       if (now >= s.cooldownUntil) { s.ominous = false; s.players = []; s.rewardStartedAt = undefined; this.setPhase(s, 'inactive'); return; }
+       // [114-15] Vanilla JE 1.21.1: non-ominous TrialSpawnerState.COOLDOWN skips remaining cooldown when a Trial Omen / Bad Omen player enters range
+-      if (!s.ominous && !this.host.peaceful?.()) {
++      if (!s.ominous && !this.host.peaceful?.() && this.host.doMobSpawning?.() !== false) {
+         const near = this.host.playersNear(s.x + 0.5, s.y + 0.5, s.z + 0.5, PLAYER_RANGE);
+         const omen = near.find(p => p.omen > 0 || (p.trialOmen ?? 0) > 0 || (p.badOmen ?? 0) > 0);
+         if (omen) {
+@@ -331,12 +336,12 @@ export class TrialSystem {
+       return;
+     }
+     // [157-2] Peaceful difficulty: trial spawner never activates and stays in waiting_for_players ('waiting')
+-    if (this.host.peaceful?.()) {
+-      if (s.phase === 'active') { this.resetTrial(s, now); s.players = []; }
++    if (this.host.peaceful?.() || this.host.doMobSpawning?.() === false) {
++      if (s.phase === 'active') { this.resetTrial(s, now, false); s.players = []; s.nextItem = undefined; }
+       if (s.phase !== 'waiting') this.setPhase(s, 'waiting');
+       return;
+     }
+-    const near = this.host.playersNear(s.x + 0.5, s.y + 0.5, s.z + 0.5, PLAYER_RANGE);
++    const near = detect ? this.host.playersNear(s.x + 0.5, s.y + 0.5, s.z + 0.5, PLAYER_RANGE) : [];
+     if (s.phase !== 'active') {
+       if (!near.length) { if (s.phase !== 'waiting') this.setPhase(s, 'waiting'); return; }
+       s.players = []; s.rewardStartedAt = undefined; s.alive = []; s.spawned = 0; s.killed = 0; s.nextSpawn = now + PLAYER_DETECTION_DELAY;
+@@ -377,16 +382,14 @@ export class TrialSystem {
+         this.host.ominousItem(s.x, s.y, s.z, pair[this.host.rng() < 0.5 ? 0 : 1]);
+       }
+     }
+-    if (this.host.doMobSpawning?.() !== false && s.spawned < total && s.alive.length < simultaneous && now >= s.nextSpawn) { // [687-01]
++    if (this.host.doMobSpawning?.() !== false && s.spawned < total && s.alive.length < simultaneous && now + 1e-9 >= s.nextSpawn) { // [687-01]
+       const key = keyOf(s.x, s.y, s.z);
+-      for (let attempt = 0; attempt < 6; attempt++) {
+-        const a = this.host.rng() * Math.PI * 2, d = 1.5 + this.host.rng() * (SPAWN_RANGE - 1.5);
+-        const id = this.host.spawn(s.species, s.x + 0.5 + Math.cos(a) * d, s.y, s.z + 0.5 + Math.sin(a) * d, s.ominous, key);
+-        if (id === null) continue;
++      const [x, y, z] = trialSpawnPosition(s.x, s.y, s.z, () => this.host.rng());
++      const id = this.host.spawn(s.species, x, y, z, s.ominous, key);
++      if (id !== null) {
+         s.alive.push(id); s.spawned++; s.nextSpawn = now + trialSpawnInterval(s.kind, s.ominous);
+         this.owners.set(id, key);
+         this.host.emit?.('trial_spawner_spawn', { x: s.x, y: s.y, z: s.z, species: s.species, mobId: id, ominous: s.ominous });
+-        break;
+       }
+     }
+   }

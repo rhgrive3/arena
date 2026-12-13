@@ -1,0 +1,698 @@
+diff --git a/scripts/extract-items1211.py b/scripts/extract-items1211.py
+new file mode 100644
+index 0000000..ac9202a
+--- /dev/null
++++ b/scripts/extract-items1211.py
+@@ -0,0 +1,21 @@
++# Usage: python scripts/extract-items1211.py /path/to/client-1.21.1-named.jar > item-reference.json
++# Static Items.<clinit> inspection; this does not run the Java registry.
++import json, re, subprocess, sys
++s=subprocess.check_output(['javap','-classpath',sys.argv[1],'-p','-c','net.minecraft.world.item.Items'],text=True).split('static {};')[1]
++items=[]; explicit={}; prev=0
++for m in re.finditer(r'putstatic\s+#\d+\s+// Field (\w+):Lnet/minecraft/world/item/Item;',s):
++    name=m[1].lower(); body=s[prev:m.start()];prev=m.end()
++    # The mapped field is misspelled; the registered block name is not.
++    if name=='cut_standstone_slab':
++        assert 'Blocks.CUT_SANDSTONE_SLAB:' in body;name='cut_sandstone_slab'
++    items.append(name)
++    lines=body.splitlines()
++    for i,line in enumerate(lines):
++        if 'Item$Properties.durability:' in line:
++            explicit[name]=1
++        elif 'Item$Properties.stacksTo:' in line:
++            prev_line=lines[i-1];v=re.search(r'\biconst_(\d)\b',prev_line) or re.search(r'\b(?:bipush|sipush)\s+(\d+)',prev_line)
++            assert v,(name,prev_line);explicit[name]=int(v[1])
++assert len(items)==len(set(items))==1333
++assert len(explicit)==198
++json.dump({'items':items,'explicitStackLimits':explicit},sys.stdout,indent=2)
+diff --git a/scripts/extract-piston1211.py b/scripts/extract-piston1211.py
+new file mode 100644
+index 0000000..d6d4b5a
+--- /dev/null
++++ b/scripts/extract-piston1211.py
+@@ -0,0 +1,62 @@
++# Usage: python scripts/extract-piston1211.py /path/to/client-1.21.1-named.jar > piston-reference.json
++# Static inspection only; requires javap (JDK 21). No game classes executed.
++import re,collections,zipfile,struct,subprocess,json,sys
++jar=sys.argv[1]; z=zipfile.ZipFile(jar)
++def javap(c):return subprocess.check_output(['javap','-classpath',jar,'-p','-c',c],text=True)
++s=javap('net.minecraft.world.level.block.Blocks'); p=javap('net.minecraft.world.level.block.state.BlockBehaviour$Properties')
++assert 'PushReaction.NORMAL' in p and 'Field pushReaction:' in p
++from functools import lru_cache
++@lru_cache(None)
++def cls(c):
++ b=z.read(c+'.class'); off=10; n=struct.unpack_from('>H',b,8)[0]; pool=[None]*n; i=1
++ while i<n:
++  tag=b[off];off+=1
++  if tag==1:
++   l=struct.unpack_from('>H',b,off)[0];off+=2;pool[i]=b[off:off+l].decode('utf8','replace');off+=l
++  elif tag in (7,8,16,19,20):pool[i]=struct.unpack_from('>H',b,off)[0];off+=2
++  elif tag in (3,4,9,10,11,12,17,18):off+=4
++  elif tag in (5,6):off+=8;i+=1
++  elif tag==15:off+=3
++  else:raise ValueError(tag)
++  i+=1
++ flags,me,base,nif=struct.unpack_from('>4H',b,off); off+=8
++ return (pool[pool[base]] if base else '',[pool[pool[i]] for i in struct.unpack_from('>'+str(nif)+'H',b,off)])
++@lru_cache(None)
++def entity(c):
++ if not c or c=='java/lang/Object':return False
++ if c=='net/minecraft/world/level/block/EntityBlock':return True
++ base,interfaces=cls(c);return any(entity(i) for i in interfaces) or entity(base) if c.startswith('net/minecraft/') else False
++helpers={}
++for m in re.finditer(r'^  private static net.minecraft.world.level.block.Block (\w+)\([^\n]*\);\n    Code:\n(.*?)(?=\n  [^ \n]|\Z)',s,re.M|re.S):helpers.setdefault(m[1],m[2])
++results={}; details={}; prev=0; static=s.split('static {};')[1]; allclasses=set()
++for m in re.finditer(r'putstatic\s+#\d+\s+// Field (\w+):Lnet/minecraft/world/level/block/Block;',static):
++ name=m[1].lower(); t=static[prev:m.start()];prev=m.end(); classes=re.findall(r'new\s+#\d+\s+// class (net/minecraft/world/level/block/[\w/$]+)',t); refs=re.findall(r'// Field (\w+):Lnet/minecraft/world/level/block/Block;',t); helper=re.findall(r'// Method (\w+):.*\)Lnet/minecraft/world/level/block/Block;',t)
++ if not classes:
++  assert len(helper)==2,(name,helper); t=helpers[helper[0]]; classes=re.findall(r'new\s+#\d+\s+// class (net/minecraft/world/level/block/[\w/$]+)',t)
++ c=classes[0];allclasses.add(c)
++ r='NORMAL'; hardness=False
++ if re.search(r'Properties\.(?:ofFullCopy|ofLegacyCopy):',t):
++  # find the actual input of copy; helpers receive the only referenced block
++  copy=re.search(r'getstatic\s+#\d+\s+// Field (\w+):Lnet/minecraft/world/level/block/Block;\s*\n\s*\d+: invokestatic\s+#\d+\s+// Method net/minecraft/world/level/block/state/BlockBehaviour\$Properties\.(?:ofFullCopy|ofLegacyCopy):',t)
++  ref=copy[1].lower() if copy else refs[-1].lower();r,hardness=details[ref][:2]
++ reacts=re.findall(r'PushReaction\.(\w+):',t)
++ if reacts:r=reacts[-1]
++ lines=t.splitlines()
++ for i,line in enumerate(lines):
++  if 'Properties.strength:' in line or 'Properties.destroyTime:' in line:
++   arg=lines[i-(2 if 'strength:(FF)' in line else 1)];hardness='float -1.0f' in arg
++ details[name]=(r,hardness,c)
++ if name in ['air','cave_air','void_air']:result='air'
++ elif name in ['obsidian','crying_obsidian','respawn_anchor','reinforced_deepslate'] or hardness:result='block'
++ elif name in ['piston','sticky_piston']:result='piston'
++ elif r=='DESTROY':result='destroy'
++ elif r=='BLOCK' or entity(c):result='block'
++ elif r=='PUSH_ONLY':result='push_only'
++ else:result='normal'
++ results[name]=result
++assert len(results)==1060,len(results)
++print(collections.Counter(results.values()),file=sys.stderr)
++print('hardness', [k for k,v in details.items() if v[1]],file=sys.stderr)
++print('entities', [k for k,v in details.items() if entity(v[2]) and results[k]=='block'],file=sys.stderr)
++print('class count',len(allclasses),file=sys.stderr)
++json.dump(results,sys.stdout,indent=2)
+diff --git a/scripts/test-audit-r7.ts b/scripts/test-audit-r7.ts
+new file mode 100644
+index 0000000..66ea3ba
+--- /dev/null
++++ b/scripts/test-audit-r7.ts
+@@ -0,0 +1,28 @@
++import assert from 'node:assert/strict';
++import * as THREE from 'three';
++import '../src/game/content';import '../src/game/content121';
++import { BLOCKS, ID, resolve } from '../src/game/data';
++import { pistonReaction1211, pistonReferenceNames, PISTON_REFERENCE_BLOCK_COUNT } from '../src/game/piston1211';
++import { isPistonImmovable, PISTON_IMMOVABLE, PISTON_BREAKS } from '../src/game/vanilla';
++import { Redstone } from '../src/systems/redstone';
++import { poseNativeHeldSprite } from '../src/render/heldSpriteParity';
++import { projectAnvilEntities } from '../src/game/anvilEntityProjection';
++import { NbtChunk } from '../src/world/deepslate/nbt/NbtChunk';
++import { NbtCompound,NbtString,NbtList,NbtDouble,NbtShort,NbtByte,NbtInt,NbtFloat,NbtIntArray,NbtType } from '../src/world/deepslate/nbt/tags/index';
++import { readFileSync } from 'node:fs';
++import { VANILLA_ITEM_PROPS } from '../src/world/vanillaLootData';
++import { Engine } from '../src/game/engine';
++import { World121 } from '../src/game/world121';
++let passed=0;function check(name:string,fn:()=>void){fn();console.log('PASS '+name);passed++;}
++check('A220 all 1060 reference entries are uniquely classified',()=>{assert.equal(PISTON_REFERENCE_BLOCK_COUNT,1060);const groups=['air','normal','destroy','block','push_only','piston'] as const;const names=groups.flatMap(pistonReferenceNames);assert.equal(new Set(names).size,1060);assert.deepEqual(groups.map(g=>pistonReferenceNames(g).length),[3,596,314,129,16,2]);if(process.env.PISTON_REFERENCE){const ref=JSON.parse(readFileSync(process.env.PISTON_REFERENCE,'utf8'));assert.equal(Object.keys(ref).length,1060);for(const [name,r] of Object.entries(ref))assert.equal(pistonReaction1211(name),r,name);}});
++check('A220 actual registered Web block classification and immovable state',()=>{const r=new Redstone({getCell:()=>0,setBlock:()=>true}) as any;let matched=0;for(const b of BLOCKS){if(!b)continue;const p=pistonReaction1211(b.name);if(!p)continue;matched++;const state=0;assert.equal(r.immovable(b.id,state),p==='block',b.name);if(p==='piston')assert.equal(r.immovable(b.id,8),true,b.name);assert.equal(isPistonImmovable(b.name),p==='block',b.name);if(!r.structReplaceable(b.id))assert.equal(r.structCrushable(b.id),p==='destroy',b.name);}assert.ok(matched>=1060,`matched ${matched}`);console.log('  Web registered matches '+matched);});
++check('A220 reference reactions override incorrect legacy lists',()=>{for(const n of ['campfire','soul_campfire','light','unlit_campfire']){assert.equal(pistonReaction1211(n),'block',n);assert.ok(!PISTON_BREAKS.has(n));}for(const n of ['sniffer_egg','powder_snow','end_rod','chain','glass_pane','oak_trapdoor']){assert.equal(pistonReaction1211(n),'normal',n);assert.ok(!PISTON_IMMOVABLE.has(n)&&!PISTON_BREAKS.has(n));}for(const n of ['white_glazed_terracotta','black_glazed_terracotta'])assert.equal(pistonReaction1211(n),'push_only');assert.equal(pistonReaction1211('__proto__'),undefined);});
++check('A031 independent model matrices, left inheritance and right hand',()=>{const d=Math.PI/180;for(const kind of ['generated','handheld','handheld_rod'] as const)for(const side of [-1,1] as const)for(const phase of [0,.1,.25,.5,.75,1]){const root=new THREE.Group();poseNativeHeldSprite(root,kind,side,phase,-.12,.04);root.updateMatrix();const sin=Math.sin(Math.sqrt(phase)*Math.PI);const mat=new THREE.Matrix4().makeTranslation(side*(.56-.4*sin),-.52-.12+.04+.2*Math.sin(Math.sqrt(phase)*2*Math.PI),-.72-.2*Math.sin(phase*Math.PI));const r=(x:number,y:number,z:number)=>new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(x*d,y*d,z*d,'XYZ'));mat.multiply(r(0,side*(45-20*Math.sin(phase*phase*Math.PI)),0)).multiply(r(0,0,-side*20*sin)).multiply(r(-80*sin,0,0)).multiply(r(0,-side*45,0));const raw=kind==='handheld_rod'?{t:[0,1.6,.8],r:[0,side*90,side*25]}:kind==='handheld'?{t:[1.13,3.2,1.13],r:[0,-side*90,side*25]}:{t:[1.13,3.2,1.13],r:[0,-90,25]};mat.multiply(new THREE.Matrix4().makeTranslation(side*raw.t[0]/16,raw.t[1]/16,raw.t[2]/16)).multiply(r(raw.r[0],side*raw.r[1],side*raw.r[2])).multiply(new THREE.Matrix4().makeScale(.68,.68,.68));assert.ok(mat.elements.every((v,i)=>Math.abs(v-root.matrix.elements[i])<1e-12),`${kind} ${side} ${phase}`);}});
++const vec=(a:number[])=>new NbtList(a.map(n=>new NbtDouble(n)),NbtType.Double);const ent=(id:string)=>new NbtCompound().set('id',new NbtString(id)).set('Pos',vec([1.5,64,2.5]));const chunk=(entities:NbtCompound[])=>{const c=new NbtChunk(0,0,2,1,new Uint8Array());c.setRoot(new NbtCompound().set('Entities',new NbtList(entities,NbtType.Compound)),1);return c;};
++check('A455 item projection units, exact components, owner and permanent items skipped',()=>{const item=ent('minecraft:item').set('Item',new NbtCompound().set('id',new NbtString('minecraft:stone')).set('count',new NbtInt(5))).set('Motion',vec([.1,-.05,0])).set('Age',new NbtShort(60)).set('PickupDelay',new NbtShort(10)).set('Health',new NbtShort(5));const owned=item.copy().set('Owner',new NbtIntArray([1,2,3,4]));const permanent=item.copy().set('PickupDelay',new NbtShort(32767));const c=chunk([item,owned,permanent]);const before=c.getRoot().copy();const p=projectAnvilEntities([c]);assert.equal(p.converted,1);assert.equal(p.skipped['minecraft:item'],2);assert.deepEqual(p.state.drops![0],{x:1.5,y:64,z:2.5,vx:2,vy:-1,vz:0,name:'stone',count:5,age:3,pickupDelay:3.5,hp:5,stack:{name:'stone',count:5}});assert.ok(c.getRoot().equals(before));});
++check('A455 sheep and crystal projection, unsupported entity retained',()=>{const sheep=ent('minecraft:sheep').set('Age',new NbtInt(-200)).set('Health',new NbtFloat(8)).set('Color',new NbtByte(14)).set('Sheared',new NbtByte(1)).set('InLove',new NbtInt(20));const crystal=ent('minecraft:end_crystal').set('ShowBottom',new NbtByte(0)).set('BeamTarget',new NbtIntArray([5,6,7]));const c=chunk([sheep,crystal,ent('mod:custom')]);const before=c.getRoot().copy();const p=projectAnvilEntities([c]);assert.equal(p.converted,2);assert.equal(p.skipped['mod:custom'],1);const m=p.state.mobs[0];assert.equal(m.grow,10);assert.equal(m.baby,true);assert.equal(m.wool,false);assert.equal(m.woolColor,'red');assert.equal(m.love,1);assert.deepEqual(p.state.crystals![0],{x:1,y:64,z:2,showBottom:false,beamTarget:[5,6,7]});assert.ok(c.getRoot().equals(before));});
++check('A461 every directly registered explicit stack limit agrees with Web registry',()=>{if(!process.env.STACK_REFERENCE)return;const ref=JSON.parse(readFileSync(process.env.STACK_REFERENCE,'utf8'));assert.equal(Object.keys(ref).length,198);for(const [name,max] of Object.entries(ref))assert.equal(resolve(name)?.stack,max,name);});
++check('A461 complete mapped item field coverage and registry stack consistency',()=>{if(!process.env.ITEM_REFERENCE)return;const ref=JSON.parse(readFileSync(process.env.ITEM_REFERENCE,'utf8'));assert.equal(ref.items.length,1333);for(const name of ref.items){assert.ok(resolve(name),name);if(name!=='air')assert.equal(resolve(name)?.stack,VANILLA_ITEM_PROPS[name]?.[0]??64,name);}});
++check('A446 nearest exposed rod selection does not filter dry biomes or unloaded columns as air',()=>{const e={lightningRods:new Set(['2,64,0','3,64,0','4,64,0']),getBiomeAt:()=>{throw new Error('rain belongs after selection');},getBlock:(x:number,y:number)=>x===2&&y>64?-1:x===3&&y===65?ID.glass:0,terrain:{height:()=>65}};assert.deepEqual(Engine.prototype.findAttractingLightningRod.call(e as any,0.5,0.5,128,65),[4,64,0]);e.getBlock=()=>0;assert.deepEqual(Engine.prototype.findAttractingLightningRod.call(e as any,.5,.5,128,65),[2,64,0]);});
++check('A446 skeleton trap lightning is visual-only and ordinary bolt is damaging',()=>{const calls:any[]=[];const trap:any={};const e={getBlock:(_x:number,y:number)=>y===63?ID.stone:0,position:new THREE.Vector3(50,64,50),health:20,meta:{mode:'survival',difficulty:'normal'},gamerules:{doMobSpawning:true},dimension:'overworld',getBiomeAt:()=> 'plains',localDifficulty:()=>({effective:4}),mobs:{mobs:[],spawn:(...a:any[])=>{calls.push(a);return trap;},behaviors:{lightning:(...a:any[])=>calls.push(a)}}};const rng=Math.random;try{Math.random=()=>0;assert.equal(World121.prototype.lightning.call({e} as any,0,0),true);assert.deepEqual(calls[0],['skeleton_horse',0,0,false,64]);assert.equal(calls[1][3],true);assert.equal(trap.skeletonTrap,true);calls.length=0;Math.random=()=>.99;assert.equal(World121.prototype.lightning.call({e} as any,0,0),true);assert.equal(calls.length,1);assert.equal(calls[0][3],false);}finally{Math.random=rng;}});
++console.log(`TOTAL R7: ${passed} checks passed`);
+diff --git a/src/game/anvilEntityProjection.ts b/src/game/anvilEntityProjection.ts
+new file mode 100644
+index 0000000..adf7651
+--- /dev/null
++++ b/src/game/anvilEntityProjection.ts
+@@ -0,0 +1,62 @@
++// A conservative, explicitly partial runtime projection of Java 1.21.1 entity
++// regions. The original NBT chunks remain authoritative for lossless re-export.
++// Do not project owned/permanent drops or attached/passenger entities until the
++// runtime can preserve those constraints. Unsupported entities stay in raw NBT.
++import type { NbtChunk } from '../world/deepslate/nbt/NbtChunk';
++import { NbtType, type NbtCompound } from '../world/deepslate/nbt/tags/index';
++import type { WorldSave } from './types';
++import { stackFromAnvilItem } from './anvilItems';
++import { resolve } from './data';
++import { DYE_IDS } from '../entities/sheep';
++import type { MobSave, Species } from '../entities/mobs';
++
++type EntityState = NonNullable<NonNullable<WorldSave['entities']>['overworld']>;
++export interface AnvilEntityProjection { state: EntityState; converted: number; skipped: Record<string, number>; }
++const simpleMobs = new Set<Species>(['cow','pig','sheep','chicken','zombie','skeleton','creeper','spider','cave_spider','husk','stray','bogged','silverfish','endermite','blaze','ghast','squid','glow_squid','cod','salmon','bat','rabbit','slime','magma_cube']);
++function triple(tag:NbtCompound,key:string):[number,number,number] | undefined {
++  if (!tag.hasList(key,NbtType.Double,3)) return undefined;
++  const l=tag.getList(key,NbtType.Double); const a:[number,number,number]=[l.getNumber(0),l.getNumber(1),l.getNumber(2)];
++  return a.every(Number.isFinite)?a:undefined;
++}
++export function projectAnvilEntities(chunks:readonly NbtChunk[]): AnvilEntityProjection {
++  const state:EntityState={mobs:[],vehicles:[],drops:[],crystals:[]};
++  const skipped:Record<string,number>=Object.create(null); let converted=0;
++  const reject=(id:string)=>{skipped[id]=(skipped[id]??0)+1;};
++  for(const chunk of chunks) {
++    const root=chunk.getRoot();
++    if(!root.hasList('Entities',NbtType.Compound)) continue;
++    for(const tag of root.getList('Entities',NbtType.Compound).getItems()) {
++      const id=tag.getString('id'), name=id.startsWith('minecraft:')?id.slice(10):'', pos=triple(tag,'Pos');
++      if(!pos || tag.has('Leash') || (tag.hasList('Passengers')&&tag.getList('Passengers').length>0)) {reject(id||'(missing id)');continue;}
++      const [x,y,z]=pos;
++      if(name==='item') {
++        const stack=tag.hasCompound('Item')?stackFromAnvilItem(tag.getCompound('Item')):null;
++        const motion=triple(tag,'Motion'); const age=tag.getNumber('Age'),delay=tag.getNumber('PickupDelay'),hp=tag.getNumber('Health');
++        if(!stack||!resolve(stack.name)||!motion||age<0||age>=6000||delay===32767||delay<0||tag.has('Owner')||!tag.hasNumber('Health')||hp<=0) {reject(id);continue;}
++        // Java motion: blocks/tick. Web particle velocities: blocks/second.
++        // Web pickupDelay is an absolute age threshold, not a countdown.
++        state.drops!.push({x,y,z,vx:motion[0]*20,vy:motion[1]*20,vz:motion[2]*20,name:stack.name,count:stack.count,age:age/20,pickupDelay:(age+delay)/20,hp,stack});
++      } else if(name==='end_crystal') {
++        const beam=tag.get('BeamTarget'); let beamTarget:[number,number,number]|undefined;
++        if(beam?.isIntArray()&&beam.length===3) {const a=beam.getItems();beamTarget=[a[0].getAsNumber(),a[1].getAsNumber(),a[2].getAsNumber()];}
++        else if(beam?.isCompound()&&['X','Y','Z'].every(k=>beam.hasNumber(k))) beamTarget=[beam.getNumber('X'),beam.getNumber('Y'),beam.getNumber('Z')];
++        else if(beam) {reject(id);continue;}
++        state.crystals!.push({x:x-.5,y,z:z-.5,showBottom:!tag.hasNumber('ShowBottom')||tag.getNumber('ShowBottom')!==0,...(beamTarget?{beamTarget}:{})});
++      } else if(simpleMobs.has(name as Species)) {
++        const hp=tag.getNumber('Health'); if(!Number.isFinite(hp)||hp<=0||tag.has('Owner')) {reject(id);continue;}
++        // Only project the common runtime fields; AI memory, equipment and
++        // species-specific state not represented here remain in raw NBT.
++        const age=tag.getNumber('Age')/20, baby=age<0||tag.getNumber('IsBaby')!==0;
++        const mob:MobSave={species:name as Species,position:pos,hp,baby,age:Math.min(0,age),grow:baby?(age<0?-age:1200):0,tamed:false,saddled:tag.getNumber('Saddle')!==0,sitting:false,leashed:false,wool:name==='sheep'&&tag.getNumber('Sheared')===0,breedCooldown:Math.max(0,age),love:Math.max(0,tag.getNumber('InLove')/20)};
++        if(tag.hasNumber('NoAI'))mob.noAI=tag.getNumber('NoAI')!==0;
++        if(tag.hasString('CustomName'))mob.CustomName=tag.getString('CustomName');
++        if(tag.hasNumber('CustomNameVisible'))mob.CustomNameVisible=tag.getNumber('CustomNameVisible')!==0;
++        if(name==='sheep')mob.woolColor=DYE_IDS[tag.getNumber('Color')&15];
++        if((name==='slime'||name==='magma_cube')&&tag.hasNumber('Size'))mob.size=Math.max(1,tag.getNumber('Size')+1);
++        state.mobs.push(mob);
++      } else {reject(id||'(missing id)');continue;}
++      converted++;
++    }
++  }
++  return {state,converted,skipped};
++}
+diff --git a/src/game/anvilIO.ts b/src/game/anvilIO.ts
+index 2f6d674..8e8ae5b 100644
+--- a/src/game/anvilIO.ts
++++ b/src/game/anvilIO.ts
+@@ -6,6 +6,7 @@ import { NbtRegion, type NbtRegionReadOptions } from '../world/deepslate/nbt/Nbt
+ import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtIntArray, NbtList, NbtLong, NbtShort, NbtString, NbtType } from '../world/deepslate/nbt/tags/index';
+ import { levelFromXp, xpProgress, xpForLevel, xpToNext } from './vanilla';
+ import { decodeAnvilInventory, encodeAnvilInventory } from './anvilItems';
++import { projectAnvilEntities, type AnvilEntityProjection } from './anvilEntityProjection';
+ import { itemsToNbt, itemsFromNbt } from './nbt';
+ import { normalizeFlatLayers, normalizeFlatBiome, DEFAULT_FLAT_BIOME } from './flatWorld';
+ import type { Dimension, GameMode, Gamerules, SavedEffect, WorldMeta, WorldSave } from './types'; // [670-11]
+@@ -539,7 +540,7 @@ export function exportAnvilWorld(save: WorldSave, chunks: readonly Chunk[] | Anv
+ }
+ 
+ /** Imports terrain regions by dimension; legacy `chunks` is the Overworld only. */
+-export function importAnvilWorld(bundle: AnvilWorldBundle, minY?: number, height = 384, legacyWebRotationRadians = false): { save: Partial<WorldSave> & { DataVersion: number; meta: WorldMeta }; chunks: Chunk[]; dimensions: Record<Dimension, Chunk[]>; auxiliary: Record<Dimension, Record<AnvilAuxiliaryKind, NbtChunk[]>> } {
++export function importAnvilWorld(bundle: AnvilWorldBundle, minY?: number, height = 384, legacyWebRotationRadians = false): { save: Partial<WorldSave> & { DataVersion: number; meta: WorldMeta }; chunks: Chunk[]; dimensions: Record<Dimension, Chunk[]>; auxiliary: Record<Dimension, Record<AnvilAuxiliaryKind, NbtChunk[]>>; entityProjection: Record<Dimension, AnvilEntityProjection> } {
+   const save = importLevelDat(bundle.levelDat, 'imported-anvil', legacyWebRotationRadians);
+   const dimensions: Record<Dimension, Chunk[]> = { overworld: [], nether: [], end: [] };
+   const auxiliary:Record<Dimension,Record<AnvilAuxiliaryKind,NbtChunk[]>>={overworld:{entities:[],poi:[]},nether:{entities:[],poi:[]},end:{entities:[],poi:[]}};
+@@ -572,5 +573,8 @@ export function importAnvilWorld(bundle: AnvilWorldBundle, minY?: number, height
+       }));
+     }
+   }
+-  return { save, chunks: dimensions.overworld, dimensions, auxiliary };
++  // Raw regions are authoritative. Callers may opt in to the partial runtime projection
++  // via entityProjection[dimension].state; unsupported entities must not be silently dropped.
++  const entityProjection={overworld:projectAnvilEntities(auxiliary.overworld.entities),nether:projectAnvilEntities(auxiliary.nether.entities),end:projectAnvilEntities(auxiliary.end.entities)};
++  return { save, chunks: dimensions.overworld, dimensions, auxiliary, entityProjection };
+ }
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 73047a7..cdefa81 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -147,7 +147,7 @@ import {
+ import { crossbowSprite, firstPersonHandVisibility, poseJavaCrossbow, poseJavaTrident, makeHeldShield,
+   disposeHeldShield, poseJavaShield, mirrorHeldTransform } from '../render/heldRangedParity';
+ import { renderCrossbowStateIcon, renderFishingRodCastIcon } from '../textures/itemIcons';
+-import { stockHeldSpriteIsTranslucent, usesStockHeldSprite } from '../render/stockHeldSprite';
++import { stockHeldSpriteIsTranslucent } from '../render/stockHeldSprite';
+ import { fishingCastHand, nativeHeldSpriteClass, poseNativeHeldSprite } from '../render/heldSpriteParity';
+ import { shouldUseStandardGeneratedHeldDisplay } from '../render/standardGeneratedHeldModels';
+ import { poseHeldBrush } from '../render/heldBrush';
+@@ -31539,10 +31539,11 @@ const tdef = blockById(t.id);
+   findAttractingLightningRod(strikeX: number, strikeZ: number, radius = 128, strikeY?: number): [number, number, number] | null { // [91-9][S132-65][533-03]
+     const rodCoords = [...this.lightningRods].map(k => k.split(',').map(Number) as [number, number, number]);
+     const atWorldSurface = (rx: number, ry: number, rz: number): boolean => {
+-      if (precipitationAt(this.getBiomeAt(rx, Math.floor(ry) + 1, rz), Math.floor(ry) + 1, this.dimension, rx, rz) !== 'rain') return false; // [216-7][506-16][506-18][459-14]
++      // Java filters by WORLD_SURFACE first. Rain is evaluated only after selecting the nearest rod.
+       const bx = Math.floor(rx), bz = Math.floor(rz), maxY = MIN_Y + HEIGHT;
+       for (let yy = Math.floor(ry) + 1; yy < maxY; yy++) {
+         const b = this.getBlock(bx, yy, bz);
++        if (b < 0) return false; // unavailable column is not proof of exposure
+         if (b > 0) {
+           const nm = blockById(b)?.name;
+           if (nm !== 'air' && nm !== 'cave_air' && nm !== 'void_air') return false;
+@@ -31551,7 +31552,7 @@ const tdef = blockById(t.id);
+       return true;
+     };
+     const sy = strikeY ?? this.terrain.height(strikeX, strikeZ); // [533-03]
+-    return findNearestLightningRod(rodCoords, strikeX, strikeZ, radius, atWorldSurface, sy); // [533-03]
++    return findNearestLightningRod(rodCoords, Math.floor(strikeX), Math.floor(strikeZ), radius, atWorldSurface, Math.floor(sy)); // [533-03]
+   }
+ 
+   snapshot(): WorldSave {
+@@ -32417,11 +32418,14 @@ const tdef = blockById(t.id);
+           const strikeY = this.visualSurfaceAt(strikeX, strikeZ)?.y ?? this.terrain.height(strikeX, strikeZ);
+           const rod = this.findAttractingLightningRod(strikeX, strikeZ, 128, strikeY);
+           // [71-B-6][216-7] Natural storm lightning requires rain at the target rod/block (excludes desert/dry & snowy biomes)
+-          const rodCanRain = rod ? precipitationAt(String(this.terrain.biome(rod[0] + 0.5, rod[2] + 0.5)), rod[1] + 1, this.dimension) === 'rain' : false;
+-          if (rod && rodCanRain) {
++          const rodCanRain = rod ? precipitationAt(this.getBiomeAt(rod[0], rod[1] + 1, rod[2]), rod[1] + 1, this.dimension, rod[0], rod[2]) === 'rain' : false;
++          if (rod) {
++            // Java selects the rod first, then tests precipitation at the selected target.
++            // A dry selected rod cancels the strike instead of redirecting it.
++            if (!rodCanRain) continue;
+             this.environment.triggerLightning();
+             // [216-17] Surge Protector: snapshot villagers within 30 blocks of rod base before strike; grant only if 0 fire placed and all nearby villagers stay unharmed
+-            const rodPos = new THREE.Vector3(rod[0] + 0.5, rod[1] + 0.5, rod[2] + 0.5);
++            const rodPos = new THREE.Vector3(rod[0] + 0.5, rod[1] + 1, rod[2] + 0.5);
+             const rodBase = new THREE.Vector3(rod[0] + 0.5, rod[1], rod[2] + 0.5);
+             const nearbyVillagers = this.mobs.mobs
+               .filter(m => m.species === 'villager' && m.group.position.distanceTo(rodBase) <= 30)
+@@ -33433,8 +33437,8 @@ const tdef = blockById(t.id);
+     const loaded = name === 'crossbow' && !!held?.loaded;
+     const off = this.offhand;
+     const offName = off?.name ?? '';
+-    const nativeMainSprite = nativeHeldSpriteClass(name) ?? (usesStockHeldSprite(name) ? 'generated' : undefined);
+-    const nativeOffSprite = nativeHeldSpriteClass(offName) ?? (usesStockHeldSprite(offName) ? 'generated' : undefined);
++    const nativeMainSprite = nativeHeldSpriteClass(name) ?? (isFirstPersonGeneratedBlockItem(name) ? 'generated' : undefined);
++    const nativeOffSprite = nativeHeldSpriteClass(offName) ?? (isFirstPersonGeneratedBlockItem(offName) ? 'generated' : undefined);
+     const eating = SV.isEating(this);
+     const tooting = this.useItemName === 'goat_horn';
+     const castHand = fishingCastHand(this.fishing.active, selected?.name, offName);
+@@ -33763,9 +33767,6 @@ const tdef = blockById(t.id);
+             vm.swingPhase, equipOffset, vm.neutralY);
+         } else if (nativeMainSprite && !(name === 'milk_bucket' && eating && useHand === 'main')) {
+           poseNativeHeldSprite(this.handItem, nativeMainSprite, 1, vm.swingPhase, equipOffset, vm.neutralY);
+-        } else if (isFirstPersonGeneratedBlockItem(name)) {
+-          // The original Java generated-item display, shared by the relaxed bow.
+-          poseHeldItem(this.handItem, 'bow', ex, dy, vm.z, rx, vm.ry, rz, true);
+         } else if (standardMainSprite) {
+           poseNativeHeldSprite(this.handItem, 'generated', 1, vm.swingPhase, equipOffset, vm.neutralY);
+         } else {
+@@ -33883,8 +33884,7 @@ const tdef = blockById(t.id);
+       } else if (nativeOffSprite || standardOffSprite) {
+         poseNativeHeldSprite(this.offhandItem3D, nativeOffSprite ?? 'generated', -1, this.offhandUseSwing, 0, vm.neutralY);
+       } else {
+-        if (isFirstPersonGeneratedBlockItem(offName)) poseHeldItem(this.offhandItem3D, 'bow', 0, 0, 0, 0, 0, 0, true);
+-        else applyDisplayTransform(this.offhandItem3D, FIRST_PERSON_GENERATED);
++        applyDisplayTransform(this.offhandItem3D, FIRST_PERSON_GENERATED);
+         this.offhandItem3D.position.x = -Math.abs(this.offhandItem3D.position.x);
+         this.offhandItem3D.position.y += walkBob;
+         this.offhandItem3D.rotation.y = -this.offhandItem3D.rotation.y;
+diff --git a/src/game/piston1211.ts b/src/game/piston1211.ts
+new file mode 100644
+index 0000000..a99d442
+--- /dev/null
++++ b/src/game/piston1211.ts
+@@ -0,0 +1,211 @@
++// Static registration reference from the supplied named Java 1.21.1 client JAR.
++// Derived from Blocks.<clinit>, Properties copy/defaults, EntityBlock inheritance,
++// and PistonBaseBlock.isPushable. Regenerate via scripts/extract-piston1211.py.
++// This is the block-level classification; movement direction, height, state and
++// world-border checks are separate. Do not infer reactions from render solidity.
++export type PistonReaction = "air" | "normal" | "destroy" | "block" | "push_only" | "piston";
++const reactions = new Map<string, PistonReaction>();
++for (const name of `
++air cave_air void_air
++`.trim().split(/\s+/)) reactions.set(name, "air");
++for (const name of `
++acacia_fence acacia_fence_gate acacia_log acacia_planks acacia_slab acacia_stairs acacia_trapdoor acacia_wood
++activator_rail amethyst_block ancient_debris andesite andesite_slab andesite_stairs andesite_wall bamboo_block
++bamboo_fence bamboo_fence_gate bamboo_mosaic bamboo_mosaic_slab bamboo_mosaic_stairs bamboo_planks bamboo_slab
++bamboo_stairs bamboo_trapdoor basalt birch_fence birch_fence_gate birch_log birch_planks birch_slab
++birch_stairs birch_trapdoor birch_wood black_carpet black_concrete black_concrete_powder black_stained_glass
++black_stained_glass_pane black_terracotta black_wool blackstone blackstone_slab blackstone_stairs
++blackstone_wall blue_carpet blue_concrete blue_concrete_powder blue_ice blue_stained_glass
++blue_stained_glass_pane blue_terracotta blue_wool bone_block bookshelf brain_coral_block brick_slab
++brick_stairs brick_wall bricks brown_carpet brown_concrete brown_concrete_powder brown_mushroom_block
++brown_stained_glass brown_stained_glass_pane brown_terracotta brown_wool bubble_coral_block calcite
++cartography_table cauldron chain cherry_fence cherry_fence_gate cherry_log cherry_planks cherry_slab
++cherry_stairs cherry_trapdoor cherry_wood chiseled_copper chiseled_deepslate chiseled_nether_bricks
++chiseled_polished_blackstone chiseled_quartz_block chiseled_red_sandstone chiseled_sandstone
++chiseled_stone_bricks chiseled_tuff chiseled_tuff_bricks clay coal_block coal_ore coarse_dirt
++cobbled_deepslate cobbled_deepslate_slab cobbled_deepslate_stairs cobbled_deepslate_wall cobblestone
++cobblestone_slab cobblestone_stairs cobblestone_wall composter copper_block copper_bulb copper_grate
++copper_ore copper_trapdoor cracked_deepslate_bricks cracked_deepslate_tiles cracked_nether_bricks
++cracked_polished_blackstone_bricks cracked_stone_bricks crafting_table crimson_fence crimson_fence_gate
++crimson_hyphae crimson_nylium crimson_planks crimson_slab crimson_stairs crimson_stem crimson_trapdoor
++cut_copper cut_copper_slab cut_copper_stairs cut_red_sandstone cut_red_sandstone_slab cut_sandstone
++cut_sandstone_slab cyan_carpet cyan_concrete cyan_concrete_powder cyan_stained_glass cyan_stained_glass_pane
++cyan_terracotta cyan_wool dark_oak_fence dark_oak_fence_gate dark_oak_log dark_oak_planks dark_oak_slab
++dark_oak_stairs dark_oak_trapdoor dark_oak_wood dark_prismarine dark_prismarine_slab dark_prismarine_stairs
++dead_brain_coral dead_brain_coral_block dead_brain_coral_fan dead_brain_coral_wall_fan dead_bubble_coral
++dead_bubble_coral_block dead_bubble_coral_fan dead_bubble_coral_wall_fan dead_fire_coral dead_fire_coral_block
++dead_fire_coral_fan dead_fire_coral_wall_fan dead_horn_coral dead_horn_coral_block dead_horn_coral_fan
++dead_horn_coral_wall_fan dead_tube_coral dead_tube_coral_block dead_tube_coral_fan dead_tube_coral_wall_fan
++deepslate deepslate_brick_slab deepslate_brick_stairs deepslate_brick_wall deepslate_bricks deepslate_coal_ore
++deepslate_copper_ore deepslate_diamond_ore deepslate_emerald_ore deepslate_gold_ore deepslate_iron_ore
++deepslate_lapis_ore deepslate_redstone_ore deepslate_tile_slab deepslate_tile_stairs deepslate_tile_wall
++deepslate_tiles detector_rail diamond_block diamond_ore diorite diorite_slab diorite_stairs diorite_wall dirt
++dirt_path dried_kelp_block dripstone_block emerald_block emerald_ore end_rod end_stone end_stone_brick_slab
++end_stone_brick_stairs end_stone_brick_wall end_stone_bricks exposed_chiseled_copper exposed_copper
++exposed_copper_bulb exposed_copper_grate exposed_copper_trapdoor exposed_cut_copper exposed_cut_copper_slab
++exposed_cut_copper_stairs farmland fire_coral_block fletching_table frosted_ice gilded_blackstone glass
++glass_pane glowstone gold_block gold_ore granite granite_slab granite_stairs granite_wall grass_block gravel
++gray_carpet gray_concrete gray_concrete_powder gray_stained_glass gray_stained_glass_pane gray_terracotta
++gray_wool green_carpet green_concrete green_concrete_powder green_stained_glass green_stained_glass_pane
++green_terracotta green_wool hay_block heavy_core honey_block honeycomb_block horn_coral_block ice
++infested_chiseled_stone_bricks infested_cobblestone infested_cracked_stone_bricks infested_deepslate
++infested_mossy_stone_bricks infested_stone infested_stone_bricks iron_bars iron_block iron_ore iron_trapdoor
++jungle_fence jungle_fence_gate jungle_log jungle_planks jungle_slab jungle_stairs jungle_trapdoor jungle_wood
++lapis_block lapis_ore lava_cauldron light_blue_carpet light_blue_concrete light_blue_concrete_powder
++light_blue_stained_glass light_blue_stained_glass_pane light_blue_terracotta light_blue_wool light_gray_carpet
++light_gray_concrete light_gray_concrete_powder light_gray_stained_glass light_gray_stained_glass_pane
++light_gray_terracotta light_gray_wool lightning_rod lime_carpet lime_concrete lime_concrete_powder
++lime_stained_glass lime_stained_glass_pane lime_terracotta lime_wool loom magenta_carpet magenta_concrete
++magenta_concrete_powder magenta_stained_glass magenta_stained_glass_pane magenta_terracotta magenta_wool
++magma_block mangrove_fence mangrove_fence_gate mangrove_log mangrove_planks mangrove_roots mangrove_slab
++mangrove_stairs mangrove_trapdoor mangrove_wood mossy_cobblestone mossy_cobblestone_slab
++mossy_cobblestone_stairs mossy_cobblestone_wall mossy_stone_brick_slab mossy_stone_brick_stairs
++mossy_stone_brick_wall mossy_stone_bricks mud mud_brick_slab mud_brick_stairs mud_brick_wall mud_bricks
++muddy_mangrove_roots mushroom_stem mycelium nether_brick_fence nether_brick_slab nether_brick_stairs
++nether_brick_wall nether_bricks nether_gold_ore nether_quartz_ore nether_wart_block netherite_block netherrack
++note_block oak_fence oak_fence_gate oak_log oak_planks oak_slab oak_stairs oak_trapdoor oak_wood observer
++ochre_froglight orange_carpet orange_concrete orange_concrete_powder orange_stained_glass
++orange_stained_glass_pane orange_terracotta orange_wool oxidized_chiseled_copper oxidized_copper
++oxidized_copper_bulb oxidized_copper_grate oxidized_copper_trapdoor oxidized_cut_copper
++oxidized_cut_copper_slab oxidized_cut_copper_stairs packed_ice packed_mud pearlescent_froglight
++petrified_oak_slab pink_carpet pink_concrete pink_concrete_powder pink_stained_glass pink_stained_glass_pane
++pink_terracotta pink_wool podzol polished_andesite polished_andesite_slab polished_andesite_stairs
++polished_basalt polished_blackstone polished_blackstone_brick_slab polished_blackstone_brick_stairs
++polished_blackstone_brick_wall polished_blackstone_bricks polished_blackstone_slab polished_blackstone_stairs
++polished_blackstone_wall polished_deepslate polished_deepslate_slab polished_deepslate_stairs
++polished_deepslate_wall polished_diorite polished_diorite_slab polished_diorite_stairs polished_granite
++polished_granite_slab polished_granite_stairs polished_tuff polished_tuff_slab polished_tuff_stairs
++polished_tuff_wall powder_snow powder_snow_cauldron powered_rail prismarine prismarine_brick_slab
++prismarine_brick_stairs prismarine_bricks prismarine_slab prismarine_stairs prismarine_wall purple_carpet
++purple_concrete purple_concrete_powder purple_stained_glass purple_stained_glass_pane purple_terracotta
++purple_wool purpur_block purpur_pillar purpur_slab purpur_stairs quartz_block quartz_bricks quartz_pillar
++quartz_slab quartz_stairs rail raw_copper_block raw_gold_block raw_iron_block red_carpet red_concrete
++red_concrete_powder red_mushroom_block red_nether_brick_slab red_nether_brick_stairs red_nether_brick_wall
++red_nether_bricks red_sand red_sandstone red_sandstone_slab red_sandstone_stairs red_sandstone_wall
++red_stained_glass red_stained_glass_pane red_terracotta red_wool redstone_block redstone_lamp redstone_ore
++rooted_dirt sand sandstone sandstone_slab sandstone_stairs sandstone_wall sculk sea_lantern shroomlight
++slime_block smithing_table smooth_basalt smooth_quartz smooth_quartz_slab smooth_quartz_stairs
++smooth_red_sandstone smooth_red_sandstone_slab smooth_red_sandstone_stairs smooth_sandstone
++smooth_sandstone_slab smooth_sandstone_stairs smooth_stone smooth_stone_slab sniffer_egg snow_block soul_sand
++soul_soil sponge spruce_fence spruce_fence_gate spruce_log spruce_planks spruce_slab spruce_stairs
++spruce_trapdoor spruce_wood stone stone_brick_slab stone_brick_stairs stone_brick_wall stone_bricks stone_slab
++stone_stairs stonecutter stripped_acacia_log stripped_acacia_wood stripped_bamboo_block stripped_birch_log
++stripped_birch_wood stripped_cherry_log stripped_cherry_wood stripped_crimson_hyphae stripped_crimson_stem
++stripped_dark_oak_log stripped_dark_oak_wood stripped_jungle_log stripped_jungle_wood stripped_mangrove_log
++stripped_mangrove_wood stripped_oak_log stripped_oak_wood stripped_spruce_log stripped_spruce_wood
++stripped_warped_hyphae stripped_warped_stem target terracotta tinted_glass tnt tube_coral_block tuff
++tuff_brick_slab tuff_brick_stairs tuff_brick_wall tuff_bricks tuff_slab tuff_stairs tuff_wall
++verdant_froglight warped_fence warped_fence_gate warped_hyphae warped_nylium warped_planks warped_slab
++warped_stairs warped_stem warped_trapdoor warped_wart_block water_cauldron waxed_chiseled_copper
++waxed_copper_block waxed_copper_bulb waxed_copper_grate waxed_copper_trapdoor waxed_cut_copper
++waxed_cut_copper_slab waxed_cut_copper_stairs waxed_exposed_chiseled_copper waxed_exposed_copper
++waxed_exposed_copper_bulb waxed_exposed_copper_grate waxed_exposed_copper_trapdoor waxed_exposed_cut_copper
++waxed_exposed_cut_copper_slab waxed_exposed_cut_copper_stairs waxed_oxidized_chiseled_copper
++waxed_oxidized_copper waxed_oxidized_copper_bulb waxed_oxidized_copper_grate waxed_oxidized_copper_trapdoor
++waxed_oxidized_cut_copper waxed_oxidized_cut_copper_slab waxed_oxidized_cut_copper_stairs
++waxed_weathered_chiseled_copper waxed_weathered_copper waxed_weathered_copper_bulb
++waxed_weathered_copper_grate waxed_weathered_copper_trapdoor waxed_weathered_cut_copper
++waxed_weathered_cut_copper_slab waxed_weathered_cut_copper_stairs weathered_chiseled_copper weathered_copper
++weathered_copper_bulb weathered_copper_grate weathered_copper_trapdoor weathered_cut_copper
++weathered_cut_copper_slab weathered_cut_copper_stairs wet_sponge white_carpet white_concrete
++white_concrete_powder white_stained_glass white_stained_glass_pane white_terracotta white_wool yellow_carpet
++yellow_concrete yellow_concrete_powder yellow_stained_glass yellow_stained_glass_pane yellow_terracotta
++yellow_wool
++`.trim().split(/\s+/)) reactions.set(name, "normal");
++for (const name of `
++acacia_button acacia_door acacia_leaves acacia_pressure_plate acacia_sapling allium amethyst_cluster
++attached_melon_stem attached_pumpkin_stem azalea azalea_leaves azure_bluet bamboo bamboo_button bamboo_door
++bamboo_pressure_plate bamboo_sapling beetroots bell big_dripleaf big_dripleaf_stem birch_button birch_door
++birch_leaves birch_pressure_plate birch_sapling black_bed black_candle black_candle_cake black_shulker_box
++blue_bed blue_candle blue_candle_cake blue_orchid blue_shulker_box brain_coral brain_coral_fan
++brain_coral_wall_fan brown_bed brown_candle brown_candle_cake brown_mushroom brown_shulker_box bubble_column
++bubble_coral bubble_coral_fan bubble_coral_wall_fan budding_amethyst cactus cake candle candle_cake carrots
++carved_pumpkin cave_vines cave_vines_plant cherry_button cherry_door cherry_leaves cherry_pressure_plate
++cherry_sapling chorus_flower chorus_plant cobweb cocoa comparator copper_door cornflower creeper_head
++creeper_wall_head crimson_button crimson_door crimson_fungus crimson_pressure_plate crimson_roots cyan_bed
++cyan_candle cyan_candle_cake cyan_shulker_box dandelion dark_oak_button dark_oak_door dark_oak_leaves
++dark_oak_pressure_plate dark_oak_sapling dead_bush decorated_pot dragon_egg dragon_head dragon_wall_head
++exposed_copper_door fern fire fire_coral fire_coral_fan fire_coral_wall_fan flower_pot flowering_azalea
++flowering_azalea_leaves frogspawn glow_lichen gray_bed gray_candle gray_candle_cake gray_shulker_box green_bed
++green_candle green_candle_cake green_shulker_box hanging_roots heavy_weighted_pressure_plate horn_coral
++horn_coral_fan horn_coral_wall_fan iron_door jack_o_lantern jungle_button jungle_door jungle_leaves
++jungle_pressure_plate jungle_sapling kelp kelp_plant ladder lantern large_amethyst_bud large_fern lava lever
++light_blue_bed light_blue_candle light_blue_candle_cake light_blue_shulker_box light_gray_bed
++light_gray_candle light_gray_candle_cake light_gray_shulker_box light_weighted_pressure_plate lilac
++lily_of_the_valley lily_pad lime_bed lime_candle lime_candle_cake lime_shulker_box magenta_bed magenta_candle
++magenta_candle_cake magenta_shulker_box mangrove_button mangrove_door mangrove_leaves mangrove_pressure_plate
++mangrove_propagule medium_amethyst_bud melon melon_stem moss_block moss_carpet nether_sprouts nether_wart
++oak_button oak_door oak_leaves oak_pressure_plate oak_sapling orange_bed orange_candle orange_candle_cake
++orange_shulker_box orange_tulip oxeye_daisy oxidized_copper_door peony piglin_head piglin_wall_head pink_bed
++pink_candle pink_candle_cake pink_petals pink_shulker_box pink_tulip pitcher_crop pitcher_plant player_head
++player_wall_head pointed_dripstone polished_blackstone_button polished_blackstone_pressure_plate poppy
++potatoes potted_acacia_sapling potted_allium potted_azalea potted_azure_bluet potted_bamboo
++potted_birch_sapling potted_blue_orchid potted_brown_mushroom potted_cactus potted_cherry_sapling
++potted_cornflower potted_crimson_fungus potted_crimson_roots potted_dandelion potted_dark_oak_sapling
++potted_dead_bush potted_fern potted_flowering_azalea potted_jungle_sapling potted_lily_of_the_valley
++potted_mangrove_propagule potted_oak_sapling potted_orange_tulip potted_oxeye_daisy potted_pink_tulip
++potted_poppy potted_red_mushroom potted_red_tulip potted_spruce_sapling potted_torchflower
++potted_warped_fungus potted_warped_roots potted_white_tulip potted_wither_rose pumpkin pumpkin_stem purple_bed
++purple_candle purple_candle_cake purple_shulker_box red_bed red_candle red_candle_cake red_mushroom
++red_shulker_box red_tulip redstone_torch redstone_wall_torch redstone_wire repeater rose_bush scaffolding
++sculk_vein sea_pickle seagrass short_grass shulker_box skeleton_skull skeleton_wall_skull small_amethyst_bud
++small_dripleaf snow soul_fire soul_lantern soul_torch soul_wall_torch spore_blossom spruce_button spruce_door
++spruce_leaves spruce_pressure_plate spruce_sapling stone_button stone_pressure_plate structure_void sugar_cane
++sunflower suspicious_gravel suspicious_sand sweet_berry_bush tall_grass tall_seagrass torch torchflower
++torchflower_crop tripwire tripwire_hook tube_coral tube_coral_fan tube_coral_wall_fan turtle_egg
++twisting_vines twisting_vines_plant vine wall_torch warped_button warped_door warped_fungus
++warped_pressure_plate warped_roots water waxed_copper_door waxed_exposed_copper_door
++waxed_oxidized_copper_door waxed_weathered_copper_door weathered_copper_door weeping_vines weeping_vines_plant
++wheat white_bed white_candle white_candle_cake white_shulker_box white_tulip wither_rose wither_skeleton_skull
++wither_skeleton_wall_skull yellow_bed yellow_candle yellow_candle_cake yellow_shulker_box zombie_head
++zombie_wall_head
++`.trim().split(/\s+/)) reactions.set(name, "destroy");
++for (const name of `
++acacia_hanging_sign acacia_sign acacia_wall_hanging_sign acacia_wall_sign anvil bamboo_hanging_sign
++bamboo_sign bamboo_wall_hanging_sign bamboo_wall_sign barrel barrier beacon bedrock bee_nest beehive
++birch_hanging_sign birch_sign birch_wall_hanging_sign birch_wall_sign black_banner black_wall_banner
++blast_furnace blue_banner blue_wall_banner brewing_stand brown_banner brown_wall_banner
++calibrated_sculk_sensor campfire chain_command_block cherry_hanging_sign cherry_sign cherry_wall_hanging_sign
++cherry_wall_sign chest chipped_anvil chiseled_bookshelf command_block conduit crafter crimson_hanging_sign
++crimson_sign crimson_wall_hanging_sign crimson_wall_sign crying_obsidian cyan_banner cyan_wall_banner
++damaged_anvil dark_oak_hanging_sign dark_oak_sign dark_oak_wall_hanging_sign dark_oak_wall_sign
++daylight_detector dispenser dropper enchanting_table end_gateway end_portal end_portal_frame ender_chest
++furnace gray_banner gray_wall_banner green_banner green_wall_banner grindstone hopper jigsaw jukebox
++jungle_hanging_sign jungle_sign jungle_wall_hanging_sign jungle_wall_sign lectern light light_blue_banner
++light_blue_wall_banner light_gray_banner light_gray_wall_banner lime_banner lime_wall_banner lodestone
++magenta_banner magenta_wall_banner mangrove_hanging_sign mangrove_sign mangrove_wall_hanging_sign
++mangrove_wall_sign moving_piston nether_portal oak_hanging_sign oak_sign oak_wall_hanging_sign oak_wall_sign
++obsidian orange_banner orange_wall_banner pink_banner pink_wall_banner piston_head purple_banner
++purple_wall_banner red_banner red_wall_banner reinforced_deepslate repeating_command_block respawn_anchor
++sculk_catalyst sculk_sensor sculk_shrieker smoker soul_campfire spawner spruce_hanging_sign spruce_sign
++spruce_wall_hanging_sign spruce_wall_sign structure_block trapped_chest trial_spawner vault
++warped_hanging_sign warped_sign warped_wall_hanging_sign warped_wall_sign white_banner white_wall_banner
++yellow_banner yellow_wall_banner
++`.trim().split(/\s+/)) reactions.set(name, "block");
++for (const name of `
++piston sticky_piston
++`.trim().split(/\s+/)) reactions.set(name, "piston");
++for (const name of `
++black_glazed_terracotta blue_glazed_terracotta brown_glazed_terracotta cyan_glazed_terracotta
++gray_glazed_terracotta green_glazed_terracotta light_blue_glazed_terracotta light_gray_glazed_terracotta
++lime_glazed_terracotta magenta_glazed_terracotta orange_glazed_terracotta pink_glazed_terracotta
++purple_glazed_terracotta red_glazed_terracotta white_glazed_terracotta yellow_glazed_terracotta
++`.trim().split(/\s+/)) reactions.set(name, "push_only");
++// Web-only state IDs and historical storage names resolve to the corresponding Java block.
++const aliases: Record<string, string> = {
++  potted_azalea_bush: 'potted_azalea', potted_flowering_azalea_bush: 'potted_flowering_azalea',
++  unlit_redstone_lamp: 'redstone_lamp', unlit_redstone_torch: 'redstone_torch',
++  inverted_daylight_detector: 'daylight_detector', farmland_moist: 'farmland',
++  unlit_campfire: 'campfire', ominous_vault: 'vault',
++  lit_furnace: 'furnace', lit_smoker: 'smoker', lit_blast_furnace: 'blast_furnace',
++  snow_layer: 'snow', portal: 'nether_portal', melon_block: 'melon', pumpkin_block: 'pumpkin',
++  bed: 'white_bed', decorated_pot_block: 'decorated_pot',
++};
++export function pistonReaction1211(name: string): PistonReaction | undefined {
++  return reactions.get(name) ?? reactions.get((Object.prototype.hasOwnProperty.call(aliases, name) ? aliases[name] : undefined) ?? name.replace(/_door_hinge_right$/, '_door').replace(/_copper_bulb_lit$/, '_copper_bulb').replace(/^copper_bulb_lit$/, 'copper_bulb'));
++}
++export const PISTON_REFERENCE_BLOCK_COUNT = reactions.size;
++
++export function pistonReferenceNames(reaction: PistonReaction): string[] {
++  return [...reactions].filter(([, value]) => value === reaction).map(([name]) => name);
++}
+diff --git a/src/game/vanilla.ts b/src/game/vanilla.ts
+index f7bfa30..2448cf8 100644
+--- a/src/game/vanilla.ts
++++ b/src/game/vanilla.ts
+@@ -1,3 +1,4 @@
++import { pistonReaction1211, pistonReferenceNames } from './piston1211';
+ // Minecraft Java Edition rule helpers: experience curve, hunger / saturation / exhaustion, shield geometry, comparator readings,
+ // piston push rules and book limits. Pure functions with no engine / three.js dependency so they can be unit-tested directly.
+ 
+@@ -183,7 +184,7 @@ export function fullnessSignal(slots: ({ count: number; max: number } | null)[])
+ // ---------------------------------------------------------------------------------------------------------------------
+ // Pistons (Java Edition): blocks that can never be pushed, plus block-entity blocks, plus blocks that break when pushed
+ // ---------------------------------------------------------------------------------------------------------------------
+-export const PISTON_IMMOVABLE = new Set([
++const LEGACY_PISTON_IMMOVABLE = [
+   'bedrock', 'barrier', 'obsidian', 'crying_obsidian', 'reinforced_deepslate', 'sculk_shrieker', 'trial_spawner', 'vault', 'ominous_vault', 'respawn_anchor', 'command_block', 'chain_command_block', 'repeating_command_block',
+   'structure_block', 'jigsaw', 'end_portal', 'end_portal_frame', 'end_gateway', 'portal', 'nether_portal', 'spawner', 'trial_spawner', 'vault', // [613-20] light is piston-breakable, not immovable
+   'enchanting_table', 'ender_chest', 'beacon', 'jukebox', 'grindstone', 'creaking_heart', // Java block entities and immovable blocks.
+@@ -194,13 +195,18 @@ export const PISTON_IMMOVABLE = new Set([
+   'daylight_detector', 'inverted_daylight_detector', 'conduit', 'beehive', 'bee_nest', 'chiseled_bookshelf',
+   'anvil', 'chipped_anvil', 'damaged_anvil', // [349-11] Vanilla JE 1.21.1 AnvilBlock uses PushReaction.BLOCK (immovable by pistons)
+   'lodestone', // [S126-6] Vanilla LodestoneBlock has PushReaction.BLOCK (immovable by pistons)
+-]);
++];
+ /** Blocks a piston crushes (drops them as items) instead of pushing. */
+-export const PISTON_BREAKS = new Set(['budding_amethyst', 'small_amethyst_bud', 'medium_amethyst_bud', 'large_amethyst_bud', 'amethyst_cluster', 'chorus_flower', 'chorus_plant', 'shulker_box', 'campfire', 'unlit_campfire', 'soul_campfire', 'bell', 'lantern', 'soul_lantern', 'cobweb', 'dragon_egg', 'pumpkin', 'pumpkin_block', 'carved_pumpkin', 'jack_o_lantern', 'melon', 'melon_block', 'bed', 'cactus', 'repeater', 'comparator', 'cake', 'snow_layer', 'snow', 'powder_snow', 'pointed_dripstone', 'turtle_egg', 'sniffer_egg', 'moss_block', 'moss_carpet', 'azalea', 'flowering_azalea', 'decorated_pot', 'decorated_pot_block', 'light']); // [613-20][S130-11][S130-37][S130-42][S130-51][S130-92][S131-17][S131-75][S132-16][155-19][S130-156]
++const LEGACY_PISTON_BREAKS = ['budding_amethyst', 'small_amethyst_bud', 'medium_amethyst_bud', 'large_amethyst_bud', 'amethyst_cluster', 'chorus_flower', 'chorus_plant', 'shulker_box', 'campfire', 'unlit_campfire', 'soul_campfire', 'bell', 'lantern', 'soul_lantern', 'cobweb', 'dragon_egg', 'pumpkin', 'pumpkin_block', 'carved_pumpkin', 'jack_o_lantern', 'melon', 'melon_block', 'bed', 'cactus', 'repeater', 'comparator', 'cake', 'snow_layer', 'snow', 'powder_snow', 'pointed_dripstone', 'turtle_egg', 'sniffer_egg', 'moss_block', 'moss_carpet', 'azalea', 'flowering_azalea', 'decorated_pot', 'decorated_pot_block', 'light']; // [613-20][S130-11][S130-37][S130-42][S130-51][S130-92][S131-17][S131-75][S132-16][155-19][S130-156]
++export const PISTON_IMMOVABLE = new Set([...pistonReferenceNames('block'), ...LEGACY_PISTON_IMMOVABLE.filter(n => { const r = pistonReaction1211(n); return r === undefined || r === 'block'; })]);
++export const PISTON_BREAKS = new Set([...pistonReferenceNames('destroy'), ...LEGACY_PISTON_BREAKS.filter(n => { const r = pistonReaction1211(n); return r === undefined || r === 'destroy'; })]);
+ export const isShulkerBoxName = (name: string): boolean => name === 'shulker_box' || name.endsWith('_shulker_box');
+ /** [S130-41] Vanilla AbstractSkullBlock: all mob heads & skulls (floor and wall variants) have PushReaction.DESTROY. */
+ export const isMobHeadOrSkullName = (name: string): boolean => name !== 'piston_head' && (name.endsWith('_skull') || name.endsWith('_head')); // [S130-41]
+-export const isPistonImmovable = (name: string): boolean => PISTON_IMMOVABLE.has(name) || name.endsWith('_banner') || name.endsWith('_sign');
++export const isPistonImmovable = (name: string): boolean => {
++  const reaction = pistonReaction1211(name);
++  return reaction !== undefined ? reaction === 'block' : PISTON_IMMOVABLE.has(name) || name.endsWith('_banner') || name.endsWith('_sign');
++};
+ 
+ // ---------------------------------------------------------------------------------------------------------------------
+ // Books
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index 1b86820..c57251c 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -1352,15 +1352,18 @@ export class World121 {
+     const pos = new THREE.Vector3(bx + .5, strikeY, bz + .5);
+     const biome = e.getBiomeAt(pos.x, pos.y, pos.z); // [459-14]
+     if (precipitationAt(biome, pos.y, e.dimension, pos.x, pos.z) !== 'rain') return false; // [459-14]
+-    e.mobs.behaviors.lightning(pos, false);
+     // [237-12] Vanilla JE 1.21.1 ServerLevel.tickChunk: skeleton trap chance = localDifficulty.effective * 0.01 (0 in peaceful or doMobSpawning=false).
+     const diff = e.meta.difficulty ?? 'normal';
+     const localDiff = diff === 'peaceful' ? 0 : e.localDifficulty(pos.x, pos.z).effective;
+     const trapChance = e.gamerules?.doMobSpawning === false ? 0 : Math.max(0, localDiff * 0.01);
+-    if (trapChance > 0 && Math.random() < trapChance) {
+-      const trap = e.mobs.spawn('skeleton_horse', pos.x, pos.z, false, pos.y);
++    // ServerLevel.tickChunk selects a trap before creating the lightning bolt;
++    // the trap bolt is visual-only (no damage, fire or copper changes).
++    const trapStrike = trapChance > 0 && Math.random() < trapChance && e.getBlock(bx, strikeY - 1, bz) !== ID.lightning_rod;
++    if (trapStrike) {
++      const trap = e.mobs.spawn('skeleton_horse', bx, bz, false, strikeY);
+       if (trap) { trap.skeletonTrap = true; trap.persistent = true; }
+     }
++    e.mobs.behaviors.lightning(pos, false, undefined, trapStrike);
+     return true;
+   }
+ 
+diff --git a/src/systems/redstone.ts b/src/systems/redstone.ts
+index 6055108..109e4eb 100644
+--- a/src/systems/redstone.ts
++++ b/src/systems/redstone.ts
+@@ -1,3 +1,4 @@
++import { pistonReaction1211 } from '../game/piston1211';
+ import { computeRailState } from './vanillaPlus';
+ import { ALL_BLOCKS, BLOCKS, ID } from '../game/data';
+ import { crafterFrontDir, setCrafterTriggeredAt, setCrafterCraftingAt, clearCrafterStateAt } from '../game/blockState'; // [579-02][579-06]
+@@ -115,6 +116,11 @@ const LUT_CUTS_EXTRA = new Uint8Array(MAX_RS_IDS); // [OPT6-R1]
+ const LUT_CORAL_FAN = new Uint8Array(MAX_RS_IDS);
+ const LUT_CARPET = new Uint8Array(MAX_RS_IDS);
+ const LUT_IMMOVABLE = new Uint8Array(MAX_RS_IDS);
++const LUT_PISTON_REACTION = new Uint8Array(MAX_RS_IDS); // 0 unknown, 1 normal, 2 destroy, 3 block, 4 push-only, 5 piston, 6 air
++const pistonReactionCode = (name: string): number => {
++  switch(pistonReaction1211(name)) {case "normal":return 1;case "destroy":return 2;case "block":return 3;case "push_only":return 4;case "piston":return 5;case "air":return 6;default:return 0;}
++};
++const pistonCode = (id: number) => id >= 0 && id < MAX_RS_IDS ? LUT_PISTON_REACTION[id] : pistonReactionCode(BLOCKS[id]?.name ?? "");
+ const LUT_PUSH_ONLY = new Uint8Array(MAX_RS_IDS);
+ const LUT_UP_ONLY_DIODE = new Uint8Array(MAX_RS_IDS); // [OPT9-RS1] 0=no, 1=always, 2=snow(!=7), 3=slab(!=2)
+ const LUT_BULB = new Uint8Array(MAX_RS_IDS); // [OPT9-RS1] 0=none, 1=unlit, 2=lit
+@@ -365,7 +371,8 @@ function ensureRsLuts() {
+ 
+     LUT_CORAL_FAN[i] = (nm.startsWith('dead_') && (nm.endsWith('_coral_fan') || nm.endsWith('_coral_wall_fan'))) ? 2 : (nm.endsWith('_coral') || nm.endsWith('_coral_fan') || nm.endsWith('_coral_wall_fan') || nm === 'dead_bush' ? 1 : 0);
+     LUT_CARPET[i] = nm.endsWith('_carpet') || nm === 'moss_carpet' ? 1 : 0;
+-    LUT_PUSH_ONLY[i] = nm.endsWith('_glazed_terracotta') ? 1 : 0;
++    LUT_PISTON_REACTION[i] = pistonReactionCode(nm);
++    LUT_PUSH_ONLY[i] = LUT_PISTON_REACTION[i] === 4 || (!LUT_PISTON_REACTION[i] && nm.endsWith('_glazed_terracotta')) ? 1 : 0;
+     // [OPT10-RS1] Source kind LUT for solver / neighborPowerXYZ / directBehindCell
+     let sk = 0;
+     if (i === ID_LIGHT_PLATE || i === ID_HEAVY_PLATE) sk = 1;
+@@ -410,35 +417,7 @@ function ensureRsLuts() {
+     else if (plt) dk = 24;
+     else if (ID_BIG_DRIPLEAF >= 0 && i === ID_BIG_DRIPLEAF) dk = 25; // [155-17]
+     LUT_DEV_KIND[i] = dk;
+-    LUT_IMMOVABLE[i] =
+-      i === ID.bedrock ||
+-      i === ID.obsidian ||
+-      i === ID.crying_obsidian ||
+-      i === ID.spawner ||
+-      i === ID.chest ||
+-      i === ID.furnace ||
+-      (ID.lit_furnace !== undefined && i === ID.lit_furnace) || // [136-15]
+-      i === ID.blast_furnace ||
+-      (ID.lit_blast_furnace !== undefined && i === ID.lit_blast_furnace) || // [136-15]
+-      i === ID.smoker ||
+-      (ID.lit_smoker !== undefined && i === ID.lit_smoker) || // [136-15]
+-      i === ID.barrel ||
+-      i === ID.hopper ||
+-      i === ID.dispenser ||
+-      i === ID.dropper ||
+-      i === ID.crafter ||
+-      i === ID.piston_head ||
+-      i === ID.end_portal ||
+-      i === ID.end_portal_frame ||
+-      i === ID.reinforced_deepslate ||
+-      nm === 'enchanting_table' ||
+-      nm === 'ender_chest' ||
+-      nm === 'respawn_anchor' ||
+-      nm === 'brewing_stand' ||
+-      nm === 'beacon' ||
+-      nm === 'portal' || nm === 'nether_portal' ||
+-      isPistonImmovable(nm)
+-        ? 1 : 0;
++    LUT_IMMOVABLE[i] = isPistonImmovable(nm) ? 1 : 0;
+   }
+ }
+ 
+@@ -5616,7 +5595,7 @@ export class Redstone {
+   private structReplaceable(cell: number): boolean {
+     if (cell === 0) return true;
+     const id = idOf(cell);
+-    return BLOCKS[id]?.shape === 'water' || id === ID_FIRE || id === ID_SOUL_FIRE; // [S130-60] Vanilla BaseFireBlock: replaceable on piston push (extinguishes with 0 item drops)
++    return pistonCode(id) === 6 || BLOCKS[id]?.shape === 'water' || id === ID_FIRE || id === ID_SOUL_FIRE; // [S130-60] Vanilla BaseFireBlock: replaceable on piston push (extinguishes with 0 item drops)
+   }
+ 
+   private structFixed(cell: number): boolean {
+@@ -5626,6 +5605,9 @@ export class Redstone {
+   private structCrushable(cell: number): boolean {
+     if (cell <= 0 || this.structFixed(cell) || this.structReplaceable(cell)) return false; // [187-4]
+     const id = idOf(cell), d = BLOCKS[id];
++    const reaction = pistonCode(id);
++    if (reaction) return reaction === 2;
++    // Legacy/custom IDs without a Java registration.
+     // Wiki (Piston / Rail / Tutorials/Block and item duplication): Rails and coral fans attached to slime/honey structures
+     // are moved with the structure instead of being crushed.
+     if (d && PISTON_BREAKS.has(d.name)) return true; // [155-19] moss_block & moss_carpet break on piston push
+@@ -5987,10 +5969,11 @@ export class Redstone {
+       const fx = x + f[0] * 2, fy = y + f[1] * 2, fz = z + f[2] * 2;
+       const cell = this.host.getCell(fx, fy, fz);
+       const cid = idOf(cell);
+-      const cname = BLOCKS[cid]?.name ?? '';
+-      const destroyOnPushOnly = BLOCKS[cid]?.shape === 'door' || PISTON_BREAKS.has(cname) || isShulkerBoxName(cname) || isMobHeadOrSkullName(cname) || cname.endsWith('_bed') || cname.endsWith('_leaves') || isPlate(cid) || isSuspiciousBlock(cid); // [S130-11][S130-36][S130-41][S130-46][S130-67] Vanilla BedBlock PushReaction.DESTROY
+-      // [S130-128][342-16] Vanilla BaseCoralPlantTypeBlock/DeadBushBlock PushReaction.DESTROY: sticky piston cannot pull coral/coral_fan/dead_bush
+-      if (cell > 0 && (BLOCKS[cid]?.solid || isRailId(cid) || isDeadCoralFanId(cid)) && !this.immovable(cid, stOf(cell)) && !destroyOnPushOnly && !isPushOnly(cid)) {
++      // The same classification must be used for push and pull. Normal thin
++      // blocks (e.g. end rods, chains) are movable regardless of render solidity.
++      const reaction = pistonCode(cid);
++      const legacyPullable = !reaction && (BLOCKS[cid]?.solid || isRailId(cid) || isDeadCoralFanId(cid));
++      if (cell > 0 && !this.structReplaceable(cell) && !this.immovable(cid, stOf(cell)) && !this.structCrushable(cell) && !isPushOnly(cid) && (reaction === 1 || reaction === 5 || legacyPullable)) {
+         if (!this.structure(fx, fy, fz, back[0], back[1], back[2], x, y, z)) {
+           this._smLen = 0;
+           this._sdLen = 0;

@@ -1,0 +1,896 @@
+diff --git a/scripts/test-audit-r4.ts b/scripts/test-audit-r4.ts
+new file mode 100644
+index 0000000..522968a
+--- /dev/null
++++ b/scripts/test-audit-r4.ts
+@@ -0,0 +1,88 @@
++import assert from 'node:assert/strict';
++import * as THREE from 'three';
++import '../src/game/content';
++import '../src/game/content121';
++import { gatewayBeamHalfHeight, BlockEntityMeshes } from '../src/render/blockEntities3d';
++import { applyDinnerboneFlip } from '../src/render/entities3d';
++import { WaterPass, LAYER_LATE, LAYER_SCENE, LAYER_FLUID, invalidateWaterClassification } from '../src/render/waterPass';
++import { exportLevelDat, importLevelDat, exportAnvilWorld, importAnvilWorld } from '../src/game/anvilIO';
++import { NbtFile } from '../src/world/deepslate/nbt/NbtFile';
++import { NbtType, NbtByteArray } from '../src/world/deepslate/nbt/tags/index';
++import { Chunk } from '../src/world/deepslate/core/Chunk';
++import { BlockState } from '../src/world/deepslate/core/BlockState';
++import { renderInventoryThinModel } from '../src/textures/inventoryThinModels';
++import type { DrawCanvas, Context2D } from '../src/textures/atlas';
++import { clampGamma, DEFAULT_SETTINGS, type WorldSave } from '../src/game/types';
++import { placeEndPodium } from '../src/world/endPodium';
++import { vanillaClientSkyBrightness, celestialAngleOf } from '../src/game/worldClock';
++let count=0;
++function check(name:string, fn:()=>void) { fn(); count++; console.log('PASS '+name); }
++function near(a:number,b:number){assert.ok(Math.abs(a-b)<1e-5,`${a} != ${b}`);}
++const world={meta:{id:'test',name:'test',seed:'123',mode:'survival',difficulty:'normal',hardcore:false,structures:true,bonus:false,cheats:false,created:1,updated:1,playTime:0},position:[1,65,2],dimension:'overworld',yaw:0,pitch:0,time:.2,edits:[],inventory:[],hotbar:[],health:20,hunger:20,xp:0,selected:0,statistics:{},achievements:[]} as WorldSave;
++check('A047 beam endpoints, peak and different world ceilings',()=>{
++  for(const [mode,top,height] of [['spawn',256,256],['spawn',320,320],['teleport',320,50]] as const){
++    assert.equal(gatewayBeamHalfHeight(0,mode,top),0);assert.equal(gatewayBeamHalfHeight(.5,mode,top),height);assert.equal(gatewayBeamHalfHeight(1,mode,top),0);
++    assert.equal(gatewayBeamHalfHeight(.25,mode,top),Math.floor(height/Math.sqrt(2)));assert.equal(gatewayBeamHalfHeight(.75,mode,top),Math.floor(height/Math.sqrt(2)));
++  }
++});
++check('A047 inactive gateway lazily gets beam and hides it again',()=>{
++  const scene=new THREE.Scene(), bem=new BlockEntityMeshes(scene); bem.set('0,70,0',0,70,0,'end_gateway',0);
++  const group=bem.getEntryGroup('0,70,0')!; assert.equal(group.children.length,1);
++  bem.setGatewayBeamVisible('0,70,0',true,'teleport',.5);const beam=group.children[1];assert.ok(beam.visible);near(beam.scale.y,100);near(beam.position.y+beam.scale.y*.5,.5);
++  bem.setGatewayBeamVisible('0,70,0',false,'teleport',1);assert.equal(beam.visible,false);bem.dispose();
++});
++check('A070 world-space elevation for adult and baby, repeated pose, rename and physics origin',()=>{
++  for(const scale of [1,.5,.3,2]){const g=new THREE.Group();g.position.set(3,70,5);g.scale.setScalar(scale);g.rotation.y=.7;const limb=new THREE.Group();limb.position.y=.4;g.add(limb);const h=1.8*scale;
++    for(let i=0;i<100;i++){assert.equal(applyDinnerboneFlip(g,'§aDinnerbone',h),true);g.updateMatrixWorld(true);near(limb.getWorldPosition(new THREE.Vector3()).y,70+h+.1-.4*scale);near(g.position.y,70);}
++    applyDinnerboneFlip(g,null,0);near(limb.position.y,.4);near(g.rotation.z,0);assert.equal(applyDinnerboneFlip(g,'dinnerbone',h),false);
++  }
++});
++check('A070 new child and changed animation pose do not accumulate offsets',()=>{
++  const g=new THREE.Group(), a=new THREE.Group(), b=new THREE.Group();g.add(a);a.position.y=1;applyDinnerboneFlip(g,'Grumm',2);g.add(b);b.position.y=.5;applyDinnerboneFlip(g,null,0);a.position.y=.8;applyDinnerboneFlip(g,'Grumm',2);applyDinnerboneFlip(g,null,0);near(a.position.y,.8);near(b.position.y,.5);
++});
++check('A042 thin GUI alpha cutoff exactly 25/26 with retained surviving alpha',()=>{
++  for(const alpha of [0,1,25,26,128,255]){const tex={width:16,height:16,getContext:()=>({getImageData:()=>({data:new Uint8ClampedArray(Array.from({length:256},()=>[20,30,40,alpha]).flat())})})} as unknown as DrawCanvas;
++    const icon=renderInventoryThinModel('stone_pressure_plate',()=>tex)!;const pix=(icon.getContext('2d') as Context2D).getImageData(0,0,icon.width,icon.height).data;const values=Array.from(pix).filter((_,i)=>i%4===3&&pix[i]>0);if(alpha<26)assert.equal(values.length,0);else {assert.ok(values.length>0);assert.ok(values.every(v=>v===alpha));}
++  }
++});
++check('A488 root additions, replacement with equal count/tail, dirty material mutation and explicit fluid route',()=>{
++  const scene=new THREE.Scene(), water=new WaterPass({} as THREE.WebGLRenderer,new THREE.ShaderMaterial(),{});const classify=()=> (water as any).classify(scene);
++  const mesh=()=>new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial());const old=mesh(),tail=mesh();scene.add(old,tail);classify();assert.equal(old.layers.mask,1<<LAYER_SCENE);
++  scene.remove(old);const next=mesh();next.material.transparent=true;next.material.depthWrite=false;scene.add(next);scene.remove(tail);scene.add(tail);classify();assert.equal(next.layers.mask,1<<LAYER_LATE);
++  next.material.depthWrite=true;invalidateWaterClassification(next);classify();assert.equal(next.layers.mask,1<<LAYER_SCENE);
++  next.material.depthWrite=false;next.userData.fluid=true;next.layers.set(LAYER_FLUID);invalidateWaterClassification(next);classify();assert.equal(next.layers.mask,1<<LAYER_FLUID);
++  let calls=0;const original=(water as any).classifyObject.bind(water);(water as any).classifyObject=(o:any)=>{calls++;original(o);};for(let i=0;i<100;i++)classify();assert.equal(calls,0);
++  water.dispose();
++});
++check('A457 player scalar NBT exact types and roundtrip',()=>{
++  const input={...world,hunger:17,saturation:3.5,exhaustion:1.25,xp:543,oxygen:12,absorption:4,enchantSeed:-100,fireTicks:37,portalCooldownTicks:40,velocity:[2.5,-4,1] as [number,number,number]};
++  const bytes=exportLevelDat(input);const player=NbtFile.read(bytes,{compression:'gzip'}).root.getCompound('Data').getCompound('Player');
++  for(const [key,type] of Object.entries({foodSaturationLevel:NbtType.Float,foodExhaustionLevel:NbtType.Float,XpTotal:NbtType.Int,XpLevel:NbtType.Int,XpP:NbtType.Float,XpSeed:NbtType.Int,Air:NbtType.Short,Fire:NbtType.Short,AbsorptionAmount:NbtType.Float,PortalCooldown:NbtType.Int,Motion:NbtType.List}))assert.equal(player.get(key)?.getId(),type,key);
++  near(player.getList('Motion',NbtType.Double).getItems()[1].getAsNumber(),-.2);const out=importLevelDat(bytes);for(const k of ['hunger','saturation','exhaustion','xp','oxygen','absorption','enchantSeed','fireTicks','portalCooldownTicks'] as const)near(out[k]!,input[k]);out.velocity!.forEach((v,i)=>near(v,input.velocity[i]));
++});
++check('A455 same coordinates in three dimension directories never collide',()=>{
++  const ow=new Chunk(-64,384,[-33,64]),ne=new Chunk(0,256,[-33,64]),end=new Chunk(0,256,[-33,64]);
++  for(const [c,name] of [[ow,'stone'],[ne,'netherrack'],[end,'end_stone']] as const)c.setBlockState([0,64,0],new BlockState('minecraft:'+name));
++  const bundle=exportAnvilWorld(world,{overworld:[ow],nether:[ne],end:[end]});assert.deepEqual(Object.keys(bundle.regions),['region/r.-2.2.mca','DIM-1/region/r.-2.2.mca','DIM1/region/r.-2.2.mca']);const loaded=importAnvilWorld(bundle);assert.equal(loaded.chunks,loaded.dimensions.overworld);
++  for(const [dim,name] of [['overworld','stone'],['nether','netherrack'],['end','end_stone']] as const){assert.equal(loaded.dimensions[dim].length,1);assert.deepEqual(loaded.dimensions[dim][0].pos,[-33,64]);assert.equal(loaded.dimensions[dim][0].getBlockState([0,64,0]).getName().path,name);}
++});
++check('A455 dimension-specific oversized chunks cannot borrow sidecar from another dimension',()=>{
++  const chunks=[new Chunk(0,256,[0,0]),new Chunk(0,256,[0,0])];for(const [i,c] of chunks.entries()){const original=c.toNbt.bind(c),data=new Uint8Array(1100000);let x=123+i;for(let j=0;j<data.length;j++){x^=x<<13;x^=x>>>17;x^=x<<5;data[j]=x&255;}c.toNbt=()=>{const r=original();r.set('audit_payload',new NbtByteArray(data));return r;};}
++  const bundle=exportAnvilWorld(world,{nether:[chunks[0]],end:[chunks[1]]});assert.deepEqual(Object.keys(bundle.externalChunks??{}),['DIM-1/region/c.0.0.mcc','DIM1/region/c.0.0.mcc']);assert.equal(importAnvilWorld(bundle).dimensions.end.length,1);const ext={...bundle.externalChunks};delete ext['DIM1/region/c.0.0.mcc'];assert.throws(()=>importAnvilWorld({...bundle,externalChunks:ext}),/Missing external chunk/);
++});
++check('A182 podium uses 3D radius, correct floor/rim, portal cells and four supported wall torches',()=>{
++  for (const open of [false,true]) { const cells=new Map<string,[string,number]>(); placeEndPodium(open,(x,y,z,n,s=0)=>cells.set(`${x},${y},${z}`,[n,s]));
++    assert.deepEqual(cells.get('2,-1,1'),['bedrock',0]);assert.deepEqual(cells.get('3,-1,0'),['end_stone',0]);assert.deepEqual(cells.get('2,0,2'),['bedrock',0]);assert.deepEqual(cells.get('2,0,1'),[open?'end_portal':'air',0]);assert.equal(cells.get('3,2,0'),undefined);assert.equal(cells.get('0,4,0'),undefined);
++    for (const [x,z,state] of [[1,0,1],[-1,0,2],[0,1,3],[0,-1,4]]) assert.deepEqual(cells.get(`${x},2,${z}`),['wall_torch',state]);
++    assert.equal([...cells.values()].filter(([n])=>n==='end_portal').length,open?20:0);
++  }
++});
++check('A439 nonlinear client lightmap and continuous weather values',()=>{
++  near(vanillaClientSkyBrightness(6000),1);near(vanillaClientSkyBrightness(18000),.2);near(vanillaClientSkyBrightness(6000,1,1),.2+.8*(11/16)**2);
++  near(vanillaClientSkyBrightness(6000,.5,.25),.2+.8*(1-.5*5/16)*(1-.25*5/16));
++  for(let t=0;t<24000;t+=113){const expected=.2+.8*Math.max(0,Math.min(1,Math.cos(celestialAngleOf(t)*Math.PI*2)*2+.2));assert.ok(Math.abs(vanillaClientSkyBrightness(t)-expected)<.001);}
++});
++check('A432 gamma range, invalid input and old settings default',()=>{
++  assert.equal(DEFAULT_SETTINGS.gamma,.5);for (const v of [undefined,null,NaN,Infinity,'0.1'])assert.equal(clampGamma(v),.5);assert.equal(clampGamma(-1),0);assert.equal(clampGamma(2),1);assert.equal(clampGamma(.25),.25);
++});
++console.log(`SUMMARY ${count} passed`);
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index b9b0b93..a86daf4 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -13298,6 +13298,8 @@ export class MobManager {
+           tagObj.userData.customName = labelText; // [410-18]
+         } // [410-18]
+         const invSy = m.group.scale.y > 0.01 ? 1 / m.group.scale.y : 1; // [410-18]
++        // A070: this absolute pose replaces any offset from the preceding frame.
++        delete tagObj.userData._dbOffsetY;
+         tagObj.position.set(0, (ntMobH + 0.5) * invSy, 0); // [410-18]
+         tagObj.visible = ntShow; // [410-18]
+       } else if (tagObj) { // [410-18]
+@@ -21104,6 +21106,7 @@ export class MobManager {
+   private animateMobs(dt: number, now: number) {
+     const px = this.host.position.x, py = this.host.position.y + 1.5, pz = this.host.position.z;
+     for (const m of this.mobs) {
++      if (m.group.userData.dinnerboneFlipped) applyDinnerboneFlip(m.group, null, 0);
+       const dragonRig = m.group.userData.dragonRig as EnderDragonRig | undefined;
+       if (dragonRig) {
+         const p = m.group.position;
+@@ -21227,6 +21230,10 @@ export class MobManager {
+         }
+         syncSkeletonBowVisual(skeletonBowVisual, hasTarget, aiming, m.attack, this.timeline, m.group);
+       }
++      if (m.customName && m.hp > 0 && !m.sleeping) {
++        const mobH = mobHitbox(m.species, m.group.scale.y, m.sitting, m.size)[1];
++        applyDinnerboneFlip(m.group, m.customName, mobH);
++      }
+     }
+     if (this._feetCellById.size > this.mobs.length * 2 + 64) {
+       this._feetCellById.clear();
+@@ -23047,17 +23054,7 @@ export class MobManager {
+         }
+       }
+     }
+-    if (m.customName || m.group.userData.dinnerboneFlipped) {
+-      const mobH = mobHitbox(m.species, m.group.scale.y, m.sitting)[1]; // [118-S5]
+-      const flipped = applyDinnerboneFlip(m.group, m.customName, mobH);
+-      if (flipped && m.baseLegY !== undefined) {
+-        for (const limb of limbs) {
+-          if (limb.kind === 'leg' && limbs.length === 4) {
+-            limb.node.position.y -= mobH;
+-          }
+-        }
+-      }
+-    }
++
+   }
+ 
+   spawnEvokerFang(owner: Mob, x: number, z: number, minY: number, maxY: number, yaw: number, warmupTicks: number) {
+diff --git a/src/game/anvilIO.ts b/src/game/anvilIO.ts
+index 38490a2..1c27a13 100644
+--- a/src/game/anvilIO.ts
++++ b/src/game/anvilIO.ts
+@@ -3,7 +3,8 @@ import { Chunk } from '../world/deepslate/core/Chunk';
+ import { NbtChunk } from '../world/deepslate/nbt/NbtChunk';
+ import { NbtFile } from '../world/deepslate/nbt/NbtFile';
+ import { NbtRegion, type NbtRegionReadOptions } from '../world/deepslate/nbt/NbtRegion';
+-import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtList, NbtLong, NbtString, NbtType } from '../world/deepslate/nbt/tags/index';
++import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtList, NbtLong, NbtShort, NbtString, NbtType } from '../world/deepslate/nbt/tags/index';
++import { levelFromXp, xpProgress, xpForLevel, xpToNext } from './vanilla';
+ import type { Dimension, GameMode, Gamerules, WorldMeta, WorldSave } from './types'; // [670-11]
+ 
+ export const ANVIL_DATA_VERSION = 3955; // [497-19] Vanilla JE 1.21.1 DataVersion
+@@ -191,6 +192,24 @@ export function exportLevelDat(save: WorldSave): Uint8Array { // [497-19][670-11
+   player.set('XpTotal', new NbtInt(Math.round(save.xp ?? 0))); // [497-19]
+   player.set('SelectedItemSlot', new NbtInt(save.selected ?? 0)); // [497-19]
+   player.set('Dimension', new NbtString(DIM_TO_ID[save.dimension] ?? 'minecraft:overworld')); // [497-19]
++  // A457: scalar player fields, using their Java NBT types. Velocity is
++  // stored by the Web physics engine in blocks/sec, Java Motion in blocks/tick.
++  const foodLevel = Math.max(0, Math.min(20, Math.round(finite(save.hunger, 20))));
++  player.set('foodLevel', new NbtInt(foodLevel));
++  player.set('foodSaturationLevel', new NbtFloat(Math.max(0, Math.min(foodLevel, finite(save.saturation ?? save.gameplay?.Player?.foodSaturationLevel, 5)))));
++  player.set('foodExhaustionLevel', new NbtFloat(Math.max(0, finite(save.exhaustion, 0))));
++  const experience = Math.max(0, Math.min(2147483647, Math.round(finite(save.xp, 0))));
++  player.set('XpTotal', new NbtInt(experience));
++  player.set('XpLevel', new NbtInt(levelFromXp(experience)));
++  player.set('XpP', new NbtFloat(xpProgress(experience)));
++  if (save.enchantSeed !== undefined) player.set('XpSeed', new NbtInt(finite(save.enchantSeed, 0) | 0));
++  if (save.absorption !== undefined) player.set('AbsorptionAmount', new NbtFloat(Math.max(0, finite(save.absorption, 0))));
++  if (save.oxygen !== undefined) player.set('Air', new NbtShort(Math.round(Math.max(0, Math.min(20, finite(save.oxygen, 20))) * 15)));
++  if (save.fireTicks !== undefined) player.set('Fire', new NbtShort(Math.max(-32768, Math.min(32767, Math.round(finite(save.fireTicks, 0))))));
++  if (save.portalCooldownTicks !== undefined) player.set('PortalCooldown', new NbtInt(ticks(save.portalCooldownTicks)));
++  if (save.velocity?.length === 3) player.set('Motion', new NbtList(save.velocity.map(v => new NbtDouble(finite(v, 0) / 20)), NbtType.Double));
++  player.set('playerGameType', new NbtInt(MODE_TO_INT[save.meta.mode] ?? 0));
++
+   const rpRaw = save.respawnPoint as [number, number, number] | { x: number; y: number; z: number } | null | undefined; // [D796-19]
+   const rpCoords: [number, number, number] | null = Array.isArray(rpRaw) && rpRaw.length >= 3
+     ? [rpRaw[0], rpRaw[1], rpRaw[2]]
+@@ -268,7 +287,9 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+   const [yaw, pitch] = rotList.length >= 2 && !legacyWebRotationRadians ? javaRotationToWeb(rawYaw, rawPitch) : [rawYaw, rawPitch];
+   const health = player.hasNumber('Health') ? player.getNumber('Health') : 20; // [497-19]
+   const hunger = player.hasNumber('foodLevel') ? player.getNumber('foodLevel') : 20; // [497-19]
+-  const xp = player.hasNumber('XpTotal') ? player.getNumber('XpTotal') : 0; // [497-19]
++  const xp = player.hasNumber('XpLevel') && player.hasNumber('XpP') && Number.isFinite(player.getNumber('XpLevel')) && Number.isFinite(player.getNumber('XpP'))
++    ? Math.min(2147483647, xpForLevel(Math.max(0, Math.floor(player.getNumber('XpLevel')))) + Math.min(xpToNext(player.getNumber('XpLevel')) - 1, Math.round(Math.max(0, Math.min(1, player.getNumber('XpP'))) * xpToNext(player.getNumber('XpLevel')))))
++    : player.hasNumber('XpTotal') ? player.getNumber('XpTotal') : 0; // [497-19]
+   const selected = player.hasNumber('SelectedItemSlot') ? player.getNumber('SelectedItemSlot') : 0; // [497-19]
+   const dimension: Dimension = ID_TO_DIM[player.getString('Dimension')] ?? 'overworld'; // [497-19]
+   const hasPlayerSpawn = player.hasNumber('SpawnX') && player.hasNumber('SpawnY') && player.hasNumber('SpawnZ'); // [D796-19]
+@@ -294,6 +315,12 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+     warningDistance: Math.max(0,num('BorderWarningBlocks',5)), warningTime: Math.max(0,num('BorderWarningTime',15)),
+   } : undefined;
+   const worldSpawnPoint: [number,number,number] | undefined = ['SpawnX','SpawnY','SpawnZ'].every(k => data.hasNumber(k)) ? [num('SpawnX',0),num('SpawnY',64),num('SpawnZ',0)] : undefined;
++  const playerNumber = (key: string): number | undefined => player.hasNumber(key) && Number.isFinite(player.getNumber(key)) ? player.getNumber(key) : undefined;
++  const saturation = playerNumber('foodSaturationLevel'), exhaustion = playerNumber('foodExhaustionLevel');
++  const enchantSeed = playerNumber('XpSeed'), absorption = playerNumber('AbsorptionAmount'), air = playerNumber('Air');
++  const fireTicks = playerNumber('Fire'), portalCooldownTicks = playerNumber('PortalCooldown');
++  const motion = player.getList('Motion', NbtType.Double).getItems().map(v => v.getAsNumber() * 20);
++  const velocity = motion.length === 3 && motion.every(Number.isFinite) ? motion as [number, number, number] : undefined;
+   const respawnAngle = player.hasNumber('SpawnAngle') && Number.isFinite(player.getNumber('SpawnAngle')) ? player.getNumber('SpawnAngle') : undefined;
+   const meta: WorldMeta = { // [497-19]
+     id,
+@@ -327,6 +354,14 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+     health,
+     hunger,
+     xp,
++    ...(saturation !== undefined ? { saturation: Math.max(0, Math.min(hunger, saturation)) } : {}),
++    ...(exhaustion !== undefined ? { exhaustion: Math.max(0, exhaustion) } : {}),
++    ...(enchantSeed !== undefined ? { enchantSeed } : {}),
++    ...(absorption !== undefined ? { absorption: Math.max(0, absorption) } : {}),
++    ...(air !== undefined ? { oxygen: Math.max(0, Math.min(20, air / 15)) } : {}),
++    ...(fireTicks !== undefined ? { fireTicks } : {}),
++    ...(portalCooldownTicks !== undefined ? { portalCooldownTicks: Math.max(0, portalCooldownTicks) } : {}),
++    ...(velocity ? { velocity } : {}),
+     selected,
+     ...(weatherCycle ? { weatherCycle, weather, weatherTimer: (weatherCycle.clearTime > 0 ? weatherCycle.clearTime : !weatherCycle.raining ? weatherCycle.rainTime : Math.min(weatherCycle.rainTime, weatherCycle.thunderTime > 0 ? weatherCycle.thunderTime : weatherCycle.rainTime)) / 20 } : {}),
+     ...(worldBorder ? { worldBorder } : {}),
+@@ -404,34 +439,48 @@ export interface AnvilWorldBundle { // [497-19]
+ }
+ 
+ /** [497-19] Exports a WorldSave + Chunks to JE 1.21.1 level.dat (GZip NBT) + region/r.<rx>.<rz>.mca files. */
+-export function exportAnvilWorld(save: WorldSave, chunks: readonly Chunk[]): AnvilWorldBundle { // [497-19]
+-  const levelDat = exportLevelDat(save); // [497-19]
+-  const byRegion = new Map<string, Chunk[]>(); // [497-19]
+-  for (const ch of chunks) { // [497-19]
+-    const rx = Math.floor(ch.pos[0] / 32); // [497-19]
+-    const rz = Math.floor(ch.pos[1] / 32); // [497-19]
+-    const path = `region/r.${rx}.${rz}.mca`; // [497-19]
+-    let arr = byRegion.get(path); // [497-19]
+-    if (!arr) { arr = []; byRegion.set(path, arr); } // [497-19]
+-    arr.push(ch); // [497-19]
+-  } // [497-19]
+-  const regions: Record<string, Uint8Array> = {}; // [497-19]
++const ANVIL_DIMENSION_DIR: Record<Dimension, string> = { overworld: 'region', nether: 'DIM-1/region', end: 'DIM1/region' };
++export type AnvilDimensionChunks = Partial<Record<Dimension, readonly Chunk[]>>;
++
++export function exportAnvilWorld(save: WorldSave, chunks: readonly Chunk[] | AnvilDimensionChunks): AnvilWorldBundle {
++  const levelDat = exportLevelDat(save);
++  // Preserve legacy callers: a flat list always represented Overworld chunks.
++  const dimensions: AnvilDimensionChunks = Array.isArray(chunks) ? { overworld: chunks } : chunks as AnvilDimensionChunks;
++  const regions: Record<string, Uint8Array> = {};
+   const externalChunks: Record<string, Uint8Array> = {};
+-  for (const [path, list] of byRegion) {
+-    const output = exportAnvilRegionWithExternal(list);
+-    regions[path] = output.region;
+-    for (const [name, bytes] of output.externalChunks) externalChunks[`region/${name}`] = bytes;
++  for (const dimension of Object.keys(ANVIL_DIMENSION_DIR) as Dimension[]) {
++    const directory = ANVIL_DIMENSION_DIR[dimension];
++    const byRegion = new Map<string, Chunk[]>();
++    for (const ch of dimensions[dimension] ?? []) {
++      const path = `${directory}/r.${Math.floor(ch.pos[0] / 32)}.${Math.floor(ch.pos[1] / 32)}.mca`;
++      let arr = byRegion.get(path);
++      if (!arr) { arr = []; byRegion.set(path, arr); }
++      arr.push(ch);
++    }
++    for (const [path, list] of byRegion) {
++      const output = exportAnvilRegionWithExternal(list);
++      regions[path] = output.region;
++      for (const [name, bytes] of output.externalChunks) externalChunks[`${directory}/${name}`] = bytes;
++    }
+   }
+   return { levelDat, regions, ...(Object.keys(externalChunks).length ? { externalChunks } : {}) };
+ }
+ 
+-/** [497-19] Imports a JE 1.21.1 Anvil bundle (level.dat + region/r.x.z.mca) back into WorldSave metadata and Chunks. */
+-export function importAnvilWorld(bundle: AnvilWorldBundle, minY?: number, height = 384, legacyWebRotationRadians = false): { save: Partial<WorldSave> & { DataVersion: number; meta: WorldMeta }; chunks: Chunk[] } { // [497-19]
+-  const save = importLevelDat(bundle.levelDat, 'imported-anvil', legacyWebRotationRadians); // [497-19]
+-  const chunks: Chunk[] = []; // [497-19]
++/** Imports terrain regions by dimension; legacy `chunks` is the Overworld only. */
++export function importAnvilWorld(bundle: AnvilWorldBundle, minY?: number, height = 384, legacyWebRotationRadians = false): { save: Partial<WorldSave> & { DataVersion: number; meta: WorldMeta }; chunks: Chunk[]; dimensions: Record<Dimension, Chunk[]> } {
++  const save = importLevelDat(bundle.levelDat, 'imported-anvil', legacyWebRotationRadians);
++  const dimensions: Record<Dimension, Chunk[]> = { overworld: [], nether: [], end: [] };
+   for (const [path, bytes] of Object.entries(bundle.regions)) {
+-    const match = /(?:^|\/)r\.(-?\d+)\.(-?\d+)\.mca$/.exec(path);
+-    chunks.push(...importAnvilRegion(bytes, minY, height, match ? { regionX: Number(match[1]), regionZ: Number(match[2]), externalChunks: bundle.externalChunks } : undefined));
++    const match = /^(?:(DIM-1|DIM1)\/)?(?:region\/)?r\.(-?\d+)\.(-?\d+)\.mca$/.exec(path);
++    if (!match) throw new Error(`Unsupported Anvil terrain region path: ${path}`);
++    const dimension: Dimension = match[1] === 'DIM-1' ? 'nether' : match[1] === 'DIM1' ? 'end' : 'overworld';
++    const directory = ANVIL_DIMENSION_DIR[dimension];
++    const dimMinY = dimension === 'overworld' ? minY : 0;
++    const dimHeight = dimension === 'overworld' ? height : 256;
++    dimensions[dimension].push(...importAnvilRegion(bytes, dimMinY, dimHeight, {
++      regionX: Number(match[2]), regionZ: Number(match[3]),
++      externalResolver: (_x, _z, name) => bundle.externalChunks?.[`${directory}/${name}`] ?? (dimension === 'overworld' ? bundle.externalChunks?.[name] : undefined),
++    }));
+   }
+-  return { save, chunks }; // [497-19]
++  return { save, chunks: dimensions.overworld, dimensions };
+ }
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 89aa50a..e1b2999 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -34,6 +34,7 @@ import { clickInCell, doorIdForHinge, hingeForPlacement, isFullCollisionBlock, i
+ import { SAVE_BLOCKSTATE_VERSION, affectedByV1toV2, migrateEdits, type MigrationStats } from './saveMigrate';
+ import { traceVoxelRay } from '../world/raycast';
+ import { resolveTorchAttachment } from '../world/torchPlacement';
++import { placeEndPodium } from '../world/endPodium';
+ import { buildGpuDiagnostics } from './gpuDiag'; // [P53-02]
+ import { tilesFor, atlasTiles, handTileCanvas, uiTileCanvas, blockFaceCanvases, isFirstPersonGeneratedBlockItem, resolveFirstPersonGeneratedCanvas, setNeedleItemState, needleFrame, needleCanvas, needleFramesFor, tickAnimatedFireTiles, tickAnimatedAtlasTiles, heldArtRevision } from '../textures/atlas'; // [S126-9][559-09]
+ import { needleAngle } from '../textures/pixelArt';
+@@ -7210,7 +7211,7 @@ export class Engine {
+     if (initAge < 200) { // [64-13] Vanilla TheEndGatewayBlockEntity.isSpawning(): Age < 200 triggers 200gt magenta beam
+       this.endGatewayBeamTicks = Math.max(this.endGatewayBeamTicks ?? 0, 200 - initAge); // [64-13]
+       this.bem.set(gwKey, Math.floor(gx), Math.floor(gy), Math.floor(gz), 'end_gateway', 0); // [64-13]
+-      this.bem.setGatewayBeamVisible(gwKey, true, 'spawn'); // [64-13]
++      this.bem.setGatewayBeamVisible(gwKey, true, 'spawn', initAge / 200, this.dimension === 'overworld' ? MIN_Y + HEIGHT : 256); // [64-13]
+     } // [64-13]
+   } // [655-19]
+ 
+@@ -7233,7 +7234,7 @@ export class Engine {
+       const cdActive = Boolean(cd && cd.ticks > 0); // [64-13]
+       const spawnActive = nextAge < 200; // [64-13]
+       if (this.bem.getEntryGroup(gk)) { // [64-13]
+-        this.bem.setGatewayBeamVisible(gk, spawnActive || cdActive, cdActive && !spawnActive ? 'teleport' : 'spawn'); // [64-13]
++        this.bem.setGatewayBeamVisible(gk, spawnActive || cdActive, cdActive && !spawnActive ? 'teleport' : 'spawn', spawnActive ? nextAge / 200 : 1 - (cd?.ticks ?? 0) / 40, this.dimension === 'overworld' ? MIN_Y + HEIGHT : 256); // [64-13]
+       } // [64-13]
+     } // [64-15]
+   } // [64-13][64-15]
+@@ -12377,6 +12378,7 @@ export class Engine {
+       this.renderedBreakShape = this.outlinedBreakShape;
+       this.crack.position.set(t.x, t.y, t.z);
+       this.crack.material = this.crackMaterials[stage];
++      this.environment.waterPass?.invalidateClassification(this.crack);
+       this.crack.visible = true;
+     }
+   }
+@@ -13451,28 +13453,10 @@ export class Engine {
+     const portalY = this.terrain.useVanillaWorldgen
+       ? Math.max(END_ISLAND_Y, this.terrain.vanillaSurfaceY(0, 0))
+       : END_ISLAND_Y;
+-    // [64-3] Vanilla EndPodiumFeature: bedrock disc & rim (r^2 <= 10), 20 end_portal blocks (0 < r^2 <= 5),
+-    // central bedrock pillar (0, portalY-1..portalY+3, 0) with 4 torches, and dragon_egg at (0, portalY+4, 0) on first kill.
+-    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+-      const r2 = dx * dx + dz * dz;
+-      if (r2 > 10) continue;
+-      this.setBlockOrEdit(dx, portalY - 1, dz, ID.bedrock);
+-      for (let dy = 1; dy <= 4; dy++) this.setBlockOrEdit(dx, portalY + dy, dz, 0);
+-      if (dx === 0 && dz === 0) {
+-        this.setBlockOrEdit(0, portalY, 0, ID.bedrock);
+-      } else if (r2 <= 5) {
+-        this.setBlockOrEdit(dx, portalY, dz, ID.end_portal);
+-      } else {
+-        this.setBlockOrEdit(dx, portalY, dz, ID.bedrock);
+-      }
+-    }
+-    for (let dy = -1; dy <= 3; dy++) this.setBlockOrEdit(0, portalY + dy, 0, ID.bedrock);
+-    if (ID.torch !== undefined) {
+-      this.setBlockOrEdit(1, portalY + 2, 0, ID.torch);
+-      this.setBlockOrEdit(-1, portalY + 2, 0, ID.torch);
+-      this.setBlockOrEdit(0, portalY + 2, 1, ID.torch);
+-      this.setBlockOrEdit(0, portalY + 2, -1, ID.torch);
+-    }
++    // A182: recreate only the podium at dragon defeat; do not rewrite saved terrain generation.
++    placeEndPodium(true, (dx, dy, dz, name, state = 0) => {
++      this.setBlockOrEdit(dx, portalY + dy, dz, name === 'air' ? 0 : ID[name], state);
++    });
+     if (first) this.setBlockOrEdit(0, portalY + 4, 0, ID.dragon_egg);   // on top of the bedrock pillar of the exit portal
+     const gw0 = this.terrain.useVanillaWorldgen ? endGatewayMain(this.terrain.seed64 ?? this.terrain.seed) : END_GATEWAY_MAIN;
+     const opened = this._openedEndGateways;
+@@ -13506,7 +13490,7 @@ export class Engine {
+     this.endGatewayCooldownUntil = this.elapsed + 2.0;
+     this.endGatewayBeamTicks = Math.max(this.endGatewayBeamTicks ?? 0, 40); // [64-13]
+     this.bem.set(gwCdKey, gx0, gy0, gz0, 'end_gateway', 0); // [64-13]
+-    this.bem.setGatewayBeamVisible(gwCdKey, true, 'teleport'); // [64-13]
++    this.bem.setGatewayBeamVisible(gwCdKey, true, 'teleport', 0); // [64-13]
+     this.audio?.play('block.portal.travel', gatewayPos ?? this.position);
+     const beamX = gatewayPos ? gatewayPos.x + 0.5 : this.position.x;
+     const beamY = gatewayPos ? gatewayPos.y + 0.5 : this.position.y + 1;
+@@ -32760,7 +32744,7 @@ const tdef = blockById(t.id);
+     const nightVision = blindActive ? 0 : rawNightVision; // [489-16][489-19]
+     this.mobs.applyNightVision(nightVision);
+     perf?.mark('block-entities-and-effects');
+-    this.environment.update(this.elapsed, this.time, this.camera, this.dimension, this.settings, this.weather, this.currentBiome, moonPhase, heldLight, underwater, nightVision, this.surfaceBiome);
++    this.environment.update(this.elapsed, this.time, this.camera, this.dimension, this.settings, this.weather, this.currentBiome, moonPhase, heldLight, underwater, nightVision, this.surfaceBiome, this.rainLevel, this.thunderLevel);
+     const eyeInPowderSnow = ID.powder_snow !== undefined && (this.getBlock(this.camera.position.x, this.camera.position.y, this.camera.position.z) === ID.powder_snow || this.gameplay.inPowderSnow);
+     if (eyeInPowderSnow) {
+       if (this.scene.fog instanceof THREE.Fog) {
+diff --git a/src/game/storage.ts b/src/game/storage.ts
+index b1f6865..cbc8251 100644
+--- a/src/game/storage.ts
++++ b/src/game/storage.ts
+@@ -5,7 +5,7 @@ import { BLOCKS, resolve } from './data';
+ import { normalizeWorldType, normalizeFlatLayers, normalizeFlatBiome } from './flatWorld'; // [471-18][550-20]
+ import { HEIGHT, MIN_Y } from '../world/terrain';
+ import { isIndexedDBAvailable, idbListWorlds, idbGetSave, idbPutWorld, idbDeleteWorld, type StoredSaveRecord } from './idb'; // [C-1]
+-import { clampBiomeBlend, clampFov, clampFovEffects, clampDarknessEffectScale, /* [553-15] */ clampRenderDistance, clampSensitivity, clampSimulationDistance, DEFAULT_KEYBINDS, DEFAULT_SETTINGS, DEFAULT_SOUND_VOLUMES, normalizeChatVisibility, normalizeChunkBuilder, SOUND_CATEGORIES, type ResourcePackEntryConfig, type Settings, type SoundCategoryVolumes, type Stack, type WorldMeta, type WorldSave } from './types'; // [465-20][480-13][480-14][481-20][507-16][507-17]
++import { clampGamma, clampBiomeBlend, clampFov, clampFovEffects, clampDarknessEffectScale, /* [553-15] */ clampRenderDistance, clampSensitivity, clampSimulationDistance, DEFAULT_KEYBINDS, DEFAULT_SETTINGS, DEFAULT_SOUND_VOLUMES, normalizeChatVisibility, normalizeChunkBuilder, SOUND_CATEGORIES, type ResourcePackEntryConfig, type Settings, type SoundCategoryVolumes, type Stack, type WorldMeta, type WorldSave } from './types'; // [465-20][480-13][480-14][481-20][507-16][507-17]
+ import { salvageJson as salvageJsonParsed } from './jsonSalvage';
+ import { sanitizeWorldSave as sanitizeWorldSaveRep, unusableTopLevelFields, type SaveRepairReport } from './saveSanitize';
+ 
+@@ -851,6 +851,7 @@ export function loadSettings(): Settings {
+       const merged: Settings = {
+         ...DEFAULT_SETTINGS,
+         ...partial,
++        gamma: clampGamma(partial.gamma),
+         chunkWorkers: normalizeChunkWorkers(partial.chunkWorkers, DEFAULT_SETTINGS.chunkWorkers),
+         sensitivity, // [543-19]
+         volume, // [543-19]
+@@ -894,7 +895,7 @@ export const saveSettings = (s: Settings) => {
+     const normResourcePackEntries = normalizeResourcePackEntries(s.resourcePackEntries, normResourcePacks); // [481-20]
+     const normVolume = typeof s.volume === 'number' && Number.isFinite(s.volume) ? Math.max(0, Math.min(1, s.volume)) : DEFAULT_SETTINGS.volume; // [543-13]
+     const normTouchSize = typeof s.touchSize === 'number' && Number.isFinite(s.touchSize) ? Math.max(0.5, Math.min(2, s.touchSize)) : DEFAULT_SETTINGS.touchSize; // [543-13]
+-    const normalized: Settings = { ...s, chunkWorkers: normalizeChunkWorkers(s.chunkWorkers, DEFAULT_SETTINGS.chunkWorkers), sensitivity: clampSensitivity(s.sensitivity), volume: normVolume, touchSize: normTouchSize, showSubtitles: Boolean(s.showSubtitles ?? DEFAULT_SETTINGS.showSubtitles), toggleSprint: Boolean(s.toggleSprint ?? DEFAULT_SETTINGS.toggleSprint), distance: clampRenderDistance(s.distance), fov: clampFov(s.fov), soundVolumes: normalizeSoundVolumes(s.soundVolumes), biomeBlend: normBiomeBlend, biomeBlendRadius: normBiomeBlend, simulationDistance: clampSimulationDistance(s.simulationDistance), fovEffects: clampFovEffects(s.fovEffects), darknessEffectScale: clampDarknessEffectScale(s.darknessEffectScale), /* [553-15] */ particles, chatVisibility, chunkBuilder, /* [498-10] */ resourcePacks: normResourcePacks, resourcePackEntries: normResourcePackEntries }; // [465-20][475-17][480-03][480-13][481-20][295-19][292-11][296-19][179-06][211-19][506-10][543-19][543-13][553-15]
++    const normalized: Settings = { ...s, gamma: clampGamma(s.gamma), chunkWorkers: normalizeChunkWorkers(s.chunkWorkers, DEFAULT_SETTINGS.chunkWorkers), sensitivity: clampSensitivity(s.sensitivity), volume: normVolume, touchSize: normTouchSize, showSubtitles: Boolean(s.showSubtitles ?? DEFAULT_SETTINGS.showSubtitles), toggleSprint: Boolean(s.toggleSprint ?? DEFAULT_SETTINGS.toggleSprint), distance: clampRenderDistance(s.distance), fov: clampFov(s.fov), soundVolumes: normalizeSoundVolumes(s.soundVolumes), biomeBlend: normBiomeBlend, biomeBlendRadius: normBiomeBlend, simulationDistance: clampSimulationDistance(s.simulationDistance), fovEffects: clampFovEffects(s.fovEffects), darknessEffectScale: clampDarknessEffectScale(s.darknessEffectScale), /* [553-15] */ particles, chatVisibility, chunkBuilder, /* [498-10] */ resourcePacks: normResourcePacks, resourcePackEntries: normResourcePackEntries }; // [465-20][475-17][480-03][480-13][481-20][295-19][292-11][296-19][179-06][211-19][506-10][543-19][543-13][553-15]
+     const json = JSON.stringify(normalized);
+     localStorage.setItem('voxel.settings', json);
+     lastSettingsRaw = json;
+diff --git a/src/game/types.ts b/src/game/types.ts
+index b596379..02d3eb5 100644
+--- a/src/game/types.ts
++++ b/src/game/types.ts
+@@ -86,6 +86,8 @@ export interface Settings { quality: 'low'|'medium'|'high'|'ultra'; adaptiveReso
+   shadowStrength?: number;
+   /** ACES tone mapping + exposure (Medium and up). */
+   tonemap?: boolean;
++  /** Vanilla lightmap brightness, 0..1; independent of post-processing exposure. */
++  gamma?: number;
+   /** Exposure in EV, −1‥+1. */
+   exposure?: number;
+   /** Time-of-day haze colouring and sun glow (High and up). */
+@@ -120,7 +122,8 @@ export function clampSimulationDistance(v: unknown): number { // [179-06]
+   return Math.max(SIMULATION_DISTANCE_MIN, Math.min(SIMULATION_DISTANCE_MAX, n));
+ }
+ // First-run profile. The 12-chunk clamp fallbacks above remain for legacy partial saves.
+-export const DEFAULT_SETTINGS: Settings = { quality: 'high', adaptiveResolution: true, distance: 7, /* [507-17] */ simulationDistance: 5, /* [179-3][179-06][507-17] */ biomeBlend: DEFAULT_BIOME_BLEND, /* [292-11] */ biomeBlendRadius: DEFAULT_BIOME_BLEND, /* [506-10] */ sensitivity: DEFAULT_SENSITIVITY, /* [480-13] */ volume: 1.0, /* [507-20] */ soundVolumes: { ...DEFAULT_SOUND_VOLUMES }, music: true, muted: false, showSubtitles: false, /* [475-17] */ invertX: false, invertY: false, toggleSneak: false, /* [480-10] */ toggleSprint: false, /* [480-03] */ operatorItemsTab: false, /* [500-01] */ touch: coarsePointer, touchSize: 1, fov: DEFAULT_FOV, /* [507-16] */ fovEffects: DEFAULT_FOV_EFFECTS, /* [211-19] */ darknessEffectScale: DEFAULT_DARKNESS_EFFECT_SCALE, /* [553-15] */ distortionEffectScale: DEFAULT_DISTORTION_EFFECT_SCALE, /* [553-16] */ language: 'ja', chatVisibility: DEFAULT_CHAT_VISIBILITY, /* [465-18][465-20] */ bobbing: true, skinModel: 'classic', /* [494-01] */ bloom: true, autoJump: false, clouds: 'fancy', particles: 'all', chunkBuilder: DEFAULT_CHUNK_BUILDER, /* [498-10] */ keybinds: { ...DEFAULT_KEYBINDS }, resourcePacks: [], resourcePackEntries: [], shaders: true, shadowStrength: 0.7, tonemap: true, exposure: 0, atmosphere: true, godRays: true, dof: false, dofStrength: 0.3, chunkWorkers: 2 }; // [475-17][480-03][480-13][480-14][481-20][506-10][507-16][507-17][465-18][465-20][553-15]
++export const clampGamma = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5;
++export const DEFAULT_SETTINGS: Settings = { gamma: 0.5, quality: 'high', adaptiveResolution: true, distance: 7, /* [507-17] */ simulationDistance: 5, /* [179-3][179-06][507-17] */ biomeBlend: DEFAULT_BIOME_BLEND, /* [292-11] */ biomeBlendRadius: DEFAULT_BIOME_BLEND, /* [506-10] */ sensitivity: DEFAULT_SENSITIVITY, /* [480-13] */ volume: 1.0, /* [507-20] */ soundVolumes: { ...DEFAULT_SOUND_VOLUMES }, music: true, muted: false, showSubtitles: false, /* [475-17] */ invertX: false, invertY: false, toggleSneak: false, /* [480-10] */ toggleSprint: false, /* [480-03] */ operatorItemsTab: false, /* [500-01] */ touch: coarsePointer, touchSize: 1, fov: DEFAULT_FOV, /* [507-16] */ fovEffects: DEFAULT_FOV_EFFECTS, /* [211-19] */ darknessEffectScale: DEFAULT_DARKNESS_EFFECT_SCALE, /* [553-15] */ distortionEffectScale: DEFAULT_DISTORTION_EFFECT_SCALE, /* [553-16] */ language: 'ja', chatVisibility: DEFAULT_CHAT_VISIBILITY, /* [465-18][465-20] */ bobbing: true, skinModel: 'classic', /* [494-01] */ bloom: true, autoJump: false, clouds: 'fancy', particles: 'all', chunkBuilder: DEFAULT_CHUNK_BUILDER, /* [498-10] */ keybinds: { ...DEFAULT_KEYBINDS }, resourcePacks: [], resourcePackEntries: [], shaders: true, shadowStrength: 0.7, tonemap: true, exposure: 0, atmosphere: true, godRays: true, dof: false, dofStrength: 0.3, chunkWorkers: 2 }; // [475-17][480-03][480-13][480-14][481-20][506-10][507-16][507-17][465-18][465-20][553-15]
+ export type WorldType = 'default' | 'flat' | 'large_biomes' | 'amplified'; // [471-18]
+ export interface FlatLayer { block: string; height: number; } // [471-18]
+ export interface WorldVersionMeta { id: number; name: string; series?: string; snapshot?: boolean; } // [469-19]
+diff --git a/src/game/worldClock.ts b/src/game/worldClock.ts
+index 6488c9c..4a5cc9a 100644
+--- a/src/game/worldClock.ts
++++ b/src/game/worldClock.ts
+@@ -226,6 +226,14 @@ export function vanillaSkyBrightness(dayTimeTicks: number): number {
+   return 0.5 + 2 * Math.max(-0.25, Math.min(0.25, mthCos(angle)));
+ }
+ 
++/** ClientWorld.getSkyBrightness: nonlinear celestial angle and continuous weather gradients. */
++export function vanillaClientSkyBrightness(dayTimeTicks: number, rainLevel = 0, thunderLevel = 0): number {
++  const angle = Math.fround(celestialAngleOf(dayTimeTicks) * JAVA_TWO_PI);
++  const rain = Math.max(0, Math.min(1, rainLevel)), thunder = Math.max(0, Math.min(1, thunderLevel));
++  const solar = Math.max(0, Math.min(1, mthCos(angle) * 2 + 0.2));
++  return 0.2 + 0.8 * solar * (1 - rain * 5 / 16) * (1 - thunder * 5 / 16);
++}
++
+ /** [315-11][289-07] Vanilla Java 1.21.1 Level.updateSkyBrightness(): skyDarken in 0..11 from dayTimeTicks and rain/thunder level (0..1). */
+ export function vanillaSkyDarken(dayTimeTicks: number, rainLevel = 0, thunderLevel = 0): number {
+   const d = 1 - Math.fround(Math.max(0, Math.min(1, rainLevel)) * 5) / 16;
+diff --git a/src/render/blockEntities3d.ts b/src/render/blockEntities3d.ts
+index 41b0e44..c5b9e0f 100644
+--- a/src/render/blockEntities3d.ts
++++ b/src/render/blockEntities3d.ts
+@@ -346,19 +346,27 @@ function getEndGatewayGeo(): THREE.BufferGeometry {
+   return _endGatewayGeo;
+ }
+ 
++/** A047: Java renderer's sinusoidal, bidirectional beam length in blocks. */
++export function gatewayBeamHalfHeight(progress: number, mode: 'spawn' | 'teleport', worldTopY: number): number {
++  const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
++  return Math.floor(Math.sin(p * Math.PI) * (mode === 'spawn' ? Math.max(0, worldTopY) : 50));
++}
++
+ function makeGatewayBeamGroup(): THREE.Group {
+   if (!_gatewayBeamTex) _gatewayBeamTex = makeRepeatingDataTex('beacon_beam');
+   const beam = new THREE.Group();
+-  // Vanilla TheEndGatewayRenderer: beam height 256 up & down, inner radius 0.15, outer radius 0.2, magenta/purple color.
+-  const h = 128;
++  // Unit height: scaled to twice the animated Java half-height.
++  const h = 1;
+   const innerGeo = new THREE.BoxGeometry(0.3, h, 0.3);
+-  const outerGeo = new THREE.BoxGeometry(0.4, h, 0.4);
++  const outerGeo = new THREE.BoxGeometry(0.35, h, 0.35);
+   const innerMat = new THREE.MeshBasicMaterial({ map: _gatewayBeamTex, color: '#a020f0', transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+   const outerMat = new THREE.MeshBasicMaterial({ map: _gatewayBeamTex, color: '#c850ff', transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+   const inner = new THREE.Mesh(innerGeo, innerMat);
+   const outer = new THREE.Mesh(outerGeo, outerMat);
+   inner.position.y = 0.5;
+   outer.position.y = 0.5;
++  beam.scale.y = 0;
++  beam.position.y = 0.5;
+   beam.add(inner, outer);
+   return beam;
+ }
+@@ -779,15 +787,26 @@ export class BlockEntityMeshes {
+     return Boolean(e && e.kind === 'conduit' && e.conduitActive); // [493-05]
+   } // [493-05]
+ 
+-  setGatewayBeamVisible(key: string, visible: boolean, mode: 'spawn' | 'teleport' = 'spawn') { // [493-07][64-13]
++  setGatewayBeamVisible(key: string, visible: boolean, mode: 'spawn' | 'teleport' = 'spawn', progress = 0, worldTopY = 256) { // [493-07][64-13]
+     const e = this.entries.get(key); // [493-07]
+     if (!e || e.kind !== 'end_gateway') return; // [493-07]
+     e.gatewayBeamVisible = visible; // [493-07]
++    if (visible && !e.parts.beam) {
++      e.parts.beam = makeGatewayBeamGroup();
++      e.group.add(e.parts.beam);
++    }
+     if (e.parts.beam) { // [493-07][64-13]
+-      e.parts.beam.visible = visible; // [493-07][64-13]
+-      const innerColor = mode === 'teleport' ? '#8b3dff' : '#c74ebd'; // [64-13]
+-      const outerColor = mode === 'teleport' ? '#a855f7' : '#ff00ff'; // [64-13]
+-      e.parts.beam.userData = { ...(e.parts.beam.userData ?? {}), beamMode: mode, beamColor: innerColor }; // [64-13]
++      e.parts.beam.visible = visible;
++      e.parts.beam.userData.beamProgress = progress;
++      e.parts.beam.userData.beamTopY = worldTopY;
++      e.parts.beam.userData.beamTickFraction = 0;
++      const halfHeight = gatewayBeamHalfHeight(progress, mode, worldTopY);
++      e.parts.beam.scale.y = 2 * halfHeight;
++      e.parts.beam.position.y = 0.5 - halfHeight;
++      const innerColor = mode === 'teleport' ? '#8932b8' : '#c74ebd'; // [64-13]
++      const outerColor = mode === 'teleport' ? '#8932b8' : '#c74ebd'; // [64-13]
++      e.parts.beam.userData.beamMode = mode;
++      e.parts.beam.userData.beamColor = innerColor;
+       const [innerMesh, outerMesh] = e.parts.beam.children; // [64-13]
+       if (innerMesh instanceof THREE.Mesh && innerMesh.material instanceof THREE.MeshBasicMaterial) innerMesh.material.color.set(innerColor); // [64-13]
+       if (outerMesh instanceof THREE.Mesh && outerMesh.material instanceof THREE.MeshBasicMaterial) outerMesh.material.color.set(outerColor); // [64-13]
+@@ -1063,7 +1082,15 @@ export class BlockEntityMeshes {
+           }
+         }
+       } else if (e.kind === 'end_gateway' && e.parts.beam) {
+-        e.parts.beam.rotation.y = ((animTicks % 40) * 2.25 - 45) * (Math.PI / 180);
++        const beam = e.parts.beam;
++        const mode = beam.userData.beamMode === 'teleport' ? 'teleport' : 'spawn';
++        const elapsed = Math.min(1, (beam.userData.beamTickFraction ?? 0) + Math.max(0, dt) * 20);
++        beam.userData.beamTickFraction = elapsed;
++        const progress = (beam.userData.beamProgress ?? 0) + elapsed / (mode === 'spawn' ? 200 : 40);
++        const halfHeight = gatewayBeamHalfHeight(progress, mode, beam.userData.beamTopY ?? 256);
++        beam.scale.y = halfHeight * 2;
++        beam.position.y = 0.5 - halfHeight;
++        beam.rotation.y = ((animTicks % 40) * 2.25 - 45) * (Math.PI / 180);
+       }
+       if (!this.needsAnimation(e)) this.syncAnimatedState(e);
+     }
+diff --git a/src/render/entities3d.ts b/src/render/entities3d.ts
+index 672d558..d5a3d7d 100644
+--- a/src/render/entities3d.ts
++++ b/src/render/entities3d.ts
+@@ -3366,41 +3366,30 @@ export function isDinnerboneName(customName: string | undefined | null): boolean
+  * when named `Dinnerbone` or `Grumm`, and cleanly restores it if renamed away.
+  */
+ export function applyDinnerboneFlip(group: THREE.Object3D, customName: string | undefined | null, entityHeight: number): boolean {
+-  if (!customName && !group.userData.dinnerboneFlipped) return false;
+-  const flipped = isDinnerboneName(customName);
+-  const h = Math.max(0.2, entityHeight);
+-  const prevOffset = typeof group.userData.dinnerboneOffsetY === 'number' ? group.userData.dinnerboneOffsetY : 0;
+-  if (flipped) {
+-    group.rotation.z = Math.PI;
+-    if (!group.userData.dinnerboneFlipped || Math.abs(prevOffset - h) > 1e-4) {
+-      const delta = -h - (-prevOffset);
+-      for (const child of group.children) {
+-        const applied = typeof child.userData._dbOffsetY === 'number' ? child.userData._dbOffsetY : 0;
+-        const target = -h;
+-        if (Math.abs(applied - target) > 1e-4) {
+-          child.position.y += target - applied;
+-          child.userData._dbOffsetY = target;
+-        }
+-      }
+-      group.userData.dinnerboneFlipped = true;
+-      group.userData.dinnerboneOffsetY = h;
+-      void delta;
+-    }
+-    return true;
+-  }
++  // Undo the previous visual transform before applying a new pose. Offsets
++  // are local to the scaled model, not world-space hitbox coordinates.
+   if (group.userData.dinnerboneFlipped) {
+-    group.rotation.z = 0;
++    group.rotation.z = group.userData.dinnerbonePreviousZ ?? 0;
+     for (const child of group.children) {
+-      const applied = typeof child.userData._dbOffsetY === 'number' ? child.userData._dbOffsetY : 0;
+-      if (applied !== 0) {
+-        child.position.y -= applied;
+-        child.userData._dbOffsetY = 0;
+-      }
++      const applied = child.userData._dbOffsetY ?? 0;
++      if (applied) { child.position.y -= applied; delete child.userData._dbOffsetY; }
+     }
+     group.userData.dinnerboneFlipped = false;
+-    group.userData.dinnerboneOffsetY = 0;
+   }
+-  return false;
++  if (!isDinnerboneName(customName)) return false;
++  const sy = Math.abs(group.scale.y);
++  if (!Number.isFinite(sy) || sy < 1e-8 || !Number.isFinite(entityHeight)) return false;
++  const h = (Math.max(0, entityHeight) + 0.1) / sy;
++  group.userData.dinnerbonePreviousZ = group.rotation.z;
++  group.rotation.z = Math.PI;
++  for (const child of group.children) {
++    // Name-tag sprites are billboards, and remain above the unflipped hitbox.
++    const offset = child.userData.isNameTag ? -2 * child.position.y : -h;
++    child.position.y += offset;
++    child.userData._dbOffsetY = offset;
++  }
++  group.userData.dinnerboneFlipped = true;
++  return true;
+ }
+ 
+ let _sharedFireOverlayMat: THREE.MeshBasicMaterial | null = null; // [537-16]
+diff --git a/src/render/environment.ts b/src/render/environment.ts
+index 90139e0..3fb3e86 100644
+--- a/src/render/environment.ts
++++ b/src/render/environment.ts
+@@ -11,7 +11,8 @@ import { WaterPass } from './waterPass';
+ import type { RegionArenaManager } from './regionArena';
+ import { PostFX, shaderFlags, syncTarget, NO_SHADERS, type ShaderFlags, type PostParams } from './postfx';
+ const NV_WATER = new THREE.Color('#37a9c4');
+-import type { Settings, Dimension } from '../game/types';
++import { clampGamma, type Settings, type Dimension } from '../game/types';
++import { vanillaClientSkyBrightness, DAY_TICKS } from '../game/worldClock';
+ import { createPackedQuadMaterials, type PackedQuadMaterialSet } from './packedQuadShader';
+ 
+ 
+@@ -336,7 +337,8 @@ export class AtmosphereFx {
+  *  • mcBrightness / blockLightColor: the curve and ramp alone (water reflections and foam).
+  */
+ const LIGHT_GLSL = `
+-float mcBrightness(float l) { float g = l / (4.0 - 3.0 * l); float t = 1.0 - g; t *= t; t *= t; float ng = 1.0 - t; return mix(g, ng, 0.5); }
++uniform float uGamma;
++float mcBrightness(float l) { float g = l / (4.0 - 3.0 * l); float t = 1.0 - g; t *= t; t *= t; float ng = 1.0 - t; return mix(g, ng, uGamma); }
+ vec3 blockLightColor(float b) { return vec3(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4)) * vec3(1.0, 0.97, 0.9); }
+ float mcLevelBrightness(float level, float ambient) { float f = clamp(level / 15.0, 0.0, 1.0); float g = f / (4.0 - 3.0 * f); return g + ambient * (1.0 - g); }
+ vec3 mcLightmap(float sky, float blk, float skyDarken, float flash, float ambient, float forceBright, float nightVision, float flicker) {
+@@ -350,7 +352,7 @@ vec3 mcLightmap(float sky, float blk, float skyDarken, float flash, float ambien
+   if (nightVision > 0.0) { float m = max(c.r, max(c.g, c.b)); if (m < 1.0) c = mix(c, c / max(m, 1e-4), nightVision); }
+   c = clamp(c, 0.0, 1.0);
+   vec3 t = vec3(1.0) - c; t *= t; t *= t; vec3 ng = vec3(1.0) - t;
+-  c = mix(mix(c, ng, 0.5), vec3(0.75), 0.04);
++  c = mix(mix(c, ng, uGamma), vec3(0.75), 0.04);
+   return clamp(c, 0.0, 1.0);
+ }
+ float mcFaceShade(vec3 n, float nether) {
+@@ -425,6 +427,7 @@ export class Environment {
+     uNight: { value: 0 },
+     /** Java ClientLevel.getSkyDarken: 0.2 (night) … 1.0; it scales the sky term of the lightmap. */
+     uSkyDarken: { value: 1 },
++    uGamma: { value: 0.5 },
+     /** 1 while a lightning flash lights the sky (LightTexture uses full sky brightness then). */
+     uSkyFlash: { value: 0 },
+     /** How much a sun-facing face loses where the shadow map says the sun is blocked (shader-pack extra; 0 = vanilla). */
+@@ -447,6 +450,7 @@ export class Environment {
+     uFar: { value: 120 },
+     uDay: { value: 1 },
+     uSkyDarken: { value: 1 },
++    uGamma: { value: 0.5 },
+     uSkyTop: { value: new THREE.Color('#5eaee0') },
+     uSkyHorizon: { value: new THREE.Color('#cce4dc') },
+     uUnderwater: { value: 0 },
+@@ -2204,12 +2208,15 @@ export class Environment {
+     underwater = false,
+     nightVision = 0,
+     precipBiome: string = biome,
++    rainLevel = weather === 'clear' ? 0 : 1,
++    thunderLevel = weather === 'storm' ? 1 : 0,
+   ) {
+     if (this._lastDimension !== null && this._lastDimension !== dimension) {
+       this._shadowAngle = NaN;
+     }
+     this._lastDimension = dimension;
+     this.uniforms.uNight.value = nightVision;
++    this.uniforms.uGamma.value = this.waterUniforms.uGamma.value = clampGamma(settings.gamma);
+     const envDt = Math.max(0, elapsed - this.waterClock);
+     const waterDt = Math.min(0.1, envDt);
+     this.waterClock = elapsed;
+@@ -2240,12 +2247,9 @@ export class Environment {
+     this._sunDir.set(-0.6, sinA, Math.cos(angle) * 0.55).normalize();
+     this.daylight = day;
+     this.uniforms.uDay.value = effDay;
+-    // Java ClientLevel.getSkyDarken: cos of the sun angle is the sine of its elevation (sinA); full daylight until the sun is
+-    // ~24° low, then down to 0.2; rain and thunder each take 5/16. The terrain lightmap scales its sky term by this.
++    // A439: use the client lightmap curve, not the linear shader-pack sun elevation.
+     {
+-      const rain = weather === 'clear' ? 0 : 1, thunder = weather === 'storm' ? 1 : 0;
+-      const f = Math.min(1, Math.max(0, sinA * 2 + 0.2)) * (1 - rain * 5 / 16) * (1 - thunder * 5 / 16);
+-      this.uniforms.uSkyDarken.value = dimension === 'overworld' ? f * 0.8 + 0.2 : 0.2;
++      this.uniforms.uSkyDarken.value = dimension === 'overworld' ? vanillaClientSkyBrightness(time * DAY_TICKS, rainLevel, thunderLevel) : 0.2;
+       this.waterUniforms.uSkyDarken.value = this.uniforms.uSkyDarken.value;
+       this.uniforms.uSkyFlash.value = dimension === 'overworld' && flashIntensity > 1e-6 ? 1 : 0;
+       // Sun shadows (shader-pack extra): at most 10 % on sun-facing faces, fading in with the sun's height, weak under clouds.
+diff --git a/src/render/particles.ts b/src/render/particles.ts
+index b9ab76a..df26a3d 100644
+--- a/src/render/particles.ts
++++ b/src/render/particles.ts
+@@ -1,5 +1,6 @@
+ import { chipCoordinate, hitChipsBox, unitBreakBox, unitBreakShape, visitBreakDebris } from './breakSurface';
+ import * as THREE from 'three';
++import { invalidateWaterClassification } from './waterPass';
+ import { blockState } from '../game/blockState'; // [299-17]
+ import { BLOCKS, ID, isFlammable, resolve } from '../game/data';
+ import { isCellWaterlogged, isFaceSturdyUpCell } from '../game/blockState';
+@@ -2566,7 +2567,7 @@ export class ParticleSystem {
+   private acquire(mat: THREE.Material | THREE.Material[]) {
+     const m = this.pool.pop();
+     if (m) {
+-      m.material = mat;
++      if (m.material !== mat) { m.material = mat; invalidateWaterClassification(m); }
+       m.geometry = this.geometry;
+       m.visible = true;
+       return m;
+@@ -3093,7 +3094,7 @@ export class ParticleSystem {
+       p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
+       if (kind === 'rain_splash') frame = Math.min(3, Math.floor(t * 4));
+     }
+-    if (p.frame !== frame) { p.frame = frame; p.mesh.material = this.spriteMaterial(kind, p.color!, frame); }
++    if (p.frame !== frame) { p.frame = frame; p.mesh.material = this.spriteMaterial(kind, p.color!, frame); invalidateWaterClassification(p.mesh); }
+     const scale = kind === 'portal' ? Math.sin(Math.PI * t) * 0.8 + 0.2 : kind === 'mobSpell' ? Math.min(1, p.age! * 10) * Math.min(1, (1 - t) * 5) : Math.min(1, (1 - t) * 4);
+     p.mesh.scale.setScalar(p.size! * Math.max(0.02, scale));
+     if (camera) p.mesh.quaternion.copy(camera.quaternion);
+diff --git a/src/render/waterPass.ts b/src/render/waterPass.ts
+index 8f4a764..85bc88c 100644
+--- a/src/render/waterPass.ts
++++ b/src/render/waterPass.ts
+@@ -36,6 +36,13 @@ function getSharedFullscreenTri(): THREE.BufferGeometry {
+   return sharedFullscreenTri;
+ }
+ 
++// Route explicit mutations from pooled root objects without scanning the scene.
++const sceneWaterPasses = new WeakMap<THREE.Scene, WaterPass>();
++export function invalidateWaterClassification(object: THREE.Object3D): void {
++  const parent = object.parent as THREE.Scene | null;
++  if (parent?.isScene) sceneWaterPasses.get(parent)?.invalidateClassification(object);
++}
++
+ export class WaterPass {
+   enabled = false;
+   private rt: THREE.WebGLRenderTarget | null = null;
+@@ -53,8 +60,15 @@ export class WaterPass {
+   private lastNear = -1;
+   private lastFar = -1;
+   private lastScene: THREE.Scene | null = null;
+-  private lastChildCount = -1;
+-  private lastTail: THREE.Object3D | null = null;
++  private pendingClassification = new Set<THREE.Object3D>();
++  private automaticallyLate = new WeakMap<THREE.Object3D, number>();
++  private readonly childAdded = (event: { child: THREE.Object3D }) => { this.pendingClassification.add(event.child); };
++  private readonly childRemoved = (event: { child: THREE.Object3D }) => { this.pendingClassification.delete(event.child); };
++
++  /** Call when a root object's material or water-routing flags change in place. */
++  invalidateClassification(object: THREE.Object3D): void {
++    this.pendingClassification.add(object);
++  }
+ 
+   constructor(private renderer: THREE.WebGLRenderer, private waterMat: THREE.ShaderMaterial, private uniforms: Record<string, THREE.IUniform>,
+     private readonly prepareTerrainAA?: (target: THREE.WebGLRenderTarget | null, postComposite: boolean) => void) {
+@@ -194,40 +208,39 @@ export class WaterPass {
+     const ud = o.userData;
+     if (o === this.quad) { ud.lateChecked = true; return; }
+     if ((o as THREE.Light).isLight) { o.layers.enableAll(); ud.lateChecked = true; return; }
++    const previous = this.automaticallyLate.get(o);
++    if (previous !== undefined) {
++      // Don't undo a caller's explicit layer assignment.
++      if (o.layers.mask === (1 << LAYER_LATE)) o.layers.mask = previous;
++      this.automaticallyLate.delete(o);
++    }
+     if (ud.fluid || ud.sky || ud.preWater) { ud.lateChecked = true; return; }
+     const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+     const late = (o as THREE.Points).isPoints || (!!mat && !Array.isArray(mat) && mat.transparent && !mat.depthWrite);
+-    if (late) o.layers.set(LAYER_LATE);
++    if (late && o.layers.mask !== (1 << LAYER_LATE)) {
++      this.automaticallyLate.set(o, o.layers.mask);
++      o.layers.set(LAYER_LATE);
++    }
+     ud.lateChecked = true;
+   }
+ 
+   /** Moves see-through effects (points, sprites, depth-write-free transparent meshes) to the late layer. */
+   private classify(scene: THREE.Scene) {
+-    const children = scene.children;
+-    const len = children.length;
+-    if (len === 0) {
++    if (scene !== this.lastScene) {
++      if (this.lastScene && sceneWaterPasses.get(this.lastScene) === this) sceneWaterPasses.delete(this.lastScene);
++      this.lastScene?.removeEventListener('childadded', this.childAdded);
++      this.lastScene?.removeEventListener('childremoved', this.childRemoved);
++      this.pendingClassification.clear();
+       this.lastScene = scene;
+-      this.lastChildCount = 0;
+-      this.lastTail = null;
+-      return;
++      sceneWaterPasses.set(scene, this);
++      scene.addEventListener('childadded', this.childAdded);
++      scene.addEventListener('childremoved', this.childRemoved);
++      for (const child of scene.children) this.pendingClassification.add(child);
+     }
+-    const tail = children[len - 1];
+-    if (scene === this.lastScene && len === this.lastChildCount && tail === this.lastTail) return;
+-    if (scene === this.lastScene) {
+-      for (let i = len - 1; i >= 0; i--) {
+-        const o = children[i];
+-        if (o.userData.lateChecked) break;
+-        this.classifyObject(o);
+-      }
+-    } else {
+-      for (let i = 0; i < len; i++) {
+-        const o = children[i];
+-        if (!o.userData.lateChecked) this.classifyObject(o);
+-      }
+-      this.lastScene = scene;
++    for (const child of this.pendingClassification) {
++      if (child.parent === scene) this.classifyObject(child);
+     }
+-    this.lastChildCount = len;
+-    this.lastTail = tail;
++    this.pendingClassification.clear();
+   }
+ 
+   private invalidateTarget(gl: WebGL2RenderingContext, withDepth: boolean) {
+@@ -432,6 +445,11 @@ export class WaterPass {
+   }
+ 
+   dispose() {
++    if (this.lastScene && sceneWaterPasses.get(this.lastScene) === this) sceneWaterPasses.delete(this.lastScene);
++    this.lastScene?.removeEventListener('childadded', this.childAdded);
++    this.lastScene?.removeEventListener('childremoved', this.childRemoved);
++    this.lastScene = null;
++    this.pendingClassification.clear();
+     if (this.quad.parent) this.quad.parent.remove(this.quad);
+     this.quadOwnerScene = null;
+     this.rt?.dispose();
+diff --git a/src/textures/inventoryThinModels.ts b/src/textures/inventoryThinModels.ts
+index 82df02a..ebebbcc 100644
+--- a/src/textures/inventoryThinModels.ts
++++ b/src/textures/inventoryThinModels.ts
+@@ -246,7 +246,7 @@ function render(
+         const tx = Math.min(texture.width - 1, Math.max(0, Math.floor(u * texture.width / 16)));
+         const ty = Math.min(texture.height - 1, Math.max(0, Math.floor(v * texture.height / 16)));
+         const texel = read(tx, ty), alpha = texel >>> 24;
+-        if (alpha === 0) continue;
++        if (alpha < 26) continue; // Java item fragment discard threshold; retain surviving alpha.
+         depth[i] = z;
+         output.data[i * 4] = Math.round((texel & 255) * light);
+         output.data[i * 4 + 1] = Math.round(((texel >>> 8) & 255) * light);
+diff --git a/src/ui/Settings.tsx b/src/ui/Settings.tsx
+index 1e65f9e..1878c0f 100644
+--- a/src/ui/Settings.tsx
++++ b/src/ui/Settings.tsx
+@@ -5,7 +5,7 @@ import { MAX_CHUNK_WORKERS, normalizeChunkWorkers } from '../game/performance';
+ import { useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'; // [480-14][507-19]
+ import { Monitor, Mouse, Volume2, Languages, Accessibility, Palette, Check, RotateCcw, Lock, Unlock, ArrowUp, ArrowDown, Trash2 } from 'lucide-react'; // [354-18][481-05]
+ import { Button, Panel } from './common';
+-import { BIOME_BLEND_MAX, BIOME_BLEND_MIN, clampBiomeBlend, clampFov, clampFovEffects, clampRenderDistance, clampSensitivity, clampSimulationDistance, DEFAULT_CHAT_VISIBILITY, DEFAULT_DARKNESS_EFFECT_SCALE, DEFAULT_DISTORTION_EFFECT_SCALE, clampDistortionEffectScale, /* [553-16] */ /* [553-15] */ DEFAULT_KEYBINDS, DEFAULT_SETTINGS, findKeybindConflicts, FOV_MAX, FOV_MIN, RENDER_DISTANCE_MAX, RENDER_DISTANCE_MIN, SIMULATION_DISTANCE_MAX, SIMULATION_DISTANCE_MIN, SOUND_CATEGORIES, type ChatVisibility, type Settings, type SoundCategory, type WorldMeta } from '../game/types'; // [480-13][480-14] // [465-18][465-20] // [475-11][507-16][507-17][507-19]
++import { BIOME_BLEND_MAX, BIOME_BLEND_MIN, clampGamma, clampBiomeBlend, clampFov, clampFovEffects, clampRenderDistance, clampSensitivity, clampSimulationDistance, DEFAULT_CHAT_VISIBILITY, DEFAULT_DARKNESS_EFFECT_SCALE, DEFAULT_DISTORTION_EFFECT_SCALE, clampDistortionEffectScale, /* [553-16] */ /* [553-15] */ DEFAULT_KEYBINDS, DEFAULT_SETTINGS, findKeybindConflicts, FOV_MAX, FOV_MIN, RENDER_DISTANCE_MAX, RENDER_DISTANCE_MIN, SIMULATION_DISTANCE_MAX, SIMULATION_DISTANCE_MIN, SOUND_CATEGORIES, type ChatVisibility, type Settings, type SoundCategory, type WorldMeta } from '../game/types'; // [480-13][480-14] // [465-18][465-20] // [475-11][507-16][507-17][507-19]
+ 
+ export const SOUND_CATEGORY_LABELS: Record<SoundCategory, readonly [string, string]> = { // [507-19]
+   master: ['マスター音量', 'Master Volume'], // [507-19]
+@@ -121,13 +121,13 @@ export function SettingsPanel({
+   ] as const;
+   const slider = ( // [179-3] Support simulationDistance slider
+     label: string,
+-    key: 'distance' | 'simulationDistance' | 'chunkWorkers' | 'sensitivity' | 'volume' | 'touchSize' | 'fov' | 'biomeBlend' | 'fovEffects' | 'darknessEffectScale' | 'distortionEffectScale' | 'shadowStrength' | 'exposure' | 'dofStrength', // [553-15][553-16]
++    key: 'distance' | 'simulationDistance' | 'chunkWorkers' | 'sensitivity' | 'volume' | 'touchSize' | 'fov' | 'biomeBlend' | 'fovEffects' | 'darknessEffectScale' | 'distortionEffectScale' | 'shadowStrength' | 'exposure' | 'dofStrength' | 'gamma', // [553-15][553-16]
+     min: number,
+     max: number,
+     step: number,
+     format: (v: number) => string,
+   ) => {
+-    const val = (key === 'chunkWorkers' ? normalizeChunkWorkers(settings.chunkWorkers, DEFAULT_SETTINGS.chunkWorkers) : key === 'distance'
++    const val = (key === 'gamma' ? clampGamma(settings.gamma) : key === 'chunkWorkers' ? normalizeChunkWorkers(settings.chunkWorkers, DEFAULT_SETTINGS.chunkWorkers) : key === 'distance'
+       ? clampRenderDistance(settings.distance) // [507-17]
+       : key === 'simulationDistance'
+         ? clampSimulationDistance(settings.simulationDistance) // [507-17]
+@@ -196,6 +196,7 @@ export function SettingsPanel({
+                   <option value="ultra">{t('最高', 'Ultra')}</option>
+                 </select>
+               </label>
++              {slider(t('明るさ', 'Brightness'), 'gamma', 0, 1, 0.01, v => `${Math.round(v * 100)}%`)}
+               {slider(t('描画距離', 'Render distance'), 'distance', RENDER_DISTANCE_MIN, RENDER_DISTANCE_MAX, 1, (v: number) => ja ? `${v} チャンク` : `${v} chunks`)} {/* [507-17] */}
+               {slider(t('シミュレーション距離', 'Simulation distance'), 'simulationDistance', SIMULATION_DISTANCE_MIN, SIMULATION_DISTANCE_MAX, 1, (v: number) => ja ? `${v} チャンク` : `${v} chunks`)} {/* [179-3][179-06][507-17] */}
+               {slider(t('チャンク生成ワーカー', 'Chunk workers'), 'chunkWorkers', 0, MAX_CHUNK_WORKERS, 1, (v: number) => v === 0 ? t('オフ (メインスレッド)', 'Off (Main thread)') : (ja ? `${v} 体` : `${v} workers`))}
+diff --git a/src/world/endPodium.ts b/src/world/endPodium.ts
+new file mode 100644
+index 0000000..86dfc3f
+--- /dev/null
++++ b/src/world/endPodium.ts
+@@ -0,0 +1,15 @@
++/** Java 1.21.1 EndPortalFeature: the radius checks are 3D, not a horizontal cylinder. */
++export type EndPodiumBlock = 'bedrock' | 'end_stone' | 'end_portal' | 'air' | 'wall_torch';
++export function placeEndPodium(open: boolean, put: (dx: number, dy: number, dz: number, name: EndPodiumBlock, state?: number) => void): void {
++  for (let dy = -1; dy <= 3; dy++) for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
++    const r2 = dx * dx + dy * dy + dz * dz;
++    if (r2 >= 3.5 ** 2) continue;
++    const inner = r2 < 2.5 ** 2;
++    put(dx, dy, dz, dy < 0 ? (inner ? 'bedrock' : 'end_stone') : dy > 0 ? 'air' : !inner ? 'bedrock' : open ? 'end_portal' : 'air');
++  }
++  for (let dy = 0; dy <= 3; dy++) put(0, dy, 0, 'bedrock');
++  put(1, 2, 0, 'wall_torch', 1);
++  put(-1, 2, 0, 'wall_torch', 2);
++  put(0, 2, 1, 'wall_torch', 3);
++  put(0, 2, -1, 'wall_torch', 4);
++}

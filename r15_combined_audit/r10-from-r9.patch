@@ -1,0 +1,1486 @@
+diff --git a/scripts/extract-components1211.py b/scripts/extract-components1211.py
+new file mode 100644
+index 0000000..3a21397
+--- /dev/null
++++ b/scripts/extract-components1211.py
+@@ -0,0 +1,34 @@
++"""Extract default component *keys* from the provided 1.21.1 named JAR.
++No Java runtime dependencies are needed; the registration bytecode is inspected.
++"""
++import json, re, subprocess, sys
++jar=sys.argv[1]
++def javap(*classes):
++    return subprocess.check_output(['javap','-classpath',jar,'-p','-c',*classes],text=True)
++def keys(s): return {k.lower() for k in re.findall(r'Field (?:net/minecraft/core/component/DataComponents\.)?(\w+):Lnet/minecraft/core/component/DataComponentType;',s)}
++common=keys(javap('net.minecraft.core.component.DataComponents').split('static {};')[1].split('DataComponentMap.builder:')[1])
++assert common=={'max_stack_size','lore','enchantments','repair_cost','attribute_modifiers','rarity'},common
++source=javap('net.minecraft.world.item.Items')
++body=source.split('static {};')[1]
++# All 15 registerBlock property lambdas attach an empty container component.
++lambdas=re.findall(r'lambda\$static\$\d+\([^\n]+\);\n(.*?)(?=\n  \S)',source,re.S)
++assert len(lambdas)==15 and all(keys(x)=={'container'} for x in lambdas)
++# Constructor inheritance: SwordItem/DiggerItem add TOOL and TieredItem adds durability.
++classes=['SwordItem','DiggerItem','TieredItem','PickaxeItem','AxeItem','HoeItem','ShovelItem']
++constructors=javap(*['net.minecraft.world.item.'+c for c in classes])
++assert 'DataComponents.TOOL:' in constructors and 'Item$Properties.durability:' in constructors
++extra={};prev=0
++for m in re.finditer(r'putstatic\s+#\d+\s+// Field (\w+):Lnet/minecraft/world/item/Item;',body):
++    name=m[1].lower();b=body[prev:m.start()];prev=m.end()
++    if name=='cut_standstone_slab':name='cut_sandstone_slab'
++    k=keys(b)
++    methods=set(re.findall(r'Method net/minecraft/world/item/Item\$Properties\.(\w+):',b))
++    assert methods <= {'stacksTo','durability','food','rarity','craftRemainder','requiredFeatures','fireResistant','jukeboxPlayable','component','attributes'}, (name,methods)
++    for p in ['food','fireResistant','jukeboxPlayable']:
++        if p in methods:k.add({'food':'food','fireResistant':'fire_resistant','jukeboxPlayable':'jukebox_playable'}[p])
++    if 'durability' in methods or re.search(r'// class net/minecraft/world/item/(Sword|Pickaxe|Axe|Hoe|Shovel)Item\b',b):k.update(['max_damage','damage'])
++    if re.search(r'// class net/minecraft/world/item/(Sword|Pickaxe|Axe|Hoe|Shovel)Item\b',b):k.add('tool')
++    if 'invokedynamic' in b:k.add('container')
++    extra[name]=sorted(k-common)
++assert len(extra)==1333
++json.dump({'common':sorted(common),'extras':{k:v for k,v in extra.items() if v},'registered':sorted(extra)},sys.stdout,separators=(',',':'))
+diff --git a/scripts/test-audit-r10-idb.ts b/scripts/test-audit-r10-idb.ts
+new file mode 100644
+index 0000000..91c3618
+--- /dev/null
++++ b/scripts/test-audit-r10-idb.ts
+@@ -0,0 +1,60 @@
++/** In-memory transaction adapter fixture: verifies app-level CAS/tombstone logic,
++ * not the browser IndexedDB implementation. Real-browser test remains separate. */
++import assert from 'node:assert/strict';
++import {idbPutWorld,idbImportLegacyWorld,idbGetSave,idbDeleteWorld,idbLegacyTombstones,sameStoredSave,resetIdbCache,type StoredSaveRecord} from '../src/game/idb';
++import type {WorldMeta} from '../src/game/types';
++type Request={result?:any;onsuccess?:()=>void;onerror?:()=>void};
++class Db {
++ readonly stores=new Map<string,Map<any,any>>();
++ queue:Tx[]=[];active=false;abortNext=false;
++ objectStoreNames={contains:(k:string)=>this.stores.has(k)};
++ createObjectStore(k:string){this.stores.set(k,new Map());return {createIndex(){}};}
++ close(){}
++ transaction(names:string|string[],mode:string){const tx=new Tx(this,Array.isArray(names)?names:[names],mode);this.queue.push(tx);queueMicrotask(()=>this.advance());return tx;}
++ advance(){if(this.active||!this.queue.length)return;this.active=true;this.queue.shift()!.run();}
++ done(){this.active=false;queueMicrotask(()=>this.advance());}
++}
++class Tx {
++ oncomplete?:()=>void;onerror?:()=>void;onabort?:()=>void;
++ jobs:{req:Request;action:()=>any}[]=[];
++ private working=new Map<string,Map<any,any>>();
++ constructor(private db:Db,private names:string[],private mode:string){}
++ objectStore(name:string){assert.ok(this.names.includes(name));const req=(action:()=>any)=>{const r:Request={};this.jobs.push({req:r,action});return r;};const m=()=>this.working.get(name)!;return {
++  get:(key:any)=>req(()=>structuredClone(m().get(key))),getAll:()=>req(()=>[...m().values()].map(x=>structuredClone(x))),getAllKeys:()=>req(()=>[...m().keys()]),
++  put:(v:any,key?:any)=>req(()=>{assert.equal(this.mode,'readwrite');m().set(key??v.id,structuredClone(v));}),delete:(key:any)=>req(()=>{assert.equal(this.mode,'readwrite');m().delete(key);}),
++ };}
++ run(){for(const k of this.names)this.working.set(k,new Map(this.db.stores.get(k)));this.step();}
++ step(){if(!this.jobs.length){if(this.db.abortNext){this.db.abortNext=false;this.onabort?.();}else{if(this.mode==='readwrite')for(const [k,v] of this.working)this.db.stores.set(k,v);this.oncomplete?.();}this.db.done();return;}
++ const {req,action}=this.jobs.shift()!;queueMicrotask(()=>{try{req.result=action();req.onsuccess?.();this.step();}catch(e){this.onerror?.();this.db.done();throw e;}});}
++}
++const db=new Db();
++Object.defineProperty(globalThis,'indexedDB',{configurable:true,value:{open(){const request:any={result:db};queueMicrotask(()=>{if(!db.stores.size)request.onupgradeneeded?.();request.onsuccess?.();});return request;}}});
++resetIdbCache();
++const meta=(id:string,updated=1)=>({id,updated,name:id,seed:'1'} as WorldMeta);
++const rec=(id:string,updated=1,payload:string|Uint8Array='old'):StoredSaveRecord=>({id,updated,payload,encoding:typeof payload==='string'?'json':'gzip-json',schemaVersion:1});
++let checks=0;function check(v:unknown){assert.ok(v);checks++;}
++check(await idbImportLegacyWorld(meta('a'),rec('a'))==='imported');
++check(await idbImportLegacyWorld(meta('a'),rec('a',2,'new'))==='skipped');
++const before=await idbGetSave('a');check(before?.payload==='old');
++check(await idbImportLegacyWorld(meta('a',2),rec('a',2,'new'),before!)==='imported');
++check((await idbGetSave('a'))?.payload==='new');
++check(await idbImportLegacyWorld(meta('a',3),rec('a',3,'stale'),before!)==='skipped');
++const current=await idbGetSave('a');
++// Same timestamp, distinct payload is still a concurrent change.
++check(await idbPutWorld(meta('a',2),rec('a',2,'concurrent')));
++check(await idbImportLegacyWorld(meta('a',3),rec('a',3,'stale'),current!)==='skipped');
++check((await idbGetSave('a'))?.payload==='concurrent');
++const previous=await idbGetSave('a');
++check(await idbDeleteWorld('a'));check((await idbLegacyTombstones())?.has('a'));
++check(await idbImportLegacyWorld(meta('a'),rec('a'))==='skipped');
++check(await idbImportLegacyWorld(meta('a',4),rec('a',4),previous!)==='skipped');
++check(await idbGetSave('a')===undefined);
++// Transaction abort must not partially write metadata or save.
++db.abortNext=true;check(await idbImportLegacyWorld(meta('b'),rec('b'))==='failed');
++check(await idbGetSave('b')===undefined);check(!db.stores.get('worlds')!.has('b'));
++check(await idbImportLegacyWorld(meta('b'),rec('b'))==='imported');
++check(sameStoredSave(rec('x',1,new Uint8Array([1,2])),rec('x',1,new Uint8Array([1,2]))));
++check(!sameStoredSave(rec('x',1,new Uint8Array([1,2])),rec('x',1,new Uint8Array([1,3]))));
++check(!sameStoredSave(rec('x',1,new Uint8Array([1,2])),rec('x',1,new Uint8Array([1]))));
++check(await idbImportLegacyWorld(meta('x'),rec('y'))==='failed');
++console.log(`PASS ${checks} mock transaction assertions (not real IndexedDB)`);
+diff --git a/scripts/test-audit-r10-save-version.ts b/scripts/test-audit-r10-save-version.ts
+new file mode 100644
+index 0000000..aac511c
+--- /dev/null
++++ b/scripts/test-audit-r10-save-version.ts
+@@ -0,0 +1,12 @@
++import assert from 'node:assert/strict';
++import {createHeadlessEngine, DEFAULT_WORLD, ID} from './lib/headless-engine';
++import {BlockStateMigrationIncompleteError} from '../src/game/saveMigrate';
++const meta={...DEFAULT_WORLD,id:'r10-migration',seed:'123',worldType:'flat' as const,flatLayers:[{block:'stone',height:3}],gen:6};
++const e=createHeadlessEngine();e.start(meta);const base=e.snapshot();
++const old=structuredClone(base);old.meta.gen=5;old.blockStateVersion=1;old.dimensions.overworld.edits=[['2,65,2',ID.hopper]];
++const before=JSON.stringify(old);const a=createHeadlessEngine();let writes=0;a.onSave=()=>writes++;
++assert.throws(()=>a.start(old.meta,old),BlockStateMigrationIncompleteError);a.save();assert.equal(writes,0);assert.equal(JSON.stringify(old),before);
++const future=structuredClone(base);future.blockStateVersion=99;const b=createHeadlessEngine();b.onSave=()=>writes++;assert.throws(()=>b.start(future.meta,future),BlockStateMigrationIncompleteError);b.save();assert.equal(writes,0);
++const valid=structuredClone(old);valid.dimensions.overworld.edits=[['2,65,2',ID.stone]];const c=createHeadlessEngine();c.start(valid.meta,valid);assert.equal(c.snapshot().blockStateVersion,2);assert.equal(c.edits.get('2,65,2'),ID.stone);
++const current=structuredClone(old);current.meta.gen=6;const d=createHeadlessEngine();d.start(current.meta,current);assert.equal(d.snapshot().blockStateVersion,2);assert.equal(d.edits.get('2,65,2'),ID.hopper|(5<<12));
++console.log('PASS A469 ambiguous legacy terrain and future block schemas cannot overwrite saves; unaffected legacy and known-generator migration work (4 scenarios)');
+diff --git a/scripts/test-audit-r10.ts b/scripts/test-audit-r10.ts
+new file mode 100644
+index 0000000..8df8e97
+--- /dev/null
++++ b/scripts/test-audit-r10.ts
+@@ -0,0 +1,91 @@
++import assert from 'node:assert/strict';
++import * as THREE from 'three';
++import '../src/game/content';
++import '../src/game/content121';
++import defaults from '../src/game/itemComponents1211.json';
++import {countStackComponents,getAdvancedTooltipLines} from '../src/systems/tooltips';
++import {WeightedLru} from '../src/world/boundedCache';
++import {ChunkJobRunner} from '../src/world/chunkJob';
++import {WaterPass,invalidateWaterClassification,LAYER_LATE,LAYER_SCENE} from '../src/render/waterPass';
++import {stackToNbt} from '../src/game/nbt';
++import {customStackEffects,arrowEffects,resolvePotionStack} from '../src/game/survival';
++import {potionEffectsForStack} from '../src/systems/magicEffects';
++import {advancePufferfishPuff} from '../src/entities/pufferfishPuff';
++import {projectAnvilEntities} from '../src/game/anvilEntityProjection';
++import {NbtChunk} from '../src/world/deepslate/nbt/NbtChunk';
++import {MobManager} from '../src/entities/mobs';
++import {JAVA_POTION_KEYS} from '../src/game/potionComponents';
++import {stackToAnvilItem,stackFromAnvilItem} from '../src/game/anvilItems';
++import {NbtCompound,NbtInt,NbtString,NbtList,NbtType,NbtDouble,NbtFloat,NbtByte} from '../src/world/deepslate/nbt/tags/index';
++let n=0;const check=(name:string,f:()=>void)=>{f();console.log('PASS '+name);n++;};
++check('A395 1333 registered default component maps',()=>{
++ const extra=defaults.extras as Record<string,string[]>;
++ assert.equal(defaults.registered.length,1333);
++ for(const name of defaults.registered) assert.equal(countStackComponents({name,count:1}),defaults.common.length+(extra[name]?.length??0),name);
++ for(const [name,expected] of Object.entries({stone:6,chest:7,diamond_sword:9,netherite_sword:10,enchanted_book:8,shield:9,potion:7,potion_swiftness:7,music_disc_13:7}))assert.equal(countStackComponents({name,count:1}),expected,name);
++ assert.equal(getAdvancedTooltipLines({name:'potion_swiftness',count:1},false).at(-2),'minecraft:potion');
++});
++check('A395 patch replaces defaults, adds new keys and removes default components',()=>{
++ assert.equal(countStackComponents({name:'stone',count:1,components:{'minecraft:max_stack_size':32,'minecraft:custom_name':'"x"','!minecraft:rarity':{},'mod:extra':1}}),7);
++ assert.equal(countStackComponents({name:'diamond_sword',count:1,durability:100,ench:{sharpness:2}}),9);
++ assert.equal(countStackComponents({name:'potion_swiftness',count:1,tag:{Potion:'swiftness'}}),7);
++ assert.equal(countStackComponents({name:'stone',count:1,tag:{foo:1}}),7);
++});
++check('A478 ownership notification for replacement, LRU eviction, delete, clear and dispose',()=>{
++ const events:unknown[]=[];const c=new WeightedLru<string|undefined,string>(3,(k,v)=>events.push([k,v]));
++ assert.ok(c.set(undefined,'a'));assert.ok(c.set('b','b'));assert.ok(c.set(undefined,'a'));assert.deepEqual(events,[]);
++ assert.ok(c.set(undefined,'a2'));assert.deepEqual(events,[[undefined,'a']]);assert.ok(c.set('c','c',2));assert.deepEqual(events,[[undefined,'a'],['b','b']]);
++ assert.equal(c.set('rejected','x',4),false);assert.equal(c.delete('missing'),false);assert.ok(c.delete(undefined));assert.equal(c.weight,2);
++ c.clear();assert.equal(c.weight,0);assert.ok(c.set('last','v'));c.dispose();c.dispose();assert.deepEqual(events,[[undefined,'a'],['b','b'],[undefined,'a2'],['c','c'],['last','v']]);
++});
++check('A473 active cancellation at generation boundary and same runner recovery',()=>{
++ const r=new ChunkJobRunner() as any, job={prefetch:true,jobId:1,epoch:1,cx:0,cz:0,seed:'123',dimension:'overworld',structures:false,worldType:'flat',flatLayers:[{block:'stone',height:3}],flatBiome:'plains'};
++ const flag=new Int32Array(new SharedArrayBuffer(4));Atomics.store(flag,0,1);
++ assert.equal(r.handleMessage({...job,cancelBuffer:flag.buffer}).response.type,'cancelled');assert.equal(r.handleMessage({...job,jobId:2}).response.type,'prefetch');
++ const terrain=r.terrain, old=terrain.generate.bind(terrain);let calls=0;terrain.generate=(...args:any[])=>{calls++;const result=old(...args);Atomics.store(flag,0,1);return result;};Atomics.store(flag,0,0);
++ const out=r.handleMessage({...job,jobId:3,cx:1,cancelBuffer:flag.buffer});assert.equal(calls,1);assert.equal(out.response.type,'cancelled');assert.equal(out.response.jobId,3);assert.equal(out.transfers.length,0);assert.equal(out.shouldShare,false);assert.equal(terrain.structTags.size,0);
++ terrain.generate=old;assert.equal(r.handleMessage({...job,jobId:4,cx:1}).response.type,'prefetch');r.release();
++});
++check('A488 dirty multi-material roots and layer ownership on remove/switch/dispose',()=>{
++ const water=new WaterPass({} as THREE.WebGLRenderer,new THREE.ShaderMaterial(),{}),s=new THREE.Scene(),t=new THREE.Scene();const classify=(scene:THREE.Scene)=>(water as any).classify(scene);
++ const a=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false}),b=a.clone(),o=new THREE.Mesh(new THREE.BufferGeometry(),[a,b]);s.add(o);classify(s);assert.equal(o.layers.mask,1<<LAYER_LATE);
++ b.depthWrite=true;invalidateWaterClassification(o);classify(s);assert.equal(o.layers.mask,1<<LAYER_SCENE);b.depthWrite=false;invalidateWaterClassification(o);classify(s);assert.equal(o.layers.mask,1<<LAYER_LATE);
++ s.remove(o);assert.equal(o.layers.mask,1<<LAYER_SCENE);s.add(o);classify(s);classify(t);assert.equal(o.layers.mask,1<<LAYER_SCENE);t.add(o);classify(t);assert.equal(o.layers.mask,1<<LAYER_LATE);water.dispose();assert.equal(o.layers.mask,1<<LAYER_SCENE);
++});
++check('A463 custom data merge preserves explicit component entries and runtime tags',()=>{
++ const s={name:'stone',count:1,tag:{second:2},components:{'minecraft:custom_data':{first:1}}};assert.deepEqual(stackToNbt(s).components?.['minecraft:custom_data'],{first:1,second:2});
++ const item=new NbtCompound().set('id',new NbtString('minecraft:diamond_sword')).set('count',new NbtInt(1)).set('components',new NbtCompound().set('minecraft:damage',new NbtInt(12)).set('minecraft:custom_data',new NbtCompound()));
++ const imported=stackFromAnvilItem(item)!;assert.ok(stackToAnvilItem(imported).equals(item));
++});
++check('A463 canonical potion IDs and all 46 JAR potion keys',()=>{
++ assert.equal(JAVA_POTION_KEYS.size,46);
++ for(const [name,id,key] of [['water_bottle','potion','water'],['potion_swiftness_long','potion','long_swiftness'],['splash_poison_strong','splash_potion','strong_poison'],['lingering_leaping','lingering_potion','leaping'],['tipped_arrow_poison','tipped_arrow','poison']]){
++  const item=stackToAnvilItem({name,count:1});assert.equal(item.getString('id'),'minecraft:'+id);assert.equal(item.getCompound('components').getCompound('minecraft:potion_contents').getString('potion'),'minecraft:'+key);
++  const st=stackFromAnvilItem(item)!;assert.equal(st.name,name);assert.ok(stackToAnvilItem(st).equals(item));assert.equal(getAdvancedTooltipLines(st,false).at(-2),'minecraft:'+id);
++ }
++ const alt=new NbtCompound().set('id',new NbtString('minecraft:potion')).set('count',new NbtInt(1)).set('components',new NbtCompound().set('minecraft:potion_contents',new NbtString('minecraft:long_swiftness')));
++ const st=stackFromAnvilItem(alt)!;assert.equal(st.name,'potion_swiftness_long');assert.deepEqual(potionEffectsForStack(st)?.effects,[['speed',480,0]]);assert.ok(stackToAnvilItem(st).equals(alt));
++});
++check('A463 native potion effects in ticks and base/custom tipped arrow scaling',()=>{
++ const c=new NbtCompound().set('potion',new NbtString('minecraft:long_swiftness')).set('custom_color',new NbtInt(0xff3300)).set('custom_effects',new NbtList([new NbtCompound().set('id',new NbtString('minecraft:poison')).set('duration',new NbtInt(13)).set('amplifier',new NbtByte(2))],NbtType.Compound));
++ const item=(id:string)=>new NbtCompound().set('id',new NbtString('minecraft:'+id)).set('count',new NbtInt(1)).set('components',new NbtCompound().set('minecraft:potion_contents',c));
++ const pot=stackFromAnvilItem(item('potion'))!;assert.deepEqual(customStackEffects(pot),[['poison',.65,2]]);assert.deepEqual(resolvePotionStack(pot).effects,[['speed',480,0],['poison',.65,2]]);assert.equal(resolvePotionStack(pot).color,'#ff3300');assert.ok(stackToAnvilItem(pot).equals(item('potion')));
++ const arrow=stackFromAnvilItem(item('tipped_arrow'))!;assert.deepEqual(arrowEffects(arrow.name,arrow),[['speed',60,0],['poison',.65,2]]);assert.ok(stackToAnvilItem(arrow).equals(item('tipped_arrow')));
++});
++check('Pufferfish counters: 40 tick inflation and shared 60/100 tick deflation clock',()=>{
++ const s={puffState:0 as 0|1|2};const tick=(threat:boolean,n:number)=>{for(let i=0;i<n;i++)advancePufferfishPuff(s,threat,.05);};
++ tick(true,1);assert.equal(s.puffState,1);tick(true,39);assert.equal(s.puffState,1);tick(true,1);assert.equal(s.puffState,2);
++ tick(false,61);assert.equal(s.puffState,2);tick(false,1);assert.equal(s.puffState,1);tick(false,39);assert.equal(s.puffState,1);tick(false,1);assert.equal(s.puffState,0);
++ tick(true,15);tick(false,10);tick(true,40);assert.equal(s.puffState,1);tick(true,1);assert.equal(s.puffState,2);
++});
++check('Anvil pufferfish puff stage and FromBucket persistence restored across save and portal',()=>{
++ const ent=new NbtCompound().set('id',new NbtString('minecraft:pufferfish')).set('Pos',new NbtList([1.5,64,2.5].map(v=>new NbtDouble(v)),NbtType.Double)).set('Health',new NbtFloat(3)).set('PuffState',new NbtInt(2)).set('FromBucket',new NbtByte(1));
++ const chunk=new NbtChunk(0,0,2,1,new Uint8Array());chunk.setRoot(new NbtCompound().set('Entities',new NbtList([ent],NbtType.Compound)),1);const raw=chunk.getRoot().copy();const projection=projectAnvilEntities([chunk]);assert.equal(projection.converted,1);assert.ok(raw.equals(chunk.getRoot()));
++ const m=new MobManager(new THREE.Scene(),{terrain:{height:()=>62,biome:()=> 'ocean'},position:new THREE.Vector3(0,64,30),camera:new THREE.PerspectiveCamera(),dimension:'overworld',getBlock:()=>0,damage(){},addItem:()=>true,toast(){},sound(){},explode(){},openTrade(){},particles:{burst(){},drop(){},spark(){}},difficulty:()=> 'hard'} as never);
++ m.load(projection.state.mobs);let fish=m.mobs[0];assert.equal(fish.puffState,2);assert.equal(fish.persistent,true);advancePufferfishPuff(fish,false,.5);m.load(m.save());fish=m.mobs[0];assert.equal(fish.puffDeflateTicks,10);const portal=m.spawnFromSave(m.saveOne(fish),4,65,4)!;assert.equal(portal.puffState,2);assert.equal(portal.puffDeflateTicks,10);assert.equal(portal.persistent,true);
++});
++check('Explicit native potion contents win over stale virtual item aliases',()=>{
++ const stack={name:'potion_swiftness',count:1,components:{'minecraft:potion_contents':{potion:'minecraft:poison'}}};
++ const item=stackToAnvilItem(stack);assert.equal(item.getCompound('components').getCompound('minecraft:potion_contents').getString('potion'),'minecraft:poison');assert.equal(stackFromAnvilItem(item)?.name,'potion_poison');
++});
++console.log(`TOTAL R10: ${n} checks passed`);
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 6e409f6..0201e7d 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -37,6 +37,7 @@ import {
+   type AdvancementProgressState,
+ } from '../game/advancements';
+ import { leashTick } from './physics';
++import { advancePufferfishPuff } from './pufferfishPuff';
+ import { mobHitbox, mobEyeHeight, babyScale, mobFollowRange, boxAt, inflate, rayAABB, applyIFrames, applyKnockback, dampHorizontal, BASE_KNOCKBACK, KNOCKBACK_RESISTANCE, TPS, FIRE_IMMUNE, FALL_IMMUNE, DROWN_IMMUNE, FREEZE_IMMUNE, arrowEffect, thornsDamage, ENTITY_REACH_SURVIVAL, formatDeathMessage, resolveEntityDisplayName, resolveWeaponCustomName, type DeathEntityLike, type Vel } from '../systems/combatRules'; // [145-6][503-05][503-18]
+ 
+ // [P55-01c] Precomputed (dx, dz, d2xz) offsets for radius-10 shade search sorted by (d2xz ASC, dz ASC, dx ASC)
+@@ -453,7 +454,10 @@ export interface MobSave {
+   shulkerColor?: DyeId | number; // [ER-18][162-S10]
+   /** [82-20][83-19][84-19] Persisted aquatic, undead conversion, and blaze/ghast AI state. */
+   puffState?: 0 | 1 | 2;
+-  puffTimer?: number;
++  puffTimer?: number; // legacy save only
++  puffInflateTicks?: number;
++  puffDeflateTicks?: number;
++  puffTickRemainder?: number;
+   darkTicks?: number;
+   hasTrident?: boolean;
+   hasFishingRod?: boolean;
+@@ -1104,7 +1108,10 @@ export interface Mob {
+   axolotlTargetId?: number;
+   /** [BY-15] Pufferfish 3 inflation stages (0=deflated, 1=semi, 2=full) and timer. */
+   puffState?: 0 | 1 | 2;
+-  puffTimer?: number;
++  puffTimer?: number; // legacy save only
++  puffInflateTicks?: number;
++  puffDeflateTicks?: number;
++  puffTickRemainder?: number;
+   /** [82-20][82-S4][CY-8] Glow squid dark ticks after damage (100gt = 5s). */
+   darkTicks?: number;
+   /** [BZ-8] Pillager Quick Charge enchantment level (0..3). */
+@@ -4483,7 +4490,7 @@ export class MobManager {
+     }
+     if (species === 'guardian' || species === 'elder_guardian') m.spikesExtended = true;
+     if (species === 'elder_guardian') m.persistent = true; // [79-5] Elder guardians never naturally despawn
+-    if (species === 'pufferfish') { m.puffState = 0; m.puffTimer = 0; }
++    if (species === 'pufferfish') { m.puffState = 0; m.puffInflateTicks = 0; m.puffDeflateTicks=0; }
+     if (species === 'fish' || species === 'cod' || species === 'salmon' || species === 'tropical_fish' || species === 'pufferfish' || species === 'tadpole' || species === 'squid' || species === 'glow_squid') m.airTicks = 300; // [82-18]
+     if (species === 'glow_squid') m.darkTicks = 0; // [82-20][82-S4]
+     if (species === 'panda') { // [224-19]
+@@ -5832,7 +5839,7 @@ export class MobManager {
+     if (m.species === 'shulker' && m.shulkerAttachFace) { o.shulkerAttachFace = [...m.shulkerAttachFace] as [number, number, number]; }
+     if (m.species === 'shulker' && m.shulkerColor !== undefined) { o.shulkerColor = m.shulkerColor; } // [ER-18][162-S10]
+     if (m.species === 'pufferfish' && m.puffState !== undefined) { o.puffState = m.puffState; }
+-    if (m.species === 'pufferfish' && m.puffTimer !== undefined) { o.puffTimer = m.puffTimer; }
++    if (m.species === 'pufferfish') for(const k of ['puffInflateTicks','puffDeflateTicks','puffTickRemainder'] as const) if(m[k]!==undefined)o[k]=m[k];
+     if (m.species === 'glow_squid' && m.darkTicks !== undefined && m.darkTicks > 0) { o.darkTicks = m.darkTicks; }
+     if (m.species === 'drowned') { o.hasTrident = Boolean(m.hasTrident); o.hasFishingRod = Boolean(m.hasFishingRod); o.hasNautilusShell = Boolean(m.hasNautilusShell); }
+     if (m.offhandItem) { o.offhandItem = m.offhandItem; }
+@@ -5897,6 +5904,17 @@ export class MobManager {
+   }
+ 
+   /** [PROG-T4-4] Spawn a single mob from MobSave at (x, y, z) without clearing existing mobs. */
++  private restorePufferfishPuff(m:Mob,s:MobSave):void {
++    if(m.species!=='pufferfish')return;
++    if(s.puffState===0||s.puffState===1||s.puffState===2){
++      m.puffState=s.puffState;
++      m.group.scale.setScalar((NEW_SPECIES.pufferfish?.scale??0.55)*(s.puffState===2?1.7:s.puffState===1?1.35:1));
++    }
++    m.puffInflateTicks=Math.max(0,Math.min(41,Math.floor(Number.isFinite(s.puffInflateTicks)?s.puffInflateTicks!:0)));
++    m.puffDeflateTicks=Math.max(0,Math.min(101,Math.floor(Number.isFinite(s.puffDeflateTicks)?s.puffDeflateTicks!:0)));
++    m.puffTickRemainder=Math.max(0,Math.min(.999999,Number.isFinite(s.puffTickRemainder)?s.puffTickRemainder!:0));
++  }
++
+   spawnFromSave(s: MobSave, x: number, y: number, z: number): Mob | null {
+     if (!s || !(SPECIES.includes(s.species) || Object.prototype.hasOwnProperty.call(NEW_SPECIES, s.species))) return null;
+     const sx = Number.isFinite(x) ? x : 0, sy = Number.isFinite(y) ? y : 64, sz = Number.isFinite(z) ? z : 0;
+@@ -5977,6 +5995,7 @@ export class MobManager {
+       if (s.state) m.state = s.state as Mob['state']; // [142-19]
+     } // [142-19]
+     if (s.size && (m.species === 'slime' || m.species === 'magma_cube')) { const hp = s.hp ?? m.hp; this.setSlimeSize(m, s.size); m.hp = Math.max(1, Math.min(m.maxHp, hp)); } // [151-S5]
++    this.restorePufferfishPuff(m,s);
+     this.behaviors.loadExtra(m, s.extra); // [141-6] Restore turtle pregnant/home extra fields
+     return m;
+   }
+@@ -6195,16 +6214,7 @@ export class MobManager {
+           this.setShulkerColor(m, s.shulkerColor);
+         }
+       }
+-      // [82-20] Restore pufferfish puffState/puffTimer and glow_squid darkTicks on load.
+-      if (m.species === 'pufferfish') {
+-        if (s.puffState === 0 || s.puffState === 1 || s.puffState === 2) {
+-          m.puffState = s.puffState;
+-          const baseScale = NEW_SPECIES.pufferfish?.scale ?? 0.55;
+-          const mult = s.puffState === 2 ? 1.7 : s.puffState === 1 ? 1.35 : 1.0;
+-          m.group.scale.setScalar(baseScale * mult);
+-        }
+-        if (s.puffTimer !== undefined && Number.isFinite(s.puffTimer)) m.puffTimer = s.puffTimer;
+-      }
++      this.restorePufferfishPuff(m,s);
+       if (m.species === 'glow_squid' && s.darkTicks !== undefined && Number.isFinite(s.darkTicks)) {
+         m.darkTicks = Math.max(0, s.darkTicks);
+       }
+@@ -15106,24 +15116,7 @@ export class MobManager {
+         }
+         const threatNear = nearPlayer || Boolean(nearMob);
+         const prevStage: 0 | 1 | 2 = m.puffState ?? 0;
+-        let stage: 0 | 1 | 2 = prevStage;
+-        if (threatNear) { // [S120-14] Java 1.21.1 Pufferfish: 0->1 immediate, 1->2 in 40gt (2.0s), deflate 2->1 in 60gt (3.0s), 1->0 in 100gt (5.0s)
+-          if (stage === 0) {
+-            stage = 1;
+-            m.puffTimer = 2.0;
+-          } else if (stage === 1) {
+-            m.puffTimer = (m.puffTimer ?? 2.0) - dt;
+-            if (m.puffTimer <= 1e-6) { stage = 2; m.puffTimer = 3.0; }
+-          } else {
+-            m.puffTimer = 3.0;
+-          }
+-        } else if (stage > 0) {
+-          m.puffTimer = (m.puffTimer ?? (stage === 2 ? 3.0 : 5.0)) - dt;
+-          if (m.puffTimer <= 1e-6) {
+-            stage = (stage - 1) as 0 | 1 | 2;
+-            m.puffTimer = stage === 1 ? 5.0 : 0;
+-          }
+-        }
++        const stage=advancePufferfishPuff(m,threatNear,dt);
+         if (stage > prevStage) this.host.sound('entity.puffer_fish.blow_up', m.group.position); // [82-20]
+         else if (stage < prevStage) this.host.sound('entity.puffer_fish.blow_out', m.group.position); // [82-20]
+         m.puffState = stage;
+diff --git a/src/entities/pufferfishPuff.ts b/src/entities/pufferfishPuff.ts
+new file mode 100644
+index 0000000..d75e2a0
+--- /dev/null
++++ b/src/entities/pufferfishPuff.ts
+@@ -0,0 +1,22 @@
++/** Pufferfish.tick counters from Java 1.21.1. Goal acquisition itself is
++ * sampled by the caller; no frame-rate-dependent countdown or cumulative
++ * 60 + 100 tick deflation delay. */
++export interface PufferfishPuffState {
++  puffState?:0|1|2;
++  puffInflateTicks?:number;
++  puffDeflateTicks?:number;
++  puffTickRemainder?:number;
++}
++export function advancePufferfishPuff(s:PufferfishPuffState,threat:boolean,dt:number):0|1|2 {
++  if(!Number.isFinite(dt)||dt<=0)return s.puffState??0;
++  const total=(s.puffTickRemainder??0)+dt*20;
++  const ticks=Math.floor(total+1e-8);s.puffTickRemainder=Math.max(0,total-ticks);
++  let stage=s.puffState??0;
++  let inf=s.puffInflateTicks??0,def=s.puffDeflateTicks??0;
++  if(threat&&inf===0){inf=1;def=0;}else if(!threat)inf=0;
++  for(let i=0;i<ticks;i++){
++    if(inf>0){if(stage===0)stage=1;else if(inf>40&&stage===1)stage=2;inf=Math.min(41,inf+1);}
++    else if(stage!==0){if(def>60&&stage===2)stage=1;else if(def>100&&stage===1)stage=0;def=Math.min(101,def+1);}
++  }
++  s.puffState=stage;s.puffInflateTicks=inf;s.puffDeflateTicks=def;return stage;
++}
+diff --git a/src/game/anvilEntityProjection.ts b/src/game/anvilEntityProjection.ts
+index db6e4fa..d1959d3 100644
+--- a/src/game/anvilEntityProjection.ts
++++ b/src/game/anvilEntityProjection.ts
+@@ -15,7 +15,7 @@ import type { MobSave, Species, MobHiddenEffect } from '../entities/mobs';
+ 
+ type EntityState = NonNullable<NonNullable<WorldSave['entities']>['overworld']>;
+ export interface AnvilEntityProjection { state: EntityState; converted: number; skipped: Record<string, number>; }
+-const simpleMobs = new Set<Species>(['cow','pig','sheep','chicken','zombie','drowned','skeleton','creeper','spider','cave_spider','husk','stray','bogged','silverfish','endermite','blaze','ghast','squid','glow_squid','cod','salmon','bat','rabbit','slime','magma_cube','wither_skeleton','zombified_piglin','pillager','vindicator','evoker','witch','breeze','guardian','elder_guardian','polar_bear','iron_golem','snow_golem','wandering_trader','giant','frog','axolotl','parrot','ocelot','mooshroom']);
++const simpleMobs = new Set<Species>(['cow','pig','sheep','chicken','zombie','drowned','skeleton','creeper','spider','cave_spider','husk','stray','bogged','silverfish','endermite','blaze','ghast','squid','glow_squid','cod','salmon','pufferfish','bat','rabbit','slime','magma_cube','wither_skeleton','zombified_piglin','pillager','vindicator','evoker','witch','breeze','guardian','elder_guardian','polar_bear','iron_golem','snow_golem','wandering_trader','giant','frog','axolotl','parrot','ocelot','mooshroom']);
+ function triple(tag:NbtCompound,key:string):[number,number,number] | undefined {
+   if (!tag.hasList(key,NbtType.Double,3)) return undefined;
+   const l=tag.getList(key,NbtType.Double); const a:[number,number,number]=[l.getNumber(0),l.getNumber(1),l.getNumber(2)];
+@@ -106,6 +106,8 @@ function projectMob(tag:NbtCompound,id:number):MobSave|undefined {
+   if(tag.hasNumber('Air'))mob.airTicks=tag.getNumber('Air');
+   if(tag.hasNumber('Fire'))mob.fireT=Math.max(0,tag.getNumber('Fire')/20);
+   if(tag.hasNumber('TicksFrozen'))mob.ticksFrozen=Math.max(0,tag.getNumber('TicksFrozen'));
++  if(['cod','salmon','pufferfish','axolotl'].includes(species)&&tag.getBoolean('FromBucket'))mob.persistent=true;
++  if(species==='pufferfish'){const puff=tag.getNumber('PuffState');if(puff!==0&&puff!==1&&puff!==2)return undefined;mob.puffState=puff;mob.puffInflateTicks=0;mob.puffDeflateTicks=0;}
+   if(species==='sheep')mob.woolColor=DYE_IDS[tag.getNumber('Color')&15];
+   if((species==='slime'||species==='magma_cube')&&tag.hasNumber('Size'))mob.size=Math.max(1,Math.min(127,tag.getNumber('Size')+1));
+   if(species==='drowned'){mob.hasTrident=eq.gear.weapon==='trident';mob.hasFishingRod=eq.gear.weapon==='fishing_rod';mob.hasNautilusShell=eq.offhandItem==='nautilus_shell';}
+diff --git a/src/game/anvilItems.ts b/src/game/anvilItems.ts
+index 5d968e8..b3ac37c 100644
+--- a/src/game/anvilItems.ts
++++ b/src/game/anvilItems.ts
+@@ -6,6 +6,7 @@ import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtIntArray, NbtList
+ import type { JsonValue } from '../world/deepslate/util/Json';
+ import { stackFromNbt, stackToNbt, type NbtItem, type NbtItemComponents } from './nbt';
+ import type { Stack } from './types';
++import { javaPotionItem, javaPotionKey, runtimePotionItem, isJavaPotionItem, nativePotionContents } from './potionComponents';
+ 
+ type RecordValue = Record<string, unknown>;
+ const record = (v: unknown): v is RecordValue => v !== null && typeof v === 'object' && !Array.isArray(v);
+@@ -27,10 +28,37 @@ function decodeItem(tag: NbtCompound): NbtItem {
+     ...(c ? { components: c.toSimplifiedJson() as NbtItemComponents } : {}),
+     ...(tag.hasCompound('tag') ? { tag: tag.getCompound('tag').toSimplifiedJson() as NbtItem['tag'] } : {}) };
+ }
++function decodeRuntimeItem(item:NbtItem):Stack {
++  const stack=stackFromNbt(item),id=stack.name;
++  if(isJavaPotionItem(id)) stack.name=runtimePotionItem(id,nativePotionContents(stack)?.potion);
++  return stack;
++}
++function encodeRuntimeItem(stack:Stack):NbtItem {
++  const item=stackToNbt(noSnapshot(stack)),variant=javaPotionItem(stack.name);
++  if(variant?.potion){
++    item.id='minecraft:'+variant.id;
++    const c=item.components??={};
++    // Native component patches are authoritative over a historical virtual ID.
++    if(!own(c,'minecraft:potion_contents')&&!own(c,'!minecraft:potion_contents')) c['minecraft:potion_contents']={potion:'minecraft:'+variant.potion};
++    const native=nativePotionContents({...stack,components:c});
++    const effectiveKey=typeof native?.potion==='string'?javaPotionKey(native.potion):undefined;
++    // Native potion type now carries the same identity. Keep unrelated Web tags.
++    const custom=c['minecraft:custom_data'];
++    if(custom){
++      const copy={...custom};
++      const legacy=copy.Potion;
++      if(effectiveKey&&typeof legacy==='string'&&javaPotionKey(legacy)===effectiveKey) delete copy.Potion;
++      const legacyContents=copy.potion_contents;
++      if(effectiveKey&&legacyContents&&typeof legacyContents==='object'&&!Array.isArray(legacyContents)&&Object.keys(legacyContents).every(k=>k==='potion')&&typeof (legacyContents as Record<string,unknown>).potion==='string'&&javaPotionKey((legacyContents as {potion:string}).potion)===effectiveKey) delete copy.potion_contents;
++      if(Object.keys(copy).length)c['minecraft:custom_data']=copy;else delete c['minecraft:custom_data'];
++    }
++  }
++  return item;
++}
+ export function stackFromAnvilItem(tag: NbtCompound): Stack | null {
+   const item = decodeItem(tag);
+   if (!item.id || item.id === 'minecraft:air' || !Number.isInteger(item.count) || item.count < 1) return null;
+-  const stack = stackFromNbt(item);
++  const stack = decodeRuntimeItem(item);
+   const c = componentSnapshot(tag);
+   if (c?.size) {
+     // Do not attach metadata to already lossless native components: this keeps
+@@ -85,13 +113,13 @@ function reconcile(current: unknown, baseline: unknown, original: NbtTag | undef
+   if (record(current) && record(baseline) && original?.isCompound()) {
+     const out = new NbtCompound();
+     original.forEach((k,v)=>{if(!own(baseline,k)&&!own(current,k))out.set(k,cloneTag(v));});
+-    for(const [k,v] of Object.entries(current))if(v!==undefined)out.set(k,reconcile(v,baseline[k],original.get(k),[...path,k]));
++    for(const [k,v] of Object.entries(current))if(v!==undefined && (original.has(k)||!own(baseline,k)||!equal(v,baseline[k])))out.set(k,reconcile(v,baseline[k],original.get(k),[...path,k]));
+     return out;
+   }
+   return encodeValue(current,path,original);
+ }
+ export function stackToAnvilItem(stack: Stack, slot?: number): NbtCompound {
+-  const item = stackToNbt(noSnapshot(stack));
++  const item = encodeRuntimeItem(stack);
+   const out = new NbtCompound().set('id',new NbtString(item.id)).set('count',new NbtInt(item.count));
+   if (slot !== undefined) out.set('Slot',new NbtByte(slot));
+   const now = item.components ?? {};
+@@ -100,12 +128,12 @@ export function stackToAnvilItem(stack: Stack, slot?: number): NbtCompound {
+     const snap = JSON.parse(stack.anvilComponentsNbt) as {id:string;components:JsonValue};
+     if (snap.id === item.id) {
+       original=NbtCompound.fromJson(snap.components);
+-      baseline=stackToNbt(noSnapshot(stackFromNbt({id:item.id,count:item.count,components:original.toSimplifiedJson() as NbtItemComponents}))).components ?? {};
++      baseline=encodeRuntimeItem(decodeRuntimeItem({id:item.id,count:item.count,components:original.toSimplifiedJson() as NbtItemComponents})).components ?? {};
+     }
+   }
+   const components=new NbtCompound();
+   original?.forEach((k,v)=>{if(!own(baseline,k)&&!own(now,k))components.set(k,cloneTag(v));});
+-  for(const [k,v] of Object.entries(now))if(v!==undefined)components.set(k,reconcile(v,baseline[k],original?.get(k),[k]));
++  for(const [k,v] of Object.entries(now))if(v!==undefined && (!original||original.has(k)||!own(baseline,k)||!equal(v,baseline[k])))components.set(k,reconcile(v,baseline[k],original?.get(k),[k]));
+   if(components.size)out.set('components',components);
+   return out;
+ }
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index d378597..289bbe2 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -31,7 +31,7 @@ import { NaturalSpawner, SPAWN_CATEGORIES, mobCap, categoryOf, LLAMA_VARIANTS, H
+ import { blockId, blockState, canSnowSurviveOn, canSnowSurviveOnCell, doubleChestPartner, doubleChestPartnerInto, isOpaqueFullBlockCell, facingForYaw, hasFullBottomFace, hasFullTopFace, isFaceSturdy, isAttachable, isAxisBlock, isDirectional, isHorizontalFacing, isReplaceableBlock, isConnectablePane, isFenceBlock, isWallBlock, isSlabBlock, paneCollisionBoxesAt, paneSelectionBoxesAt, fenceCollisionBoxesAt, fenceSelectionBoxesAt, wallCollisionBoxesAt, wallSelectionBoxesAt, chainBoxes, pointedDripstoneCollisionBoxes, bambooCollisionBoxAt, bambooSelectionBoxAt, seaPickleBoxes, LILY_PAD_COLLISION_BOX, cocoaBoxes, /* [364-18][365-19] */ CACTUS_COLLISION_BOXES, chorusPlantCollisionBoxesAt, wallHangingSignCollisionBox, canWaterlog, isInteractableWaterloggableBlock, isWaterloggedAt, makeCell, setWaterloggedAt, stateForPlacement, makeLeafState, usesStateBit3ForWaterlog, bellAttachment, bellFacing, makeBellState, BELL_ATTACHMENTS, BELL_FACING_OFFSETS, isProperBellHit, bellCollisionBoxes, /* [415-14] */ setOpenablePoweredAt, isOpenablePoweredAt, clearOpenablePoweredAt, clearCrafterStateAt, /* [579-06] */ setFaceAttachedFacingAt, clearFaceAttachedFacingAt, setExactMultifaceMaskAt, clearExactMultifaceMaskAt, transformOrientedBlockState, setVineMaskAt, getVineMaskAt, explicitVineMaskAt, vineRenderMaskAt, vineSelectionBoxes, VINE_SOUTH, VINE_WEST, VINE_NORTH, VINE_EAST, VINE_UP } from './blockState'; // [511-06][201-19][S131-52][S132-63][248-S2][273-2][273-4][D290][364-15][373-11][373-17][415-14][511-11][511-13][511-14][511-15][656-12]
+ import { chestBoxesAt, collisionBoxes, collisionBoxesAt, FULL_BOUNDS, intersectsBox, selectionBoxesAt, fireSelectionBoxesAt, stairBoxesAt, isThinFloorBlock, doorEdge } from '../world/shapes'; // [336-02][479-08][511-05]
+ import { clickInCell, doorIdForHinge, hingeForPlacement, isFullCollisionBlock, isDoorHingeRight } from './doors';
+-import { SAVE_BLOCKSTATE_VERSION, affectedByV1toV2, migrateDimensionsAtomically, BlockStateMigrationIncompleteError, type MigrationStats } from './saveMigrate';
++import { SAVE_BLOCKSTATE_VERSION, affectedByV1toV2, convertCellV1toV2, migrateDimensionsAtomically, BlockStateMigrationIncompleteError, type MigrationStats } from './saveMigrate';
+ import { traceVoxelRay } from '../world/raycast';
+ import { resolveTorchAttachment } from '../world/torchPlacement';
+ import { placeEndPodium } from '../world/endPodium';
+@@ -115,7 +115,7 @@ import { Fishing, catchVelocity, rollFishingTreasureEnchants } from '../systems/
+ import { VehicleManager, isCartKind, isBoatKind, boatInfo, boatSeats, boatMobSeatY, boatLeashable, type VehicleSave, type Vehicle } from '../entities/vehicles'; // [128-11][S128-10]
+ import { Gameplay, ENDER_KEY, type GameplayHost, type EntityView } from '../systems/gameplay';
+ import type { GameEventType } from '../systems/events';
+-import { describeStack, potionEffects, EFFECTS, ENCHANTS, BREW_INGREDIENTS, isBottle } from '../systems/magic'; // [484-16][651-15]
++import { describeStack, potionEffects, potionBaseForStack, EFFECTS, ENCHANTS, BREW_INGREDIENTS, isBottle } from '../systems/magic'; // [484-16][651-15]
+ import { resolveJsonTextSegments, serializeFormattedSegments, stripSectionCodes, type FormattedSegment, type JsonTextResolveContext } from '../ui/mcText'; // [484-04][484-05][484-06][484-15][484-16][465-19]
+ import { itemsFromNbt, itemsToNbt, shulkerContents } from './nbt'; // [81-12]
+ import { playerUUID, pullEnderItems, pushEnderItems } from './enderSync';
+@@ -299,6 +299,7 @@ interface WorkerSlot {
+   jobId?: number;
+   /** True when the currently occupying job was logically cancelled and its reply must be discarded. */
+   cancelled?: boolean;
++  cancelFlag?: Int32Array;
+   key?: string;
+   epoch?: number;
+   /** The tile table is posted to a worker only once. */
+@@ -3106,7 +3107,7 @@ export class Engine {
+           return;
+         }
+         const stack: Stack = info.stack ? { ...info.stack, count: 1 } : { name, count: 1 };
+-        const potionFx = potionEffects(stack.name);
++        const potionFx = potionBaseForStack(stack);
+         const resolvedDispPotion = SV.resolvePotionStack(stack);
+         const customDispFx = resolvedDispPotion.effects.filter((_, idx) => idx >= (potionFx?.effects.length ?? 0));
+         const color = info.color ?? resolvedDispPotion.color ?? resolve(stack.name)?.color ?? '#c9c9ff';
+@@ -3777,7 +3778,7 @@ export class Engine {
+   /** Set while start() retries a damaged save, so no intermediate state is written over the stored save. */
+   private _suppressSave = false;
+   /** Top-level save fields kept until every other field has been ruled out (the blocks and items of the world). */
+-  private static readonly ESSENTIAL_SAVE_FIELDS = new Set(['meta', 'dimension', 'dimensions', 'edits', 'position', 'hotbar', 'inventory', 'containers', 'furnaces']);
++  private static readonly ESSENTIAL_SAVE_FIELDS = new Set(['meta', 'dimension', 'dimensions', 'edits', 'blockStateVersion', 'position', 'hotbar', 'inventory', 'containers', 'furnaces']);
+ 
+   /**
+    * Enters a world, restoring `save`. The save is repaired field by field first (saveSanitize.ts); if restoring it still
+@@ -3961,10 +3962,25 @@ export class Engine {
+       // [497-10][497-14] Preserve both player builds (edits) and respawnPoint across legacy terrain generation upgrades (gen < 6).
+     } // [497-14]
+     // hardprobs3 task C-2: one-shot conversion of pre-hardprobs2 block states in the saved edits (game/saveMigrate.ts).
+-    const savedBsv = typeof (save as unknown as { blockStateVersion?: unknown } | undefined)?.blockStateVersion === 'number'
+-      ? (save as unknown as { blockStateVersion: number }).blockStateVersion : 1;
++    const savedBsv = save?.blockStateVersion ?? 1;
+     this.blockStateMigration = null;
+-    if (save && !legacyTerrain && savedBsv < SAVE_BLOCKSTATE_VERSION) {
++    // A different terrain generator cannot establish whether a saved door/hopper
++    // was generated or placed. Never stamp it as v2 without that provenance.
++    if (save && (!Number.isInteger(savedBsv) || savedBsv < 1 || savedBsv > SAVE_BLOCKSTATE_VERSION)) {
++      this._suppressSave = true;
++      throw new BlockStateMigrationIncompleteError("Unsupported block state version; original save retained");
++    }
++    if (save && savedBsv < SAVE_BLOCKSTATE_VERSION && (legacyTerrain || futureTerrain)) {
++      let ambiguous = false;
++      for (const dimension of ['overworld', 'nether', 'end'] as const) {
++        this.dimensionStores[dimension]?.edits.forEach(cell => { if (!ambiguous && convertCellV1toV2(cell) !== cell) ambiguous = true; });
++      }
++      if (ambiguous) {
++        this._suppressSave = true;
++        throw new BlockStateMigrationIncompleteError("Original terrain generator required for block state migration; original save retained");
++      }
++    }
++    if (save && !legacyTerrain && !futureTerrain && savedBsv < SAVE_BLOCKSTATE_VERSION) {
+       const migrations: Parameters<typeof migrateDimensionsAtomically<string>>[1][number][] = [];
+       for (const dimension of ['overworld', 'nether', 'end'] as const) {
+         const ds = this.dimensionStores[dimension];
+@@ -4562,6 +4578,7 @@ export class Engine {
+     s.busy = false;
+     s.jobId = undefined;
+     s.cancelled = false;
++    s.cancelFlag = undefined;
+     s.key = undefined;
+     s.prefetching = false;
+     if (wasBusy && !wasCancelled && slotEpoch === this.worldEpoch && slotKey) {
+@@ -4608,6 +4625,7 @@ export class Engine {
+       slot.busy = false;
+       slot.jobId = undefined;
+       slot.cancelled = false;
++      slot.cancelFlag = undefined;
+       slot.key = undefined;
+       slot.prefetching = false;
+       if (!wasCancelled && slotEpoch === this.worldEpoch && slotKey) {
+@@ -5014,7 +5032,8 @@ export class Engine {
+     this.queued.clear();
+     for (const slot of this.workers ?? []) { // [498-08]
+       if (slot.busy && !slot.cancelled) { // [498-08]
+-        slot.cancelled = true; // Keep slot.busy=true & slot.jobId intact until worker replies so slot is never double-booked
++        slot.cancelled = true; // Keep the slot occupied until its reply.
++        if (slot.cancelFlag) Atomics.store(slot.cancelFlag, 0, 1);
+         if (!this.disposed) {
+           slot.worker?.postMessage?.({ type: 'cancel', key: slot.key, epoch: slot.epoch ?? this.worldEpoch, jobId: slot.jobId }); // [498-08]
+         }
+@@ -7910,7 +7929,8 @@ export class Engine {
+     for (let wi = 0; wi < workers.length; wi++) { // [498-08]
+       const slot = workers[wi];
+       if (slot.busy && !slot.cancelled && slot.key === key) { // [498-08]
+-        slot.cancelled = true; // Keep slot.busy=true & slot.jobId intact until worker replies so slot is never double-booked
++        slot.cancelled = true; // Keep the slot occupied until its reply.
++        if (slot.cancelFlag) Atomics.store(slot.cancelFlag, 0, 1);
+         this.chunkScheduler.onCancel(wi);
+         if (!this.disposed) {
+           slot.worker?.postMessage?.({ type: 'cancel', key, epoch: slot.epoch ?? this.worldEpoch, jobId: slot.jobId }); // [498-08]
+@@ -7939,6 +7959,11 @@ export class Engine {
+   } // [498-10]
+ 
+   private postChunkJob(slot: WorkerSlot, message: any, transfers?: Transferable[]) {
++    slot.cancelFlag = undefined;
++    if (!slot.fallback && globalThis.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined') {
++      slot.cancelFlag = new Int32Array(new SharedArrayBuffer(4));
++      message.cancelBuffer = slot.cancelFlag.buffer;
++    }
+     if (message.legacyEndGatewayFrame === undefined) message.legacyEndGatewayFrame = this.meta.legacyEndGatewayFrame;
+     if (message.correctedEndPodium === undefined) message.correctedEndPodium = this.meta.correctedEndPodium;
+     if (this.perfDebug?.enabled) {
+@@ -8803,6 +8828,7 @@ export class Engine {
+       slot.busy = false; // [498-09]
+       slot.jobId = undefined;
+       slot.cancelled = false;
++      slot.cancelFlag = undefined;
+       slot.key = undefined;
+       slot.prefetching = false;
+     }
+@@ -15950,7 +15976,7 @@ const tdef = blockById(t.id);
+       if ((res as string) === 'wasted' || (res as string) === 'missed') { this.recordStat('interact_with_composter', 1); consume(); spawnComposterFx(); this.audio?.play('block.composter.fill', t); return true; }
+     }
+     if (name === 'water_bottle' && t.normal.y >= 0 && ID.mud !== undefined) { // [S117-1]
+-      const hasCustomFx = !!(held?.tag && (((held.tag as { custom_effects?: unknown[] }).custom_effects?.length ?? 0) > 0 || ((held.tag as { potion_contents?: { custom_effects?: unknown[] } }).potion_contents?.custom_effects?.length ?? 0) > 0));
++      const hasCustomFx = SV.customStackEffects(held).length>0;
+       if (!hasCustomFx && (t.id === ID.dirt || t.id === ID.coarse_dirt || t.id === ID.rooted_dirt)) {
+         this.setBlock(t.x, t.y, t.z, ID.mud, 0);
+         this.farming.register(t.x, t.y, t.z, ID.mud);
+@@ -18239,7 +18265,7 @@ const tdef = blockById(t.id);
+           return false;
+         }
+       }
+-      const potionFx = potionEffects(stack.name);
++      const potionFx = potionBaseForStack(stack);
+       const resolvedDispPotion = SV.resolvePotionStack(stack);
+       const customDispFx = resolvedDispPotion.effects.filter((_, idx) => idx >= (potionFx?.effects.length ?? 0));
+       const isBaseThrown = stack.name === 'splash_potion' || stack.name === 'splash_water_bottle' || stack.name === 'splash_water' || stack.name === 'splash_awkward_potion' || stack.name === 'splash_awkward' || stack.name === 'splash_mundane_potion' || stack.name === 'splash_mundane' || stack.name === 'splash_thick_potion' || stack.name === 'splash_thick' || stack.name === 'lingering_potion' || stack.name === 'lingering_water' || stack.name === 'lingering_awkward_potion' || stack.name === 'lingering_awkward' || stack.name === 'lingering_mundane_potion' || stack.name === 'lingering_mundane' || stack.name === 'lingering_thick_potion' || stack.name === 'lingering_thick';
+@@ -19587,7 +19613,7 @@ const tdef = blockById(t.id);
+ 
+   /** A meal or drink was finished (the button was held for the full use time). */
+   private finishConsume(stack: Stack) {
+-    const name = stack.name, potion = potionEffects(name);
++    const name = stack.name, potion = potionBaseForStack(stack);
+     const customFx = SV.customStackEffects(stack);
+     if (potion && !potion.splash) for (const [id, sec, a] of [...potion.effects, ...customFx]) SV.addEffect(this, id, sec, a);
+     else if (['water_bottle', 'awkward_potion', 'mundane_potion', 'thick_potion', 'potion'].includes(name)) for (const [id, sec, a] of customFx) SV.addEffect(this, id, sec, a);
+diff --git a/src/game/idb.ts b/src/game/idb.ts
+index 87f95b9..433e068 100644
+--- a/src/game/idb.ts
++++ b/src/game/idb.ts
+@@ -134,10 +134,16 @@ export async function idbDeleteWorld(id: string): Promise<boolean> {
+   });
+ }
+ 
+-/** Import only if the canonical save is absent and the world has never been deleted in this schema.
+- * All checks and writes share one transaction, including with concurrent delete/save operations. */
+-export async function idbImportLegacyWorld(meta: WorldMeta, record: StoredSaveRecord): Promise<'imported' | 'skipped' | 'failed'> {
+-  if (meta.id !== record.id) return 'failed';
++/** Atomic conditional legacy import. A local fallback may replace the exact
++ * canonical record it inspected, never a concurrent save or deleted world. */
++export function sameStoredSave(a: StoredSaveRecord|undefined, b: StoredSaveRecord|undefined): boolean {
++  if (!a || !b) return a === b;
++  if (a.id !== b.id || a.updated !== b.updated || a.encoding !== b.encoding || a.schemaVersion !== b.schemaVersion) return false;
++  if (typeof a.payload === 'string' || typeof b.payload === 'string') return a.payload === b.payload;
++  return a.payload.length === b.payload.length && a.payload.every((v,i)=>v===b.payload[i]);
++}
++export async function idbImportLegacyWorld(meta: WorldMeta, record: StoredSaveRecord, expected?: StoredSaveRecord): Promise<'imported' | 'skipped' | 'failed'> {
++  if (meta.id !== record.id || (expected && expected.id !== record.id)) return 'failed';
+   const db = await openWorldsDb();
+   if (!db) return 'failed';
+   return new Promise(resolve => {
+@@ -148,7 +154,7 @@ export async function idbImportLegacyWorld(meta: WorldMeta, record: StoredSaveRe
+       let status: 'imported' | 'skipped' = 'skipped';
+       let pending = 2;
+       const decide = () => {
+-        if (--pending !== 0 || existing.result !== undefined || deleted.result !== undefined) return;
++        if (--pending !== 0 || !sameStoredSave(existing.result, expected) || (deleted.result !== undefined && existing.result === undefined)) return;
+         saves.put(record);
+         worlds.put(meta);
+         status = 'imported';
+@@ -160,6 +166,20 @@ export async function idbImportLegacyWorld(meta: WorldMeta, record: StoredSaveRe
+   });
+ }
+ 
++/** Return tombstoned ids without treating unavailable storage as empty. */
++export async function idbLegacyTombstones(): Promise<Set<string>|null> {
++  const db = await openWorldsDb();
++  if (!db) return null;
++  return new Promise(resolve => {
++    try {
++      const tx = db.transaction(STORE_LEGACY_TOMBSTONES, 'readonly');
++      const req = tx.objectStore(STORE_LEGACY_TOMBSTONES).getAllKeys();
++      req.onsuccess = () => resolve(new Set(req.result.filter((k): k is string=>typeof k==='string')));
++      req.onerror = tx.onabort = () => resolve(null);
++    } catch { resolve(null); }
++  });
++}
++
+ /** Read the old database without creating it or rewriting its original records. */
+ export async function readLegacyIdbRecords(keys: readonly string[]): Promise<Map<string, unknown> | null> {
+   if (!keys.length) return new Map();
+diff --git a/src/game/itemComponents1211.json b/src/game/itemComponents1211.json
+new file mode 100644
+index 0000000..b4fc530
+--- /dev/null
++++ b/src/game/itemComponents1211.json
+@@ -0,0 +1 @@
++{"common":["attribute_modifiers","enchantments","lore","max_stack_size","rarity","repair_cost"],"extras":{"ancient_debris":["fire_resistant"],"netherite_block":["fire_resistant"],"chiseled_bookshelf":["container"],"decorated_pot":["pot_decorations"],"chest":["container"],"furnace":["container"],"ender_chest":["container"],"shulker_box":["container"],"white_shulker_box":["container"],"orange_shulker_box":["container"],"magenta_shulker_box":["container"],"light_blue_shulker_box":["container"],"yellow_shulker_box":["container"],"lime_shulker_box":["container"],"pink_shulker_box":["container"],"gray_shulker_box":["container"],"light_gray_shulker_box":["container"],"cyan_shulker_box":["container"],"purple_shulker_box":["container"],"blue_shulker_box":["container"],"brown_shulker_box":["container"],"green_shulker_box":["container"],"red_shulker_box":["container"],"black_shulker_box":["container"],"hopper":["container"],"dispenser":["container"],"dropper":["container"],"trapped_chest":["container"],"carrot_on_a_stick":["damage","max_damage"],"warped_fungus_on_a_stick":["damage","max_damage"],"elytra":["damage","max_damage"],"turtle_helmet":["damage","max_damage"],"wolf_armor":["damage","max_damage"],"flint_and_steel":["damage","max_damage"],"apple":["food"],"bow":["damage","max_damage"],"netherite_ingot":["fire_resistant"],"netherite_scrap":["fire_resistant"],"wooden_sword":["damage","max_damage","tool"],"wooden_shovel":["damage","max_damage","tool"],"wooden_pickaxe":["damage","max_damage","tool"],"wooden_axe":["damage","max_damage","tool"],"wooden_hoe":["damage","max_damage","tool"],"stone_sword":["damage","max_damage","tool"],"stone_shovel":["damage","max_damage","tool"],"stone_pickaxe":["damage","max_damage","tool"],"stone_axe":["damage","max_damage","tool"],"stone_hoe":["damage","max_damage","tool"],"golden_sword":["damage","max_damage","tool"],"golden_shovel":["damage","max_damage","tool"],"golden_pickaxe":["damage","max_damage","tool"],"golden_axe":["damage","max_damage","tool"],"golden_hoe":["damage","max_damage","tool"],"iron_sword":["damage","max_damage","tool"],"iron_shovel":["damage","max_damage","tool"],"iron_pickaxe":["damage","max_damage","tool"],"iron_axe":["damage","max_damage","tool"],"iron_hoe":["damage","max_damage","tool"],"diamond_sword":["damage","max_damage","tool"],"diamond_shovel":["damage","max_damage","tool"],"diamond_pickaxe":["damage","max_damage","tool"],"diamond_axe":["damage","max_damage","tool"],"diamond_hoe":["damage","max_damage","tool"],"netherite_sword":["damage","fire_resistant","max_damage","tool"],"netherite_shovel":["damage","fire_resistant","max_damage","tool"],"netherite_pickaxe":["damage","fire_resistant","max_damage","tool"],"netherite_axe":["damage","fire_resistant","max_damage","tool"],"netherite_hoe":["damage","fire_resistant","max_damage","tool"],"mushroom_stew":["food"],"bread":["food"],"leather_helmet":["damage","max_damage"],"leather_chestplate":["damage","max_damage"],"leather_leggings":["damage","max_damage"],"leather_boots":["damage","max_damage"],"chainmail_helmet":["damage","max_damage"],"chainmail_chestplate":["damage","max_damage"],"chainmail_leggings":["damage","max_damage"],"chainmail_boots":["damage","max_damage"],"iron_helmet":["damage","max_damage"],"iron_chestplate":["damage","max_damage"],"iron_leggings":["damage","max_damage"],"iron_boots":["damage","max_damage"],"diamond_helmet":["damage","max_damage"],"diamond_chestplate":["damage","max_damage"],"diamond_leggings":["damage","max_damage"],"diamond_boots":["damage","max_damage"],"golden_helmet":["damage","max_damage"],"golden_chestplate":["damage","max_damage"],"golden_leggings":["damage","max_damage"],"golden_boots":["damage","max_damage"],"netherite_helmet":["damage","fire_resistant","max_damage"],"netherite_chestplate":["damage","fire_resistant","max_damage"],"netherite_leggings":["damage","fire_resistant","max_damage"],"netherite_boots":["damage","fire_resistant","max_damage"],"porkchop":["food"],"cooked_porkchop":["food"],"golden_apple":["food"],"enchanted_golden_apple":["enchantment_glint_override","food"],"pufferfish_bucket":["bucket_entity_data"],"salmon_bucket":["bucket_entity_data"],"cod_bucket":["bucket_entity_data"],"tropical_fish_bucket":["bucket_entity_data"],"axolotl_bucket":["bucket_entity_data"],"tadpole_bucket":["bucket_entity_data"],"bundle":["bundle_contents"],"fishing_rod":["damage","max_damage"],"cod":["food"],"salmon":["food"],"tropical_fish":["food"],"pufferfish":["food"],"cooked_cod":["food"],"cooked_salmon":["food"],"cookie":["food"],"crafter":["container"],"filled_map":["map_color","map_decorations"],"shears":["damage","max_damage","tool"],"melon_slice":["food"],"dried_kelp":["food"],"beef":["food"],"cooked_beef":["food"],"chicken":["food"],"cooked_chicken":["food"],"rotten_flesh":["food"],"potion":["potion_contents"],"spider_eye":["food"],"brewing_stand":["container"],"experience_bottle":["enchantment_glint_override"],"writable_book":["writable_book_content"],"written_book":["enchantment_glint_override"],"mace":["damage","max_damage","tool"],"carrot":["food"],"potato":["food"],"baked_potato":["food"],"poisonous_potato":["food"],"golden_carrot":["food"],"nether_star":["enchantment_glint_override"],"pumpkin_pie":["food"],"firework_rocket":["fireworks"],"enchanted_book":["enchantment_glint_override","stored_enchantments"],"rabbit":["food"],"cooked_rabbit":["food"],"rabbit_stew":["food"],"mutton":["food"],"cooked_mutton":["food"],"white_banner":["banner_patterns"],"orange_banner":["banner_patterns"],"magenta_banner":["banner_patterns"],"light_blue_banner":["banner_patterns"],"yellow_banner":["banner_patterns"],"lime_banner":["banner_patterns"],"pink_banner":["banner_patterns"],"gray_banner":["banner_patterns"],"light_gray_banner":["banner_patterns"],"cyan_banner":["banner_patterns"],"purple_banner":["banner_patterns"],"blue_banner":["banner_patterns"],"brown_banner":["banner_patterns"],"green_banner":["banner_patterns"],"red_banner":["banner_patterns"],"black_banner":["banner_patterns"],"end_crystal":["enchantment_glint_override"],"chorus_fruit":["food"],"beetroot":["food"],"beetroot_soup":["food"],"splash_potion":["potion_contents"],"tipped_arrow":["potion_contents"],"lingering_potion":["potion_contents"],"shield":["banner_patterns","damage","max_damage"],"knowledge_book":["recipes"],"debug_stick":["debug_stick_state","enchantment_glint_override"],"music_disc_13":["jukebox_playable"],"music_disc_cat":["jukebox_playable"],"music_disc_blocks":["jukebox_playable"],"music_disc_chirp":["jukebox_playable"],"music_disc_creator":["jukebox_playable"],"music_disc_creator_music_box":["jukebox_playable"],"music_disc_far":["jukebox_playable"],"music_disc_mall":["jukebox_playable"],"music_disc_mellohi":["jukebox_playable"],"music_disc_stal":["jukebox_playable"],"music_disc_strad":["jukebox_playable"],"music_disc_ward":["jukebox_playable"],"music_disc_11":["jukebox_playable"],"music_disc_wait":["jukebox_playable"],"music_disc_otherside":["jukebox_playable"],"music_disc_relic":["jukebox_playable"],"music_disc_5":["jukebox_playable"],"music_disc_pigstep":["jukebox_playable"],"music_disc_precipice":["jukebox_playable"],"trident":["damage","max_damage","tool"],"crossbow":["charged_projectiles","damage","max_damage"],"suspicious_stew":["food","suspicious_stew_effects"],"barrel":["container"],"smoker":["container"],"blast_furnace":["container"],"sweet_berries":["food"],"glow_berries":["food"],"campfire":["container"],"soul_campfire":["container"],"bee_nest":["bees"],"beehive":["bees"],"honey_bottle":["food"],"brush":["damage","max_damage"],"ominous_bottle":["food","ominous_bottle_amplifier"]},"registered":["acacia_boat","acacia_button","acacia_chest_boat","acacia_door","acacia_fence","acacia_fence_gate","acacia_hanging_sign","acacia_leaves","acacia_log","acacia_planks","acacia_pressure_plate","acacia_sapling","acacia_sign","acacia_slab","acacia_stairs","acacia_trapdoor","acacia_wood","activator_rail","air","allay_spawn_egg","allium","amethyst_block","amethyst_cluster","amethyst_shard","ancient_debris","andesite","andesite_slab","andesite_stairs","andesite_wall","angler_pottery_sherd","anvil","apple","archer_pottery_sherd","armadillo_scute","armadillo_spawn_egg","armor_stand","arms_up_pottery_sherd","arrow","axolotl_bucket","axolotl_spawn_egg","azalea","azalea_leaves","azure_bluet","baked_potato","bamboo","bamboo_block","bamboo_button","bamboo_chest_raft","bamboo_door","bamboo_fence","bamboo_fence_gate","bamboo_hanging_sign","bamboo_mosaic","bamboo_mosaic_slab","bamboo_mosaic_stairs","bamboo_planks","bamboo_pressure_plate","bamboo_raft","bamboo_sign","bamboo_slab","bamboo_stairs","bamboo_trapdoor","barrel","barrier","basalt","bat_spawn_egg","beacon","bedrock","bee_nest","bee_spawn_egg","beef","beehive","beetroot","beetroot_seeds","beetroot_soup","bell","big_dripleaf","birch_boat","birch_button","birch_chest_boat","birch_door","birch_fence","birch_fence_gate","birch_hanging_sign","birch_leaves","birch_log","birch_planks","birch_pressure_plate","birch_sapling","birch_sign","birch_slab","birch_stairs","birch_trapdoor","birch_wood","black_banner","black_bed","black_candle","black_carpet","black_concrete","black_concrete_powder","black_dye","black_glazed_terracotta","black_shulker_box","black_stained_glass","black_stained_glass_pane","black_terracotta","black_wool","blackstone","blackstone_slab","blackstone_stairs","blackstone_wall","blade_pottery_sherd","blast_furnace","blaze_powder","blaze_rod","blaze_spawn_egg","blue_banner","blue_bed","blue_candle","blue_carpet","blue_concrete","blue_concrete_powder","blue_dye","blue_glazed_terracotta","blue_ice","blue_orchid","blue_shulker_box","blue_stained_glass","blue_stained_glass_pane","blue_terracotta","blue_wool","bogged_spawn_egg","bolt_armor_trim_smithing_template","bone","bone_block","bone_meal","book","bookshelf","bow","bowl","brain_coral","brain_coral_block","brain_coral_fan","bread","breeze_rod","breeze_spawn_egg","brewer_pottery_sherd","brewing_stand","brick","brick_slab","brick_stairs","brick_wall","bricks","brown_banner","brown_bed","brown_candle","brown_carpet","brown_concrete","brown_concrete_powder","brown_dye","brown_glazed_terracotta","brown_mushroom","brown_mushroom_block","brown_shulker_box","brown_stained_glass","brown_stained_glass_pane","brown_terracotta","brown_wool","brush","bubble_coral","bubble_coral_block","bubble_coral_fan","bucket","budding_amethyst","bundle","burn_pottery_sherd","cactus","cake","calcite","calibrated_sculk_sensor","camel_spawn_egg","campfire","candle","carrot","carrot_on_a_stick","cartography_table","carved_pumpkin","cat_spawn_egg","cauldron","cave_spider_spawn_egg","chain","chain_command_block","chainmail_boots","chainmail_chestplate","chainmail_helmet","chainmail_leggings","charcoal","cherry_boat","cherry_button","cherry_chest_boat","cherry_door","cherry_fence","cherry_fence_gate","cherry_hanging_sign","cherry_leaves","cherry_log","cherry_planks","cherry_pressure_plate","cherry_sapling","cherry_sign","cherry_slab","cherry_stairs","cherry_trapdoor","cherry_wood","chest","chest_minecart","chicken","chicken_spawn_egg","chipped_anvil","chiseled_bookshelf","chiseled_copper","chiseled_deepslate","chiseled_nether_bricks","chiseled_polished_blackstone","chiseled_quartz_block","chiseled_red_sandstone","chiseled_sandstone","chiseled_stone_bricks","chiseled_tuff","chiseled_tuff_bricks","chorus_flower","chorus_fruit","chorus_plant","clay","clay_ball","clock","coal","coal_block","coal_ore","coarse_dirt","coast_armor_trim_smithing_template","cobbled_deepslate","cobbled_deepslate_slab","cobbled_deepslate_stairs","cobbled_deepslate_wall","cobblestone","cobblestone_slab","cobblestone_stairs","cobblestone_wall","cobweb","cocoa_beans","cod","cod_bucket","cod_spawn_egg","command_block","command_block_minecart","comparator","compass","composter","conduit","cooked_beef","cooked_chicken","cooked_cod","cooked_mutton","cooked_porkchop","cooked_rabbit","cooked_salmon","cookie","copper_block","copper_bulb","copper_door","copper_grate","copper_ingot","copper_ore","copper_trapdoor","cornflower","cow_spawn_egg","cracked_deepslate_bricks","cracked_deepslate_tiles","cracked_nether_bricks","cracked_polished_blackstone_bricks","cracked_stone_bricks","crafter","crafting_table","creeper_banner_pattern","creeper_head","creeper_spawn_egg","crimson_button","crimson_door","crimson_fence","crimson_fence_gate","crimson_fungus","crimson_hanging_sign","crimson_hyphae","crimson_nylium","crimson_planks","crimson_pressure_plate","crimson_roots","crimson_sign","crimson_slab","crimson_stairs","crimson_stem","crimson_trapdoor","crossbow","crying_obsidian","cut_copper","cut_copper_slab","cut_copper_stairs","cut_red_sandstone","cut_red_sandstone_slab","cut_sandstone","cut_sandstone_slab","cyan_banner","cyan_bed","cyan_candle","cyan_carpet","cyan_concrete","cyan_concrete_powder","cyan_dye","cyan_glazed_terracotta","cyan_shulker_box","cyan_stained_glass","cyan_stained_glass_pane","cyan_terracotta","cyan_wool","damaged_anvil","dandelion","danger_pottery_sherd","dark_oak_boat","dark_oak_button","dark_oak_chest_boat","dark_oak_door","dark_oak_fence","dark_oak_fence_gate","dark_oak_hanging_sign","dark_oak_leaves","dark_oak_log","dark_oak_planks","dark_oak_pressure_plate","dark_oak_sapling","dark_oak_sign","dark_oak_slab","dark_oak_stairs","dark_oak_trapdoor","dark_oak_wood","dark_prismarine","dark_prismarine_slab","dark_prismarine_stairs","daylight_detector","dead_brain_coral","dead_brain_coral_block","dead_brain_coral_fan","dead_bubble_coral","dead_bubble_coral_block","dead_bubble_coral_fan","dead_bush","dead_fire_coral","dead_fire_coral_block","dead_fire_coral_fan","dead_horn_coral","dead_horn_coral_block","dead_horn_coral_fan","dead_tube_coral","dead_tube_coral_block","dead_tube_coral_fan","debug_stick","decorated_pot","deepslate","deepslate_brick_slab","deepslate_brick_stairs","deepslate_brick_wall","deepslate_bricks","deepslate_coal_ore","deepslate_copper_ore","deepslate_diamond_ore","deepslate_emerald_ore","deepslate_gold_ore","deepslate_iron_ore","deepslate_lapis_ore","deepslate_redstone_ore","deepslate_tile_slab","deepslate_tile_stairs","deepslate_tile_wall","deepslate_tiles","detector_rail","diamond","diamond_axe","diamond_block","diamond_boots","diamond_chestplate","diamond_helmet","diamond_hoe","diamond_horse_armor","diamond_leggings","diamond_ore","diamond_pickaxe","diamond_shovel","diamond_sword","diorite","diorite_slab","diorite_stairs","diorite_wall","dirt","dirt_path","disc_fragment_5","dispenser","dolphin_spawn_egg","donkey_spawn_egg","dragon_breath","dragon_egg","dragon_head","dried_kelp","dried_kelp_block","dripstone_block","dropper","drowned_spawn_egg","dune_armor_trim_smithing_template","echo_shard","egg","elder_guardian_spawn_egg","elytra","emerald","emerald_block","emerald_ore","enchanted_book","enchanted_golden_apple","enchanting_table","end_crystal","end_portal_frame","end_rod","end_stone","end_stone_brick_slab","end_stone_brick_stairs","end_stone_brick_wall","end_stone_bricks","ender_chest","ender_dragon_spawn_egg","ender_eye","ender_pearl","enderman_spawn_egg","endermite_spawn_egg","evoker_spawn_egg","experience_bottle","explorer_pottery_sherd","exposed_chiseled_copper","exposed_copper","exposed_copper_bulb","exposed_copper_door","exposed_copper_grate","exposed_copper_trapdoor","exposed_cut_copper","exposed_cut_copper_slab","exposed_cut_copper_stairs","eye_armor_trim_smithing_template","farmland","feather","fermented_spider_eye","fern","filled_map","fire_charge","fire_coral","fire_coral_block","fire_coral_fan","firework_rocket","firework_star","fishing_rod","fletching_table","flint","flint_and_steel","flow_armor_trim_smithing_template","flow_banner_pattern","flow_pottery_sherd","flower_banner_pattern","flower_pot","flowering_azalea","flowering_azalea_leaves","fox_spawn_egg","friend_pottery_sherd","frog_spawn_egg","frogspawn","furnace","furnace_minecart","ghast_spawn_egg","ghast_tear","gilded_blackstone","glass","glass_bottle","glass_pane","glistering_melon_slice","globe_banner_pattern","glow_berries","glow_ink_sac","glow_item_frame","glow_lichen","glow_squid_spawn_egg","glowstone","glowstone_dust","goat_horn","goat_spawn_egg","gold_block","gold_ingot","gold_nugget","gold_ore","golden_apple","golden_axe","golden_boots","golden_carrot","golden_chestplate","golden_helmet","golden_hoe","golden_horse_armor","golden_leggings","golden_pickaxe","golden_shovel","golden_sword","granite","granite_slab","granite_stairs","granite_wall","grass_block","gravel","gray_banner","gray_bed","gray_candle","gray_carpet","gray_concrete","gray_concrete_powder","gray_dye","gray_glazed_terracotta","gray_shulker_box","gray_stained_glass","gray_stained_glass_pane","gray_terracotta","gray_wool","green_banner","green_bed","green_candle","green_carpet","green_concrete","green_concrete_powder","green_dye","green_glazed_terracotta","green_shulker_box","green_stained_glass","green_stained_glass_pane","green_terracotta","green_wool","grindstone","guardian_spawn_egg","gunpowder","guster_banner_pattern","guster_pottery_sherd","hanging_roots","hay_block","heart_of_the_sea","heart_pottery_sherd","heartbreak_pottery_sherd","heavy_core","heavy_weighted_pressure_plate","hoglin_spawn_egg","honey_block","honey_bottle","honeycomb","honeycomb_block","hopper","hopper_minecart","horn_coral","horn_coral_block","horn_coral_fan","horse_spawn_egg","host_armor_trim_smithing_template","howl_pottery_sherd","husk_spawn_egg","ice","infested_chiseled_stone_bricks","infested_cobblestone","infested_cracked_stone_bricks","infested_deepslate","infested_mossy_stone_bricks","infested_stone","infested_stone_bricks","ink_sac","iron_axe","iron_bars","iron_block","iron_boots","iron_chestplate","iron_door","iron_golem_spawn_egg","iron_helmet","iron_hoe","iron_horse_armor","iron_ingot","iron_leggings","iron_nugget","iron_ore","iron_pickaxe","iron_shovel","iron_sword","iron_trapdoor","item_frame","jack_o_lantern","jigsaw","jukebox","jungle_boat","jungle_button","jungle_chest_boat","jungle_door","jungle_fence","jungle_fence_gate","jungle_hanging_sign","jungle_leaves","jungle_log","jungle_planks","jungle_pressure_plate","jungle_sapling","jungle_sign","jungle_slab","jungle_stairs","jungle_trapdoor","jungle_wood","kelp","knowledge_book","ladder","lantern","lapis_block","lapis_lazuli","lapis_ore","large_amethyst_bud","large_fern","lava_bucket","lead","leather","leather_boots","leather_chestplate","leather_helmet","leather_horse_armor","leather_leggings","lectern","lever","light","light_blue_banner","light_blue_bed","light_blue_candle","light_blue_carpet","light_blue_concrete","light_blue_concrete_powder","light_blue_dye","light_blue_glazed_terracotta","light_blue_shulker_box","light_blue_stained_glass","light_blue_stained_glass_pane","light_blue_terracotta","light_blue_wool","light_gray_banner","light_gray_bed","light_gray_candle","light_gray_carpet","light_gray_concrete","light_gray_concrete_powder","light_gray_dye","light_gray_glazed_terracotta","light_gray_shulker_box","light_gray_stained_glass","light_gray_stained_glass_pane","light_gray_terracotta","light_gray_wool","light_weighted_pressure_plate","lightning_rod","lilac","lily_of_the_valley","lily_pad","lime_banner","lime_bed","lime_candle","lime_carpet","lime_concrete","lime_concrete_powder","lime_dye","lime_glazed_terracotta","lime_shulker_box","lime_stained_glass","lime_stained_glass_pane","lime_terracotta","lime_wool","lingering_potion","llama_spawn_egg","lodestone","loom","mace","magenta_banner","magenta_bed","magenta_candle","magenta_carpet","magenta_concrete","magenta_concrete_powder","magenta_dye","magenta_glazed_terracotta","magenta_shulker_box","magenta_stained_glass","magenta_stained_glass_pane","magenta_terracotta","magenta_wool","magma_block","magma_cream","magma_cube_spawn_egg","mangrove_boat","mangrove_button","mangrove_chest_boat","mangrove_door","mangrove_fence","mangrove_fence_gate","mangrove_hanging_sign","mangrove_leaves","mangrove_log","mangrove_planks","mangrove_pressure_plate","mangrove_propagule","mangrove_roots","mangrove_sign","mangrove_slab","mangrove_stairs","mangrove_trapdoor","mangrove_wood","map","medium_amethyst_bud","melon","melon_seeds","melon_slice","milk_bucket","minecart","miner_pottery_sherd","mojang_banner_pattern","mooshroom_spawn_egg","moss_block","moss_carpet","mossy_cobblestone","mossy_cobblestone_slab","mossy_cobblestone_stairs","mossy_cobblestone_wall","mossy_stone_brick_slab","mossy_stone_brick_stairs","mossy_stone_brick_wall","mossy_stone_bricks","mourner_pottery_sherd","mud","mud_brick_slab","mud_brick_stairs","mud_brick_wall","mud_bricks","muddy_mangrove_roots","mule_spawn_egg","mushroom_stem","mushroom_stew","music_disc_11","music_disc_13","music_disc_5","music_disc_blocks","music_disc_cat","music_disc_chirp","music_disc_creator","music_disc_creator_music_box","music_disc_far","music_disc_mall","music_disc_mellohi","music_disc_otherside","music_disc_pigstep","music_disc_precipice","music_disc_relic","music_disc_stal","music_disc_strad","music_disc_wait","music_disc_ward","mutton","mycelium","name_tag","nautilus_shell","nether_brick","nether_brick_fence","nether_brick_slab","nether_brick_stairs","nether_brick_wall","nether_bricks","nether_gold_ore","nether_quartz_ore","nether_sprouts","nether_star","nether_wart","nether_wart_block","netherite_axe","netherite_block","netherite_boots","netherite_chestplate","netherite_helmet","netherite_hoe","netherite_ingot","netherite_leggings","netherite_pickaxe","netherite_scrap","netherite_shovel","netherite_sword","netherite_upgrade_smithing_template","netherrack","note_block","oak_boat","oak_button","oak_chest_boat","oak_door","oak_fence","oak_fence_gate","oak_hanging_sign","oak_leaves","oak_log","oak_planks","oak_pressure_plate","oak_sapling","oak_sign","oak_slab","oak_stairs","oak_trapdoor","oak_wood","observer","obsidian","ocelot_spawn_egg","ochre_froglight","ominous_bottle","ominous_trial_key","orange_banner","orange_bed","orange_candle","orange_carpet","orange_concrete","orange_concrete_powder","orange_dye","orange_glazed_terracotta","orange_shulker_box","orange_stained_glass","orange_stained_glass_pane","orange_terracotta","orange_tulip","orange_wool","oxeye_daisy","oxidized_chiseled_copper","oxidized_copper","oxidized_copper_bulb","oxidized_copper_door","oxidized_copper_grate","oxidized_copper_trapdoor","oxidized_cut_copper","oxidized_cut_copper_slab","oxidized_cut_copper_stairs","packed_ice","packed_mud","painting","panda_spawn_egg","paper","parrot_spawn_egg","pearlescent_froglight","peony","petrified_oak_slab","phantom_membrane","phantom_spawn_egg","pig_spawn_egg","piglin_banner_pattern","piglin_brute_spawn_egg","piglin_head","piglin_spawn_egg","pillager_spawn_egg","pink_banner","pink_bed","pink_candle","pink_carpet","pink_concrete","pink_concrete_powder","pink_dye","pink_glazed_terracotta","pink_petals","pink_shulker_box","pink_stained_glass","pink_stained_glass_pane","pink_terracotta","pink_tulip","pink_wool","piston","pitcher_plant","pitcher_pod","player_head","plenty_pottery_sherd","podzol","pointed_dripstone","poisonous_potato","polar_bear_spawn_egg","polished_andesite","polished_andesite_slab","polished_andesite_stairs","polished_basalt","polished_blackstone","polished_blackstone_brick_slab","polished_blackstone_brick_stairs","polished_blackstone_brick_wall","polished_blackstone_bricks","polished_blackstone_button","polished_blackstone_pressure_plate","polished_blackstone_slab","polished_blackstone_stairs","polished_blackstone_wall","polished_deepslate","polished_deepslate_slab","polished_deepslate_stairs","polished_deepslate_wall","polished_diorite","polished_diorite_slab","polished_diorite_stairs","polished_granite","polished_granite_slab","polished_granite_stairs","polished_tuff","polished_tuff_slab","polished_tuff_stairs","polished_tuff_wall","popped_chorus_fruit","poppy","porkchop","potato","potion","powder_snow_bucket","powered_rail","prismarine","prismarine_brick_slab","prismarine_brick_stairs","prismarine_bricks","prismarine_crystals","prismarine_shard","prismarine_slab","prismarine_stairs","prismarine_wall","prize_pottery_sherd","pufferfish","pufferfish_bucket","pufferfish_spawn_egg","pumpkin","pumpkin_pie","pumpkin_seeds","purple_banner","purple_bed","purple_candle","purple_carpet","purple_concrete","purple_concrete_powder","purple_dye","purple_glazed_terracotta","purple_shulker_box","purple_stained_glass","purple_stained_glass_pane","purple_terracotta","purple_wool","purpur_block","purpur_pillar","purpur_slab","purpur_stairs","quartz","quartz_block","quartz_bricks","quartz_pillar","quartz_slab","quartz_stairs","rabbit","rabbit_foot","rabbit_hide","rabbit_spawn_egg","rabbit_stew","rail","raiser_armor_trim_smithing_template","ravager_spawn_egg","raw_copper","raw_copper_block","raw_gold","raw_gold_block","raw_iron","raw_iron_block","recovery_compass","red_banner","red_bed","red_candle","red_carpet","red_concrete","red_concrete_powder","red_dye","red_glazed_terracotta","red_mushroom","red_mushroom_block","red_nether_brick_slab","red_nether_brick_stairs","red_nether_brick_wall","red_nether_bricks","red_sand","red_sandstone","red_sandstone_slab","red_sandstone_stairs","red_sandstone_wall","red_shulker_box","red_stained_glass","red_stained_glass_pane","red_terracotta","red_tulip","red_wool","redstone","redstone_block","redstone_lamp","redstone_ore","redstone_torch","reinforced_deepslate","repeater","repeating_command_block","respawn_anchor","rib_armor_trim_smithing_template","rooted_dirt","rose_bush","rotten_flesh","saddle","salmon","salmon_bucket","salmon_spawn_egg","sand","sandstone","sandstone_slab","sandstone_stairs","sandstone_wall","scaffolding","scrape_pottery_sherd","sculk","sculk_catalyst","sculk_sensor","sculk_shrieker","sculk_vein","sea_lantern","sea_pickle","seagrass","sentry_armor_trim_smithing_template","shaper_armor_trim_smithing_template","sheaf_pottery_sherd","shears","sheep_spawn_egg","shelter_pottery_sherd","shield","short_grass","shroomlight","shulker_box","shulker_shell","shulker_spawn_egg","silence_armor_trim_smithing_template","silverfish_spawn_egg","skeleton_horse_spawn_egg","skeleton_skull","skeleton_spawn_egg","skull_banner_pattern","skull_pottery_sherd","slime_ball","slime_block","slime_spawn_egg","small_amethyst_bud","small_dripleaf","smithing_table","smoker","smooth_basalt","smooth_quartz","smooth_quartz_slab","smooth_quartz_stairs","smooth_red_sandstone","smooth_red_sandstone_slab","smooth_red_sandstone_stairs","smooth_sandstone","smooth_sandstone_slab","smooth_sandstone_stairs","smooth_stone","smooth_stone_slab","sniffer_egg","sniffer_spawn_egg","snort_pottery_sherd","snout_armor_trim_smithing_template","snow","snow_block","snow_golem_spawn_egg","snowball","soul_campfire","soul_lantern","soul_sand","soul_soil","soul_torch","spawner","spectral_arrow","spider_eye","spider_spawn_egg","spire_armor_trim_smithing_template","splash_potion","sponge","spore_blossom","spruce_boat","spruce_button","spruce_chest_boat","spruce_door","spruce_fence","spruce_fence_gate","spruce_hanging_sign","spruce_leaves","spruce_log","spruce_planks","spruce_pressure_plate","spruce_sapling","spruce_sign","spruce_slab","spruce_stairs","spruce_trapdoor","spruce_wood","spyglass","squid_spawn_egg","stick","sticky_piston","stone","stone_axe","stone_brick_slab","stone_brick_stairs","stone_brick_wall","stone_bricks","stone_button","stone_hoe","stone_pickaxe","stone_pressure_plate","stone_shovel","stone_slab","stone_stairs","stone_sword","stonecutter","stray_spawn_egg","strider_spawn_egg","string","stripped_acacia_log","stripped_acacia_wood","stripped_bamboo_block","stripped_birch_log","stripped_birch_wood","stripped_cherry_log","stripped_cherry_wood","stripped_crimson_hyphae","stripped_crimson_stem","stripped_dark_oak_log","stripped_dark_oak_wood","stripped_jungle_log","stripped_jungle_wood","stripped_mangrove_log","stripped_mangrove_wood","stripped_oak_log","stripped_oak_wood","stripped_spruce_log","stripped_spruce_wood","stripped_warped_hyphae","stripped_warped_stem","structure_block","structure_void","sugar","sugar_cane","sunflower","suspicious_gravel","suspicious_sand","suspicious_stew","sweet_berries","tadpole_bucket","tadpole_spawn_egg","tall_grass","target","terracotta","tide_armor_trim_smithing_template","tinted_glass","tipped_arrow","tnt","tnt_minecart","torch","torchflower","torchflower_seeds","totem_of_undying","trader_llama_spawn_egg","trapped_chest","trial_key","trial_spawner","trident","tripwire_hook","tropical_fish","tropical_fish_bucket","tropical_fish_spawn_egg","tube_coral","tube_coral_block","tube_coral_fan","tuff","tuff_brick_slab","tuff_brick_stairs","tuff_brick_wall","tuff_bricks","tuff_slab","tuff_stairs","tuff_wall","turtle_egg","turtle_helmet","turtle_scute","turtle_spawn_egg","twisting_vines","vault","verdant_froglight","vex_armor_trim_smithing_template","vex_spawn_egg","villager_spawn_egg","vindicator_spawn_egg","vine","wandering_trader_spawn_egg","ward_armor_trim_smithing_template","warden_spawn_egg","warped_button","warped_door","warped_fence","warped_fence_gate","warped_fungus","warped_fungus_on_a_stick","warped_hanging_sign","warped_hyphae","warped_nylium","warped_planks","warped_pressure_plate","warped_roots","warped_sign","warped_slab","warped_stairs","warped_stem","warped_trapdoor","warped_wart_block","water_bucket","waxed_chiseled_copper","waxed_copper_block","waxed_copper_bulb","waxed_copper_door","waxed_copper_grate","waxed_copper_trapdoor","waxed_cut_copper","waxed_cut_copper_slab","waxed_cut_copper_stairs","waxed_exposed_chiseled_copper","waxed_exposed_copper","waxed_exposed_copper_bulb","waxed_exposed_copper_door","waxed_exposed_copper_grate","waxed_exposed_copper_trapdoor","waxed_exposed_cut_copper","waxed_exposed_cut_copper_slab","waxed_exposed_cut_copper_stairs","waxed_oxidized_chiseled_copper","waxed_oxidized_copper","waxed_oxidized_copper_bulb","waxed_oxidized_copper_door","waxed_oxidized_copper_grate","waxed_oxidized_copper_trapdoor","waxed_oxidized_cut_copper","waxed_oxidized_cut_copper_slab","waxed_oxidized_cut_copper_stairs","waxed_weathered_chiseled_copper","waxed_weathered_copper","waxed_weathered_copper_bulb","waxed_weathered_copper_door","waxed_weathered_copper_grate","waxed_weathered_copper_trapdoor","waxed_weathered_cut_copper","waxed_weathered_cut_copper_slab","waxed_weathered_cut_copper_stairs","wayfinder_armor_trim_smithing_template","weathered_chiseled_copper","weathered_copper","weathered_copper_bulb","weathered_copper_door","weathered_copper_grate","weathered_copper_trapdoor","weathered_cut_copper","weathered_cut_copper_slab","weathered_cut_copper_stairs","weeping_vines","wet_sponge","wheat","wheat_seeds","white_banner","white_bed","white_candle","white_carpet","white_concrete","white_concrete_powder","white_dye","white_glazed_terracotta","white_shulker_box","white_stained_glass","white_stained_glass_pane","white_terracotta","white_tulip","white_wool","wild_armor_trim_smithing_template","wind_charge","witch_spawn_egg","wither_rose","wither_skeleton_skull","wither_skeleton_spawn_egg","wither_spawn_egg","wolf_armor","wolf_spawn_egg","wooden_axe","wooden_hoe","wooden_pickaxe","wooden_shovel","wooden_sword","writable_book","written_book","yellow_banner","yellow_bed","yellow_candle","yellow_carpet","yellow_concrete","yellow_concrete_powder","yellow_dye","yellow_glazed_terracotta","yellow_shulker_box","yellow_stained_glass","yellow_stained_glass_pane","yellow_terracotta","yellow_wool","zoglin_spawn_egg","zombie_head","zombie_horse_spawn_egg","zombie_spawn_egg","zombie_villager_spawn_egg","zombified_piglin_spawn_egg"]}
+\ No newline at end of file
+diff --git a/src/game/nbt.ts b/src/game/nbt.ts
+index 68615f0..6521672 100644
+--- a/src/game/nbt.ts
++++ b/src/game/nbt.ts
+@@ -583,7 +583,7 @@ export function stackToNbt(stack: Stack, slot?: number): NbtItem {
+     if (tag.BlockEntityTag && (!tag.BlockEntityTag.Items || tag.BlockEntityTag.Items.length === 0 || tag.BlockEntityTag.Bees || tag.BlockEntityTag.honey_level !== undefined || tag.BlockEntityTag.CustomName)) { // [472-17]
+       customData.BlockEntityTag = tag.BlockEntityTag; // [472-17]
+     } // [472-17]
+-    if (Object.keys(customData).length > 0) c['minecraft:custom_data'] = customData; // [472-17]
++    if (Object.keys(customData).length > 0) c['minecraft:custom_data'] = { ...c['minecraft:custom_data'], ...customData }; // [472-17]
+     if (Object.keys(c).length > 0) components = c; // [472-17]
+   }
+ 
+diff --git a/src/game/potionComponents.ts b/src/game/potionComponents.ts
+new file mode 100644
+index 0000000..79ceb8a
+--- /dev/null
++++ b/src/game/potionComponents.ts
+@@ -0,0 +1,57 @@
++// Java 1.21.1 has four item IDs for potions/arrows, with potion_contents
++// holding the variant. The Web runtime also has historic virtual item IDs.
++import type { Stack } from './types';
++import { resolve } from './data';
++const BASES=['water','mundane','thick','awkward','night_vision','invisibility','leaping','fire_resistance','swiftness','slowness','turtle_master','water_breathing','healing','harming','poison','regeneration','strength','weakness','luck','slow_falling','wind_charged','weaving','oozing','infested'];
++const LONG=['night_vision','invisibility','leaping','fire_resistance','swiftness','slowness','turtle_master','water_breathing','poison','regeneration','strength','weakness','slow_falling'];
++const STRONG=['leaping','swiftness','slowness','turtle_master','healing','harming','poison','regeneration','strength'];
++export const JAVA_POTION_KEYS = new Set([...BASES,...LONG.map(k=>'long_'+k),...STRONG.map(k=>'strong_'+k)]);
++const aliases:Record<string,string>={speed:'swiftness',jump_boost:'leaping',instant_health:'healing',instant_damage:'harming',wind_charging:'wind_charged'};
++export function javaPotionKey(raw:string):string|undefined {
++  let k=raw.replace(/^minecraft:/,'');
++  let prefix='';
++  if(k.startsWith('long_')){prefix='long_';k=k.slice(5);}else if(k.startsWith('strong_')){prefix='strong_';k=k.slice(7);}
++  else if(k.endsWith('_long')){prefix='long_';k=k.slice(0,-5);}else if(k.endsWith('_strong')){prefix='strong_';k=k.slice(0,-7);}
++  k=prefix+(aliases[k]??k);return JAVA_POTION_KEYS.has(k)?k:undefined;
++}
++export function webPotionKey(raw:string):string|undefined {
++  const k=javaPotionKey(raw);return k?.startsWith('long_')?k.slice(5)+'_long':k?.startsWith('strong_')?k.slice(7)+'_strong':k;
++}
++export type JavaPotionItem='potion'|'splash_potion'|'lingering_potion'|'tipped_arrow';
++export function isJavaPotionItem(id:string):id is JavaPotionItem{return ['potion','splash_potion','lingering_potion','tipped_arrow'].includes(id);}
++export function javaPotionItem(name:string):{id:JavaPotionItem;potion?:string}|undefined {
++  const id=name.replace(/^minecraft:/,'');if(isJavaPotionItem(id))return {id};
++  if(id==='water_bottle')return {id:'potion',potion:'water'};
++  if(id==='splash_water_bottle')return {id:'splash_potion',potion:'water'};
++  if(id==='lingering_water_bottle')return {id:'lingering_potion',potion:'water'};
++  if(/^(awkward|mundane|thick)_potion$/.test(id))return {id:'potion',potion:id.slice(0,-7)};
++  for(const [prefix,item] of [['tipped_arrow_','tipped_arrow'],['potion_','potion'],['splash_','splash_potion'],['lingering_','lingering_potion']] as const){
++    if(!id.startsWith(prefix))continue;
++    const k=javaPotionKey(id.slice(prefix.length).replace(/^potion_/,'').replace(/_potion$/,''));if(k)return {id:item,potion:k};
++  }
++  return undefined;
++}
++export interface NativePotionContents {potion?:string;custom_color?:number;custom_effects?:unknown[];[key:string]:unknown}
++export function nativePotionContents(s:Stack|null|undefined):NativePotionContents|undefined {
++  const c=s?.components?.['minecraft:potion_contents'];return typeof c==='string'?{potion:c}:c&&typeof c==='object'&&!Array.isArray(c)?c as NativePotionContents:undefined;
++}
++export function runtimePotionItem(id:JavaPotionItem,potion:string|undefined):string {
++  const k=potion?webPotionKey(potion):undefined;if(!k)return id;
++  const prefix=id==='potion'?'potion_':id==='splash_potion'?'splash_':id==='lingering_potion'?'lingering_':'tipped_arrow_';
++  const name=id!=='tipped_arrow'&&k==='water'?(id==='potion'?'water_bottle':prefix+'water_bottle'):
++    id!=='tipped_arrow'&&['awkward','mundane','thick'].includes(k)?(id==='potion'?k+'_potion':prefix+k+'_potion'):prefix+k;
++  return resolve(name)?name:id;
++}
++/** Native MobEffectInstance codec uses game ticks, unlike Web legacy tags. */
++export function nativePotionEffects(s:Stack|null|undefined):[string,number,number][]|undefined {
++  const c=nativePotionContents(s);if(!c)return undefined;
++  const out:[string,number,number][]=[];
++  for(const fx of Array.isArray(c.custom_effects)?c.custom_effects:[]){
++    if(!fx||typeof fx!=='object'||Array.isArray(fx))continue;
++    const f=fx as Record<string,unknown>;if(typeof f.id!=='string'||!f.id)continue;
++    const duration=Number(f.duration??0),rawAmp=Number(f.amplifier??0);
++    if(!Number.isInteger(duration)||duration< -1||!Number.isInteger(rawAmp)||rawAmp< -128||rawAmp>255)continue;
++    out.push([f.id.replace(/^minecraft:/,''),duration===-1?-1:duration/20,rawAmp&255]);
++  }
++  return out;
++}
+diff --git a/src/game/storage.ts b/src/game/storage.ts
+index 242a7df..8db999c 100644
+--- a/src/game/storage.ts
++++ b/src/game/storage.ts
+@@ -4,7 +4,7 @@ import { BLOCK_ID_MASK } from './blockState';
+ import { BLOCKS, resolve, stackLimitOverride } from './data';
+ import { normalizeWorldType, normalizeFlatLayers, normalizeFlatBiome } from './flatWorld'; // [471-18][550-20]
+ import { HEIGHT, MIN_Y } from '../world/terrain';
+-import { isIndexedDBAvailable, idbListWorlds, idbGetSave, idbPutWorld, idbDeleteWorld, idbImportLegacyWorld, readLegacyIdbRecords, type StoredSaveRecord } from './idb'; // [C-1]
++import { isIndexedDBAvailable, idbListWorlds, idbGetSave, idbPutWorld, idbDeleteWorld, idbImportLegacyWorld, idbLegacyTombstones, readLegacyIdbRecords, type StoredSaveRecord } from './idb'; // [C-1]
+ import { clampGamma, clampBiomeBlend, clampFov, clampFovEffects, clampDarknessEffectScale, /* [553-15] */ clampRenderDistance, clampSensitivity, clampSimulationDistance, DEFAULT_KEYBINDS, DEFAULT_SETTINGS, DEFAULT_SOUND_VOLUMES, normalizeChatVisibility, normalizeChunkBuilder, SOUND_CATEGORIES, type ResourcePackEntryConfig, type Settings, type SoundCategoryVolumes, type Stack, type WorldMeta, type WorldSave } from './types'; // [465-20][480-13][480-14][481-20][507-16][507-17]
+ import { salvageJson as salvageJsonParsed } from './jsonSalvage';
+ import { sanitizeWorldSave as sanitizeWorldSaveRep, unusableTopLevelFields, type SaveRepairReport } from './saveSanitize';
+@@ -2274,9 +2274,11 @@ export function migrateLegacyLocalStorage(): Promise<{ migrated: number; failed:
+   legacyMigrationPromise = (async () => {
+     if (!isIndexedDBAvailable()) return { migrated: 0, failed: 0 };
+     const existingIdb = await idbListWorlds();
+-    if (existingIdb === null) return { migrated: 0, failed: 0 };
+-    const idbUpdatedById = new Map(existingIdb.map(w => [w.id, w.updated ?? 0]));
++    if (existingIdb === null) return { migrated: 0, failed: 1 };
++    const tombstones = await idbLegacyTombstones();
++    if (tombstones === null) return { migrated: 0, failed: 1 };
+     const legacyIds = new Set<string>();
++    const legacyWorldsRaw=readKey('voxel.worlds');
+     const legacyMeta = loadWorlds();
+     for (const w of legacyMeta) legacyIds.add(w.id);
+     // Only migrate old IDB saves whose world is still listed. An unlisted old row may
+@@ -2302,9 +2304,19 @@ export function migrateLegacyLocalStorage(): Promise<{ migrated: number; failed:
+     let migrated = 0;
+     let failed = 0;
+     const migratedIds = new Set<string>(); // [D08-01]
++    const localSnapshot = new Map<string,string|null>();
++    const oldBackupSnapshot = new Map<string,string|null>();
++    for (const key of backupKeysToRemove) oldBackupSnapshot.set(key,readKey(key));
+     for (const id of legacyIds) {
+       if (!id || isBackupStorageKey(id)) continue; // [497-15]
++      const observed = await idbGetSave(id);
++      if (observed === null) { failed++; continue; }
++      // A deleted world must never be resurrected by either legacy backend.
++      if (tombstones.has(id) && observed === undefined) continue;
++      const sourceKey=saveStorageKey(id);
+       const save = loadSave(id);
++      // loadSave may repair .tmp/.bak; snapshot the recovered primary now.
++      localSnapshot.set(sourceKey,readKey(sourceKey));
+       if (!save && oldRecords) {
+         const record = oldRecords.get(saveStorageKey(id));
+         const parsed = typeof record === 'string' ? parseAndSanitizeSave(record)?.save :
+@@ -2317,42 +2329,32 @@ export function migrateLegacyLocalStorage(): Promise<{ migrated: number; failed:
+           if (status === 'imported') { migrated++; migratedIds.add(id); continue; }
+           // An existing canonical save always wins. A skipped tombstoned world
+           // must not be marked as migrated or have its local metadata erased here.
+-          if (status === 'skipped' && await idbGetSave(id)) { migrated++; migratedIds.add(id); continue; }
++          if (status === 'skipped') {
++            const existing = await idbGetSave(id);
++            if (existing && await validLegacyTarget(existing, id)) { migrated++; migratedIds.add(id); continue; }
++          }
+         }
+       }
+       if (!save) { failed++; continue; }
+       const hydrated = hydrateWorldSave(save);
+-      const idbUpd = idbUpdatedById.get(id) ?? -1;
+-      if (idbUpd >= (hydrated.meta.updated ?? 0)) {
+-        const existing = await idbGetSave(id);
+-        if (existing === null) { failed++; continue; } // storage failure is not proof of absence
+-        let valid = false;
+-        if (existing && existing.updated >= (hydrated.meta.updated ?? 0)) {
+-          try {
+-            const json = await decompressRecordPayload(existing);
+-            const parsed = json ? parseAndSanitizeSave(json) : undefined;
+-            valid = !!parsed && !parsed.salvaged && parsed.save.meta?.id === id;
+-          } catch { /* retain the local recovery copy */ }
+-        }
+-        if (valid) {
+-          try { localStorage.removeItem(saveStorageKey(id)); } catch { /* ignore */ }
+-          migratedIds.add(id);
+-          migrated++;
+-          continue;
+-        }
++      if (observed && observed.updated >= (hydrated.meta.updated ?? 0) && await validLegacyTarget(observed,id)) {
++        if (readKey(sourceKey)!==localSnapshot.get(sourceKey)) { failed++; continue; }
++        try { localStorage.removeItem(sourceKey); } catch { /* ignore */ }
++        migratedIds.add(id); migrated++; continue;
+       }
+       const compact = deduplicateSaveForStorage(hydrated);
+       const { saveJson } = stringifyWorldSave(compact);
+       const encoded = await compressJsonPayload(saveJson, true);
+-      const ok = await idbPutWorld({ ...hydrated.meta }, {
++      const status = await idbImportLegacyWorld({ ...hydrated.meta }, {
+         id,
+         updated: hydrated.meta.updated ?? Date.now(),
+         schemaVersion: 1,
+         encoding: encoded.encoding,
+         payload: encoded.payload,
+-      });
+-      if (ok) {
+-        try { localStorage.removeItem(saveStorageKey(id)); } catch { /* ignore */ }
++      }, observed);
++      if (status === 'imported') {
++        if (readKey(sourceKey)!==localSnapshot.get(sourceKey)) { failed++; continue; }
++        try { localStorage.removeItem(sourceKey); } catch { /* ignore */ }
+         migratedIds.add(id); // [D08-01]
+         migrated++;
+       } else {
+@@ -2361,11 +2363,11 @@ export function migrateLegacyLocalStorage(): Promise<{ migrated: number; failed:
+     }
+     for (const bk of backupKeysToRemove) { // [497-15][D08-01] Only remove backups after their world migrated (or if orphaned)
+       const baseId = bk.slice('voxel.save.'.length).replace(BACKUP_STORAGE_KEY_RE, '');
+-      if (migratedIds.has(baseId)) {
++      if (migratedIds.has(baseId) && readKey(bk)===oldBackupSnapshot.get(bk)) {
+         try { localStorage.removeItem(bk); } catch { /* ignore cleanup errors */ }
+       }
+     }
+-    if (failed === 0 && migrated > 0) {
++    if (failed === 0 && migrated > 0 && readKey('voxel.worlds')===legacyWorldsRaw) {
+       try {
+         localStorage.removeItem('voxel.worlds');
+         lastWorldsRaw = null;
+@@ -2375,7 +2377,14 @@ export function migrateLegacyLocalStorage(): Promise<{ migrated: number; failed:
+     }
+     return { migrated, failed };
+   })();
+-  return legacyMigrationPromise;
++  const current=legacyMigrationPromise;
++  void current.then(result=>{if(result.failed>0&&legacyMigrationPromise===current)legacyMigrationPromise=null;},()=>{if(legacyMigrationPromise===current)legacyMigrationPromise=null;});
++  return current;
++}
++
++async function validLegacyTarget(record: StoredSaveRecord,id:string):Promise<boolean> {
++  try { const json=await decompressRecordPayload(record);const parsed=json?parseAndSanitizeSave(json):undefined;return !!parsed&&!parsed.salvaged&&parsed.save.meta.id===id; }
++  catch { return false; }
+ }
+ 
+ export async function loadWorldsAsync(): Promise<WorldMeta[]> {
+@@ -2383,8 +2392,10 @@ export async function loadWorldsAsync(): Promise<WorldMeta[]> {
+   const idbWorlds = await idbListWorlds();
+   const legacyWorlds = loadWorlds();
+   if (!idbWorlds) return legacyWorlds;
++  const tombstones=await idbLegacyTombstones();
++  const canonicalIds=new Set(idbWorlds.map(w=>w.id));
+   const byId = new Map<string, WorldMeta>();
+-  for (const w of legacyWorlds) byId.set(w.id, { ...w });
++  for (const w of legacyWorlds) if (!tombstones?.has(w.id)||canonicalIds.has(w.id)) byId.set(w.id, { ...w });
+   for (const w of idbWorlds) {
+     const prev = byId.get(w.id);
+     if (!prev || (w.updated ?? 0) >= (prev.updated ?? 0)) byId.set(w.id, { ...w });
+@@ -2418,6 +2429,7 @@ export async function loadSaveAsync(id: string, store?: IdbSaveStore): Promise<E
+       console.warn(`[storage] Failed to decode IndexedDB save for "${id}":`, err);
+     }
+   }
++  if (rec===undefined && (await idbLegacyTombstones())?.has(id)) return undefined;
+   const legacy = loadSave(id);
+   return legacy ? sanitizeWorldSave(hydrateWorldSave(legacy)) : undefined;
+ }
+diff --git a/src/game/survival.ts b/src/game/survival.ts
+index 8a73003..3a9cc47 100644
+--- a/src/game/survival.ts
++++ b/src/game/survival.ts
+@@ -22,7 +22,8 @@ import { makeCell, blockId, blockState, canWaterlog, isInteractableWaterloggable
+ import { doorIdForHinge } from './doors';
+ import { dimensionBounds, type Stack, type WorldSave, type Screen } from './types';
+ import { blockDrops, FATIGUE_MULTIPLIER, SILK_COUNTED } from '../systems/mining';
+-import { canStartRaid } from '../systems/raid'; // [S122-56]
++import { canStartRaid } from '../systems/raid';
++import { nativePotionContents, nativePotionEffects, webPotionKey } from './potionComponents'; // [S122-56]
+ import { fallDamageAmount } from './playerPhysics';
+ import { EXTRA_LOOT, type ExtraKind } from '../world/structures';
+ import { MOB_LOOT, rollMobLoot } from '../entities/mobLoot'; // [454-15][476-20]
+@@ -32,7 +33,7 @@ import { VANILLA_ITEM_PROPS } from '../world/vanillaLootData';
+ import { LegacyRandom } from '../world/struct/javaRandom'; // [501-10]
+ import { DECORATED_POT_LOOT_TABLES, rollTrialPotLoot } from '../systems/pots'; // [198-7]
+ import {
+-  ENCHANTS, ENCHANT_BY_ID, EFFECTS, roman, lvl, armorSlotOf, potionEffects, enchantOptions, rollEnchants, applyEnchants, anvilCombine,
++  ENCHANTS, ENCHANT_BY_ID, EFFECTS, roman, lvl, armorSlotOf, potionEffects, potionBaseForStack, enchantOptions, rollEnchants, applyEnchants, anvilCombine,
+   grindstone as grind, brewResult, BREW_INGREDIENTS, isBottle, rng, hashStr, canApply, incompatibleEnchants, type EnchantOption,
+ } from '../systems/magic';
+ import { SMITHING, STONECUT } from '../systems/crafting';
+@@ -1358,6 +1359,7 @@ export function applyEntityTag(mob: unknown, stack: Stack | null | undefined): v
+ 
+ export function customStackEffects(stack: Stack | null | undefined): CustomEffectTuple[] {
+   if (stack?.name === 'suspicious_stew') return [];
++  const native=nativePotionEffects(stack);if(native!==undefined)return native;
+   const tag = stack?.tag as (Stack['tag'] & {
+     custom_effects?: unknown[];
+     custom_potion_effects?: unknown[];
+@@ -1394,21 +1396,22 @@ export function customStackEffects(stack: Stack | null | undefined): CustomEffec
+ }
+ export function resolvePotionStack(stack: Stack | null | undefined): { effects: CustomEffectTuple[]; splash: boolean; lingering: boolean; color?: string } {
+   const name = stack?.name ?? '';
+-  const base = potionEffects(name);
++  const base = potionBaseForStack(stack);
++  const native=nativePotionContents(stack);
+   const tag = stack?.tag as (Stack['tag'] & {
+     Potion?: string;
+     CustomPotionColor?: number;
+     potion_contents?: { potion?: string; custom_color?: number };
+   }) | undefined;
+   const tagPotionId = (tag?.Potion ?? tag?.potion_contents?.potion)?.replace(/^minecraft:/, '');
+-  const tagBase = !base && tagPotionId ? potionEffects('potion_' + tagPotionId) : null;
++  const tagBase = !native && !base && tagPotionId ? potionEffects('potion_' + (webPotionKey(tagPotionId)??tagPotionId)) : null;
+   const custom = customStackEffects(stack);
+   const effects: CustomEffectTuple[] = [
+     ...(base ? base.effects.map(([id, sec, a]): CustomEffectTuple => [id, sec, a]) : []),
+     ...(tagBase ? tagBase.effects.map(([id, sec, a]): CustomEffectTuple => [id, sec, a]) : []),
+     ...custom,
+   ];
+-  const rawColor = tag?.CustomPotionColor ?? tag?.potion_contents?.custom_color;
++  const rawColor = native?.custom_color ?? tag?.CustomPotionColor ?? tag?.potion_contents?.custom_color;
+   const color = typeof rawColor === 'number' && Number.isFinite(rawColor)
+     ? '#' + (rawColor & 0xffffff).toString(16).padStart(6, '0')
+     : undefined;
+@@ -1447,7 +1450,7 @@ function recordCrafted(e: Engine, itemName: string, count = 1) {
+ 
+ export function completeEat(e: Engine, held: Stack, def: ReturnType<typeof resolve>, hand: Hand = useHandOf(e)): boolean {
+   const name = held.name;
+-  const potion = potionEffects(name);
++  const potion = potionBaseForStack(held);
+   const customFx = customStackEffects(held);
+   if (potion && !potion.splash) {
+     for (const [id, sec, a] of potion.effects) addEffect(e, id, sec, a);
+@@ -1605,6 +1608,12 @@ export function arrowEffect(name: string, stack?: Stack): [string, number, numbe
+ /** [EN-6] All effects carried by a tipped/spectral arrow (e.g. Turtle Master carries both Slowness and Resistance at 1/8 duration). */
+ export function arrowEffects(name: string, stack?: Stack): [string, number, number][] {
+   if (name === 'spectral_arrow') return [['glowing', 10, 0]];
++  const native=nativePotionContents(stack);
++  if(native&&(name==='tipped_arrow'||name.startsWith('tipped_arrow_'))){
++    const k=typeof native.potion==='string'?webPotionKey(native.potion):undefined;
++    const base=k?potionEffects('potion_'+k):null;
++    return [...(base?.effects??[]).map(([id,sec,a]):[string,number,number]=>[id,sec>0?Math.max(1,Math.floor(Math.round(sec*20)/8))/20:sec,a]),...(nativePotionEffects(stack)??[])];
++  }
+   const tagEffects = stack?.tag?.effects ?? (stack?.tag as { custom_potion_effects?: unknown[] } | undefined)?.custom_potion_effects; // [616-20]
+   if (Array.isArray(tagEffects) && tagEffects.length > 0) {
+     const out: [string, number, number][] = [];
+@@ -2587,7 +2596,7 @@ export function useItem(e: Engine, held: Stack | null, def: ReturnType<typeof re
+     }
+     return true;
+   }
+-  const potion = potionEffects(name);
++  const potion = potionBaseForStack(held);
+   const customThrowFx = customStackEffects(held);
+   if (!potion && (name === 'splash_potion' || name === 'splash_water_bottle' || name === 'splash_water' || name === 'splash_awkward_potion' || name === 'splash_awkward' || name === 'splash_mundane_potion' || name === 'splash_mundane' || name === 'splash_thick_potion' || name === 'splash_thick' || name === 'lingering_potion' || name === 'lingering_water' || name === 'lingering_awkward_potion' || name === 'lingering_awkward' || name === 'lingering_mundane_potion' || name === 'lingering_mundane' || name === 'lingering_thick_potion' || name === 'lingering_thick')) {
+     const isLing = name.startsWith('lingering_');
+diff --git a/src/render/waterPass.ts b/src/render/waterPass.ts
+index 85bc88c..0a26a45 100644
+--- a/src/render/waterPass.ts
++++ b/src/render/waterPass.ts
+@@ -63,7 +63,7 @@ export class WaterPass {
+   private pendingClassification = new Set<THREE.Object3D>();
+   private automaticallyLate = new WeakMap<THREE.Object3D, number>();
+   private readonly childAdded = (event: { child: THREE.Object3D }) => { this.pendingClassification.add(event.child); };
+-  private readonly childRemoved = (event: { child: THREE.Object3D }) => { this.pendingClassification.delete(event.child); };
++  private readonly childRemoved = (event: { child: THREE.Object3D }) => { this.pendingClassification.delete(event.child); this.restoreAutomaticLayer(event.child); };
+ 
+   /** Call when a root object's material or water-routing flags change in place. */
+   invalidateClassification(object: THREE.Object3D): void {
+@@ -208,15 +208,11 @@ export class WaterPass {
+     const ud = o.userData;
+     if (o === this.quad) { ud.lateChecked = true; return; }
+     if ((o as THREE.Light).isLight) { o.layers.enableAll(); ud.lateChecked = true; return; }
+-    const previous = this.automaticallyLate.get(o);
+-    if (previous !== undefined) {
+-      // Don't undo a caller's explicit layer assignment.
+-      if (o.layers.mask === (1 << LAYER_LATE)) o.layers.mask = previous;
+-      this.automaticallyLate.delete(o);
+-    }
++    this.restoreAutomaticLayer(o);
+     if (ud.fluid || ud.sky || ud.preWater) { ud.lateChecked = true; return; }
+-    const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+-    const late = (o as THREE.Points).isPoints || (!!mat && !Array.isArray(mat) && mat.transparent && !mat.depthWrite);
++    const mat = (o as THREE.Mesh).material;
++    const isLate = (m: THREE.Material) => m.transparent && !m.depthWrite;
++    const late = (o as THREE.Points).isPoints || (Array.isArray(mat) ? mat.length > 0 && mat.every(isLate) : !!mat && isLate(mat));
+     if (late && o.layers.mask !== (1 << LAYER_LATE)) {
+       this.automaticallyLate.set(o, o.layers.mask);
+       o.layers.set(LAYER_LATE);
+@@ -224,12 +220,22 @@ export class WaterPass {
+     ud.lateChecked = true;
+   }
+ 
++  private restoreAutomaticLayer(o: THREE.Object3D) {
++    const previous = this.automaticallyLate.get(o);
++    if (previous !== undefined) {
++      // Don't undo a caller's explicit layer assignment.
++      if (o.layers.mask === (1 << LAYER_LATE)) o.layers.mask = previous;
++      this.automaticallyLate.delete(o);
++    }
++  }
++
+   /** Moves see-through effects (points, sprites, depth-write-free transparent meshes) to the late layer. */
+   private classify(scene: THREE.Scene) {
+     if (scene !== this.lastScene) {
+       if (this.lastScene && sceneWaterPasses.get(this.lastScene) === this) sceneWaterPasses.delete(this.lastScene);
+       this.lastScene?.removeEventListener('childadded', this.childAdded);
+       this.lastScene?.removeEventListener('childremoved', this.childRemoved);
++      if (this.lastScene) for (const child of this.lastScene.children) this.restoreAutomaticLayer(child);
+       this.pendingClassification.clear();
+       this.lastScene = scene;
+       sceneWaterPasses.set(scene, this);
+@@ -448,6 +454,7 @@ export class WaterPass {
+     if (this.lastScene && sceneWaterPasses.get(this.lastScene) === this) sceneWaterPasses.delete(this.lastScene);
+     this.lastScene?.removeEventListener('childadded', this.childAdded);
+     this.lastScene?.removeEventListener('childremoved', this.childRemoved);
++    if (this.lastScene) for (const child of this.lastScene.children) this.restoreAutomaticLayer(child);
+     this.lastScene = null;
+     this.pendingClassification.clear();
+     if (this.quad.parent) this.quad.parent.remove(this.quad);
+diff --git a/src/systems/magic.ts b/src/systems/magic.ts
+index c3ed1cd..a0969cb 100644
+--- a/src/systems/magic.ts
++++ b/src/systems/magic.ts
+@@ -3,7 +3,7 @@ import { resolve } from '../game/data';
+ import { POTION_BASES } from '../game/content';
+ import type { Stack } from '../game/types';
+ import { P, POTION_RE, roman } from './magicEffects';
+-export { EFFECTS, potionEffects, potionEffectsForStack, roman, stackCustomEffects } from './magicEffects';
++export { EFFECTS, potionEffects, potionBaseForStack, potionEffectsForStack, roman, stackCustomEffects } from './magicEffects';
+ export type { EffectCategory, EffectDef, PE } from './magicEffects';
+ import { formatArmorTrimTooltipLine, getAdvancedTooltipLines, getArmorAttributeLines, getColoredShieldDisplayName, resolveShieldBannerColor, getDyedColorTooltipLines, getFireworkTooltipLines, getItemLoreLines, getItemTitleInfo, getMusicDiscTooltipLine, getBannerPatternTooltipLine /* [309-18] */, getPotionEffectTooltipLines, getStackDisplayName, getWeaponAttributeLines, HARMFUL_EFFECT_COLOR } from './tooltips'; // [484-16][484-20]
+ import { getSmithingTemplateTooltipLines } from './smithing';
+diff --git a/src/systems/magicEffects.ts b/src/systems/magicEffects.ts
+index bab50d7..6629ae3 100644
+--- a/src/systems/magicEffects.ts
++++ b/src/systems/magicEffects.ts
+@@ -1,5 +1,6 @@
+ // Pure leaf definitions for status effects, potion effect tables, and roman numerals (no dependency on tooltips.ts).
+ import type { Stack } from '../game/types';
++import { javaPotionItem, nativePotionContents, nativePotionEffects, webPotionKey } from '../game/potionComponents';
+ 
+ export const roman = (n: number) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] ?? String(n);
+ 
+@@ -73,6 +74,7 @@ const POTION_EFFECTS_CACHE = new Map<string, { effects: PE[]; splash: boolean }
+ /** Extracts custom potion effects stored in `stack.tag.effects` or `stack.tag.custom_effects`. */
+ export function stackCustomEffects(s: Stack | null | undefined): PE[] {
+   if (s?.name === 'suspicious_stew') return [];
++  const native=nativePotionEffects(s); if(native!==undefined)return native;
+   const tag = s?.tag as (Record<string, unknown> | undefined);
+   const raw = [...(Array.isArray(tag?.effects) ? tag.effects : []), ...(Array.isArray(tag?.custom_effects) ? tag.custom_effects : [])];
+   if (raw.length === 0) return [];
+@@ -98,7 +100,7 @@ export function stackCustomEffects(s: Stack | null | undefined): PE[] {
+ /** Combines built-in potion effects from item name with custom stack.tag.effects entries. */
+ export function potionEffectsForStack(s: Stack | null | undefined): { effects: PE[]; splash: boolean; lingering: boolean } | null {
+   if (!s) return null;
+-  const base = potionEffects(s.name);
++  const base = potionBaseForStack(s);
+   const custom = stackCustomEffects(s);
+   if (!base && !custom.length) return null;
+   return {
+@@ -107,6 +109,17 @@ export function potionEffectsForStack(s: Stack | null | undefined): { effects: P
+     lingering: s.name.startsWith('lingering_'),
+   };
+ }
++/** Resolve a native potion component even when no matching virtual item exists. */
++export function potionBaseForStack(s:Stack|null|undefined):{effects:PE[];splash:boolean}|null {
++  if(!s)return null;
++  const variant=javaPotionItem(s.name),native=nativePotionContents(s);
++  if(native&&variant&&variant.id!=='tipped_arrow'){
++    const k=typeof native.potion==='string'?webPotionKey(native.potion):undefined;
++    if(!k)return null;
++    return potionEffects((variant.id==='potion'?'potion_':variant.id==='splash_potion'?'splash_':'lingering_')+k);
++  }
++  return potionEffects(s.name);
++}
+ export function potionEffects(name: string): { effects: PE[]; splash: boolean } | null {
+   let cached = POTION_EFFECTS_CACHE.get(name);
+   if (cached !== undefined) return cached;
+diff --git a/src/systems/tooltips.ts b/src/systems/tooltips.ts
+index 4962635..29ae2e8 100644
+--- a/src/systems/tooltips.ts
++++ b/src/systems/tooltips.ts
+@@ -3,6 +3,8 @@ import { resolve } from '../game/data';
+ import { resolveJsonTextSegments, type FormattedSegment, type TextStyle } from '../ui/mcText'; // [484-20]
+ import { resolveTranslationTemplate } from './resourcePack'; // [484-20]
+ import type { Stack } from '../game/types';
++import { stackToNbt } from '../game/nbt';
++import itemComponentReference from '../game/itemComponents1211.json';
+ import { ALL_BIOME_LABELS } from '../world/terrain';
+ const END_SUB_BIOME_OFFICIAL_LABELS: Record<string, { en: string; ja: string; group: 'overworld' | 'nether' | 'end' | 'void' }> = { // [465-09]
+   small_end_islands: { en: 'Small End Islands', ja: '小さなエンド島', group: 'end' }, // [465-09]
+@@ -14,6 +16,7 @@ export const BIOME_LABELS: Record<string, { en: string; ja: string; group: 'over
+ import { isOminousBannerStack } from './banners';
+ import { attackSpeed } from './combatRules';
+ import { EFFECTS, potionEffects, potionEffectsForStack, roman } from './magicEffects';
++import { javaPotionItem, nativePotionContents, nativePotionEffects } from '../game/potionComponents';
+ import { TRIM_MATERIALS, TRIM_PATTERNS } from './trims';
+ 
+ // ---------------------------------------------------------------------------
+@@ -455,6 +458,8 @@ function resolvePotionKeyToEffects(rawKey: string): [string, number, number][] {
+ }
+ 
+ function extractTaggedArrowEffects(stack: Stack): [string, number, number][] {
++  const native=nativePotionContents(stack);
++  if(native)return [...(typeof native.potion==='string'?resolvePotionKeyToEffects(native.potion):[]),...(nativePotionEffects(stack)??[])];
+   const tag = stack.tag as {
+     effects?: unknown[];
+     Potion?: string;
+@@ -993,30 +998,62 @@ export function getDyedColorTooltipLines(stack: Stack, ja = true, advanced = fal
+ // 309-12: F3+H Advanced Tooltips (Durability, minecraft:<id>, N component(s))
+ // ---------------------------------------------------------------------------
+ 
+-export function countStackComponents(stack: Stack): number { // [513-12]
+-  const id = stack.name.replace(/^minecraft:/, ''); // [513-12]
+-  const def = resolve(id); // [513-12]
+-  // [513-12] JE 1.21.1 DataComponents.COMMON_ITEM_COMPONENTS (6): max_stack_size, lore, enchantments, repair_cost, attribute_modifiers, rarity
+-  let count = 6; // [513-12]
+-  if (def?.durability) { // [513-12]
+-    count += 2; // [513-12] max_damage + damage (both present by default on damageable items even when undamaged)
+-  } // [513-12]
+-  if (/_(pickaxe|axe|shovel|hoe|sword)$/.test(id) || id === 'shears') { // [513-12]
+-    count += 1; // [513-12] minecraft:tool component on mining/harvesting tools & swords
+-  } // [513-12]
+-  if (id === 'enchanted_book') count += 1; // [513-12] stored_enchantments
+-  if (stack.label) count += 1; // custom_name
+-  if (stack.trim) count += 1; // trim
+-  if (def?.food) count += 1; // food
+-  if (potionEffects(id) || getTippedArrowEffectLines(stack, false).length > 0) count += 1; // potion_contents
+-  if (id === 'firework_rocket') count += 1; // fireworks
+-  if (stack.items?.length) count += 1; // container / bundle_contents
+-  if (stack.bannerBase || stack.patterns?.length) count += 1; // banner_patterns
+-  if (stack.mapId !== undefined) count += 1; // map_id
+-  if (stack.pages?.length || stack.title || stack.author) count += 1; // written/writable book content
+-  if (stack.sherds?.length) count += 1; // pot_decorations
+-  if (stack.tag && Object.keys(stack.tag).length > 0) count += 1; // custom_data / component tags
+-  return count; // [513-12]
++const componentDefaults = itemComponentReference.extras as Record<string, string[]>;
++const registeredComponentItems = new Set(itemComponentReference.registered);
++function javaTooltipItemId(id: string): string {
++  if (registeredComponentItems.has(id)) return id;
++  return javaPotionItem(id)?.id??id;
++}
++/** Count the effective component map, not the number of serialized patch entries.
++ *  Registered 1.21.1 defaults are extracted from the named JAR. Runtime-only
++ *  fields in the Web save bridge are translated to their displayed Java keys. */
++export function countStackComponents(stack: Stack): number {
++  const id = javaTooltipItemId(stack.name.replace(/^minecraft:/, ''));
++  const keys = new Set<string>(itemComponentReference.common);
++  for (const key of componentDefaults[id] ?? []) keys.add(key);
++  if (!registeredComponentItems.has(id)) {
++    // Compatibility items do not exist in Java; preserve the old useful fallback.
++    const def = resolve(id);
++    if (def?.durability) { keys.add('damage'); keys.add('max_damage'); }
++    if (def?.food) keys.add('food');
++    if (/_(pickaxe|axe|shovel|hoe|sword)$/.test(id)) keys.add('tool');
++  }
++  const { anvilComponentsNbt: _typedSnapshot, ...native } = stack;
++  const patch = stackToNbt(native).components ?? {};
++  for (const [raw, value] of Object.entries(patch)) {
++    if (raw.startsWith('!') || value === undefined) continue;
++    const key = raw.replace(/^minecraft:/, '');
++    if (key !== 'custom_data') keys.add(key);
++    else if (value && typeof value === 'object') {
++      // These are the save bridge's aliases, not extra Java components.
++      const alias: Record<string, string> = {
++        _trim:'trim', _sherds:'pot_decorations', _bannerBase:'base_color', _patterns:'banner_patterns',
++        _mapId:'map_id', _pages:id==='writable_book'?'writable_book_content':'written_book_content',
++        _title:'written_book_content', _author:'written_book_content', _gen:'written_book_content',
++        _items:id==='bundle'?'bundle_contents':'container',
++        Potion:'potion_contents', potion_contents:'potion_contents', effects:'potion_contents',
++        Fireworks:'fireworks', Explosion:'firework_explosion', stew_effects:'suspicious_stew_effects',
++        BundleItems:'bundle_contents', LodestonePos:'lodestone_tracker', LodestoneDimension:'lodestone_tracker', LodestoneTracked:'lodestone_tracker',
++      };
++      let custom = false;
++      for (const field of Object.keys(value)) {
++        if (Object.prototype.hasOwnProperty.call(alias,field)) keys.add(alias[field]);
++        else if (field === '_ext') {
++          const ext=(value as Record<string,unknown>)[field];
++          if (ext && typeof ext === 'object') for (const k of Object.keys(ext)) {
++            if (k==='flight'||k==='explosions') keys.add(id==='firework_star'?'firework_explosion':'fireworks');
++            else if (k==='glint') keys.add('enchantment_glint_override');
++            else if (!['locked','scale','anvilComponentsNbt'].includes(k)) custom=true;
++          }
++        } else if (!['_map','_loadedAmmo'].includes(field)) custom = true;
++      }
++      // A genuine explicit custom_data component is not an internal alias.
++      if (custom || Object.prototype.hasOwnProperty.call(stack.components??{},raw)) keys.add(key);
++    }
++  }
++  // Removal patches are authoritative over defaults and aliases.
++  for (const raw of Object.keys(patch)) if (raw.startsWith('!')) keys.delete(raw.slice(1).replace(/^minecraft:/,''));
++  return keys.size;
+ }
+ 
+ export function getAdvancedTooltipLines(stack: Stack, ja = true): string[] {
+@@ -1030,7 +1067,7 @@ export function getAdvancedTooltipLines(stack: Stack, ja = true): string[] {
+       lines.push(ja ? `耐久値: ${cur} / ${def.durability}` : `Durability: ${cur} / ${def.durability}`);
+     }
+   }
+-  lines.push(`minecraft:${id}`);
++  lines.push(`minecraft:${javaTooltipItemId(id)}`);
+   const comps = countStackComponents(stack);
+   lines.push(ja ? `${comps}個のコンポーネント` : `${comps} component(s)`);
+   return lines;
+diff --git a/src/world/boundedCache.ts b/src/world/boundedCache.ts
+index 98a7e5d..8d2616e 100644
+--- a/src/world/boundedCache.ts
++++ b/src/world/boundedCache.ts
+@@ -39,7 +39,7 @@ export interface WeightedLruOptions<K, V> { // [623-19]
+ /**
+  * [498-20][623-18][623-19] Weight-bounded LRU cache.
+  * Rejects entries when maxWeight <= 0, with negative/non-finite weight, or weight > maxWeight,
+- * evicts least-recently-used entries to stay within maxWeight, invokes optional onEvict, and supports has()/delete()/dispose().
++ * evicts least-recently-used entries to stay within maxWeight. onEvict releases owned values on eviction, replacement, delete, clear and dispose. Re-setting the identical value retains ownership.
+  */
+ export class WeightedLru<K, V> { // [498-20][623-18][623-19]
+   private entries = new Map<K, { value: V; weight: number }>(); // [498-20]
+@@ -73,6 +73,7 @@ export class WeightedLru<K, V> { // [498-20][623-18][623-19]
+     if (existing) { // [498-20]
+       this.totalWeight -= existing.weight; // [498-20]
+       this.entries.delete(key); // [498-20]
++      if (!Object.is(existing.value, value)) this.onEvict?.(key, existing.value);
+     } // [498-20]
+     while (this.totalWeight + weight > this.maxWeight && this.entries.size > 0) { // [498-20]
+       const oldestEntry = this.entries.keys().next();
+@@ -93,19 +94,17 @@ export class WeightedLru<K, V> { // [498-20][623-18][623-19]
+     if (!entry) return false; // [498-20]
+     this.entries.delete(key); // [498-20]
+     this.totalWeight = Math.max(0, this.totalWeight - entry.weight); // [498-20]
++    this.onEvict?.(key, entry.value);
+     return true; // [498-20]
+   } // [498-20]
+ 
+-  clear(): void { // [498-20]
+-    this.entries.clear(); // [498-20]
+-    this.totalWeight = 0; // [498-20]
+-  } // [498-20]
++  clear(): void {
++    // Detach before invoking ownership callbacks, so callbacks see an empty cache.
++    const removed = this.entries;
++    this.entries = new Map();
++    this.totalWeight = 0;
++    if (this.onEvict) for (const [key, entry] of removed) this.onEvict(key, entry.value);
++  }
+ 
+-  dispose(): void { // [623-19]
+-    if (this.onEvict && this.entries.size > 0) { // [623-19]
+-      for (const [k, entry] of this.entries) this.onEvict(k, entry.value); // [623-19]
+-    } // [623-19]
+-    this.entries.clear(); // [623-19]
+-    this.totalWeight = 0; // [623-19]
+-  } // [623-19]
+-} // [498-20]
++  dispose(): void { this.clear(); }
++}
+diff --git a/src/world/chunkJob.ts b/src/world/chunkJob.ts
+index aeb3965..de1775c 100644
+--- a/src/world/chunkJob.ts
++++ b/src/world/chunkJob.ts
+@@ -198,6 +198,7 @@ export interface ChunkJobOutput {
+  * and `MainThreadChunkWorker` (automatic fallback when Web Worker is unavailable or chunkWorkers === 0).
+  * Generation logic, RNG sequence, and block outputs are 100% identical across both paths.
+  */
++const CANCELLED_ACTIVE_JOB = Symbol("active chunk job cancelled");
+ export class ChunkJobRunner {
+   terrain: Terrain | undefined;
+   // R25 candidate defaults. The benchmark can disable these to reproduce the control.
+@@ -377,13 +378,34 @@ export class ChunkJobRunner {
+     return this.terrain;
+   }
+ 
++  /** Safe phase-boundary cancellation. A shared flag is optional (non-isolated
++   * browsers still use the existing message/reply cancellation protocol). */
++  private cancellationRequested(m: any): boolean {
++    return typeof SharedArrayBuffer !== 'undefined' && m?.cancelBuffer instanceof SharedArrayBuffer &&
++      m.cancelBuffer.byteLength === 4 && Atomics.load(new Int32Array(m.cancelBuffer), 0) !== 0;
++  }
++  private checkpoint(m: any): void {
++    if (this.cancellationRequested(m)) throw CANCELLED_ACTIVE_JOB;
++  }
+   handleMessage(m: any): ChunkJobOutput | null {
+-    if (!m?.perfDebug) return this.handleMessageInternal(m);
+-    const start = performance.now();
+-    const stages: Record<string, number> = {};
+-    const before = {...this.optimizationStats};
+-    const out = this.handleMessageInternal(m, stages);
+-    if (out) {
++    const cancelled = (): ChunkJobOutput => {
++      // A cancelled section delta may already have mutated its worker mirror;
++      // force the next delta to fall back to the authoritative main-thread data.
++      if (typeof m.key === 'string') { this.chunkMirror.delete(m.key); this.sectionLightCache.delete(m.key); }
++      this.terrain?.structTags.clear();
++      this.terrain?.genBlockEntities.clear();
++      return { response: cancelledReply(m), transfers: [], shouldShare: false, meshOnlyExecuted: false };
++    };
++    if (m?.tiles) this.tiles = m.tiles;
++    if (this.cancellationRequested(m)) return cancelled();
++    const start = m?.perfDebug ? performance.now() : 0;
++    const stages: Record<string, number> | undefined = m?.perfDebug ? {} : undefined;
++    const before = stages ? {...this.optimizationStats} : undefined;
++    let out: ChunkJobOutput | null;
++    try { out = this.handleMessageInternal(m, stages); }
++    catch (error) { if (error === CANCELLED_ACTIVE_JOB) return cancelled(); throw error; }
++    if (this.cancellationRequested(m)) return cancelled();
++    if (out && stages && before) {
+       const executionMs = performance.now()-start;
+       const cacheDelta: Record<string,number> = {};
+       for (const k of Object.keys(before) as (keyof typeof before)[]) cacheDelta[k] = this.optimizationStats[k]-before[k];
+@@ -621,6 +643,7 @@ export class ChunkJobRunner {
+     }
+ 
+     const ringRows = Math.min(HEIGHT, Math.max(copyRows, genMaxY - MIN_Y + 4));
++    this.checkpoint(m);
+     const ring = terrain.borderRing(cx, cz, Terrain.LIGHT_RING, edits, ringRows, true);
+     if (ring.r >= 2) extras.lightRing = ring;
+ 
+@@ -631,6 +654,7 @@ export class ChunkJobRunner {
+         const nk = ncx + "," + ncz;
+         let nd = this.nbDataCache.get(nk);
+         if (!nd) {
++          this.checkpoint(m);
+           nd = terrain.generate(ncx, ncz, [], m.structures, 2, false).data;
+           if (this.experimentalCompactBorder) nd = compactFluidNeighbor(nd);
+           if (this.nbDataCache.size >= this.experimentalBorderCapacity) {
+@@ -723,6 +747,7 @@ export class ChunkJobRunner {
+     const effectiveLightDirty = Boolean(m.lightDirty) || !validCachedLight;
+ 
+     const perfMeshStart = perfStages ? performance.now() : 0;
++    this.checkpoint(m);
+     const out: SectionMeshOutput = meshSectionsPacked({
+       padded: paddedSnap,
+       maxY: Math.max(genMaxY, MIN_Y + minSectionRows),
+@@ -814,6 +839,7 @@ export class ChunkJobRunner {
+       try {
+         this.applyCacheConfig(m.cache);
+         terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame, m.correctedEndPodium);
++        this.checkpoint(m);
+         terrain.generate(m.cx, m.cz, [], m.structures, 2, false);
+         terrain.structTags.clear();
+         terrain.genBlockEntities.clear();
+@@ -828,6 +854,7 @@ export class ChunkJobRunner {
+       try {
+         this.applyCacheConfig(m.cache);
+         terrain = this.ensureTerrain(m.seed, m.dimension, m.structures, m.worldType, m.flatLayers, m.flatBiome, m.legacyEndGatewayFrame, m.correctedEndPodium);
++        this.checkpoint(m);
+         const h = terrain.computePreliminaryHeights(m.cx, m.cz, m.first, m.count);
+         const response: any = { type: "heights", cx: m.cx, cz: m.cz, first: m.first, epoch: m.epoch, jobId: m.jobId, dimension: m.dimension, h: h.buffer };
+         const transfers: Transferable[] = [h.buffer];
+@@ -1080,6 +1107,7 @@ export class ChunkJobRunner {
+           let generatedNeighbor = false;
+           const ringRows = Math.min(HEIGHT, Math.max(0, genMaxY - MIN_Y + 4));
+           const perfRingStart = perfStages ? performance.now() : 0;
++          this.checkpoint(m);
+           const ring = t.borderRing(m.cx, m.cz, Terrain.LIGHT_RING, edits, ringRows, true);
+           if (perfStages) perfStages.borderRingMs = performance.now() - perfRingStart;
+           if (ring.r >= 2) extras.lightRing = ring;
+@@ -1133,6 +1161,7 @@ export class ChunkJobRunner {
+                   else {
+                     this.optimizationStats.neighborMisses++;
+                     if (this.experimentalSkipTint) this.optimizationStats.neighborTintSkips++;
++                    this.checkpoint(m);
+                     nd = t.generate(ncx, ncz, [], m.structures, resolveBiomeBlendRadius(m.biomeBlendRadius ?? m.biomeBlend), !this.experimentalSkipTint).data;
+                     generatedNeighbor = true;
+                     if (this.experimentalCompactBorder) { nd = compactFluidNeighbor(nd); this.optimizationStats.compactStores++; this.experimentalSharedBorder?.set(ncx, ncz, nd); }
+@@ -1158,6 +1187,7 @@ export class ChunkJobRunner {
+                 if (nd) this.optimizationStats.sharedBorderHits++;
+                 else {
+                   this.optimizationStats.neighborMisses++;
++                  this.checkpoint(m);
+                   nd = t.generate(ncx, ncz, [], m.structures, 2, false).data;
+                   generatedNeighbor = true;
+                   if (this.experimentalCompactBorder) { nd = compactFluidNeighbor(nd); this.optimizationStats.compactStores++; this.experimentalSharedBorder?.set(ncx, ncz, nd); }
+@@ -1177,11 +1207,13 @@ export class ChunkJobRunner {
+           extras.biomeBlendRadius = blendRadius;
+           if (m.packedQuad) extras.packedQuad = true;
+           const perfMeshStart = perfStages ? performance.now() : 0;
++          this.checkpoint(m);
+           const packed = meshChunkPacked(paddedSnap, genMaxY, this.tiles, tint,
+             blendedWaterColors((lx, lz) => String(t.biome(bx + lx, bz + lz)), blendRadius), extras);
+           const solid = packed.solid, water = packed.water, translucent = packed.translucent;
+           const rawCutout = (packed as { cutout?: ReturnType<typeof emptyPackedMesh> }).cutout;
+           const cutout = rawCutout !== undefined ? (rawCutout ?? emptyPackedMesh()) : undefined;
++          this.checkpoint(m);
+           const skirtRaw = meshSkirtsPacked(paddedSnap, genMaxY, this.tiles);
+           const skirt = skirtRaw.mesh, skirtGroups = skirtRaw.groups;
+           if (perfStages) perfStages.meshAndSkirtsMs = performance.now()-perfMeshStart;
+@@ -1234,6 +1266,7 @@ export class ChunkJobRunner {
+         const store = canPromote && !!m.sideOnly;
+         const skipTint = this.experimentalSkipTint && !!m.sideOnly && !store;
+         if (skipTint) this.optimizationStats.tintSkips++;
++        this.checkpoint(m);
+         generated = terrain.generate(m.cx, m.cz, m.edits, m.structures, resolveBiomeBlendRadius(m.biomeBlendRadius ?? m.biomeBlend), !skipTint);
+         if (store) {
+           this.promotionCache.delete(promotionKey);
+@@ -1375,6 +1408,7 @@ export class ChunkJobRunner {
+       } // [479-08]
+       const ringRows = Math.min(HEIGHT, Math.max(t.lastMaxLocalY + 2, (generated.maxY | 0) - MIN_Y + 2));
+       const perfRingStart = perfStages ? performance.now() : 0;
++      this.checkpoint(m);
+       const ring = t.borderRing(m.cx, m.cz, Terrain.LIGHT_RING, m.edits ?? [], ringRows, true);
+       if (perfStages) perfStages.borderRingMs = performance.now() - perfRingStart;
+       if (ring.r >= 2) extras.lightRing = ring;
+@@ -1446,6 +1480,7 @@ export class ChunkJobRunner {
+             else {
+               this.optimizationStats.neighborMisses++;
+               if (this.experimentalSkipTint) this.optimizationStats.neighborTintSkips++;
++              this.checkpoint(m);
+               nd = t.generate(ncx, ncz, [], m.structures, resolveBiomeBlendRadius(m.biomeBlendRadius ?? m.biomeBlend), !this.experimentalSkipTint).data;
+               if (this.experimentalCompactBorder) { nd = compactFluidNeighbor(nd); this.optimizationStats.compactStores++; this.experimentalSharedBorder?.set(ncx, ncz, nd); }
+             }
+@@ -1465,11 +1500,13 @@ export class ChunkJobRunner {
+       extras.biomeBlendRadius = blendRadius;
+       if (m.packedQuad) extras.packedQuad = true;
+       const perfMeshStart = perfStages ? performance.now() : 0;
++      this.checkpoint(m);
+       const packed = meshChunkPacked(meshPadded, generated.maxY, this.tiles, generated.tint,
+         blendedWaterColors((lx, lz) => String(t.biome(bx + lx, bz + lz)), blendRadius), extras);
+       const solid = packed.solid, water = packed.water, translucent = packed.translucent;
+       const rawCutout = (packed as { cutout?: ReturnType<typeof emptyPackedMesh> }).cutout;
+       const cutout = rawCutout !== undefined ? (rawCutout ?? emptyPackedMesh()) : undefined;
++      this.checkpoint(m);
+       const skirtRaw = meshSkirtsPacked(meshPadded, generated.maxY, this.tiles);
+       const skirt = skirtRaw.mesh, skirtGroups = skirtRaw.groups;
+       if (perfStages) perfStages.meshAndSkirtsMs = performance.now()-perfMeshStart;
