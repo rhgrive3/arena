@@ -26,7 +26,10 @@
     "verify:oracle:p1": "python3 tests/python/verify_p1_oracle.py --self-test",
     "test:p2": "vitest run tests/p2",
     "e2e:p2": "node tests/e2e/run-browser-p2.mjs",
-    "verify:oracle:p2": "python3 tests/python/verify_p2_oracle.py --self-test"
+    "verify:oracle:p2": "python3 tests/python/verify_p2_oracle.py --self-test",
+    "e2e:p3": "node tests/e2e/run-browser-p3.mjs",
+    "verify:oracle:p3": "python3 tests/python/verify_p3_oracle.py --self-test",
+    "e2e:p4p5": "node tests/e2e/run-browser-p4p5.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic": "0.21.0"

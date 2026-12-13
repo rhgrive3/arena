@@ -45,8 +45,32 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'packages/physics-probes/src/index.ts'),
       },
       {
+        find: /^@forge-arena\/render\/interpolation$/,
+        replacement: path.resolve(__dirname, 'packages/render/src/interpolation/index.ts'),
+      },
+      {
+        find: /^@forge-arena\/render\/course-data$/,
+        replacement: path.resolve(__dirname, 'packages/render/src/course/course-data.ts'),
+      },
+      {
+        find: /^@forge-arena\/render$/,
+        replacement: path.resolve(__dirname, 'packages/render/src/index.ts'),
+      },
+      {
         find: '@forge-arena/sim-core',
         replacement: path.resolve(__dirname, 'packages/sim-core/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/tracks',
+        replacement: path.resolve(__dirname, 'packages/tracks/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/replay',
+        replacement: path.resolve(__dirname, 'packages/replay/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/telemetry',
+        replacement: path.resolve(__dirname, 'packages/telemetry/src/index.ts'),
       },
       {
         find: '@forge-arena/web-worker',

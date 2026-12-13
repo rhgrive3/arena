@@ -1,3 +1,4 @@
+import { adaptWorkerValidationOutcome, initP4P5App } from './p4p5-bootstrap';
 /**
  * FORGE ARENA — P0 Browser Verification Console (Main Thread)
  * Strictly WebGL-independent: orchestrates @dimforge/rapier3d-deterministic
@@ -18,6 +19,12 @@ import {
   type WorkerToMainMessage,
   type ValidateMessage,
   type ValidationMessage,
+  type P3GenerateCourseMessage,
+  type P3CourseGeneratedMessage,
+  type P3RunMessage,
+  type P3RunResultMessage,
+  type P3VerifyReplayMessage,
+  type P3ReplayVerifiedMessage,
 } from '@forge-arena/web-worker';
 
 interface ForgeP0WindowState {
@@ -55,6 +62,27 @@ declare global {
       getEpoch: () => number;
       restartWorker: () => void;
       catalogHash: string;
+    };
+    __FORGE_P3_API__?: {
+      generateCourse: (
+        req: Omit<P3GenerateCourseMessage, 'protocolVersion' | 'workerEpoch' | 'type'> & {
+          workerEpoch?: number;
+        },
+        timeoutMs?: number,
+      ) => Promise<P3CourseGeneratedMessage | { workerError: true; status?: string; code: string; message: string } | { timedOut: true }>;
+      runHeadless: (
+        req: Omit<P3RunMessage, 'protocolVersion' | 'workerEpoch' | 'type'> & {
+          workerEpoch?: number;
+        },
+        timeoutMs?: number,
+      ) => Promise<P3RunResultMessage | { workerError: true; status?: string; code: string; message: string } | { timedOut: true }>;
+      verifyReplay: (
+        req: Omit<P3VerifyReplayMessage, 'protocolVersion' | 'workerEpoch' | 'type'> & {
+          workerEpoch?: number;
+        },
+        timeoutMs?: number,
+      ) => Promise<P3ReplayVerifiedMessage | { workerError: true; status?: string; code: string; message: string } | { timedOut: true }>;
+      getEpoch: () => number;
     };
   }
 }
@@ -95,6 +123,7 @@ type PendingValidationOutcome =
   | { discardedByMainGuard: true; reason: string }
   | { workerError: true; status: string; code: string; message: string; runId: string | null; workerEpoch: number };
 const pendingValidations = new Map<string, (msg: PendingValidationOutcome) => void>();
+const pendingP3Requests = new Map<string, { resolve: (msg: unknown) => void; timer: number }>();
 
 const state: ForgeP0WindowState = {
   ready: false,
@@ -280,6 +309,19 @@ function handleWorkerMessage(msg: WorkerToMainMessage): void {
       break;
     }
 
+    case 'p3_course_generated':
+    case 'p3_run_result':
+    case 'p3_replay_verified': {
+      const key = msg.requestId ?? msg.runId ?? '';
+      const entry = pendingP3Requests.get(key);
+      if (entry) {
+        pendingP3Requests.delete(key);
+        window.clearTimeout(entry.timer);
+        entry.resolve(msg);
+      }
+      break;
+    }
+
     case 'benchResult': {
       if (msg.runId !== activeRunId) return;
       state.running = false;
@@ -301,6 +343,14 @@ function handleWorkerMessage(msg: WorkerToMainMessage): void {
     }
 
     case 'error': {
+      const p3Key = msg.requestId ?? msg.runId ?? '';
+      if (p3Key && pendingP3Requests.has(p3Key)) {
+        const entry = pendingP3Requests.get(p3Key)!;
+        pendingP3Requests.delete(p3Key);
+        window.clearTimeout(entry.timer);
+        entry.resolve({ workerError: true, status: msg.status, code: msg.code, message: msg.message });
+        return;
+      }
       if (msg.runId !== null && pendingValidations.has(msg.runId)) {
         const resolver = pendingValidations.get(msg.runId)!;
         pendingValidations.delete(msg.runId);
@@ -396,6 +446,16 @@ function spawnWorker(): void {
       message: 'Worker restarted before validation completed.', runId, workerEpoch });
   }
   pendingValidations.clear();
+  for (const [, entry] of pendingP3Requests) {
+    window.clearTimeout(entry.timer);
+    entry.resolve({
+      workerError: true,
+      status: 'HOST_ABORT',
+      code: 'WORKER_RESTARTED',
+      message: 'Worker restarted before P3 request completed.',
+    });
+  }
+  pendingP3Requests.clear();
   activeRunId = null;
   state.ready = false;
   state.running = false;
@@ -543,9 +603,150 @@ window.__FORGE_P1_API__ = {
   catalogHash: DEFAULT_CATALOG_HASH,
 };
 
+
+let p3ReqSeq = 0;
+
+window.__FORGE_P3_API__ = {
+  generateCourse(req, timeoutMs = 15000) {
+    const reqId = req.requestId ?? `p3-gen-${req.runId ?? 'none'}-${++p3ReqSeq}`;
+    if (pendingP3Requests.has(reqId)) {
+      return Promise.resolve({
+        workerError: true,
+        status: 'INVALID_INPUT',
+        code: 'DUPLICATE_REQUEST_ID',
+        message: `Duplicate in-flight P3 requestId: ${reqId}`,
+      });
+    }
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        pendingP3Requests.delete(reqId);
+        resolve({ timedOut: true });
+      }, timeoutMs);
+      pendingP3Requests.set(reqId, {
+        timer,
+        resolve: (res) => {
+          resolve(
+            res as
+              | P3CourseGeneratedMessage
+              | { workerError: true; status?: string; code: string; message: string },
+          );
+        },
+      });
+      postToWorker({
+        ...req,
+        type: 'p3_generate_course',
+        protocolVersion: PROTOCOL_VERSION,
+        workerEpoch: req.workerEpoch ?? workerEpoch,
+        requestId: reqId,
+      });
+    });
+  },
+  runHeadless(req, timeoutMs = 30000) {
+    const reqId = req.requestId ?? `p3-run-${req.runId}-${++p3ReqSeq}`;
+    if (pendingP3Requests.has(reqId)) {
+      return Promise.resolve({
+        workerError: true,
+        status: 'INVALID_INPUT',
+        code: 'DUPLICATE_REQUEST_ID',
+        message: `Duplicate in-flight P3 requestId: ${reqId}`,
+      });
+    }
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        pendingP3Requests.delete(reqId);
+        resolve({ timedOut: true });
+      }, timeoutMs);
+      pendingP3Requests.set(reqId, {
+        timer,
+        resolve: (res) => {
+          resolve(
+            res as
+              | P3RunResultMessage
+              | { workerError: true; status?: string; code: string; message: string },
+          );
+        },
+      });
+      postToWorker({
+        ...req,
+        type: 'p3_run',
+        protocolVersion: PROTOCOL_VERSION,
+        workerEpoch: req.workerEpoch ?? workerEpoch,
+        requestId: reqId,
+      });
+    });
+  },
+  verifyReplay(req, timeoutMs = 15000) {
+    const reqId = req.requestId ?? `p3-rpl-${req.runId ?? 'none'}-${++p3ReqSeq}`;
+    if (pendingP3Requests.has(reqId)) {
+      return Promise.resolve({
+        workerError: true,
+        status: 'INVALID_INPUT',
+        code: 'DUPLICATE_REQUEST_ID',
+        message: `Duplicate in-flight P3 requestId: ${reqId}`,
+      });
+    }
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        pendingP3Requests.delete(reqId);
+        resolve({ timedOut: true });
+      }, timeoutMs);
+      pendingP3Requests.set(reqId, {
+        timer,
+        resolve: (res) => {
+          resolve(
+            res as
+              | P3ReplayVerifiedMessage
+              | { workerError: true; status?: string; code: string; message: string },
+          );
+        },
+      });
+      const copy = new Uint8Array(req.replayBytes.byteLength);
+      copy.set(req.replayBytes);
+      postToWorker(
+        {
+          ...req,
+          replayBytes: copy,
+          type: 'p3_verify_replay',
+          protocolVersion: PROTOCOL_VERSION,
+          workerEpoch: req.workerEpoch ?? workerEpoch,
+          requestId: reqId,
+        },
+        [copy.buffer],
+      );
+    });
+  },
+  getEpoch: () => workerEpoch,
+};
+
 elBtnRun.addEventListener('click', startBenchRun);
 elBtnAbort.addEventListener('click', abortBenchRun);
 elBtnDownload.addEventListener('click', downloadLatestReport);
 elBtnRestart.addEventListener('click', spawnWorker);
 
 spawnWorker();
+
+let p4p5ValidateSeq = 0;
+initP4P5App({
+  async validateViaWorker(rawJson: string) {
+    const api = window.__FORGE_P1_API__;
+    if (!api) {
+      return {
+        status: 'HOST_ABORT',
+        valid: false,
+        catalogHash: DEFAULT_CATALOG_HASH,
+        hashes: null,
+        summary: null,
+        diagnostics: [{ code: 'PROTOCOL_VERSION_MISMATCH', path: '', message: 'Worker API is not initialized.' }],
+      };
+    }
+    p4p5ValidateSeq += 1;
+    const outcome = await api.validate({
+      runId: `garage-validate-${p4p5ValidateSeq}`,
+      machineJson: rawJson,
+      rulesetId: 'terrain-open-1',
+      expectedCatalogHash: DEFAULT_CATALOG_HASH,
+      probeVmTicks: 4,
+    });
+    return adaptWorkerValidationOutcome(outcome);
+  },
+});

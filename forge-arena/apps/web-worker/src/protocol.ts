@@ -183,9 +183,29 @@ export type {
   ResultMessage,
 };
 
+import type {
+  P3GenerateCourseMessage,
+  P3CourseGeneratedMessage,
+  P3RunMessage,
+  P3RunResultMessage,
+  P3VerifyReplayMessage,
+  P3ReplayVerifiedMessage,
+} from './p3-headless-handler';
+export type {
+  P3GenerateCourseMessage,
+  P3CourseGeneratedMessage,
+  P3RunMessage,
+  P3RunResultMessage,
+  P3VerifyReplayMessage,
+  P3ReplayVerifiedMessage,
+};
+
 export type MainToWorkerMessage =
   | InitMessage
   | ValidateMessage
+  | P3GenerateCourseMessage
+  | P3RunMessage
+  | P3VerifyReplayMessage
   | LoadSimMessage
   | StartSimMessage
   | PauseSimMessage
@@ -253,6 +273,9 @@ export interface DisposedMessage extends MessageEnvelope {
 export type WorkerToMainMessage =
   | ReadyMessage
   | ValidationMessage
+  | P3CourseGeneratedMessage
+  | P3RunResultMessage
+  | P3ReplayVerifiedMessage
   | LoadedSimMessage
   | TelemetryMessage
   | ResultMessage
