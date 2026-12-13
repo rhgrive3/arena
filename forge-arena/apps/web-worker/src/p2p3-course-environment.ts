@@ -22,7 +22,46 @@ export function resolveCourseRulesetHash(bundle: CourseBundle): string {
 }
 import type { EnvironmentColliderSpec, EnvironmentSpec } from '@forge-arena/sim-core';
 
-export function createP2CourseEnvironment(bundle: CourseBundle): EnvironmentSpec {
+/**
+ * Coalesce only exactly collinear mm-grid stations in a canonical extruded strip.
+ * Surface, material boundaries, collision normals and all sample heights are unchanged.
+ * Noncanonical input falls back to the original mesh rather than guessing.
+ */
+export function compactCoplanarTerrainStrip(vertices:readonly number[],indices:readonly number[]):{vertices:Float32Array;indices:Uint32Array}{
+  const original=()=>({vertices:Float32Array.from(vertices),indices:Uint32Array.from(indices)});
+  const n=vertices.length/6;
+  if(!Number.isInteger(n)||n<3||indices.length!==(n-1)*6)return original();
+  const x0=vertices[0]!,x1=vertices[3]!;
+  if(!(x1>x0))return original();
+  const stations:{s:number;y:number;at:number}[]=[];
+  for(let i=0;i<n;i++){
+    const at=i*6,v=vertices.slice(at,at+6);
+    const y=Math.round(v[1]!*1000),s=Math.round(-v[2]!*1000);
+    if(!v.every(Number.isFinite)||!Number.isSafeInteger(y)||!Number.isSafeInteger(s)||
+       v[0]!==x0||v[3]!==x1||v[1]!==v[4]||v[2]!==v[5]||
+       Math.abs(v[1]!-y/1000)>1e-10||Math.abs(v[2]!+s/1000)>1e-10||
+       (i>0&&s<=stations[i-1]!.s))return original();
+    if(i<n-1){
+      const expected=[i*2,i*2+1,i*2+3,i*2,i*2+3,i*2+2];
+      if(!expected.every((v,j)=>indices[i*6+j]===v))return original();
+    }
+    stations.push({s,y,at});
+  }
+  const keep=[stations[0]!];
+  for(let i=1;i<n-1;i++){
+    const a=keep[keep.length-1]!,b=stations[i]!,c=stations[i+1]!;
+    // All products are small integers for the canonical 44m course.
+    const lhs=(b.y-a.y)*(c.s-b.s),rhs=(c.y-b.y)*(b.s-a.s);
+    if(!Number.isSafeInteger(lhs)||!Number.isSafeInteger(rhs)||lhs!==rhs)keep.push(b);
+  }
+  keep.push(stations[n-1]!);
+  if(keep.length===n)return original();
+  const outV=new Float32Array(keep.length*6),outI=new Uint32Array((keep.length-1)*6);
+  keep.forEach((v,i)=>outV.set(vertices.slice(v.at,v.at+6),i*6));
+  for(let i=0;i<keep.length-1;i++)outI.set([i*2,i*2+1,i*2+3,i*2,i*2+3,i*2+2],i*6);
+  return {vertices:outV,indices:outI};
+}
+export function createP2CourseEnvironment(bundle: CourseBundle, compactTerrain=false): EnvironmentSpec {
   const course = bundle.course;
   if (bundleCourse(course).courseHash !== bundle.courseHash) {
     throw new Error('P3 course hash does not match canonical course data');
@@ -30,8 +69,9 @@ export function createP2CourseEnvironment(bundle: CourseBundle): EnvironmentSpec
   const colliders: EnvironmentColliderSpec[] = course.terrain.segments.map((segment) => ({
     id: segment.id,
     kind: 'trimesh',
-    vertices: Float32Array.from(segment.vertices),
-    indices: Uint32Array.from(segment.indices),
+    ...(compactTerrain?compactCoplanarTerrainStrip(segment.vertices,segment.indices):{
+      vertices: Float32Array.from(segment.vertices),indices: Uint32Array.from(segment.indices),
+    }),
     material: segment.material,
     fixInternalEdges: true,
   }));

@@ -164,7 +164,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
         motor, command: drive,
         startMotorSpeedRadS: actuator.ratio*joint.velocity,
         maxCurrentA:prediction.maxCurrentA,
-        speedUncertaintyRadS:p.predict?0:p.contactSpeedUncertaintyRadS??40,
+        speedUncertaintyRadS:p.predict?0:p.contactSpeedUncertaintyRadS??0,
         predictedMotorSpeedRadS: prediction.motorSpeedRadS,
         uncertainWorkSign: prediction.uncertainWorkSign,
       });

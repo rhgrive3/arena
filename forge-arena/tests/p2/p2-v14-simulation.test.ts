@@ -67,4 +67,23 @@ describe('v1.4 versioned assembly and single-step runtime',()=>{
       expect(sim.readRuleBodies().some(b=>Math.hypot(...b.linvel)>0.01)).toBe(true);
     }finally{sim.dispose();}
   });
+
+  it('assembles a versioned 128-part stress fixture and measures actual single-step cost',()=>{
+    const raw=fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname),'../../fixtures/machines/max-scale-128-v14.json'),'utf8');
+    const result=validateAndAssembleMachineV14(raw);
+    if(!result.ok)throw Error(JSON.stringify(result.errors));
+    expect(result.ir.metrics.partCount).toBe(128);
+    expect(result.ir.metrics.bodyCount).toBe(48);
+    const sim=new V14PhysicsSimulation(result,createFlatAsphaltEnvironment(),{maxCompetitionTicks:120});
+    const times:number[]=[];
+    try{
+      for(let i=0;i<480&&!sim.isTerminated();i++){
+        const start=performance.now(),tick=sim.stepOuterTick();
+        if(tick.phase==='COMPETITION')times.push(performance.now()-start);
+        if(!tick.committed){console.info('V14_MAX_SCALE_REJECTED '+JSON.stringify({i,tick,audit:sim.getEnergyAudit()}));break;}
+      }
+      const sorted=[...times].sort((a,b)=>a-b);
+      console.info('V14_MAX_SCALE '+JSON.stringify({parts:128,bodies:48,competitionTicks:sim.getTick(),samples:times.length,meanMs:times.length?times.reduce((a,b)=>a+b,0)/times.length:null,p95Ms:sorted[Math.ceil(sorted.length*.95)-1]??null,audit:sim.getEnergyAudit()}));
+    }finally{sim.dispose();}
+  },30000);
 });

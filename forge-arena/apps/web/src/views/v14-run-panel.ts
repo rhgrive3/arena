@@ -5,6 +5,7 @@ import type {ArenaBodyPose} from './arena-view';
 
 interface Context {
   readonly canStart:()=>boolean;
+  readonly initialMachineJson?:string;
   readonly course:()=>{id:string;seed?:number};
   readonly onStart:(id:string,seed?:number)=>void;
   readonly onPose:(runId:string,tick:number,progress:number,poses:readonly ArenaBodyPose[],ir:MachineIR,courseId:string,seed?:number)=>void;
@@ -17,7 +18,7 @@ function button(label:string):HTMLButtonElement{
 }
 export function mountV14RunPanel(container:HTMLElement,ctx:Context){
   let worker:Worker|null=null,sequence=0,disposed=false,userPaused=false;
-  let raw=JSON.stringify(reference),loadedName='reference-rover-v14.json';
+  let raw=ctx.initialMachineJson??JSON.stringify(reference),loadedName=ctx.initialMachineJson?'GARAGEのv1.4機体':'reference-rover-v14.json';
   let lastResult:{result:V14Result;timing:V14Timing}|null=null;
   let activeId='';
   const samples:number[]=[];

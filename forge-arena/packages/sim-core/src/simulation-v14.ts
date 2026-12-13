@@ -53,6 +53,7 @@ export interface V14SimulationOptions {
   readonly internalPgsIterations?: number;
   readonly contactNaturalFrequency?: number;
   readonly contactSpeedUncertaintyRadS?: number;
+  readonly maxCcdSubsteps?: number;
 }
 export interface V14SimulationTick {
   readonly phase: SimulationPhase;
@@ -123,7 +124,8 @@ export class V14PhysicsSimulation {
     this.settlingTicks=options.settlingTicks ?? SIM_SETTLING_TICKS;
     this.maxTicks=options.maxCompetitionTicks ?? SIM_DEFAULT_MAX_TICKS;
     this.manual=options.manualControlMode ?? false;
-    this.contactSpeedUncertaintyRadS=options.contactSpeedUncertaintyRadS??40;
+    // Keep the previously validated default until full-course calibration selects a better profile.
+    this.contactSpeedUncertaintyRadS=options.contactSpeedUncertaintyRadS??0;
     if(!Number.isFinite(this.contactSpeedUncertaintyRadS)||this.contactSpeedUncertaintyRadS<0||this.contactSpeedUncertaintyRadS>200)throw new RangeError('Invalid speed uncertainty');
     if (!Number.isSafeInteger(this.settlingTicks) || this.settlingTicks < 0 ||
         !Number.isSafeInteger(this.maxTicks) || this.maxTicks <= 0) throw new RangeError('Invalid run duration');
@@ -134,7 +136,7 @@ export class V14PhysicsSimulation {
     const internalPgsIterations=options.internalPgsIterations??1;
     const contactNaturalFrequency=options.contactNaturalFrequency??30;
     if(!Number.isSafeInteger(internalPgsIterations)||internalPgsIterations<1||internalPgsIterations>4||!Number.isFinite(contactNaturalFrequency)||contactNaturalFrequency<10||contactNaturalFrequency>60)throw new RangeError('Invalid calibration configuration');
-    this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations,numInternalPgsIterations:internalPgsIterations,contactNaturalFrequency});
+    this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations,numInternalPgsIterations:internalPgsIterations,contactNaturalFrequency,maxCcdSubsteps:options.maxCcdSubsteps??DEFAULT_P0_ENGINE_CONFIG.maxCcdSubsteps});
     try {
       // Contact manifold queries do not require event delivery.
       const envColliderIds=loadEnvironmentIntoAdapter(this.adapter,env,undefined,'none');

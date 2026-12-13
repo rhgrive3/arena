@@ -21,7 +21,7 @@ export class V14CourseRun {
   private tick=0;
   private readonly rootIndex:number;
 
-  constructor(machineJson:string,courseId:string,seed?:number,calibration?:{readonly solverIterations:number;readonly internalPgsIterations?:number;readonly contactNaturalFrequency?:number;readonly contactSpeedUncertaintyRadS?:number}){
+  constructor(machineJson:string,courseId:string,seed?:number,calibration?:{readonly solverIterations:number;readonly internalPgsIterations?:number;readonly contactNaturalFrequency?:number;readonly contactSpeedUncertaintyRadS?:number;readonly compactTerrain?:boolean;readonly maxCcdSubsteps?:number}){
     const assembled=validateAndAssembleMachineV14(machineJson);
     if(!assembled.ok)throw new Error(assembled.errors.map(e=>e.code+' '+e.path+': '+e.message).join('\n'));
     const bundle=resolveCourseForRun(courseId,seed);
@@ -30,7 +30,7 @@ export class V14CourseRun {
     // Fixed UTF-8 course JSON identity, not the legacy normalized-equivalence hash.
     this.courseHash=sha256Hex(JSON.stringify(course));
     this.lab=course.kind==='lab';
-    const env=createP2CourseEnvironment(bundle);
+    const env=createP2CourseEnvironment(bundle,calibration?.compactTerrain??false);
     const colliders:EvaluatorColliderSpec[]=[];
     const ids:string[]=[];
     for(let bodyIndex=0;bodyIndex<assembled.ir.bodies.length;bodyIndex++){
@@ -47,7 +47,7 @@ export class V14CourseRun {
     this.rootIndex=assembled.ir.bodies.findIndex(b=>b.bodyId===assembled.ir.rootBodyId);
     if(this.rootIndex<0)throw new Error('Missing root body');
     this.evaluator=new CourseRulesEvaluator(course,colliders);
-    this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks,solverIterations:calibration?.solverIterations,internalPgsIterations:calibration?.internalPgsIterations,contactNaturalFrequency:calibration?.contactNaturalFrequency,contactSpeedUncertaintyRadS:calibration?.contactSpeedUncertaintyRadS});
+    this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks,solverIterations:calibration?.solverIterations,internalPgsIterations:calibration?.internalPgsIterations,contactNaturalFrequency:calibration?.contactNaturalFrequency,contactSpeedUncertaintyRadS:calibration?.contactSpeedUncertaintyRadS,maxCcdSubsteps:calibration?.maxCcdSubsteps});
   }
   get done():boolean{return this.reason!==null;}
   get bodyCount():number{return this.sim.machine.ir.bodies.length;}

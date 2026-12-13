@@ -5,7 +5,7 @@ import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
 import {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
 import {computeMechanicalAndSpringEnergy,loadEnvironmentIntoAdapter,mapMachineIrToAdapter} from '@forge-arena/sim-core';
-import {createP2CourseEnvironment,resolveCourseForRun} from '../../apps/web-worker/src/p2p3-course-environment';
+import {compactCoplanarTerrainStrip,createP2CourseEnvironment,resolveCourseForRun} from '../../apps/web-worker/src/p2p3-course-environment';
 const raw=fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname),'../../fixtures/machines/reference-rover-v14.json'),'utf8');
 describe('v1.4 candidate course runner',()=>{
   it('uses real single-step poses and returns a simple non-official abort result',()=>{
@@ -170,6 +170,47 @@ describe('v1.4 candidate course runner',()=>{
           if(result.reason==='SIM_ENERGY_ANOMALY'||result.reason==='SIM_NUMERICAL_FAILURE'||result.reason==='INVALID_DESIGN')expect(result.score).toBeNull();
         }finally{run.dispose();}
       }
+    }
+  },120000);
+
+  it('coalesces only exactly coplanar terrain while retaining every material seam and sampled height',()=>{
+    const bundle=resolveCourseForRun('practice-01');
+    let before=0,after=0;
+    for(const seg of bundle.course.terrain.segments){
+      const compact=compactCoplanarTerrainStrip(seg.vertices,seg.indices);
+      before+=seg.indices.length/3;after+=compact.indices.length/3;
+      expect(compact.vertices[2]).toBe(Math.fround(seg.vertices[2]!));
+      expect(compact.vertices[compact.vertices.length-1]).toBe(Math.fround(seg.vertices[seg.vertices.length-1]!));
+      let j=0;
+      for(let i=0;i<seg.vertices.length;i+=6){
+        const z=Math.fround(seg.vertices[i+2]!),y=Math.fround(seg.vertices[i+1]!);
+        while(j+6<compact.vertices.length-6&&z<compact.vertices[j+8]!)j+=6;
+        const z0=compact.vertices[j+2]!,z1=compact.vertices[j+8]!;
+        const y0=compact.vertices[j+1]!,y1=compact.vertices[j+7]!;
+        expect(Math.abs(y-(y0+(y1-y0)*(z-z0)/(z1-z0)))).toBeLessThan(0.00001);
+      }
+    }
+    console.info('V14_TERRAIN_COMPACTION '+JSON.stringify({before,after}));
+    expect(after).toBeLessThan(before);
+  });
+  it('compares exact-surface compact terrain and CCD budgets without relaxing the audit',()=>{
+    for(const profile of [
+      {solverIterations:24,internalPgsIterations:1,contactSpeedUncertaintyRadS:0,compactTerrain:true,maxCcdSubsteps:2},
+      {solverIterations:24,internalPgsIterations:1,contactSpeedUncertaintyRadS:40,compactTerrain:true,maxCcdSubsteps:2},
+      {solverIterations:16,internalPgsIterations:2,contactSpeedUncertaintyRadS:100,compactTerrain:true,maxCcdSubsteps:2},
+      {solverIterations:24,internalPgsIterations:1,contactSpeedUncertaintyRadS:0,compactTerrain:true,maxCcdSubsteps:4},
+      {solverIterations:16,internalPgsIterations:2,contactSpeedUncertaintyRadS:100,compactTerrain:true,maxCcdSubsteps:4},
+      {solverIterations:24,internalPgsIterations:1,contactSpeedUncertaintyRadS:0,compactTerrain:false,maxCcdSubsteps:4}
+    ]){
+      const run=new V14CourseRun(raw,'practice-01',undefined,profile);
+      const start=performance.now();
+      try{
+        for(let i=0;i<14760&&!run.done;i++)run.step();
+        expect(run.done).toBe(true);
+        const result=run.result();
+        console.info('V14_COMPACT_COURSE '+JSON.stringify({profile,ticks:result.ticks,reason:result.reason,progress:result.progress,audit:result.energyAudit,detail:result.detail,elapsedMs:performance.now()-start}));
+        if(result.reason==='SIM_ENERGY_ANOMALY'||result.reason==='SIM_NUMERICAL_FAILURE'||result.reason==='INVALID_DESIGN')expect(result.score).toBeNull();
+      }finally{run.dispose();}
     }
   },120000);
 });
