@@ -255,8 +255,8 @@ function computeComSpeedMps(bodies: readonly BodyKinematicState[]): number {
 /**
  * Computes dot(R(q) * [0, 1, 0], [0, 1, 0]) = 1 - 2*(qx^2 + qz^2) without trig functions.
  */
-function computeBodyUpDot(bodies: readonly BodyKinematicState[]): number {
-  const root = bodies[0];
+function computeBodyUpDot(bodies: readonly BodyKinematicState[], rootBodyIndex = 0): number {
+  const root = bodies[rootBodyIndex];
   if (root === undefined) {
     return 1;
   }
@@ -305,19 +305,20 @@ export function runHeadlessSimulation(params: HeadlessSimulationParams): Headles
   const initialBodies = adapter.getInitialBodies();
   const initialBodiesFinite = areBodiesFinite(initialBodies);
   let lastBodies: readonly BodyKinematicState[] = initialBodiesFinite ? initialBodies : [];
-  let lastJoints: readonly JointKinematicState[] = adapter.continuousJointIndices.map((idx) => ({
+  const initialState = adapter.getInitialState?.();
+  let lastJoints: readonly JointKinematicState[] = initialState?.jointsEnd ?? adapter.continuousJointIndices.map((idx) => ({
     jointIndex: idx,
     positionOrAngle: 0,
     velocity: 0,
     unwrappedAngle: 0,
   }));
-  let lastPower: PowerStateSnapshot = {
+  let lastPower: PowerStateSnapshot = initialState?.powerEnd ?? {
     batteryRemainingJ: 0,
     cumulativeEnergyJ: 0,
     actuators: [],
   };
-  let lastVmTag4Payload: Uint8Array = createEmptyVmTag4Payload();
-  let lastContacts: readonly ContactLatchState[] = [];
+  let lastVmTag4Payload: Uint8Array = initialState?.vmTag4Payload ?? createEmptyVmTag4Payload();
+  let lastContacts: readonly ContactLatchState[] = initialState?.contactsEnd ?? [];
   let lastPhase: SimulationPhase = course.limits.settlingTicks > 0 ? 0 : 1;
   let lastTickInPhase = 0;
 
@@ -545,7 +546,7 @@ export function runHeadlessSimulation(params: HeadlessSimulationParams): Headles
           phase: 1,
           progress: evalRes.progress,
           speedMps: computeComSpeedMps(lastBodies),
-          bodyUpDot: computeBodyUpDot(lastBodies),
+          bodyUpDot: computeBodyUpDot(lastBodies, adapter.rootBodyIndex),
           batteryRemainingJ: normalizeZero(lastPower.batteryRemainingJ),
           cumulativeEnergyJ: normalizeZero(lastPower.cumulativeEnergyJ),
           solverTrialCount: sub0.solverTrialCount + sub1.solverTrialCount,

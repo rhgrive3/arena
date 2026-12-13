@@ -576,6 +576,13 @@ export interface P2RuleSubstepReadback {
   readonly solverTrialCount: number;
   readonly powerEnd: { readonly batteryRemainingJ: number; readonly cumulativeEnergyJ: number; readonly actuators: readonly { readonly command: number; readonly actualCurrentA: number; readonly passiveBrake: number }[] };
 }
+export interface P2RuleCommittedState {
+  readonly bodies: readonly P2RuleBodyState[];
+  readonly jointsEnd: P2RuleSubstepReadback['jointsEnd'];
+  readonly powerEnd: P2RuleSubstepReadback['powerEnd'];
+  readonly vmTag4Payload: Uint8Array;
+  readonly contactsEnd: readonly { readonly latchedContact: boolean; readonly contactNow: boolean }[];
+}
 export interface TickStepOutcome {
   readonly phase: SimulationPhase;
   readonly tick: number;

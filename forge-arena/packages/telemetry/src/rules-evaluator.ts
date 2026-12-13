@@ -504,6 +504,8 @@ export class CourseRulesEvaluator {
     if (numFail !== null) {
       setCandidate('SIM_NUMERICAL_FAILURE', numFail);
     }
+    const invalidDesign = sub0.invalidDesignReason ?? sub1.invalidDesignReason ?? null;
+    if (invalidDesign !== null) setCandidate('INVALID_DESIGN', invalidDesign);
     const vmErr = sub0.vmErrorReason ?? sub1.vmErrorReason;
     if (vmErr !== null) {
       setCandidate('VM_ERROR', vmErr);

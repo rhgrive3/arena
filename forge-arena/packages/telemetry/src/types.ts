@@ -236,6 +236,7 @@ export interface SubstepOutcome {
   readonly landingImpulseNs: number | null;
   readonly numericalFailureReason: string | null;
   readonly vmErrorReason: string | null;
+  readonly invalidDesignReason?: string | null;
 }
 
 /**
@@ -257,6 +258,9 @@ export interface P2PhysicsStepAdapter {
 
   /** Read initial state at tick 0 before any step. */
   getInitialBodies(): readonly BodyKinematicState[];
+  /** Real adapter provides actual initial joints, power, VM and contact state. */
+  getInitialState?(): Pick<SubstepOutcome, 'jointsEnd' | 'powerEnd' | 'vmTag4Payload' | 'contactsEnd'>;
+  readonly rootBodyIndex?: number;
 
   /**
    * Execute 1 outer tick (2 internal substeps at 240Hz) and return both substep outcomes.

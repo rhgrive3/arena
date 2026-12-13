@@ -12,6 +12,8 @@ import {
   VM_SCALE,
   VmError,
   compileController,
+  encodeVmStateSection,
+  STATE_TAG4_BASE_PAYLOAD_BYTES,
   type ControllerProgram,
   type VmDiagCounts,
   type VmSnapshot,
@@ -88,6 +90,7 @@ import {
   type ImplicitSubstepFailureDiagnostic,
   type MappedMachine,
   type P2RuleBodyState,
+  type P2RuleCommittedState,
   type P2RuleSubstepReadback,
   type RuleStateSnapshot,
   type RunSummaryResult,
@@ -402,7 +405,7 @@ export class HeadlessSimulation {
 
   /** Canonical body ordering shared with assembly, snapshots, and state digest. */
   readRuleBodies(): readonly P2RuleBodyState[] {
-    return this.mapped.bodies.map((body) => {
+    return this.mapped.bodies.map<P2RuleBodyState>((body) => {
       const st = this.adapter.getBodyState(body.bodyId);
       return {
         bodyIndex: body.bodyIndex,
@@ -414,6 +417,24 @@ export class HeadlessSimulation {
         isSleeping: st.isSleeping,
       };
     });
+  }
+
+  readRuleCommittedState(): P2RuleCommittedState {
+    const contacts = this.contactTracker.getSnapshot();
+    return {
+      bodies: this.readRuleBodies(),
+      jointsEnd: this.mapped.joints.map((joint) => {
+        const st = this.adapter.getJointState(joint.jointId);
+        return { jointIndex: joint.jointIndex, positionOrAngle: st.position, velocity: st.velocity, unwrappedAngle: st.unwrapAngleRad ?? st.position };
+      }),
+      powerEnd: {
+        batteryRemainingJ: this.battery.remainingJ,
+        cumulativeEnergyJ: this.battery.cumulativeEnergyJ,
+        actuators: this.mapped.actuators.map((_, i) => ({ command: this.lastActuatorDrive[i] ?? 0, actualCurrentA: this.lastActuatorCurrentsA[i] ?? 0, passiveBrake: this.lastActuatorBrake[i] ?? 0 })),
+      },
+      vmTag4Payload: this.vm ? encodeVmStateSection(this.vm, this.vm.actuatorOrder) : new Uint8Array(STATE_TAG4_BASE_PAYLOAD_BYTES),
+      contactsEnd: contacts.latchedContact.map((latchedContact, i) => ({ latchedContact, contactNow: contacts.contactNow[i] ?? false })),
+    };
   }
 
   private readRuleSubstep(
