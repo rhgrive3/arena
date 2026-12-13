@@ -613,6 +613,7 @@ export function evaluateSweptInterval(
   bodiesEnd: readonly BodyKinematicState[],
   colliders: readonly EvaluatorColliderSpec[],
   limits: CourseLimits,
+  mode: 'legacy' | 'v14-candidate' = 'legacy',
 ): SweptIntervalEvaluation {
   const comStart = computeMachineCom(bodiesStart);
   const comEnd = computeMachineCom(bodiesEnd);
@@ -644,7 +645,24 @@ export function evaluateSweptInterval(
       ? limits.longitudinalBoundsM[1] + limits.boundaryToleranceM
       : null;
   const maxAllowedRadius = limits.maxDynamicRadiusM + limits.dynamicRadiusToleranceM;
-  const maxDepth = Math.max(0, Math.floor(limits.sweepBisectionDepth));
+  const maxDepth = Math.max(0, Math.min(mode === 'v14-candidate' ? 4 : Infinity, Math.floor(limits.sweepBisectionDepth)));
+  const dt = 1 / 120;
+  // These are observed-motion bounds, not proof of an unobserved contact/CCD trajectory.
+  // Extra slack is retained through subdivision; an unresolved near-boundary interval fails closed.
+  const excessTranslation = (a: BodyKinematicState, b: BodyKinematicState): number => {
+    const displacement = Math.hypot(b.position[0]-a.position[0], b.position[1]-a.position[1], b.position[2]-a.position[2]);
+    return Math.max(0, dt*Math.max(Math.hypot(...a.linvel),Math.hypot(...b.linvel))-displacement);
+  };
+  let comExtra = 0;
+  if (mode === 'v14-candidate') {
+    let mass = 0;
+    for (const a of bodiesStart) {
+      const b = findBodyByIndex(bodiesEnd, a.bodyIndex, endMap);
+      comExtra += a.massKg * excessTranslation(a,b);
+      mass += a.massKg;
+    }
+    comExtra = mass > 0 ? comExtra/mass : 0;
+  }
 
   let outOfBounds = false;
   let envelopeViolated = false;
@@ -727,6 +745,10 @@ export function evaluateSweptInterval(
     }
 
     const rotRadius = computeColliderBodyRotationRadius(collider);
+    const endpointAngleUpper = computeAngularDisplacementUpperBound(pose0.rotation, pose1.rotation);
+    const observedAngularTravel = mode === 'v14-candidate' ? dt*Math.max(Math.hypot(...body0.angvel),Math.hypot(...body1.angvel)) : 0;
+    const extraMotion = mode === 'v14-candidate' ? excessTranslation(body0,body1) + rotRadius*Math.max(0,observedAngularTravel-endpointAngleUpper) : 0;
+    if (!Number.isFinite(extraMotion + comExtra)) throw new RangeError('Non-finite motion bound');
 
     // Recursive fixed-depth interval bisection for any unconfirmed violation near boundary.
     const checkSubInterval = (
@@ -741,9 +763,9 @@ export function evaluateSweptInterval(
       depth: number,
     ): void => {
       const deltaThetaUpper = computeAngularDisplacementUpperBound(pA.rotation, pB.rotation);
-      const slack = rotRadius * deltaThetaUpper;
+      const slack = rotRadius * deltaThetaUpper + extraMotion;
 
-      const needEnvCheck = !envelopeViolated && Math.max(rA, rB) + slack > maxAllowedRadius;
+      const needEnvCheck = !envelopeViolated && Math.max(rA, rB) + slack + comExtra > maxAllowedRadius;
       const needOobCheck =
         !outOfBounds &&
         isSweptSupportPotentiallyOob(sA, sB, slack, maxAbsX, minAllowedS, maxAllowedS);

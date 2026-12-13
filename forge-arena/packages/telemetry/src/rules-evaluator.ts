@@ -479,17 +479,19 @@ export class CourseRulesEvaluator {
   }
 
   /**
-   * Evaluate one outer tick (pair of 240Hz substeps `[sub0, sub1]`) in the given phase.
+   * Evaluate an outer tick: one genuine 120Hz interval for v1.4, or the legacy pair of 240Hz intervals.
    */
   evaluateOuterTick(
     phase: SimulationPhase,
-    substeps: readonly [SubstepOutcome, SubstepOutcome],
+    substeps: readonly [SubstepOutcome] | readonly [SubstepOutcome, SubstepOutcome],
   ): OuterTickEvaluationResult {
     if (this.state.terminationReason !== null) {
       return this.buildResult(phase, false, [], [null, null]);
     }
 
-    const [sub0, sub1] = substeps;
+    const sub0 = substeps[0];
+    const single = substeps.length === 1;
+    const sub1 = substeps[1] ?? sub0;
     const candidateDetails = new Map<TerminationReason, string | null>();
     const setCandidate = (reason: TerminationReason, msg: string | null): void => {
       if (!candidateDetails.has(reason)) {
@@ -562,8 +564,9 @@ export class CourseRulesEvaluator {
         sub0.bodiesEnd,
         this.colliders,
         this.course.limits,
+        single ? 'v14-candidate' : 'legacy',
       );
-      sweep1 = evaluateSweptInterval(
+      sweep1 = single ? sweep0 : evaluateSweptInterval(
         sub1.bodiesStart,
         sub1.bodiesEnd,
         this.colliders,
@@ -585,8 +588,9 @@ export class CourseRulesEvaluator {
     const tickFellBelowPlane = sweep0.fellBelowPlane || sweep1.fellBelowPlane;
 
     // Update airborne substep counter across both substeps.
-    this.state.airborneSubsteps = sub0.hasExternalContact ? 0 : this.state.airborneSubsteps + 1;
-    this.state.airborneSubsteps = sub1.hasExternalContact ? 0 : this.state.airborneSubsteps + 1;
+    // Preserve the public counter's 1/240s units without inventing a second physics sample.
+    this.state.airborneSubsteps = sub0.hasExternalContact ? 0 : this.state.airborneSubsteps + (single ? 2 : 1);
+    if (!single) this.state.airborneSubsteps = sub1.hasExternalContact ? 0 : this.state.airborneSubsteps + 1;
 
     // 3. SETTLING PHASE (phase === 0)
     if (phase === 0) {
@@ -682,7 +686,7 @@ export class CourseRulesEvaluator {
       }
 
       const tickIsLegal = !tickEnvelopeViolated && !tickOutOfBounds && !tickFellBelowPlane;
-      return this.buildResult(0, tickIsLegal, [], [sweep0, sweep1]);
+      return this.buildResult(0, tickIsLegal, [], [sweep0, single ? null : sweep1]);
     }
 
     // 4. COMPETITION PHASE (phase === 1)
@@ -748,7 +752,7 @@ export class CourseRulesEvaluator {
         ],
       ];
 
-      for (let sIdx = 0; sIdx < substepComPairs.length; sIdx++) {
+      for (let sIdx = 0; sIdx < substeps.length; sIdx++) {
         const [sub, comStart, comEnd] = substepComPairs[sIdx]!;
         const sStart = normalizeZero(-comStart[2]);
         const sEnd = normalizeZero(-comEnd[2]);
@@ -886,7 +890,7 @@ export class CourseRulesEvaluator {
       this.state.terminationDetail = candidateDetails.get(winner) ?? null;
     }
 
-    return this.buildResult(1, tickIsLegal, newlyConfirmedGateIndices, [sweep0, sweep1]);
+    return this.buildResult(1, tickIsLegal, newlyConfirmedGateIndices, [sweep0, single ? null : sweep1]);
   }
 
   private buildResult(
