@@ -1,0 +1,378 @@
+diff --git a/scripts/test-audit-r13.ts b/scripts/test-audit-r13.ts
+new file mode 100644
+index 0000000..46f478b
+--- /dev/null
++++ b/scripts/test-audit-r13.ts
+@@ -0,0 +1,32 @@
++import assert from 'node:assert/strict';
++import '../src/game/content';
++import { exportLevelDat, importLevelDat } from '../src/game/anvilIO';
++import { NbtFile } from '../src/world/deepslate/nbt/NbtFile';
++import { NbtCompound, NbtString, NbtInt, NbtLong, NbtFloat, NbtByte, NbtDouble, NbtIntArray, NbtList, NbtType } from '../src/world/deepslate/nbt/tags/index';
++import type { WorldSave } from '../src/game/types';
++import { intArrayToUuid } from '../src/game/nbt';
++let n=0;const check=(s:string,f:()=>void)=>{f();console.log('PASS '+s);n++;};
++const world={meta:{id:'test',name:'test',seed:'42',mode:'creative',difficulty:'normal',structures:true,bonus:false,hardcore:false,cheats:false,created:1,updated:1,playTime:0},position:[1,65,2],dimension:'overworld',yaw:0,pitch:0,time:.2,edits:[],inventory:[],hotbar:[],health:20,hunger:20,xp:0,selected:0,statistics:{},achievements:[]} as WorldSave;
++const read=(bytes:Uint8Array)=>NbtFile.read(bytes,{compression:'gzip'});
++const make=(edit:(d:NbtCompound,p:NbtCompound)=>void)=>{const file=read(exportLevelDat(world)),d=file.root.getCompound('Data');edit(d,d.getCompound('Player'));return new NbtFile('level',file.root,'gzip',false,undefined).write();};
++const round=(bytes:Uint8Array,edit?:(s:WorldSave)=>void)=>{const save=JSON.parse(JSON.stringify(importLevelDat(bytes))) as WorldSave;edit?.(save);return read(exportLevelDat(save));};
++check('raw world/player fields and exact 64-bit values survive JSON persistence',()=>{
++ const bytes=make((d,p)=>{d.set('UnknownWorld',new NbtLong(9007199254740993n));p.set('UnknownPlayer',new NbtCompound().set('byte',new NbtByte(-1)).set('value',new NbtLong(-9007199254740993n)));d.getCompound('WorldGenSettings').getCompound('dimensions').set('custom:dimension',new NbtCompound().set('type',new NbtString('custom:type')));});
++ const a=read(bytes),b=round(bytes);assert.equal(b.name,a.name);assert.ok(b.root.equals(a.root));
++ const c=round(bytes,s=>{s.health=7;s.meta.name='changed';});const d=c.root.getCompound('Data');assert.equal(d.getString('LevelName'),'changed');assert.equal(d.getCompound('Player').getNumber('Health'),7);assert.ok(d.get('UnknownWorld')!.equals(a.root.getCompound('Data').get('UnknownWorld')!));assert.ok(d.getCompound('WorldGenSettings').equals(a.root.getCompound('Data').getCompound('WorldGenSettings')));
++});
++const owner=[1,2,3,4],bird=[5,6,7,8];
++const parrot=()=>new NbtCompound().set('id',new NbtString('minecraft:parrot')).set('UUID',new NbtIntArray(bird)).set('Owner',new NbtIntArray(owner)).set('Variant',new NbtInt(2)).set('Health',new NbtFloat(6)).set('Pos',new NbtList([1,65,2].map(x=>new NbtDouble(x)),NbtType.Double)).set('Extra',new NbtLong(9007199254740993n));
++check('local shoulder bird projects, retains raw state, updates health and can be released',()=>{
++ const bytes=make((_d,p)=>{p.set('UUID',new NbtIntArray(owner));p.set('ShoulderEntityLeft',parrot());});const save=importLevelDat(bytes);assert.equal(save.shoulderParrots?.left?.anvilUuid,intArrayToUuid(bird));assert.equal(save.shoulderParrots?.left?.variant,'green');assert.equal(save.shoulderParrots?.left?.shoulder,'left');
++ assert.ok(round(bytes).root.equals(read(bytes).root));const changed=round(bytes,s=>{s.shoulderParrots!.left!.hp=4;}).root.getCompound('Data').getCompound('Player').getCompound('ShoulderEntityLeft');assert.equal(changed.getNumber('Health'),4);assert.ok(changed.get('Extra')!.equals(parrot().get('Extra')!));
++ const removed=round(bytes,s=>{s.shoulderParrots=undefined;}).root.getCompound('Data').getCompound('Player');assert.ok(!removed.has('ShoulderEntityLeft'));
++});
++check('changing shoulder identity does not retain old entity data',()=>{
++ const bytes=make((_d,p)=>{p.set('UUID',new NbtIntArray(owner));p.set('ShoulderEntityLeft',parrot());});
++ const t=round(bytes,s=>{s.shoulderParrots!.left!.anvilUuid=intArrayToUuid([11,12,13,14]);}).root.getCompound('Data').getCompound('Player').getCompound('ShoulderEntityLeft');assert.ok(!t.has('Extra'));assert.deepEqual(t.getIntArray('UUID').getItems().map(x=>x.getAsNumber()),[11,12,13,14]);
++});
++check('unknown shoulder entity is not invented or discarded',()=>{
++ const bytes=make((_d,p)=>{p.set('UUID',new NbtIntArray(owner));p.set('ShoulderEntityLeft',parrot().set('id',new NbtString('custom:bird')));});assert.equal(importLevelDat(bytes).shoulderParrots,undefined);assert.ok(round(bytes,s=>{s.health=8;}).root.getCompound('Data').getCompound('Player').getCompound('ShoulderEntityLeft').equals(read(bytes).root.getCompound('Data').getCompound('Player').getCompound('ShoulderEntityLeft')));
++});
++console.log(`TOTAL R13: ${n} checks passed`);
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 0a9355f..c6861a1 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -316,6 +316,8 @@ function cloneMobHidden(raw: unknown): MobHiddenEffect | undefined { // [184-19]
+ }
+ 
+ export interface MobSave {
++  /** Original Java entity UUID, distinct from the Web runtime ID. */
++  anvilUuid?: string;
+   id?: number;
+   woolColor?: DyeId;
+   collarColor?: DyeId;
+@@ -725,6 +727,7 @@ export interface MobHost {
+ }
+ 
+ export interface Mob {
++  anvilUuid?: string;
+   noAI?: boolean;
+   _nametagObj?: THREE.Object3D | null;
+   _despawnLight?: { mx: number; my: number; mz: number; need: number; epoch: number; bright: boolean };
+@@ -5781,6 +5784,7 @@ export class MobManager {
+     if ((m.doorBreakTicks ?? 0) > 0) { o.doorBreakTicks = m.doorBreakTicks; } // [122-S5]
+     if (m.species === 'chicken' && Number.isFinite(m.egg)) { o.egg = m.egg; } // [115-19]
+     if (m.ownerUuid) { o.ownerUuid = m.ownerUuid; }
++    if (m.anvilUuid) { o.anvilUuid = m.anvilUuid; }
+     if (m.horseArmor) { o.horseArmor = m.horseArmor; }
+     if (m.horseArmorColor !== undefined) { o.horseArmorColor = m.horseArmorColor; }
+     if (m.species === 'wolf' && (m.wolfArmor ?? 0) > 0) { o.wolfArmor = m.wolfArmor; } // [385-20]
+@@ -5948,6 +5952,7 @@ export class MobManager {
+ 
+   /** Restore shared fields on both ordinary load and cross-dimension respawn. */
+   private restoreProjectedFields(m: Mob, s: MobSave): void {
++    if (typeof s.anvilUuid === 'string') m.anvilUuid = s.anvilUuid;
+     if (typeof s.vy === 'number' && Number.isFinite(s.vy)) m.vy = Math.max(-200, Math.min(200, s.vy));
+     if (s.kb && [s.kb.x,s.kb.y,s.kb.z].every(Number.isFinite)) m.kb = { x: Math.max(-200,Math.min(200,s.kb.x)), y: Math.max(-200,Math.min(200,s.kb.y)), z: Math.max(-200,Math.min(200,s.kb.z)) };
+     if (s.shearedHead !== undefined) m.shearedHead = s.shearedHead;
+diff --git a/src/game/anvilEntityProjection.ts b/src/game/anvilEntityProjection.ts
+index 6475dee..501a4f9 100644
+--- a/src/game/anvilEntityProjection.ts
++++ b/src/game/anvilEntityProjection.ts
+@@ -112,6 +112,7 @@ function projectMob(tag:NbtCompound,id:number,playerUuid?:string):MobSave|undefi
+   const age=tag.getNumber('Age')/20,baby=age<0||tag.getBoolean('IsBaby');
+   if(!Number.isFinite(age))return undefined;
+   const mob:MobSave={id,species,position:pos,hp,baby,age:Math.min(0,age),grow:baby?(age<0?-age:1200):0,tamed:!!owner,...(owner?{ownerUuid:owner}:{}),saddled:tag.getBoolean('Saddle'),sitting:!!owner&&tag.getBoolean('Sitting'),leashed,leashPos,wool:species==='sheep'&&!tag.getBoolean('Sheared'),breedCooldown:Math.max(0,age),love:Math.max(0,tag.getNumber('InLove')/20),...eq};
++  const entityUuid=uuid(tag,'UUID');if(entityUuid)mob.anvilUuid=entityUuid;
+   const rotation=yaw(tag);if(rotation!==undefined)mob.dir=rotation;
+   if(tag.has('Motion')) {
+     const motion=triple(tag,'Motion'); if(!motion||motion.some(v=>Math.abs(v)>10))return undefined;
+@@ -166,6 +167,16 @@ function projectMob(tag:NbtCompound,id:number,playerUuid?:string):MobSave|undefi
+   if(!projectEffects(tag,mob))return undefined;
+   return mob;
+ }
++/** ShoulderRidingEntity saves a regular entity compound inside Player NBT. */
++export function projectAnvilShoulderParrot(tag:NbtCompound, slot:'left'|'right', playerUuid:string|undefined, position:[number,number,number]):MobSave|undefined {
++  if (tag.getString('id') !== 'minecraft:parrot' || !playerUuid || uuid(tag,'Owner') !== playerUuid || tag.has('leash')) return undefined;
++  const mob=projectMob(tag,0,playerUuid);
++  if (!mob) return undefined;
++  delete mob.id;
++  mob.position=[position[0]+(slot==='left'?-.38:.38),position[1]+1.4,position[2]];
++  mob.shoulder=slot;
++  return mob;
++}
+ function projectVehicle(tag:NbtCompound,name:string):VehicleSave|undefined {
+   const position=triple(tag,'Pos'),motion=triple(tag,'Motion'),rotation=yaw(tag);
+   if(!position||!motion||rotation===undefined||tag.has('LootTable')||tag.has('Leash')||tag.has('leash'))return undefined;
+diff --git a/src/game/anvilIO.ts b/src/game/anvilIO.ts
+index 9ccc750..2e43788 100644
+--- a/src/game/anvilIO.ts
++++ b/src/game/anvilIO.ts
+@@ -3,12 +3,14 @@ import { Chunk } from '../world/deepslate/core/Chunk';
+ import { NbtChunk } from '../world/deepslate/nbt/NbtChunk';
+ import { NbtFile } from '../world/deepslate/nbt/NbtFile';
+ import { NbtRegion, type NbtRegionReadOptions } from '../world/deepslate/nbt/NbtRegion';
+-import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtIntArray, NbtList, NbtLong, NbtShort, NbtString, NbtType } from '../world/deepslate/nbt/tags/index';
++import { NbtByte, NbtCompound, NbtDouble, NbtFloat, NbtInt, NbtIntArray, NbtList, NbtLong, NbtShort, NbtString, NbtTag, NbtType } from '../world/deepslate/nbt/tags/index';
+ import { levelFromXp, xpProgress, xpForLevel, xpToNext } from './vanilla';
+ import { decodeAnvilInventory, encodeAnvilInventory } from './anvilItems';
+-import { projectAnvilEntities, type AnvilEntityProjection } from './anvilEntityProjection';
+-import { itemsToNbt, itemsFromNbt, intArrayToUuid } from './nbt';
++import { projectAnvilEntities, projectAnvilShoulderParrot, type AnvilEntityProjection } from './anvilEntityProjection';
++import { itemsToNbt, itemsFromNbt, intArrayToUuid, uuidToIntArray, isUuid } from './nbt';
+ import { normalizeFlatLayers, normalizeFlatBiome, DEFAULT_FLAT_BIOME } from './flatWorld';
++import type { MobSave } from '../entities/mobs';
++import { PARROT_VARIANTS } from '../entities/spawning';
+ import type { Dimension, GameMode, Gamerules, SavedEffect, WorldMeta, WorldSave } from './types'; // [670-11]
+ 
+ export const ANVIL_DATA_VERSION = 3955; // [497-19] Vanilla JE 1.21.1 DataVersion
+@@ -138,7 +140,38 @@ function decodeEffect(e:NbtCompound, depth=0): SavedEffect {
+     ...(e.hasCompound('hidden_effect')?{hiddenEffect:decodeEffect(e.getCompound('hidden_effect'),depth+1)}:{})};
+ }
+ 
+-export function exportLevelDat(save: WorldSave): Uint8Array { // [497-19][670-11]
++function encodeShoulderParrot(mob:MobSave,playerUuid:string|undefined):NbtCompound {
++  const variant=PARROT_VARIANTS.findIndex(v=>v===mob.variant);
++  if (mob.species!=='parrot'||variant<0||!mob.tamed||!mob.position.every(Number.isFinite)||!Number.isFinite(mob.hp)||mob.hp<=0) throw new Error('Invalid shoulder parrot');
++  const owner=mob.ownerUuid??playerUuid;
++  if(!isUuid(owner))throw new Error('Missing shoulder parrot owner UUID');
++  const tag=new NbtCompound().set('id',new NbtString('minecraft:parrot')).set('Variant',new NbtInt(variant))
++    .set('Pos',new NbtList(mob.position.map(v=>new NbtDouble(v)),NbtType.Double))
++    .set('Motion',new NbtList([0,0,0].map(v=>new NbtDouble(v)),NbtType.Double))
++    .set('Rotation',new NbtList(webRotationToJava(mob.dir??0,0).map(v=>new NbtFloat(v)),NbtType.Float))
++    .set('Health',new NbtFloat(mob.hp)).set('Owner',new NbtIntArray(uuidToIntArray(owner)))
++    .set('Sitting',new NbtByte(mob.sitting)).set('PersistenceRequired',new NbtByte(!!mob.persistent));
++  if(isUuid(mob.anvilUuid))tag.set('UUID',new NbtIntArray(uuidToIntArray(mob.anvilUuid)));
++  if(mob.customName!==undefined)tag.set('CustomName',new NbtString(JSON.stringify({text:mob.customName})));
++  else if(mob.CustomName!==undefined)tag.set('CustomName',new NbtString(mob.CustomName));
++  for(const [key,field] of [['NoAI','noAI'],['Silent','silent'],['Glowing','glowing'],['CustomNameVisible','customNameVisible']] as const)
++    if(mob[field]!==undefined)tag.set(key,new NbtByte(!!mob[field]));
++  if(mob.airTicks!==undefined)tag.set('Air',new NbtShort(mob.airTicks));
++  if(mob.fireT!==undefined)tag.set('Fire',new NbtShort(Math.round(mob.fireT*20)));
++  if(mob.ticksFrozen!==undefined)tag.set('TicksFrozen',new NbtInt(mob.ticksFrozen));
++  if(mob.absorptionHp!==undefined)tag.set('AbsorptionAmount',new NbtFloat(mob.absorptionHp));
++  const effectAmp:Record<string,number|undefined>={poison:mob.poisonAmp,wither:mob.witherAmp,slowness:mob.slowAmp,speed:mob.speedAmp,regeneration:mob.regenAmp,resistance:mob.resistAmp,strength:mob.strengthAmp,weakness:mob.weaknessAmp,levitation:mob.levitationAmp,jump_boost:mob.jumpBoostAmp,absorption:mob.absorptionAmp};
++  const effects:Record<string,number>={...mob.fx};
++  if(mob.poisonT!==undefined)effects.poison=mob.poisonT;
++  if(mob.witherT!==undefined)effects.wither=mob.witherT;
++  if(mob.slowT!==undefined)effects.slowness=mob.slowT;
++  if(mob.speedT!==undefined)effects.speed=mob.speedT;
++  const tags=Object.entries(effects).filter(([,t])=>t>0||t===-1).map(([id,t])=>encodeEffect({t,amp:effectAmp[id]??0,hiddenEffect:mob.hiddenEffects?.[id]}).set('id',new NbtString(id.includes(':')?id:'minecraft:'+id)));
++  if(tags.length)tag.set('active_effects',new NbtList(tags,NbtType.Compound));
++  return tag;
++}
++
++function buildLevelRoot(save: WorldSave, rawDimensions = true): NbtCompound { // [497-19][670-11]
+   const data = new NbtCompound(); // [497-19]
+   data.set('DataVersion', new NbtInt(ANVIL_DATA_VERSION)); // [497-19]
+   data.set('version', new NbtInt(ANVIL_NBT_VERSION)); // [497-19]
+@@ -209,7 +242,7 @@ export function exportLevelDat(save: WorldSave): Uint8Array { // [497-19][670-11
+   worldGen.set('generate_features', new NbtByte(save.meta.structures ? 1 : 0)); // [497-19]
+   worldGen.set('bonus_chest', new NbtByte(save.meta.bonus ? 1 : 0)); // [497-19]
+   const rawDims = (save as { worldGenDimensions?: NbtCompound }).worldGenDimensions; // [670-11]
+-  worldGen.set('dimensions', rawDims instanceof NbtCompound ? rawDims : buildVanillaDimensionsTag(save.meta)); // [670-11]
++  worldGen.set('dimensions', rawDimensions && rawDims instanceof NbtCompound ? rawDims : buildVanillaDimensionsTag(save.meta)); // [670-11]
+   data.set('WorldGenSettings', worldGen); // [497-19]
+ 
+   const player = new NbtCompound(); // [497-19]
+@@ -256,6 +289,12 @@ export function exportLevelDat(save: WorldSave): Uint8Array { // [497-19][670-11
+     player.set('TicksFrozen',new NbtInt(ticks(gp.TicksFrozen)));
+   }
+   if(save.effects)player.set('active_effects',new NbtList(Object.entries(save.effects).map(([id,e])=>encodeEffect(e).set('id',new NbtString(id.includes(':')?id:'minecraft:'+id)))));
++  const playerUuidInts=player.getIntArray('UUID').getItems().map(v=>v.getAsNumber());
++  const storedUuid=(save.w121 as {uuid?:unknown}|undefined)?.uuid;
++  const playerUuid=playerUuidInts.length===4?intArrayToUuid(playerUuidInts):isUuid(storedUuid)?storedUuid:undefined;
++  if(playerUuid&&!player.has('UUID'))player.set('UUID',new NbtIntArray(uuidToIntArray(playerUuid)));
++  if(save.shoulderParrots?.left)player.set('ShoulderEntityLeft',encodeShoulderParrot(save.shoulderParrots.left,playerUuid));
++  if(save.shoulderParrots?.right)player.set('ShoulderEntityRight',encodeShoulderParrot(save.shoulderParrots.right,playerUuid));
+ 
+ 
+   const rpRaw = save.respawnPoint as [number, number, number] | { x: number; y: number; z: number } | null | undefined; // [D796-19]
+@@ -276,8 +315,93 @@ export function exportLevelDat(save: WorldSave): Uint8Array { // [497-19][670-11
+ 
+   const root = new NbtCompound(); // [497-19]
+   root.set('Data', data); // [497-19]
+-  const file = new NbtFile('', root, 'gzip', false, undefined); // [497-19]
+-  return file.write(); // [497-19]
++  return root;
++}
++
++// A typed, compressed snapshot of the input plus the normalized Web projection.
++// It is only used at the import/export boundary, never in per-tick simulation.
++function encodeLevelRoot(root: NbtCompound, name = ''): Uint8Array {
++  return new NbtFile(name, root, 'gzip', false, undefined).write();
++}
++function bytesToBase64(bytes: Uint8Array): string {
++  const pieces: string[] = [];
++  for (let i = 0; i < bytes.length; i += 8192) pieces.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
++  return btoa(pieces.join(''));
++}
++function bytesFromBase64(encoded: string): Uint8Array {
++  const chars = atob(encoded), bytes = new Uint8Array(chars.length);
++  for (let i = 0; i < chars.length; i++) bytes[i] = chars.charCodeAt(i);
++  return bytes;
++}
++function sameTag(a: NbtTag | undefined, b: NbtTag | undefined): boolean {
++  return a === undefined ? b === undefined : b !== undefined && a.equals(b);
++}
++// Inventory slots and effects are keyed, not positional lists. Preserve an
++// untouched unknown slot or effect when a different supported entry changes.
++function mergeKeyedList(original: NbtList, baseline: NbtList, current: NbtList, key: string, path: string): NbtList | undefined {
++  const index = (list: NbtList) => {
++    const result = new Map<string, NbtCompound>();
++    for (const tag of list.getItems()) {
++      if (!tag.isCompound() || !(key === 'Slot' ? tag.hasNumber(key) : tag.hasString(key))) return undefined;
++      const k = key === 'Slot' ? String(tag.getNumber(key)) : tag.getString(key);
++      if (result.has(k)) return undefined;
++      result.set(k, tag);
++    }
++    return result;
++  };
++  const a = index(original), b = index(baseline), c = index(current);
++  if (!a || !b || !c) return undefined;
++  const out: NbtCompound[] = [];
++  for (const k of new Set([...a.keys(), ...b.keys(), ...c.keys()])) {
++    const old = a.get(k), before = b.get(k), after = c.get(k);
++    // Changing the item ID replaces the item; never attach old components to a new item.
++    const value = key === 'Slot' && before && after && before.getString('id') !== after.getString('id')
++      ? after : reconcileLevelTag(old, before, after, path + '.' + k);
++    if (value?.isCompound()) out.push(value);
++  }
++  return new NbtList(out, NbtType.Compound);
++}
++function reconcileLevelTag(original: NbtTag | undefined, baseline: NbtTag | undefined, current: NbtTag | undefined, path: string): NbtTag | undefined {
++  if (sameTag(baseline, current)) return original;
++  if (!current) return undefined; // an explicitly removed mapped field
++  if (!baseline || !original) return current;
++  if (original.isCompound() && baseline.isCompound() && current.isCompound()) {
++    // A different bird in the same shoulder slot must not inherit the former bird's raw UUID or state.
++    if ((path === 'Data.Player.ShoulderEntityLeft' || path === 'Data.Player.ShoulderEntityRight') &&
++        (!baseline.has('UUID') || !sameTag(baseline.get('UUID'), current.get('UUID')))) return current;
++    const out = new NbtCompound(), keys = new Set<string>();
++    for (const tag of [original, baseline, current]) tag.forEach(k => { keys.add(k); });
++    for (const key of keys) {
++      const child = reconcileLevelTag(original.get(key), baseline.get(key), current.get(key), path ? path + '.' + key : key);
++      if (child) out.set(key, child);
++    }
++    return out;
++  }
++  if (original.isList() && baseline.isList() && current.isList()) {
++    const key = path === 'Data.Player.Inventory' || path === 'Data.Player.EnderItems' ? 'Slot' : path === 'Data.Player.active_effects' ? 'id' : undefined;
++    if (key) {
++      const list = mergeKeyedList(original, baseline, current, key, path);
++      if (!list) throw new Error('Cannot safely reconcile malformed Anvil list: ' + path);
++      return list;
++    }
++  }
++  return current;
++}
++export function exportLevelDat(save: WorldSave): Uint8Array {
++  const snapshot = save.anvilLevelNbt;
++  if (!snapshot) return encodeLevelRoot(buildLevelRoot(save));
++  // Decode canonical output as well, so Float comparisons use the same binary
++  // precision on both sides (otherwise 0.1 and float32(0.1) look different).
++  const original = NbtFile.read(bytesFromBase64(snapshot.original), {compression:'gzip'});
++  const baseline = NbtFile.read(bytesFromBase64(snapshot.baseline), {compression:'gzip'}).root;
++  const current = NbtFile.read(encodeLevelRoot(buildLevelRoot(save, false)), {compression:'gzip'}).root;
++  if (original.root.getCompound('Data').getNumber('DataVersion') !== ANVIL_DATA_VERSION) throw new Error('Unsupported Anvil level snapshot version');
++  const merged = reconcileLevelTag(original.root, baseline, current, '');
++  if (!merged?.isCompound()) throw new Error('Invalid Anvil level snapshot');
++  const explicit = (save as {worldGenDimensions?: NbtCompound}).worldGenDimensions;
++  const oldDims = original.root.getCompound('Data').getCompound('WorldGenSettings').getCompound('dimensions');
++  if (explicit instanceof NbtCompound && !explicit.equals(oldDims)) merged.getCompound('Data').getCompound('WorldGenSettings').set('dimensions', explicit);
++  return encodeLevelRoot(merged, original.name);
+ }
+ 
+ /** [497-19] Imports a GZip-compressed JE 1.21.1 level.dat binary into WorldSave metadata and player state. */
+@@ -387,6 +511,10 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+   }
+   const hasGameplay = player.hasList('EnderItems') || player.has('UUID') || player.hasNumber('TicksFrozen');
+   const gameplay = hasGameplay ? {DataVersion:dataVersion,Player:{UUID:player.getIntArray('UUID').getItems().map(n=>n.getAsNumber()),foodSaturationLevel:saturation??5,TicksFrozen:player.getNumber('TicksFrozen'),EnderItems:itemsToNbt(decodeAnvilInventory(player.getList('EnderItems'),27))},Dimensions:{}} : undefined;
++  const ownerInts=player.getIntArray('UUID').getItems().map(v=>v.getAsNumber());
++  const ownerUuid=ownerInts.length===4?intArrayToUuid(ownerInts):undefined;
++  const left=projectAnvilShoulderParrot(player.getCompound('ShoulderEntityLeft'),'left',ownerUuid,position);
++  const right=projectAnvilShoulderParrot(player.getCompound('ShoulderEntityRight'),'right',ownerUuid,position);
+   const respawnAngle = player.hasNumber('SpawnAngle') && Number.isFinite(player.getNumber('SpawnAngle')) ? player.getNumber('SpawnAngle') : undefined;
+   const meta: WorldMeta = { // [497-19]
+     id,
+@@ -410,7 +538,7 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+     playTime: Math.floor(playTicks / 20),
+   }; // [497-19]
+ 
+-  return {
++  const result: Partial<WorldSave> & { DataVersion: number; meta: WorldMeta; worldGenDimensions?: NbtCompound } = {
+     DataVersion: dataVersion,
+     meta,
+     defaultGamemode,
+@@ -442,6 +570,7 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+     ...(playerInventory ? {hotbar:playerInventory.slice(0,9),inventory:playerInventory.slice(9,36),armor:playerInventory.slice(36,40),offhand:playerInventory[40]} : {}),
+     ...(player.hasList('active_effects')?{effects:importedEffects}:{}),
+     ...(gameplay?{gameplay}:{}),
++    ...(left||right?{shoulderParrots:{...(left?{left}:{}),...(right?{right}:{})}}:{}),
+     ...(weatherCycle ? { weatherCycle, weather, weatherTimer: (weatherCycle.clearTime > 0 ? weatherCycle.clearTime : !weatherCycle.raining ? weatherCycle.rainTime : Math.min(weatherCycle.rainTime, weatherCycle.thunderTime > 0 ? weatherCycle.thunderTime : weatherCycle.rainTime)) / 20 } : {}),
+     ...(worldBorder ? { worldBorder } : {}),
+     ...(worldSpawnPoint ? { worldSpawnPoint, worldSpawnAngle: num('SpawnAngle',0) } : {}),
+@@ -452,6 +581,10 @@ export function importLevelDat(bytes: Uint8Array, id = 'imported-anvil', legacyW
+     ...(gamerules ? { gamerules } : {}), // [670-11]
+     ...(worldGenDimensions ? { worldGenDimensions } : {}), // [670-11]
+   }; // [497-19][670-11]
++  if (data.hasNumber('DataVersion') && dataVersion === ANVIL_DATA_VERSION && !legacyWebRotationRadians) {
++    result.anvilLevelNbt = {original: bytesToBase64(bytes), baseline: bytesToBase64(encodeLevelRoot(buildLevelRoot(result as WorldSave, false)))};
++  }
++  return result;
+ }
+ 
+ /** [497-19] Exports an array of Chunks belonging to one 32x32 region as a Vanilla Anvil .mca binary. */
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index e3fd9b0..efd60ae 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -2274,6 +2274,7 @@ export class Engine {
+   teams = new Map<string, { color: string; collisionRule: 'always' | 'never' | 'pushOtherTeams' | 'pushOwnTeam'; friendlyFire: boolean; seeFriendlyInvisibles: boolean; nametagVisibility: 'always' | 'never' | 'hideForOtherTeams' | 'hideForOwnTeam'; deathMessageVisibility: 'always' | 'never' | 'hideForOtherTeams' | 'hideForOwnTeam'; prefix?: string; suffix?: string; displayName?: string; members: Set<string> }>();
+   tabHeader = '';
+   tabFooter = '';
++  private anvilLevelNbt?: WorldSave['anvilLevelNbt'];
+   defaultGamemode: WorldMeta['mode'] = 'survival';
+   worldBorderCenter = { x: 0, z: 0 };
+   worldBorderSize = 59999968;
+@@ -3846,6 +3847,8 @@ export class Engine {
+     this.ready = false; this.loadNear = 0;
+     const saveMeta = save?.meta && typeof save.meta === 'object' && !Array.isArray(save.meta) ? save.meta : undefined; // [進行-R18-T1-5]
+     this.meta = saveMeta ? { ...meta, ...saveMeta } : { ...meta };
++    const anvil = save?.anvilLevelNbt;
++    this.anvilLevelNbt = anvil && typeof anvil.original === 'string' && typeof anvil.baseline === 'string' ? { ...anvil } : undefined;
+     // Saves without the marker were created with the old pre-placed gateway frame.
+     this.meta.legacyEndGatewayFrame = this.meta.legacyEndGatewayFrame ?? Boolean(save);
+     this.meta.correctedEndPodium = this.meta.correctedEndPodium ?? !save;
+@@ -31616,6 +31619,7 @@ const tdef = blockById(t.id);
+     }
+     const payload: WorldSave & { worldSpawnPoint?: [number, number, number] | null } = {
+       DataVersion: DATA_VERSION, // [497-16]
++      ...(this.anvilLevelNbt ? {anvilLevelNbt: {...this.anvilLevelNbt}} : {}),
+       meta: stampWorldVersionMeta({ ...this.meta, updated: Date.now() }), // [469-19][497-16]
+       blockStateVersion: SAVE_BLOCKSTATE_VERSION, // hardprobs3 task C-2
+       position: this.position.toArray() as [number, number, number],
+diff --git a/src/game/saveSanitize.ts b/src/game/saveSanitize.ts
+index 42afaaf..68aae41 100644
+--- a/src/game/saveSanitize.ts
++++ b/src/game/saveSanitize.ts
+@@ -52,7 +52,7 @@ const FIELD_RULES: Record<string, Rule> = {
+   savedStructures: 'object', banners: 'object', signs: 'object', beacons: 'object', pots: 'object', blockEntityData: 'object',
+   gamerules: 'object', entityTags: 'object', scoreboardObjectives: 'object', scoreboardTeamSidebars: 'object',
+   customBossbars: 'object', teams: 'object', weatherCycle: 'object', redstoneState: 'object', w121: 'object',
+-  gameplay: 'object', effects: 'object', lecternPages: 'object', itemFrames: 'object', worldBorder: 'object',
++  anvilLevelNbt: 'object', gameplay: 'object', effects: 'object', lecternPages: 'object', itemFrames: 'object', worldBorder: 'object',
+   customFunctions: 'object', randomSequences: 'object', serverAdmin: 'object', debugStickSelectedProp: 'object',
+   farming: 'object', simulation: 'object', hopperSuckCd: 'object', entityExtraData: 'object', titleState: 'object',
+   sculkCatalysts: 'object', structureBlocks: 'object', jigsawBlocks: 'object', attributes: 'object',
+diff --git a/src/game/types.ts b/src/game/types.ts
+index 1d6788d..6de269d 100644
+--- a/src/game/types.ts
++++ b/src/game/types.ts
+@@ -203,6 +203,8 @@ export interface RecipeBookState {
+   activeTab: RecipeBookTab;
+ }
+ export interface WorldSave {
++  /** Typed Java level.dat preservation; raw-only fields are not simulated. */
++  anvilLevelNbt?: { original: string; baseline: string };
+   defaultGamemode?: GameMode;
+   fallTop?: number;
+   DataVersion?: number; // [497-16]

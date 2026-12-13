@@ -1,14 +1,9 @@
-# R15 combined audit R12 — exact incremental patch archive
+# R15 combined audit R13 (self-contained reconstruction candidate)
 
-This is an archival candidate, not a production merge and not a complete Java parity claim.
+Run `bash r15_combined_audit/assemble.sh /tmp/r15-r13` from the repository. No external ZIP is needed. Requirements: Bash, Git, unzip, GNU sha256sum.
 
-Required external base: minecraft-r15-audit-combined-r3-source.zip
-SHA256: d15da1f1cd2b289ae572ae3d0f23eabf2d66d682610627f58d158fede85ab711
-The base ZIP is not included in this commit. Do not apply to the older R4 audit branch directly.
+The 20 binary base pieces reconstruct the exact original R3 ZIP (SHA256 d15da1f1cd2b289ae572ae3d0f23eabf2d66d682610627f58d158fede85ab711). Each piece and all ten patches were checked against local Git blob hashes. The assembly verifies all 2016 resulting files using a pinned SHA256 manifest.
 
-Extract the exact base, enter source/, then apply patches in the order listed in assemble.sh.
-The R6 patch alone requires -p2; all others require -p1.
-Locally the resulting 2015 files were compared byte for byte against the R12 source ZIP, with zero mismatches.
-R12 source ZIP SHA256: 68f13e3bc8ab9c0fb22c322eefa0ee9745769ad39f357a15be84b28bbc3e170b
+R13 changes: preserve unknown typed level.dat NBT during supported edits; preserve entity identity for shoulder parrots and project local shoulder parrots into runtime state. New tests: 4/4; previous regression suites: 29/29; R12: 8/8; TypeScript and production Vite build passed locally.
 
-Prior R12 verification: 29 regression suites, 8 new checks, 150-cycle recovery, type check and build passed. Full Java compatibility and physical-device rendering/FPS remain unverified.
+This is a dedicated candidate branch, not a merge to main or the production branch. Full entity and item runtime parity, missing original terrain data and real Java/browser/iPad performance parity remain unproven. Raw unsupported NBT retention does not imply runtime implementation.
