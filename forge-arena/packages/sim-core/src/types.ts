@@ -556,6 +556,26 @@ export interface SnapshotLayoutMetadata {
   readonly continuousJointMap: readonly SnapshotContinuousJointMapEntry[];
 }
 
+/** Real Rapier readback, captured only when requested. Never exposes mutable engine state. */
+export interface P2RuleBodyState {
+  readonly bodyIndex: number;
+  readonly massKg: number;
+  readonly position: ReadonlyVec3;
+  readonly rotation: ReadonlyQuat;
+  readonly linvel: ReadonlyVec3;
+  readonly angvel: ReadonlyVec3;
+  readonly isSleeping: boolean;
+}
+export interface P2RuleSubstepReadback {
+  readonly bodiesStart: readonly P2RuleBodyState[];
+  readonly bodiesEnd: readonly P2RuleBodyState[];
+  readonly jointsEnd: readonly { readonly jointIndex: number; readonly positionOrAngle: number; readonly velocity: number; readonly unwrappedAngle: number }[];
+  readonly activeContacts: readonly ActiveContactInfo[];
+  readonly landingPreRelSpeedMps: number | null;
+  readonly landingImpulseNs: number | null;
+  readonly solverTrialCount: number;
+  readonly powerEnd: { readonly batteryRemainingJ: number; readonly cumulativeEnergyJ: number; readonly actuators: readonly { readonly command: number; readonly actualCurrentA: number; readonly passiveBrake: number }[] };
+}
 export interface TickStepOutcome {
   readonly phase: SimulationPhase;
   readonly tick: number;
@@ -567,6 +587,7 @@ export interface TickStepOutcome {
   readonly stateDigest?: string;
   readonly telemetry?: TelemetryFrame;
   readonly failureDiagnostic?: ImplicitSubstepFailureDiagnostic;
+  readonly substeps?: readonly [P2RuleSubstepReadback, P2RuleSubstepReadback];
 }
 
 export interface SimulationCheckpoint {
@@ -616,6 +637,8 @@ export interface SimulationConfig {
   readonly digestEveryTicks?: number;
   readonly hashes?: Partial<StateDigestHashes>;
   readonly ruleHook?: P3RuleEvaluatorHook;
+  /** Capture both accepted 240Hz endpoints for real course evaluation. Off by default. */
+  readonly captureRuleSubsteps?: boolean;
 }
 
 export interface RunSummaryResult {

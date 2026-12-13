@@ -87,6 +87,8 @@ import {
   type EnvironmentSpec,
   type ImplicitSubstepFailureDiagnostic,
   type MappedMachine,
+  type P2RuleBodyState,
+  type P2RuleSubstepReadback,
   type RuleStateSnapshot,
   type RunSummaryResult,
   type SimulationCheckpoint,
@@ -398,16 +400,70 @@ export class HeadlessSimulation {
     return finalizeMergedContacts(contactUnion);
   }
 
+  /** Canonical body ordering shared with assembly, snapshots, and state digest. */
+  readRuleBodies(): readonly P2RuleBodyState[] {
+    return this.mapped.bodies.map((body) => {
+      const st = this.adapter.getBodyState(body.bodyId);
+      return {
+        bodyIndex: body.bodyIndex,
+        massKg: body.massKg,
+        position: [st.translation[0], st.translation[1], st.translation[2]],
+        rotation: [st.rotation[0], st.rotation[1], st.rotation[2], st.rotation[3]],
+        linvel: [st.linvel[0], st.linvel[1], st.linvel[2]],
+        angvel: [st.angvel[0], st.angvel[1], st.angvel[2]],
+        isSleeping: st.isSleeping,
+      };
+    });
+  }
+
+  private readRuleSubstep(
+    bodiesStart: readonly P2RuleBodyState[],
+    contacts: readonly ActiveContactInfo[],
+    landingCountBefore: number,
+    solverTrialCount: number,
+    energySpentJ: number,
+    commandsPowered: boolean,
+    accounting: readonly import('./types').MotorStepAccounting[] = [],
+  ): P2RuleSubstepReadback {
+    const landing = this.contactTracker.getAirtimeDiagnostics();
+    const didLand = landing.landingCount > landingCountBefore;
+    return {
+      bodiesStart,
+      bodiesEnd: this.readRuleBodies(),
+      jointsEnd: this.mapped.joints.map((joint) => {
+        const st = this.adapter.getJointState(joint.jointId);
+        return { jointIndex: joint.jointIndex, positionOrAngle: st.position, velocity: st.velocity, unwrappedAngle: st.unwrapAngleRad ?? st.position };
+      }),
+      activeContacts: contacts.map((c) => ({ ...c, normal: [c.normal[0], c.normal[1], c.normal[2]] })),
+      landingPreRelSpeedMps: didLand ? landing.lastLandingNormalRelVelMps : null,
+      landingImpulseNs: didLand ? landing.lastLandingNormalImpulseNs : null,
+      solverTrialCount,
+      powerEnd: {
+        batteryRemainingJ: Math.max(0, this.battery.remainingJ - energySpentJ),
+        cumulativeEnergyJ: this.battery.cumulativeEnergyJ + energySpentJ,
+        actuators: this.latchedOutputs.map((cmd, i) => ({
+          command: commandsPowered ? cmd.drive : 0,
+          actualCurrentA: commandsPowered ? (accounting[i]?.currentA ?? 0) : 0,
+          passiveBrake: commandsPowered ? cmd.brake : 0,
+        })),
+      },
+    };
+  }
+
   private stepSettlingTick(): TickStepOutcome {
     this.contactTracker.beginOuterTick();
 
+    const ruleSubsteps: P2RuleSubstepReadback[] = [];
     for (let sub = 0; sub < 2; sub++) {
+      const before = this.config.captureRuleSubsteps ? this.readRuleBodies() : null;
+      const landingCount = before ? this.contactTracker.getAirtimeDiagnostics().landingCount : 0;
       const substepContacts = this.stepPassiveSubstep(EMPTY_COMMAND_MAP, false);
       this.contactTracker.recordSubstepContacts(
         substepContacts,
         this.adapter,
         SIM_SUBSTEP_DT,
       );
+      if (before) ruleSubsteps.push(this.readRuleSubstep(before, substepContacts, landingCount, 0, 0, false));
     }
 
     this.contactTracker.commitOuterTickContacts();
@@ -529,6 +585,7 @@ export class HeadlessSimulation {
       maxResidualRadS: 0,
       ...(stateDigest !== undefined ? { stateDigest } : {}),
       ...(telemetry !== undefined ? { telemetry } : {}),
+      ...(ruleSubsteps.length === 2 ? { substeps: [ruleSubsteps[0]!, ruleSubsteps[1]!] as const } : {}),
     };
   }
 
@@ -668,14 +725,26 @@ export class HeadlessSimulation {
     let sub1Accounting: readonly import('./types').MotorStepAccounting[] = [];
     let sub1AcceptedZ: readonly number[] = new Array<number>(this.mapped.actuators.length).fill(0);
     let sub1ActiveContacts: readonly ActiveContactInfo[] = [];
+    const ruleSubsteps: P2RuleSubstepReadback[] = [];
+    const captureBefore = () => this.config.captureRuleSubsteps ? this.readRuleBodies() : null;
+    const captureLandingCount = () => this.config.captureRuleSubsteps ? this.contactTracker.getAirtimeDiagnostics().landingCount : 0;
+    const readback = (before: readonly P2RuleBodyState[] | null, contacts: readonly ActiveContactInfo[], landing: number, trials: number, motorEnergyJ: number, accounting: readonly import('./types').MotorStepAccounting[] = []) => {
+      if (before) ruleSubsteps.push(this.readRuleSubstep(before, contacts, landing, trials, reservation.computerEnergyReservedJ + motorEnergyJ, powerAvailable, accounting));
+    };
 
     if (!hasActiveDrive) {
       // Zero-drive passive fast-path: uses idempotent passiveBrakeCache so sleeping bodies
       // are never spuriously woken on repeated identical bearing/brake settings (R1-03 / PH15).
+      const before0 = captureBefore();
+      const landing0 = captureLandingCount();
       const contacts0 = this.stepPassiveSubstep(commandsByActuatorId, powerAvailable);
       this.contactTracker.recordSubstepContacts(contacts0, this.adapter, SIM_SUBSTEP_DT);
+      readback(before0, contacts0, landing0, 1, 0);
+      const before1 = captureBefore();
+      const landing1 = captureLandingCount();
       const contacts1 = this.stepPassiveSubstep(commandsByActuatorId, powerAvailable);
       this.contactTracker.recordSubstepContacts(contacts1, this.adapter, SIM_SUBSTEP_DT);
+      readback(before1, contacts1, landing1, 1, 0);
       sub1ActiveContacts = contacts1;
       tickEvalCount = 2;
       tickMaxResidual = 0;
@@ -684,6 +753,8 @@ export class HeadlessSimulation {
       this.passiveBrakeCache.clear();
 
       // Substep 0
+      const before0 = captureBefore();
+      const landing0 = captureLandingCount();
       const sub0 = solveImplicitDriveSubstep({
         adapter: this.adapter,
         mapped: this.mapped,
@@ -717,8 +788,11 @@ export class HeadlessSimulation {
       }
 
       this.contactTracker.recordSubstepContacts(sub0.activeContacts, this.adapter, SIM_SUBSTEP_DT);
+      readback(before0, sub0.activeContacts, landing0, sub0.evalCount, sub0.totalBusEnergyJ, sub0.actuatorAccounting);
 
       // Substep 1
+      const before1 = captureBefore();
+      const landing1 = captureLandingCount();
       const remainingAfterSub0 = Math.max(
         0,
         reservation.motorEnergyRemainingJ - sub0.totalBusEnergyJ,
@@ -759,6 +833,7 @@ export class HeadlessSimulation {
       }
 
       this.contactTracker.recordSubstepContacts(sub1.activeContacts, this.adapter, SIM_SUBSTEP_DT);
+      readback(before1, sub1.activeContacts, landing1, sub1.evalCount, sub0.totalBusEnergyJ + sub1.totalBusEnergyJ, sub1.actuatorAccounting);
 
       sub0BusEnergyJ = sub0.totalBusEnergyJ;
       sub1BusEnergyJ = sub1.totalBusEnergyJ;
@@ -913,6 +988,7 @@ export class HeadlessSimulation {
       maxResidualRadS: tickMaxResidual,
       ...(stateDigest !== undefined ? { stateDigest } : {}),
       ...(telemetry !== undefined ? { telemetry } : {}),
+      ...(ruleSubsteps.length === 2 ? { substeps: [ruleSubsteps[0]!, ruleSubsteps[1]!] as const } : {}),
     };
   }
 
