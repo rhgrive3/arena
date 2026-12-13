@@ -70,6 +70,7 @@ export function evaluateSpringStability(
   bodyB: Pick<RigidBodyIR, 'bodyId' | 'massKg' | 'inertiaTensor' | 'principalInertia'>,
   dt: number = SPRING_STABILITY_SPEC.defaultSubstepDtS,
 ): SpringStabilityEvaluation {
+  if (!Number.isFinite(dt) || dt <= 0) throw new RangeError('Spring timestep must be positive and finite');
   if (!Number.isFinite(bodyA.massKg) || !(bodyA.massKg > 0)) {
     throw new RangeError(
       `Body "${bodyA.bodyId}" massKg must be positive finite, got ${bodyA.massKg}`,

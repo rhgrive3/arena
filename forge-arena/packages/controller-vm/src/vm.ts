@@ -619,21 +619,33 @@ export class ControllerVm {
 
   private recordDivZero(): void {
     this._lastTickDiagFlags |= DIAG_DIV_ZERO;
+    if (this._cumulativeDiagCounts.divZero === VM_DIAG_COUNT_MAX) {
+      throw new VmError('VM_ERROR', 'Diagnostic counter divZero overflow');
+    }
     this._cumulativeDiagCounts.divZero += 1;
   }
 
   private recordModDomain(): void {
     this._lastTickDiagFlags |= DIAG_MOD_DOMAIN;
+    if (this._cumulativeDiagCounts.modDomain === VM_DIAG_COUNT_MAX) {
+      throw new VmError('VM_ERROR', 'Diagnostic counter modDomain overflow');
+    }
     this._cumulativeDiagCounts.modDomain += 1;
   }
 
   private recordSqrtDomain(): void {
     this._lastTickDiagFlags |= DIAG_SQRT_DOMAIN;
+    if (this._cumulativeDiagCounts.sqrtDomain === VM_DIAG_COUNT_MAX) {
+      throw new VmError('VM_ERROR', 'Diagnostic counter sqrtDomain overflow');
+    }
     this._cumulativeDiagCounts.sqrtDomain += 1;
   }
 
   private recordSaturated(): void {
     this._lastTickDiagFlags |= DIAG_SATURATED;
+    if (this._cumulativeDiagCounts.saturated === VM_DIAG_COUNT_MAX) {
+      throw new VmError('VM_ERROR', 'Diagnostic counter saturated overflow');
+    }
     this._cumulativeDiagCounts.saturated += 1;
   }
 
@@ -666,13 +678,12 @@ export class ControllerVm {
     // Finite check BEFORE any mutation or clamping.
     precheckSensorInputs(sensors, this.referencedSensors);
 
-    // One instruction can increment a given counter at most once. Reject a state
-    // too close to u32 overflow before mutating registers or output latches.
-    for (const [name, count] of Object.entries(this._cumulativeDiagCounts)) {
-      if (count > VM_DIAG_COUNT_MAX - this.compiled.length) {
-        throw new VmError('VM_ERROR', `Diagnostic counter ${name} cannot safely execute another tick`);
-      }
-    }
+    // Snapshot only near the u32 boundary; reject actual overflow atomically.
+    // Ordinary competition ticks incur no additional snapshot cost.
+    const rollback = Object.values(this._cumulativeDiagCounts).some(
+      (count) => count > VM_DIAG_COUNT_MAX - this.compiled.length,
+    ) ? this.snapshot() : null;
+    try {
     // Clear per-tick output latches and diagnostic flags at start of control tick.
     this.clearOutputLatches();
     this._lastTickDiagFlags = 0;
@@ -863,6 +874,10 @@ export class ControllerVm {
       cumulativeDiagCounts: { ...this._cumulativeDiagCounts },
       executed: true,
     };
+    } catch (error) {
+      if (rollback !== null) this.restore(rollback);
+      throw error;
+    }
   }
 
   /**

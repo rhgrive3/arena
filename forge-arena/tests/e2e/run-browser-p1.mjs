@@ -510,7 +510,7 @@ async function run() {
     assert(results.guardStatsBefore !== null, 'window.__FORGE_P1_API__.getGuardStats() not available');
     assert(results.epoch2 === results.epoch1 + 1, `Expected workerEpoch ${results.epoch1 + 1}, got ${results.epoch2}`);
     assert(
-      results.staleRunRes.discardedByWorker === true || results.staleRunRes.code === 'RUN_ALREADY_ACTIVE',
+      results.staleRunRes.discardedByMainGuard === true || results.staleRunRes.code === 'RUN_ALREADY_ACTIVE',
       `Superseded stale runId response was neither discarded nor rejected: ${JSON.stringify(results.staleRunRes)}`,
     );
     assert(
@@ -521,7 +521,7 @@ async function run() {
       results.guardStatsAfterStaleRun.discardedStaleRunCount > results.guardStatsBefore.discardedStaleRunCount,
       `Expected discardedStaleRunCount to increase: before=${JSON.stringify(results.guardStatsBefore)}, after=${JSON.stringify(results.guardStatsAfterStaleRun)}`,
     );
-    assert(results.staleEpochAttempt.discardedByWorker === true, 'Stale-epoch validate was not discarded by worker');
+    assert(results.staleEpochAttempt.timedOut === true && results.staleEpochAttempt.reason === 'STALE_EPOCH_NO_RESPONSE', 'Stale-epoch request unexpectedly received a response');
     assert(results.staleEpochGuardAccepted === false, 'Main-thread P1EpochRunGuard accepted a stale epoch-1 ValidationMessage');
     assert(
       results.guardStatsAfterStaleEpoch.discardedStaleEpochCount > results.guardStatsAfterStaleRun.discardedStaleEpochCount,
@@ -562,7 +562,8 @@ async function run() {
         guardStatsBefore: results.guardStatsBefore,
         guardStatsAfterStaleRun: results.guardStatsAfterStaleRun,
         guardStatsAfterStaleEpoch: results.guardStatsAfterStaleEpoch,
-        staleEpochDiscardedByWorker: results.staleEpochAttempt.discardedByWorker,
+        staleEpochNoResponse: results.staleEpochAttempt.timedOut === true,
+        staleEpochDiscardAcknowledged: false,
         staleRunIdDiscardedByMainGuard:
           results.guardStatsAfterStaleRun.discardedStaleRunCount > results.guardStatsBefore.discardedStaleRunCount,
         activeRunIdAcceptedByMainGuard: results.activeRunRes.status === 'OK',

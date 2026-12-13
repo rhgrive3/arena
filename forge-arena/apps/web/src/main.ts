@@ -45,7 +45,8 @@ declare global {
         timeoutMs?: number,
       ) => Promise<
         | ValidationMessage
-        | { discardedByWorker: true; reason: string }
+        | { timedOut: true; reason: string }
+        | { discardedByMainGuard: true; reason: string }
         | { workerError: true; status: string; code: string; message: string; runId: string | null; workerEpoch: number }
       >;
       validateAndProbeVm: typeof validateAndProbeVm;
@@ -90,6 +91,8 @@ let latestReport: P0BrowserBenchReport | null = null;
 const p1Guard = new P1EpochRunGuard(0);
 type PendingValidationOutcome =
   | ValidationMessage
+  | { timedOut: true; reason: string }
+  | { discardedByMainGuard: true; reason: string }
   | { workerError: true; status: string; code: string; message: string; runId: string | null; workerEpoch: number };
 const pendingValidations = new Map<string, (msg: PendingValidationOutcome) => void>();
 
@@ -262,6 +265,11 @@ function handleWorkerMessage(msg: WorkerToMainMessage): void {
 
     case 'validation': {
       if (!p1Guard.shouldAcceptResponse(msg)) {
+        const stale = pendingValidations.get(msg.runId);
+        if (stale) {
+          pendingValidations.delete(msg.runId);
+          stale({ discardedByMainGuard: true, reason: 'STALE_RUN_RESPONSE' });
+        }
         return;
       }
       const resolver = pendingValidations.get(msg.runId);
@@ -383,6 +391,10 @@ function spawnWorker(): void {
 
   workerEpoch += 1;
   p1Guard.advanceEpoch(workerEpoch);
+  for (const [runId, resolve] of pendingValidations) {
+    resolve({ workerError: true, status: 'HOST_ABORT', code: 'WORKER_RESTARTED',
+      message: 'Worker restarted before validation completed.', runId, workerEpoch });
+  }
   pendingValidations.clear();
   activeRunId = null;
   state.ready = false;
@@ -489,6 +501,10 @@ function downloadLatestReport(): void {
 window.__FORGE_RUN_P0__ = startBenchRun;
 window.__FORGE_P1_API__ = {
   validate(req, timeoutMs = 10000) {
+    if (pendingValidations.has(req.runId)) {
+      return Promise.resolve({ workerError: true, status: 'INVALID_INPUT', code: 'DUPLICATE_PENDING_RUN_ID',
+        message: 'Validation runId is already pending.', runId: req.runId, workerEpoch });
+    }
     const targetEpoch = req.workerEpoch ?? workerEpoch;
     const isStaleEpoch = targetEpoch !== workerEpoch;
     if (!isStaleEpoch) {
@@ -498,8 +514,8 @@ window.__FORGE_P1_API__ = {
       const timer = window.setTimeout(() => {
         pendingValidations.delete(req.runId);
         resolve({
-          discardedByWorker: true,
-          reason: isStaleEpoch ? 'STALE_EPOCH_DISCARDED' : 'TIMEOUT',
+          timedOut: true,
+          reason: isStaleEpoch ? 'STALE_EPOCH_NO_RESPONSE' : 'TIMEOUT',
         });
       }, isStaleEpoch ? Math.min(timeoutMs, 350) : timeoutMs);
       pendingValidations.set(req.runId, (res) => {

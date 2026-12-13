@@ -813,7 +813,7 @@ export function validateAndProbeVm(
   for (let t = 0; t < ticks; t += 1) {
     const provided = probeOptions.sensorFeed ? probeOptions.sensorFeed(t) : defaultSensors;
     const sensors: SensorInputMap =
-      provided instanceof Map ? provided : { ...defaultSensors, ...provided };
+      provided instanceof Map ? new Map<string, number | bigint>([...Object.entries(defaultSensors), ...provided]) : { ...defaultSensors, ...provided };
     const t0 = now();
     const out = vm.step({ tick: t, powered, sensors });
     tickDurations[t] = Math.max(0, now() - t0);

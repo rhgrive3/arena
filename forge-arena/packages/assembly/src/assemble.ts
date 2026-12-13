@@ -90,8 +90,6 @@ import {
 
 export const MAX_ASSEMBLY_ERRORS = 100;
 
-const UTF8_ENCODER = new TextEncoder();
-
 /**
  * Lossless union of all protocol, bounded-JSON, schema, assembly, and ruleset error codes.
  * No protocol or assembly error code is ever compressed or rewritten (R1-06 / F-01).
@@ -353,8 +351,6 @@ export function validateAndAssembleMachine(
     options?.substepDt ?? ruleset.substepDt ?? SPRING_STABILITY_SPEC.defaultSubstepDtS;
   const maxErrors = options?.maxErrors ?? MAX_ASSEMBLY_ERRORS;
 
-  const rawBytes = typeof input === 'string' ? UTF8_ENCODER.encode(input) : input;
-
   // Stage 1: Bounded JSON parse (lossless error code pass-through)
   const parsed = parseBoundedJson(input);
   if (!parsed.ok) {
@@ -389,7 +385,7 @@ export function validateAndAssembleMachine(
 
   // Stage 3: Domain normalization & 3-level hashes
   const normalized = normalizeMachine(schemaRes.machine, constRawTokens);
-  const hashes = computeMachineHashes(rawBytes, normalized);
+  const hashes = computeMachineHashes(parsed.rawBytes, normalized);
 
   const errors: PipelineValidationError[] = [];
 

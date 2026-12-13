@@ -25,6 +25,8 @@ import {
 
 import {
   computePairSeparation,
+  MAX_ALLOWED_PENETRATION_M,
+  MAX_ALLOWED_VOLUME_RATIO,
   evaluatePairInterference,
   signedDistanceToCollider,
   type InterferenceCollider,
@@ -242,7 +244,37 @@ function checkHostSweepInterval(
         return { strokeM: sEnd, interference: resEnd };
       }
     }
-    return null;
+    // A zero-width interval is exactly the pose already checked above.
+    if (halfSpan === 0) return null;
+
+    // Every translation in the leaf is contained in this expanded convex
+    // collider. Bound overlap against ORIGINAL volumes, not the larger envelope.
+    const mid = evaluatePairInterference(hostA, shiftedMid);
+    const padding = halfSpan + 1e-12;
+    const shape = shiftedMid.shape;
+    const expanded: InterferenceCollider = {
+      ...shiftedMid,
+      shape: shape.kind === 'box'
+        ? { kind: 'box', halfExtents: [
+            shape.halfExtents[0] + padding,
+            shape.halfExtents[1] + padding,
+            shape.halfExtents[2] + padding,
+          ] }
+        : { kind: 'cylinderX', halfLength: shape.halfLength + padding, radius: shape.radius + padding },
+    };
+    const bound = evaluatePairInterference(hostA, expanded);
+    const ratio = bound.overlapVolumeUpper / mid.minColliderVolume;
+    if (bound.allowed && Number.isFinite(ratio) &&
+        bound.penetrationDepth <= MAX_ALLOWED_PENETRATION_M &&
+        ratio <= MAX_ALLOWED_VOLUME_RATIO) return null;
+    return {
+      strokeM: sMid,
+      interference: {
+        ...bound, allowed: false, minColliderVolume: mid.minColliderVolume,
+        volumeRatioLower: 0, volumeRatioUpper: ratio, overlapVolumeLower: 0,
+        rejectReason: 'volume_unprovable',
+      },
+    };
   }
 
   const leftHit = checkHostSweepInterval(hostA, hostB, worldAxis, sMin, sMid, depth + 1);
@@ -341,7 +373,7 @@ export function validateAndBuildS1Unit(input: S1SliderInput): S1ValidationResult
     }
   }
 
-  if (normA <= 1e-12 || normB <= 1e-12) {
+  if (!Number.isFinite(normA) || !Number.isFinite(normB) || normA <= 1e-12 || normB <= 1e-12) {
     return { ok: false, unit: null, issues, sweepInterferences };
   }
 

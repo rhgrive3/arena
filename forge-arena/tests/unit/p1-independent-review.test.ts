@@ -56,9 +56,14 @@ describe('Independent review regressions', () => {
     const boundary = { ...valid, cumulativeDiagCounts: { ...valid.cumulativeDiagCounts, saturated: 0xffff_ffff } };
     vm.restore(boundary);
     expect(decodeVmStateSection(encodeVmStateSection(vm)).cumulativeDiagCounts.saturated).toBe(0xffff_ffff);
-    const boundaryDigest = computeVmStateDigest(vm);
-    expect(() => vm.step({ tick: 0, powered: true, sensors: {} })).toThrow();
-    expect(computeVmStateDigest(vm)).toBe(boundaryDigest);
+    expect(() => vm.step({ tick: 0, powered: true, sensors: {} })).not.toThrow();
+    expect(vm.cumulativeDiagCounts.saturated).toBe(0xffff_ffff);
+    const overflow = new ControllerVm({ registers: 1, program: [{ op: 'const', d: 0, value: '1e100' }] });
+    const initial = overflow.snapshot();
+    overflow.restore({ ...initial, cumulativeDiagCounts: { ...initial.cumulativeDiagCounts, saturated: 0xffff_ffff } });
+    const boundaryDigest = computeVmStateDigest(overflow);
+    expect(() => overflow.step({ tick: 0, powered: true, sensors: {} })).toThrow();
+    expect(computeVmStateDigest(overflow)).toBe(boundaryDigest);
   });
   it('rejects invalid probe lengths before assembly and allocation, including direct helper calls', () => {
     const msg = { type: 'validate' as const, protocolVersion: PROTOCOL_VERSION, workerEpoch: 1, runId: 'review', machineJson: reference };
