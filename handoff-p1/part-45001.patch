@@ -1,0 +1,5000 @@
++  HINGE_JOINT_SPEC,
++  MATERIALS,
++  MOTORS,
++  SENSOR_ACCESSORY_SPEC,
++  SLIDER_S1_SPEC,
++  SPRING_DAMPER_SPEC,
++  WHEELS,
++  ceilRationalToNumber,
++  computeSpringDamperCostCr,
++  computeSpringDamperMassKg,
++  decimalToRational,
++  type BatterySku,
++  type ComputerSku,
++  type ContactClass,
++  type GearRatio,
++  type MaterialId,
++  type MotorSku,
++  type WheelSku,
++} from './catalog-data';
++
++export type ColliderShapeSpec =
++  | { readonly kind: 'box'; readonly halfExtents: Vec3 }
++  | { readonly kind: 'cylinderX'; readonly length: number; readonly radius: number };
++
++export interface BoxPartInput {
++  readonly kind: 'box';
++  readonly material: MaterialId;
++  readonly size: ReadonlyVec3;
++}
++
++export interface TubePartInput {
++  readonly kind: 'tube';
++  readonly material: MaterialId;
++  readonly length: number;
++  readonly outerRadius: number;
++  readonly wall: number;
++}
++
++export interface WheelPartInput {
++  readonly kind: 'wheel';
++  readonly sku: WheelSku;
++}
++
++export interface MotorPartInput {
++  readonly kind: 'motor';
++  readonly sku: MotorSku;
++  readonly ratio: GearRatio;
++}
++
++export interface BatteryPartInput {
++  readonly kind: 'battery';
++  readonly sku: BatterySku;
++}
++
++export interface ComputerPartInput {
++  readonly kind: 'computer';
++  readonly sku: ComputerSku;
++}
++
++export interface BallastPartInput {
++  readonly kind: 'ballast';
++  readonly size: ReadonlyVec3;
++}
++
++export type CatalogPartInput =
++  | BoxPartInput
++  | TubePartInput
++  | WheelPartInput
++  | MotorPartInput
++  | BatteryPartInput
++  | ComputerPartInput
++  | BallastPartInput;
++
++export interface SpringDamperInput {
++  readonly k: number;
++  readonly c: number;
++  readonly rest?: number;
++}
++
++export type CatalogJointInput =
++  | { readonly kind: 'fixed' }
++  | { readonly kind: 'hinge' }
++  | { readonly kind: 'slider'; readonly spring?: SpringDamperInput | null };
++
++export interface CatalogMachineBudgetInput {
++  readonly parts: readonly CatalogPartInput[];
++  readonly joints: readonly CatalogJointInput[];
++  readonly sensors: readonly unknown[];
++}
++
++export interface PartPhysicalProperties {
++  readonly kind: CatalogPartInput['kind'];
++  /** Solid material volume (m^3). */
++  readonly volumeM3: number;
++  /** Collision shape volume (m^3); for tubes this is the outer solid cylinder. */
++  readonly colliderVolumeM3: number;
++  /** Part mass (kg). */
++  readonly massKg: number;
++  /** Part integer cost (cr). */
++  readonly costCr: number;
++  /** Local inertia tensor about the part COM (row-major 3x3, kg*m^2). */
++  readonly inertia: Mat3;
++  /** Local collision shape definition. */
++  readonly collider: ColliderShapeSpec;
++  /** Surface contact friction class. */
++  readonly contactClass: ContactClass;
++  /** Local axis-aligned bounding dimensions [sx, sy, sz] (m). */
++  readonly sizeM: Vec3;
++  /** Local output port position [sizeX/2, 0, 0] (m) for motor parts only. */
++  readonly outputPortLocalM?: Vec3;
++}
++
++export interface FastenerJointPhysicalProperties {
++  readonly kind: 'fixed' | 'hinge';
++  readonly totalMassKg: number;
++  readonly perAnchorMassKg: number;
++  readonly costCr: number;
++  readonly equivalentSphereRadiusM: number;
++  readonly perAnchorInertia: Mat3;
++}
++
++export interface SliderSubBodyProperties {
++  readonly massKg: number;
++  readonly lengthM: number;
++  readonly outerRadiusM: number;
++  readonly innerRadiusM: number;
++  readonly volumeM3: number;
++  readonly colliderVolumeM3: number;
++  readonly inertia: Mat3;
++  readonly collider: { readonly kind: 'cylinderX'; readonly length: number; readonly radius: number };
++  readonly contactClass: ContactClass;
++}
++
++export interface SpringDamperPhysicalProperties {
++  readonly totalMassKg: number;
++  readonly perAnchorMassKg: number;
++  readonly costCr: number;
++  readonly equivalentSphereRadiusM: number;
++  readonly perAnchorInertia: Mat3;
++}
++
++export interface SliderS1PhysicalProperties {
++  readonly kind: 'slider';
++  readonly sku: 'S1';
++  readonly totalMassKg: number;
++  readonly costCr: number;
++  readonly initialSpanM: number;
++  readonly strokeLimitM: readonly [number, number];
++  readonly outer: SliderSubBodyProperties;
++  readonly rod: SliderSubBodyProperties;
++  readonly springDamper: SpringDamperPhysicalProperties | null;
++}
++
++export type JointPhysicalProperties =
++  | FastenerJointPhysicalProperties
++  | SliderS1PhysicalProperties;
++
++export interface MachineBudgetSummary {
++  readonly totalMassKg: number;
++  readonly partsMassKg: number;
++  readonly jointsMassKg: number;
++  readonly totalCostCr: number;
++  readonly partsCostCr: number;
++  readonly jointsCostCr: number;
++  readonly sensorsCostCr: number;
++  readonly totalMotorRatedPowerW: number;
++  readonly batteryEnergyJ: number;
++  readonly batteryMaxPowerW: number;
++}
++
++function assertPositive(value: number, label: string): number {
++  const v = assertFinite(value, label);
++  if (!(v > 0)) {
++    throw new RangeError(`${label} must be > 0, got ${v}`);
++  }
++  return v;
++}
++
++/**
++ * Material part cost rule (Section 4): ceil(mass * pricePerKg).
++ * Uses exact BigInt decimal rational multiplication to avoid IEEE-754 overshoot.
++ */
++export function computeMaterialPartCostCr(massKg: number, pricePerKgCr: number): number {
++  const m = assertPositive(massKg, 'massKg');
++  const p = assertPositive(pricePerKgCr, 'pricePerKgCr');
++  const rm = decimalToRational(m);
++  const rp = decimalToRational(p);
++  return ceilRationalToNumber(rm.num * rp.num, rm.den * rp.den);
++}
++
++/**
++ * Exact box/ballast material cost: ceil(sx * sy * sz * densityKgM3 * pricePerKgCr).
++ * Multiplies all 5 factors as exact BigInt decimal rationals so e.g.
++ * AL6061 [0.1, 0.1, 0.5] -> 0.1 * 0.1 * 0.5 * 2700 * 8 === 108 cr (not 109).
++ */
++export function computeBoxMaterialCostCr(
++  sx: number,
++  sy: number,
++  sz: number,
++  densityKgM3: number,
++  pricePerKgCr: number,
++): number {
++  const rx = decimalToRational(assertPositive(sx, 'size[0]'));
++  const ry = decimalToRational(assertPositive(sy, 'size[1]'));
++  const rz = decimalToRational(assertPositive(sz, 'size[2]'));
++  const rd = decimalToRational(assertPositive(densityKgM3, 'densityKgM3'));
++  const rp = decimalToRational(assertPositive(pricePerKgCr, 'pricePerKgCr'));
++  const num = rx.num * ry.num * rz.num * rd.num * rp.num;
++  const den = rx.den * ry.den * rz.den * rd.den * rp.den;
++  return ceilRationalToNumber(num, den);
++}
++
++/** Exact box volume (m^3). */
++export function computeBoxVolumeM3(size: ReadonlyVec3): number {
++  const sx = assertPositive(size[0], 'size[0]');
++  const sy = assertPositive(size[1], 'size[1]');
++  const sz = assertPositive(size[2], 'size[2]');
++  return sx * sy * sz;
++}
++
++/** Exact hollow tube solid volume (m^3): pi * (ro^2 - ri^2) * length. */
++export function computeTubeVolumeM3(
++  length: number,
++  outerRadius: number,
++  wall: number,
++): number {
++  const len = assertPositive(length, 'length');
++  const ro = assertPositive(outerRadius, 'outerRadius');
++  const w = assertPositive(wall, 'wall');
++  if (!(w < ro)) {
++    throw new RangeError(`Tube wall must be < outerRadius, got wall=${w}, outerRadius=${ro}`);
++  }
++  const ri = ro - w;
++  return Math.PI * (ro * ro - ri * ri) * len;
++}
++
++/** Exact solid cylinder volume (m^3): pi * r^2 * length. */
++export function computeCylinderVolumeM3(length: number, radius: number): number {
++  const len = assertPositive(length, 'length');
++  const r = assertPositive(radius, 'radius');
++  return Math.PI * r * r * len;
++}
++
++/**
++ * Exact motor + gear housing size [sx, sy, sz] (m) per Section 4:
++ * X dimension = baseSizeM[0] + (0.02 + 0.001 * ratio).
++ * Computed in integer millimeters to match the decimal spec without IEEE-754 drift.
++ */
++export function computeMotorHousingSizeM(sku: MotorSku, ratio: GearRatio): Vec3 {
++  const motor = MOTORS[sku];
++  const baseXMm = Math.round(motor.baseSizeM[0] * 1000);
++  const totalXM = (baseXMm + 20 + ratio) / 1000;
++  return [totalXM, motor.baseSizeM[1], motor.baseSizeM[2]];
++}
++
++/** Motor output port in motor local coordinates: [sizeX / 2, 0, 0] (Section 3.2 & 4). */
++export function computeMotorOutputPortLocalM(sku: MotorSku, ratio: GearRatio): Vec3 {
++  const [sx] = computeMotorHousingSizeM(sku, ratio);
++  return [sx / 2, 0, 0];
++}
++
++export function computeBoxGeometry(
++  material: MaterialId,
++  size: ReadonlyVec3,
++): PartPhysicalProperties {
++  const mat = MATERIALS[material];
++  const sx = assertPositive(size[0], 'size[0]');
++  const sy = assertPositive(size[1], 'size[1]');
++  const sz = assertPositive(size[2], 'size[2]');
++  const volumeM3 = sx * sy * sz;
++  const massKg = volumeM3 * mat.densityKgM3;
++  const costCr = computeBoxMaterialCostCr(sx, sy, sz, mat.densityKgM3, mat.pricePerKgCr);
++  return {
++    kind: 'box',
++    volumeM3,
++    colliderVolumeM3: volumeM3,
++    massKg,
++    costCr,
++    inertia: boxInertia(massKg, sx, sy, sz),
++    collider: { kind: 'box', halfExtents: [sx / 2, sy / 2, sz / 2] },
++    contactClass: mat.contactClass,
++    sizeM: [sx, sy, sz],
++  };
++}
++
++/** Ballast has identical volume, density, cost, and contact class to STEEL (Section 3.2). */
++export function computeBallastGeometry(size: ReadonlyVec3): PartPhysicalProperties {
++  const steel = MATERIALS.STEEL;
++  const sx = assertPositive(size[0], 'size[0]');
++  const sy = assertPositive(size[1], 'size[1]');
++  const sz = assertPositive(size[2], 'size[2]');
++  const volumeM3 = sx * sy * sz;
++  const massKg = volumeM3 * steel.densityKgM3;
++  const costCr = computeBoxMaterialCostCr(sx, sy, sz, steel.densityKgM3, steel.pricePerKgCr);
++  return {
++    kind: 'ballast',
++    volumeM3,
++    colliderVolumeM3: volumeM3,
++    massKg,
++    costCr,
++    inertia: boxInertia(massKg, sx, sy, sz),
++    collider: { kind: 'box', halfExtents: [sx / 2, sy / 2, sz / 2] },
++    contactClass: steel.contactClass,
++    sizeM: [sx, sy, sz],
++  };
++}
++
++export function computeTubeGeometry(
++  material: MaterialId,
++  length: number,
++  outerRadius: number,
++  wall: number,
++): PartPhysicalProperties {
++  const mat = MATERIALS[material];
++  const len = assertPositive(length, 'length');
++  const ro = assertPositive(outerRadius, 'outerRadius');
++  const w = assertPositive(wall, 'wall');
++  if (!(w < ro)) {
++    throw new RangeError(`Tube wall must be < outerRadius, got wall=${w}, outerRadius=${ro}`);
++  }
++  const ri = ro - w;
++  const volumeM3 = Math.PI * (ro * ro - ri * ri) * len;
++  const colliderVolumeM3 = Math.PI * ro * ro * len;
++  const massKg = volumeM3 * mat.densityKgM3;
++  const costCr = computeMaterialPartCostCr(massKg, mat.pricePerKgCr);
++  const diameter = 2 * ro;
++  return {
++    kind: 'tube',
++    volumeM3,
++    colliderVolumeM3,
++    massKg,
++    costCr,
++    inertia: cylinderXInertia(massKg, len, ro, ri),
++    collider: { kind: 'cylinderX', length: len, radius: ro },
++    contactClass: mat.contactClass,
++    sizeM: [len, diameter, diameter],
++  };
++}
++
++export function computeWheelGeometry(sku: WheelSku): PartPhysicalProperties {
++  const wheel = WHEELS[sku];
++  const volumeM3 = Math.PI * wheel.radiusM * wheel.radiusM * wheel.widthM;
++  const diameter = 2 * wheel.radiusM;
++  return {
++    kind: 'wheel',
++    volumeM3,
++    colliderVolumeM3: volumeM3,
++    massKg: wheel.massKg,
++    costCr: wheel.costCr,
++    inertia: cylinderXInertia(wheel.massKg, wheel.widthM, wheel.radiusM, 0),
++    collider: { kind: 'cylinderX', length: wheel.widthM, radius: wheel.radiusM },
++    contactClass: wheel.contactClass,
++    sizeM: [wheel.widthM, diameter, diameter],
++  };
++}
++
++export function computeMotorGeometry(
++  sku: MotorSku,
++  ratio: GearRatio,
++): PartPhysicalProperties {
++  const motor = MOTORS[sku];
++  const gear = GEAR_UNITS[ratio];
++  const [sx, sy, sz] = computeMotorHousingSizeM(sku, ratio);
++  const volumeM3 = sx * sy * sz;
++  // Exact 1e-6 kg rounding eliminates binary float noise like 0.55 + 0.08 = 0.6300000000000001
++  const massKg = Math.round((motor.massKg + gear.extraMassKg) * 1_000_000) / 1_000_000;
++  const costCr = motor.costCr + gear.extraCostCr;
++  return {
++    kind: 'motor',
++    volumeM3,
++    colliderVolumeM3: volumeM3,
++    massKg,
++    costCr,
++    inertia: boxInertia(massKg, sx, sy, sz),
++    collider: { kind: 'box', halfExtents: [sx / 2, sy / 2, sz / 2] },
++    contactClass: motor.contactClass,
++    sizeM: [sx, sy, sz],
++    outputPortLocalM: [sx / 2, 0, 0],
++  };
++}
++
++export function computeBatteryGeometry(sku: BatterySku): PartPhysicalProperties {
++  const bat = BATTERIES[sku];
++  const [sx, sy, sz] = bat.sizeM;
++  const volumeM3 = sx * sy * sz;
++  return {
++    kind: 'battery',
++    volumeM3,
++    colliderVolumeM3: volumeM3,
++    massKg: bat.massKg,
++    costCr: bat.costCr,
++    inertia: boxInertia(bat.massKg, sx, sy, sz),
++    collider: { kind: 'box', halfExtents: [sx / 2, sy / 2, sz / 2] },
++    contactClass: bat.contactClass,
++    sizeM: [sx, sy, sz],
++  };
++}
++
++export function computeComputerGeometry(sku: ComputerSku): PartPhysicalProperties {
++  const comp = COMPUTERS[sku];
++  const [sx, sy, sz] = comp.sizeM;
++  const volumeM3 = sx * sy * sz;
++  return {
++    kind: 'computer',
++    volumeM3,
++    colliderVolumeM3: volumeM3,
++    massKg: comp.massKg,
++    costCr: comp.costCr,
++    inertia: boxInertia(comp.massKg, sx, sy, sz),
++    collider: { kind: 'box', halfExtents: [sx / 2, sy / 2, sz / 2] },
++    contactClass: comp.contactClass,
++    sizeM: [sx, sy, sz],
++  };
++}
++
++/** Dispatches geometry, mass, cost, inertia, and collider calculation for any part kind. */
++export function computePartProperties(part: CatalogPartInput): PartPhysicalProperties {
++  switch (part.kind) {
++    case 'box':
++      return computeBoxGeometry(part.material, part.size);
++    case 'tube':
++      return computeTubeGeometry(part.material, part.length, part.outerRadius, part.wall);
++    case 'wheel':
++      return computeWheelGeometry(part.sku);
++    case 'motor':
++      return computeMotorGeometry(part.sku, part.ratio);
++    case 'battery':
++      return computeBatteryGeometry(part.sku);
++    case 'computer':
++      return computeComputerGeometry(part.sku);
++    case 'ballast':
++      return computeBallastGeometry(part.size);
++  }
++}
++
++export function computeFixedJointProperties(): FastenerJointPhysicalProperties {
++  return {
++    kind: 'fixed',
++    totalMassKg: FIXED_JOINT_SPEC.totalMassKg,
++    perAnchorMassKg: FIXED_JOINT_SPEC.perAnchorMassKg,
++    costCr: FIXED_JOINT_SPEC.costCr,
++    equivalentSphereRadiusM: FIXED_JOINT_SPEC.equivalentSphereRadiusM,
++    perAnchorInertia: sphereInertia(
++      FIXED_JOINT_SPEC.perAnchorMassKg,
++      FIXED_JOINT_SPEC.equivalentSphereRadiusM,
++    ),
++  };
++}
++
++export function computeHingeJointProperties(): FastenerJointPhysicalProperties {
++  return {
++    kind: 'hinge',
++    totalMassKg: HINGE_JOINT_SPEC.totalMassKg,
++    perAnchorMassKg: HINGE_JOINT_SPEC.perAnchorMassKg,
++    costCr: HINGE_JOINT_SPEC.costCr,
++    equivalentSphereRadiusM: HINGE_JOINT_SPEC.equivalentSphereRadiusM,
++    perAnchorInertia: sphereInertia(
++      HINGE_JOINT_SPEC.perAnchorMassKg,
++      HINGE_JOINT_SPEC.equivalentSphereRadiusM,
++    ),
++  };
++}
++
++export function computeSpringDamperProperties(
++  spring: SpringDamperInput,
++): SpringDamperPhysicalProperties {
++  const totalMassKg = computeSpringDamperMassKg(spring.k, spring.c);
++  const perAnchorMassKg = totalMassKg / 2;
++  const costCr = computeSpringDamperCostCr(spring.k, spring.c);
++  const r = SPRING_DAMPER_SPEC.equivalentSphereRadiusM;
++  return {
++    totalMassKg,
++    perAnchorMassKg,
++    costCr,
++    equivalentSphereRadiusM: r,
++    perAnchorInertia: sphereInertia(perAnchorMassKg, r),
++  };
++}
++
++export function computeSliderS1Properties(
++  spring?: SpringDamperInput | null,
++): SliderS1PhysicalProperties {
++  const outerSpec = SLIDER_S1_SPEC.outer;
++  const rodSpec = SLIDER_S1_SPEC.rod;
++
++  const outerVolumeM3 =
++    Math.PI *
++    (outerSpec.outerRadiusM * outerSpec.outerRadiusM -
++      outerSpec.innerRadiusM * outerSpec.innerRadiusM) *
++    outerSpec.lengthM;
++  const outerColliderVolumeM3 =
++    Math.PI * outerSpec.outerRadiusM * outerSpec.outerRadiusM * outerSpec.lengthM;
++
++  const rodVolumeM3 = Math.PI * rodSpec.outerRadiusM * rodSpec.outerRadiusM * rodSpec.lengthM;
++
++  const springDamper = spring != null ? computeSpringDamperProperties(spring) : null;
++
++  return {
++    kind: 'slider',
++    sku: 'S1',
++    totalMassKg: SLIDER_S1_SPEC.totalMassKg + (springDamper ? springDamper.totalMassKg : 0),
++    costCr: SLIDER_S1_SPEC.costCr + (springDamper ? springDamper.costCr : 0),
++    initialSpanM: SLIDER_S1_SPEC.initialSpanM,
++    strokeLimitM: SLIDER_S1_SPEC.strokeLimitM,
++    outer: {
++      massKg: outerSpec.massKg,
++      lengthM: outerSpec.lengthM,
++      outerRadiusM: outerSpec.outerRadiusM,
++      innerRadiusM: outerSpec.innerRadiusM,
++      volumeM3: outerVolumeM3,
++      colliderVolumeM3: outerColliderVolumeM3,
++      inertia: cylinderXInertia(
++        outerSpec.massKg,
++        outerSpec.lengthM,
++        outerSpec.outerRadiusM,
++        outerSpec.innerRadiusM,
++      ),
++      collider: {
++        kind: 'cylinderX',
++        length: outerSpec.lengthM,
++        radius: outerSpec.outerRadiusM,
++      },
++      contactClass: outerSpec.contactClass,
++    },
++    rod: {
++      massKg: rodSpec.massKg,
++      lengthM: rodSpec.lengthM,
++      outerRadiusM: rodSpec.outerRadiusM,
++      innerRadiusM: rodSpec.innerRadiusM,
++      volumeM3: rodVolumeM3,
++      colliderVolumeM3: rodVolumeM3,
++      inertia: cylinderXInertia(rodSpec.massKg, rodSpec.lengthM, rodSpec.outerRadiusM, 0),
++      collider: {
++        kind: 'cylinderX',
++        length: rodSpec.lengthM,
++        radius: rodSpec.outerRadiusM,
++      },
++      contactClass: rodSpec.contactClass,
++    },
++    springDamper,
++  };
++}
++
++export function computeJointProperties(joint: CatalogJointInput): JointPhysicalProperties {
++  switch (joint.kind) {
++    case 'fixed':
++      return computeFixedJointProperties();
++    case 'hinge':
++      return computeHingeJointProperties();
++    case 'slider':
++      return computeSliderS1Properties(joint.spring);
++  }
++}
++
++/**
++ * Computes total machine mass, cost, motor rated power, and battery limits
++ * across all parts, joints, spring-dampers, and sensors (Sections 4, 8.1, 13).
++ */
++export function computeMachineMassAndCost(
++  machine: CatalogMachineBudgetInput,
++): MachineBudgetSummary {
++  let partsMassKg = 0;
++  let partsCostCr = 0;
++  let totalMotorRatedPowerW = 0;
++  let batteryEnergyJ = 0;
++  let batteryMaxPowerW = 0;
++
++  for (let i = 0; i < machine.parts.length; i++) {
++    const part = machine.parts[i]!;
++    const props = computePartProperties(part);
++    partsMassKg += props.massKg;
++    partsCostCr += props.costCr;
++
++    if (part.kind === 'motor') {
++      totalMotorRatedPowerW += MOTORS[part.sku].ratedPowerW;
++    } else if (part.kind === 'battery') {
++      const bat = BATTERIES[part.sku];
++      batteryEnergyJ += bat.energyJ;
++      batteryMaxPowerW += bat.maxPowerW;
++    }
++  }
++
++  let jointsMassKg = 0;
++  let jointsCostCr = 0;
++  for (let i = 0; i < machine.joints.length; i++) {
++    const joint = machine.joints[i]!;
++    const jProps = computeJointProperties(joint);
++    jointsMassKg += jProps.totalMassKg;
++    jointsCostCr += jProps.costCr;
++  }
++
++  const sensorsCostCr = machine.sensors.length * SENSOR_ACCESSORY_SPEC.costCr;
++
++  return {
++    totalMassKg: partsMassKg + jointsMassKg,
++    partsMassKg,
++    jointsMassKg,
++    totalCostCr: partsCostCr + jointsCostCr + sensorsCostCr,
++    partsCostCr,
++    jointsCostCr,
++    sensorsCostCr,
++    totalMotorRatedPowerW,
++    batteryEnergyJ,
++    batteryMaxPowerW,
++  };
++}
+diff --git a/forge-arena/packages/catalog/src/index.ts b/forge-arena/packages/catalog/src/index.ts
+new file mode 100644
+index 0000000..47c3421
+--- /dev/null
++++ b/forge-arena/packages/catalog/src/index.ts
+@@ -0,0 +1,3 @@
++export * from './catalog-data';
++export * from './geometry';
++export * from './rulesets';
+diff --git a/forge-arena/packages/catalog/src/rulesets.ts b/forge-arena/packages/catalog/src/rulesets.ts
+new file mode 100644
+index 0000000..a3f0554
+--- /dev/null
++++ b/forge-arena/packages/catalog/src/rulesets.ts
+@@ -0,0 +1,89 @@
++/**
++ * FORGE ARENA V1 Competition Rulesets per Design Spec v1.3 Section 8.1.
++ *
++ * Pure deterministic configuration module: zero dependency on DOM, Three.js,
++ * Node builtins, wall-clock time, or Math.random.
++ */
++
++import { sha256Hex, type ReadonlyVec3 } from '@forge-arena/math';
++import { serializeJcs } from '@forge-arena/protocol';
++
++import {
++  CATALOG_HASH,
++  CATALOG_VERSION,
++  DEFAULT_RESTITUTION,
++} from './catalog-data';
++
++export interface CompetitionRuleset {
++  readonly id: string;
++  readonly version: string;
++  readonly catalogVersion: string;
++  readonly catalogHash: string;
++  readonly maxMassKg: number;
++  readonly maxEnvelopeM: ReadonlyVec3;
++  readonly maxDynamicRadiusM: number;
++  readonly maxParts: number;
++  readonly maxDynamicBodies: number;
++  readonly maxColliders: number;
++  readonly maxMovableJoints: number;
++  readonly maxActuators: number;
++  readonly maxSensors: number;
++  readonly minDynamicBodyMassKg: number;
++  readonly maxJointMassRatio: number;
++  readonly maxBatteryEnergyJ: number;
++  readonly maxBatteryPowerW: number;
++  readonly maxTotalMotorRatedPowerW: number;
++  readonly maxCostCr: number;
++  readonly maxJsonBytes: number;
++  readonly substepDt: number;
++  readonly outerHz: number;
++  readonly outerDt: number;
++  readonly internalSubsteps: number;
++  readonly maxRunTimeS: number;
++  readonly maxRunTicks: number;
++  readonly settlingTicks: number;
++  readonly controlEveryOuterTicks: number;
++  readonly gravity: ReadonlyVec3;
++  readonly restitution: number;
++}
++
++/**
++ * V1 Off-road competition ruleset `terrain-open-1` (Design Spec v1.3 Section 8.1).
++ */
++export const TERRAIN_OPEN_1_RULESET: CompetitionRuleset = {
++  id: 'terrain-open-1',
++  version: '1.0',
++  catalogVersion: CATALOG_VERSION,
++  catalogHash: CATALOG_HASH,
++  maxMassKg: 50,
++  maxEnvelopeM: [1.5, 1.2, 1.8],
++  maxDynamicRadiusM: 1.75,
++  maxParts: 128,
++  maxDynamicBodies: 48,
++  maxColliders: 160,
++  maxMovableJoints: 47,
++  maxActuators: 16,
++  maxSensors: 32,
++  minDynamicBodyMassKg: 0.05,
++  maxJointMassRatio: 100,
++  maxBatteryEnergyJ: 720000,
++  maxBatteryPowerW: 2000,
++  maxTotalMotorRatedPowerW: 2000,
++  maxCostCr: 1000,
++  maxJsonBytes: 524288,
++  substepDt: 1 / 240,
++  outerHz: 120,
++  outerDt: 1 / 120,
++  internalSubsteps: 2,
++  maxRunTimeS: 120,
++  maxRunTicks: 14400,
++  settlingTicks: 360,
++  controlEveryOuterTicks: 4,
++  gravity: [0, -9.80665, 0],
++  restitution: DEFAULT_RESTITUTION,
++};
++
++/** Deterministic JCS SHA-256 hash of TERRAIN_OPEN_1_RULESET. */
++export const TERRAIN_OPEN_1_RULESET_HASH: string = sha256Hex(
++  serializeJcs(TERRAIN_OPEN_1_RULESET),
++);
+diff --git a/forge-arena/packages/controller-vm/package.json b/forge-arena/packages/controller-vm/package.json
+new file mode 100644
+index 0000000..f18044c
+--- /dev/null
++++ b/forge-arena/packages/controller-vm/package.json
+@@ -0,0 +1,12 @@
++{
++  "name": "@forge-arena/controller-vm",
++  "version": "0.1.0-p1",
++  "private": true,
++  "type": "module",
++  "main": "src/index.ts",
++  "types": "src/index.ts",
++  "dependencies": {
++    "@forge-arena/math": "0.1.0-p0",
++    "@forge-arena/protocol": "0.1.0-p1"
++  }
++}
+diff --git a/forge-arena/packages/controller-vm/src/fixed-point.ts b/forge-arena/packages/controller-vm/src/fixed-point.ts
+new file mode 100644
+index 0000000..f5e579e
+--- /dev/null
++++ b/forge-arena/packages/controller-vm/src/fixed-point.ts
+@@ -0,0 +1,147 @@
++/**
++ * BigInt Fixed-Point Arithmetic for FORGE ARENA Controller VM (Spec Section 7).
++ *
++ * Scale S = 1,000,000 (10^6), internal integer range [-10^12, +10^12] (real [-10^6, +10^6]).
++ * All intermediate operations use arbitrary-precision BigInt (handling 10^24+ intermediates
++ * without overflow), half-away-from-zero rounding, and post-operation saturation.
++ *
++ * Pure deterministic TypeScript: zero floating-point drift, zero platform APIs.
++ */
++
++import { VM_SCALE, VM_MIN, VM_MAX, roundDiv, saturateFixed, parseDecimalToFixed, type FixedResult } from '@forge-arena/protocol';
++export { VM_SCALE, VM_MIN, VM_MAX, MAX_DECIMAL_TOKEN_LENGTH, MAX_DECIMAL_EXPONENT_ABS, roundDiv, saturateFixed, parseDecimalToFixed, type FixedResult } from '@forge-arena/protocol';
++
++export interface FixedDivResult extends FixedResult { readonly divZero: boolean }
++export interface FixedModResult extends FixedResult { readonly modDomain: boolean }
++export interface FixedSqrtResult extends FixedResult { readonly sqrtDomain: boolean }
++
++/**
++ * Quantizes a finite JavaScript number into fixed-point BigInt using exact decimal
++ * rounding (half-away-from-zero) and saturation.
++ * Throws RangeError if input is NaN or +/-Infinity (never masks non-finite values).
++ */
++export function quantizeFiniteNumberToFixed(v: number): FixedResult {
++  if (typeof v !== 'number' || !Number.isFinite(v)) {
++    throw new RangeError(`Non-finite numeric value: ${String(v)}`);
++  }
++  if (v === 0) {
++    // Normalizes -0 to 0n
++    return { value: 0n, saturated: false };
++  }
++  // Fast range guards before string formatting so extreme finite floats (e.g. 1e200, 1e-200)
++  // do not fail the JSON token |exp| <= 100 check.
++  if (v > 1e7) {
++    return { value: VM_MAX, saturated: true };
++  }
++  if (v < -1e7) {
++    return { value: VM_MIN, saturated: true };
++  }
++  if (v > -1e-9 && v < 1e-9) {
++    return { value: 0n, saturated: false };
++  }
++  return parseDecimalToFixed(v.toString());
++}
++
++/**
++ * Fixed-point addition with saturation.
++ */
++export function fixedAdd(a: bigint, b: bigint): FixedResult {
++  return saturateFixed(a + b);
++}
++
++/**
++ * Fixed-point subtraction with saturation.
++ */
++export function fixedSub(a: bigint, b: bigint): FixedResult {
++  return saturateFixed(a - b);
++}
++
++/**
++ * Fixed-point multiplication: saturateFixed(roundDiv(a * b, VM_SCALE)).
++ */
++export function fixedMul(a: bigint, b: bigint): FixedResult {
++  return saturateFixed(roundDiv(a * b, VM_SCALE));
++}
++
++/**
++ * Fixed-point division:
++ * - b === 0n -> { value: 0n, divZero: true, saturated: false }
++ * - otherwise -> saturateFixed(roundDiv(a * VM_SCALE, b))
++ */
++export function fixedDiv(a: bigint, b: bigint): FixedDivResult {
++  if (b === 0n) {
++    return { value: 0n, divZero: true, saturated: false };
++  }
++  const res = saturateFixed(roundDiv(a * VM_SCALE, b));
++  return { value: res.value, divZero: false, saturated: res.saturated };
++}
++
++/**
++ * Euclidean modulo for positive divisors:
++ * - b <= 0n -> { value: 0n, modDomain: true, saturated: false }
++ * - otherwise -> ((a % b) + b) % b in [0, b)
++ */
++export function fixedMod(a: bigint, b: bigint): FixedModResult {
++  if (b <= 0n) {
++    return { value: 0n, modDomain: true, saturated: false };
++  }
++  const r = ((a % b) + b) % b;
++  const res = saturateFixed(r);
++  return { value: res.value, modDomain: false, saturated: res.saturated };
++}
++
++/**
++ * Exact BigInt integer square root floor(sqrt(n)) via Newton's method.
++ * Precondition: n >= 0n.
++ */
++export function isqrtFloor(n: bigint): bigint {
++  if (n < 0n) {
++    throw new RangeError('isqrtFloor: negative input');
++  }
++  if (n < 2n) {
++    return n;
++  }
++  const bitLen = n.toString(2).length;
++  let r = 1n << BigInt((bitLen + 1) >> 1);
++  while (true) {
++    const next = (r + n / r) >> 1n;
++    if (next >= r) {
++      return r;
++    }
++    r = next;
++  }
++}
++
++/**
++ * Fixed-point square root:
++ * - a < 0n -> { value: 0n, sqrtDomain: true, saturated: false }
++ * - a >= 0n -> exact nearest integer to sqrt(a * VM_SCALE), breaking ties upward:
++ *   r = floor(sqrt(N)), return (4*r*r + 4*r + 1 <= 4*N) ? r + 1n : r
++ */
++export function fixedSqrt(a: bigint): FixedSqrtResult {
++  if (a < 0n) {
++    return { value: 0n, sqrtDomain: true, saturated: false };
++  }
++  if (a === 0n) {
++    return { value: 0n, sqrtDomain: false, saturated: false };
++  }
++  const n = a * VM_SCALE;
++  const r = isqrtFloor(n);
++  const rounded = 4n * r * r + 4n * r + 1n <= 4n * n ? r + 1n : r;
++  const res = saturateFixed(rounded);
++  return { value: res.value, sqrtDomain: false, saturated: res.saturated };
++}
++
++/**
++ * Fixed-point absolute value with saturation.
++ */
++export function fixedAbs(a: bigint): FixedResult {
++  return saturateFixed(a < 0n ? -a : a);
++}
++
++/**
++ * Fixed-point negation with saturation.
++ */
++export function fixedNeg(a: bigint): FixedResult {
++  return saturateFixed(-a);
++}
+diff --git a/forge-arena/packages/controller-vm/src/index.ts b/forge-arena/packages/controller-vm/src/index.ts
+new file mode 100644
+index 0000000..1a8001e
+--- /dev/null
++++ b/forge-arena/packages/controller-vm/src/index.ts
+@@ -0,0 +1,4 @@
++export * from './fixed-point';
++export * from './trig-table';
++export * from './vm';
++export * from './state-codec';
+diff --git a/forge-arena/packages/controller-vm/src/state-codec.ts b/forge-arena/packages/controller-vm/src/state-codec.ts
+new file mode 100644
+index 0000000..1ce9bb5
+--- /dev/null
++++ b/forge-arena/packages/controller-vm/src/state-codec.ts
+@@ -0,0 +1,323 @@
++/**
++ * Binary State Codec for FORGE ARENA Spec Section 9.1 Tag 4 (`controller_vm`),
++ * matching the formal P1 contract in `docs/p1/state-layout-p1.json`.
++ *
++ * All integers are little-endian:
++ *   Section header (6 bytes):
++ *     u16  tag = 4 (STATE_TAG_CONTROLLER_VM)
++ *     u32  payloadByteLength
++ *   Payload (base 28 bytes when regCount=0, actCount=0):
++ *     u32  registerCount (<= 128)
++ *     i64[registerCount]  registers (two's complement, in [-10^12, +10^12])
++ *     u32  actuatorCount (<= 32)
++ *     (i64 driveOutput, i64 brakeOutput)[actuatorCount]  in canonical actuator order
++ *     u32  lastTickDiagFlags (upper bits ~0x0F must be 0)
++ *     u32  cumulativeDiagCounts.divZero
++ *     u32  cumulativeDiagCounts.modDomain
++ *     u32  cumulativeDiagCounts.sqrtDomain
++ *     u32  cumulativeDiagCounts.saturated
++ */
++
++import { sha256Hex } from '@forge-arena/math';
++import { VM_MAX, VM_MIN, VM_SCALE } from './fixed-point';
++import {
++  DIAG_VALID_MASK,
++  assertDiagCount,
++  VM_MAX_ACTUATORS,
++  VM_MAX_REGISTERS,
++  VmError,
++  ControllerVm,
++  type VmDiagCounts,
++  type VmSnapshot,
++} from './vm';
++
++export const STATE_TAG_CONTROLLER_VM = 4;
++export const STATE_TAG4_HEADER_BYTES = 6; // u16 tag + u32 byteLength
++export const STATE_TAG4_BASE_PAYLOAD_BYTES = 28; // 4 + 4 + 4 + 16
++
++export interface DecodedVmState {
++  readonly tag: number;
++  readonly registers: BigInt64Array;
++  readonly actuatorOutputs: ReadonlyArray<{
++    readonly drive: bigint;
++    readonly brake: bigint;
++  }>;
++  readonly lastTickDiagFlags: number;
++  readonly cumulativeDiagCounts: Readonly<VmDiagCounts>;
++}
++
++function isControllerVm(source: ControllerVm | VmSnapshot): source is ControllerVm {
++  return source instanceof ControllerVm;
++}
++
++function assertUniqueActuatorOrder(order: readonly string[]): void {
++  if (order.length > VM_MAX_ACTUATORS) {
++    throw new VmError(
++      'VM_ERROR',
++      `actuatorOrder length (${order.length}) exceeds limit ${VM_MAX_ACTUATORS}`,
++    );
++  }
++  const seen = new Set<string>();
++  for (const id of order) {
++    if (seen.has(id)) {
++      throw new VmError('VM_ERROR', `Duplicate actuator id "${id}" in actuatorOrder`);
++    }
++    seen.add(id);
++  }
++}
++
++function resolveActuatorValues(
++  source: ControllerVm | VmSnapshot,
++  actuatorOrder?: readonly string[],
++): {
++  readonly order: readonly string[];
++  readonly drives: readonly bigint[];
++  readonly brakes: readonly bigint[];
++} {
++  const snapshot = isControllerVm(source) ? source.snapshot() : source;
++  function checkedMap(entries: VmSnapshot['driveOutputs'], min: bigint, label: string): Map<string, bigint> {
++    if (!Array.isArray(entries) || entries.length > VM_MAX_ACTUATORS) {
++      throw new VmError('VM_ERROR', `Invalid ${label} entries`);
++    }
++    const result = new Map<string, bigint>();
++    for (const entry of entries) {
++      if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' ||
++          entry[0].length === 0 || result.has(entry[0]) || typeof entry[1] !== 'bigint' ||
++          entry[1] < min || entry[1] > VM_SCALE) {
++        throw new VmError('VM_ERROR', `Invalid ${label} entry`);
++      }
++      result.set(entry[0], entry[1]);
++    }
++    return result;
++  }
++  const driveMap = checkedMap(snapshot.driveOutputs, -VM_SCALE, 'drive');
++  const brakeMap = checkedMap(snapshot.brakeOutputs, 0n, 'brake');
++  const canonicalOrder = [...driveMap.keys()].sort();
++  const order = actuatorOrder ?? canonicalOrder;
++  assertUniqueActuatorOrder(order);
++  if (order.length !== canonicalOrder.length || brakeMap.size !== canonicalOrder.length ||
++      order.some((id, i) => id !== canonicalOrder[i] || !brakeMap.has(id))) {
++    throw new VmError('VM_ERROR', 'Actuator sets/order do not match canonical state');
++  }
++  return { order, drives: order.map(id => driveMap.get(id)!), brakes: order.map(id => brakeMap.get(id)!) };
++}
++
++/**
++ * Encodes the Tag 4 (`controller_vm`) payload bytes (excluding the 6-byte section header).
++ */
++export function encodeVmStatePayload(
++  source: ControllerVm | VmSnapshot,
++  actuatorOrder?: readonly string[],
++): Uint8Array {
++  const regs = source.registers;
++  if (!(regs instanceof BigInt64Array)) throw new VmError('VM_ERROR', 'Invalid registers');
++  const regCount = regs.length;
++  if (regCount > VM_MAX_REGISTERS) {
++    throw new VmError('VM_ERROR', `registerCount (${regCount}) exceeds limit ${VM_MAX_REGISTERS}`);
++  }
++  for (const r of regs) {
++    if (r < VM_MIN || r > VM_MAX) throw new VmError('VM_ERROR', 'Register out of range');
++  }
++  const flags = source.lastTickDiagFlags;
++  if (!Number.isInteger(flags) || flags < 0 || flags > DIAG_VALID_MASK) {
++    throw new VmError('VM_ERROR', 'Invalid diagnostic flags');
++  }
++  const counts = source.cumulativeDiagCounts;
++  if (!counts || typeof counts !== 'object') throw new VmError('VM_ERROR', 'Missing diagnostic counters');
++  const checkedCounts = {
++    divZero: assertDiagCount(counts.divZero, 'divZero'),
++    modDomain: assertDiagCount(counts.modDomain, 'modDomain'),
++    sqrtDomain: assertDiagCount(counts.sqrtDomain, 'sqrtDomain'),
++    saturated: assertDiagCount(counts.saturated, 'saturated'),
++  };
++  const { order, drives, brakes } = resolveActuatorValues(source, actuatorOrder);
++  const actCount = order.length;
++
++  const payloadBytes = 4 + regCount * 8 + 4 + actCount * 16 + 20;
++  const buf = new ArrayBuffer(payloadBytes);
++  const view = new DataView(buf);
++  let offset = 0;
++
++  // u32 registerCount + i64[] registers
++  view.setUint32(offset, regCount, true);
++  offset += 4;
++  for (let i = 0; i < regCount; i++) {
++    view.setBigInt64(offset, regs[i]!, true);
++    offset += 8;
++  }
++
++  // u32 actuatorCount + (i64 drive, i64 brake)[] in actuator order
++  view.setUint32(offset, actCount, true);
++  offset += 4;
++  for (let i = 0; i < actCount; i++) {
++    view.setBigInt64(offset, drives[i]!, true);
++    offset += 8;
++    view.setBigInt64(offset, brakes[i]!, true);
++    offset += 8;
++  }
++
++  // u32 lastTickDiagFlags
++  view.setUint32(offset, flags, true);
++  offset += 4;
++
++  // u32 x 4 cumulativeDiagCounts
++  view.setUint32(offset, checkedCounts.divZero, true);
++  offset += 4;
++  view.setUint32(offset, checkedCounts.modDomain, true);
++  offset += 4;
++  view.setUint32(offset, checkedCounts.sqrtDomain, true);
++  offset += 4;
++  view.setUint32(offset, checkedCounts.saturated, true);
++
++  return new Uint8Array(buf);
++}
++
++/**
++ * Encodes the complete Spec 9.1 Tag 4 (`controller_vm`) binary section:
++ *   [u16 tag=4][u32 payloadByteLength][payload...]
++ */
++export function encodeVmStateSection(
++  source: ControllerVm | VmSnapshot,
++  actuatorOrder?: readonly string[],
++): Uint8Array {
++  const payload = encodeVmStatePayload(source, actuatorOrder);
++  const section = new Uint8Array(STATE_TAG4_HEADER_BYTES + payload.byteLength);
++  const view = new DataView(section.buffer, section.byteOffset, section.byteLength);
++  view.setUint16(0, STATE_TAG_CONTROLLER_VM, true);
++  view.setUint32(2, payload.byteLength, true);
++  section.set(payload, STATE_TAG4_HEADER_BYTES);
++  return section;
++}
++
++/**
++ * Safely decodes and validates a Tag 4 (`controller_vm`) binary section.
++ * Enforces regCount <= 128, actCount <= 32, and exact payload byte length BEFORE any array
++ * allocation (OOM prevention), and validates all decoded value ranges and flag masks.
++ * Throws VmError('VM_ERROR', ...) on any malformed or out-of-range input.
++ */
++export function decodeVmStateSection(bytes: Uint8Array): DecodedVmState {
++  if (bytes.byteLength < STATE_TAG4_HEADER_BYTES + STATE_TAG4_BASE_PAYLOAD_BYTES) {
++    throw new VmError('VM_ERROR', `Tag 4 section too short: ${bytes.byteLength} bytes`);
++  }
++  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++  const tag = view.getUint16(0, true);
++  if (tag !== STATE_TAG_CONTROLLER_VM) {
++    throw new VmError('VM_ERROR', `Expected Tag ${STATE_TAG_CONTROLLER_VM}, got ${tag}`);
++  }
++  const payloadLen = view.getUint32(2, true);
++  if (STATE_TAG4_HEADER_BYTES + payloadLen !== bytes.byteLength) {
++    throw new VmError(
++      'VM_ERROR',
++      `Tag 4 payload length mismatch: header=${payloadLen}, actual=${bytes.byteLength - STATE_TAG4_HEADER_BYTES}`,
++    );
++  }
++
++  // Validate regCount, actCount, and exact payload length BEFORE allocating BigInt64Array.
++  const regCount = view.getUint32(STATE_TAG4_HEADER_BYTES, true);
++  if (regCount > VM_MAX_REGISTERS) {
++    throw new VmError(
++      'VM_ERROR',
++      `Tag 4 regCount (${regCount}) exceeds maximum allowed (${VM_MAX_REGISTERS})`,
++    );
++  }
++
++  const actCountOffset = STATE_TAG4_HEADER_BYTES + 4 + regCount * 8;
++  if (actCountOffset + 4 > bytes.byteLength) {
++    throw new VmError(
++      'VM_ERROR',
++      `Tag 4 section truncated before actuatorCount (regCount=${regCount}, bytes=${bytes.byteLength})`,
++    );
++  }
++
++  const actCount = view.getUint32(actCountOffset, true);
++  if (actCount > VM_MAX_ACTUATORS) {
++    throw new VmError(
++      'VM_ERROR',
++      `Tag 4 actCount (${actCount}) exceeds maximum allowed (${VM_MAX_ACTUATORS})`,
++    );
++  }
++
++  const expectedPayloadLen = 4 + regCount * 8 + 4 + actCount * 16 + 20;
++  if (payloadLen !== expectedPayloadLen) {
++    throw new VmError(
++      'VM_ERROR',
++      `Tag 4 payload length (${payloadLen}) does not match expected (${expectedPayloadLen}) for regCount=${regCount}, actCount=${actCount}`,
++    );
++  }
++
++  // Safe to allocate now that bounds and exact byte length are verified.
++  let offset = STATE_TAG4_HEADER_BYTES + 4;
++  const registers = new BigInt64Array(regCount);
++  for (let i = 0; i < regCount; i++) {
++    const val = view.getBigInt64(offset, true);
++    if (val < VM_MIN || val > VM_MAX) {
++      throw new VmError(
++        'VM_ERROR',
++        `Tag 4 register[${i}] (${val}) out of valid range [${VM_MIN}, ${VM_MAX}]`,
++      );
++    }
++    registers[i] = val;
++    offset += 8;
++  }
++
++  // Advance past actuatorCount (already read and validated)
++  offset += 4;
++
++  const actuatorOutputs: Array<{ readonly drive: bigint; readonly brake: bigint }> = [];
++  for (let i = 0; i < actCount; i++) {
++    const drive = view.getBigInt64(offset, true);
++    offset += 8;
++    const brake = view.getBigInt64(offset, true);
++    offset += 8;
++    if (drive < -VM_SCALE || drive > VM_SCALE) {
++      throw new VmError(
++        'VM_ERROR',
++        `Tag 4 actuator[${i}].drive (${drive}) out of valid range [${-VM_SCALE}, ${VM_SCALE}]`,
++      );
++    }
++    if (brake < 0n || brake > VM_SCALE) {
++      throw new VmError(
++        'VM_ERROR',
++        `Tag 4 actuator[${i}].brake (${brake}) out of valid range [0, ${VM_SCALE}]`,
++      );
++    }
++    actuatorOutputs.push({ drive, brake });
++  }
++
++  const lastTickDiagFlags = view.getUint32(offset, true);
++  offset += 4;
++  if ((lastTickDiagFlags & ~DIAG_VALID_MASK) !== 0) {
++    throw new VmError(
++      'VM_ERROR',
++      `Tag 4 lastTickDiagFlags (0x${lastTickDiagFlags.toString(16)}) has invalid upper bits`,
++    );
++  }
++
++  const divZero = view.getUint32(offset, true);
++  offset += 4;
++  const modDomain = view.getUint32(offset, true);
++  offset += 4;
++  const sqrtDomain = view.getUint32(offset, true);
++  offset += 4;
++  const saturated = view.getUint32(offset, true);
++  offset += 4;
++
++  return {
++    tag,
++    registers,
++    actuatorOutputs,
++    lastTickDiagFlags,
++    cumulativeDiagCounts: { divZero, modDomain, sqrtDomain, saturated },
++  };
++}
++
++/**
++ * Computes the canonical SHA-256 hex digest of the Tag 4 (`controller_vm`) state section
++ * using `@forge-arena/math`'s pure-TS `sha256Hex`.
++ */
++export function computeVmStateDigest(
++  source: ControllerVm | VmSnapshot,
++  actuatorOrder?: readonly string[],
++): string {
++  return sha256Hex(encodeVmStateSection(source, actuatorOrder));
++}
+diff --git a/forge-arena/packages/controller-vm/src/trig-table.ts b/forge-arena/packages/controller-vm/src/trig-table.ts
+new file mode 100644
+index 0000000..cd00102
+--- /dev/null
++++ b/forge-arena/packages/controller-vm/src/trig-table.ts
+@@ -0,0 +1,616 @@
++/**
++ * Deterministic 4096-point Fixed-Point Trigonometry Table for FORGE ARENA VM (Spec Section 7).
++ *
++ * Period: TRIG_PERIOD = 6,283,185 (pi approx 3,141,593) in fixed-point units (S = 10^6).
++ * Table generated statically with 70-digit Python decimal precision (half-away-from-zero).
++ * Zero runtime floating-point trigonometry; SHA-256 integrity hash pinned below.
++ */
++
++import { sha256Hex } from '@forge-arena/math';
++import { roundDiv } from './fixed-point';
++
++export const TRIG_PERIOD = 6_283_185n;
++export const TRIG_PI = 3_141_593n;
++export const TRIG_TABLE_SIZE = 4096;
++export const TRIG_TABLE_SIZE_BIGINT = 4096n;
++export const TRIG_QUARTER_SHIFT = 1024n;
++const TRIG_TOTAL_RATIONAL_RANGE = TRIG_TABLE_SIZE_BIGINT * TRIG_PERIOD;
++const TRIG_QUARTER_RATIONAL_OFFSET = TRIG_QUARTER_SHIFT * TRIG_PERIOD;
++
++/**
++ * Canonical SHA-256 hex digest of `SIN_TABLE_4096` encoded as 4096 little-endian
++ * signed 64-bit integers (`i64 LE`, 32,768 bytes total).
++ */
++export const TRIG_TABLE_SHA256 = 'd6b119a41791a14d918745afd50de87fd69e49120294dd2e871368a1b0b370b5';
++
++/**
++ * Canonical SHA-256 hex digest of `SIN_TABLE_4096` encoded as 4096 little-endian
++ * signed 32-bit integers (`i32 LE`, 16,384 bytes total), matching compact WASM/C tables.
++ */
++export const TRIG_TABLE_I32_SHA256 = '0cb98c4525df284dea8a57d7600078d9ea640c246e248112d340a7b7e41e6b44';
++
++export const SIN_TABLE_4096: readonly bigint[] = Object.freeze([
++  0n, 1534n, 3068n, 4602n, 6136n, 7670n, 9204n, 10738n,
++  12272n, 13805n, 15339n, 16873n, 18407n, 19940n, 21474n, 23008n,
++  24541n, 26075n, 27608n, 29142n, 30675n, 32208n, 33741n, 35274n,
++  36807n, 38340n, 39873n, 41406n, 42938n, 44471n, 46003n, 47535n,
++  49068n, 50600n, 52132n, 53664n, 55195n, 56727n, 58258n, 59790n,
++  61321n, 62852n, 64383n, 65913n, 67444n, 68974n, 70505n, 72035n,
++  73565n, 75094n, 76624n, 78153n, 79682n, 81211n, 82740n, 84269n,
++  85797n, 87326n, 88854n, 90381n, 91909n, 93436n, 94963n, 96490n,
++  98017n, 99544n, 101070n, 102596n, 104122n, 105647n, 107172n, 108697n,
++  110222n, 111747n, 113271n, 114795n, 116319n, 117842n, 119365n, 120888n,
++  122411n, 123933n, 125455n, 126977n, 128498n, 130019n, 131540n, 133061n,
++  134581n, 136101n, 137620n, 139139n, 140658n, 142177n, 143695n, 145213n,
++  146730n, 148248n, 149765n, 151281n, 152797n, 154313n, 155828n, 157343n,
++  158858n, 160372n, 161886n, 163400n, 164913n, 166426n, 167938n, 169450n,
++  170962n, 172473n, 173984n, 175494n, 177004n, 178514n, 180023n, 181532n,
++  183040n, 184548n, 186055n, 187562n, 189069n, 190575n, 192080n, 193586n,
++  195090n, 196595n, 198098n, 199602n, 201105n, 202607n, 204109n, 205610n,
++  207111n, 208612n, 210112n, 211611n, 213110n, 214609n, 216107n, 217604n,
++  219101n, 220598n, 222094n, 223589n, 225084n, 226578n, 228072n, 229565n,
++  231058n, 232550n, 234042n, 235533n, 237024n, 238514n, 240003n, 241492n,
++  242980n, 244468n, 245955n, 247442n, 248928n, 250413n, 251898n, 253382n,
++  254866n, 256349n, 257831n, 259313n, 260794n, 262275n, 263755n, 265234n,
++  266713n, 268191n, 269668n, 271145n, 272621n, 274097n, 275572n, 277046n,
++  278520n, 279993n, 281465n, 282937n, 284408n, 285878n, 287347n, 288816n,
++  290285n, 291752n, 293219n, 294685n, 296151n, 297616n, 299080n, 300543n,
++  302006n, 303468n, 304929n, 306390n, 307850n, 309309n, 310767n, 312225n,
++  313682n, 315138n, 316593n, 318048n, 319502n, 320955n, 322408n, 323859n,
++  325310n, 326760n, 328210n, 329658n, 331106n, 332553n, 334000n, 335445n,
++  336890n, 338334n, 339777n, 341219n, 342661n, 344101n, 345541n, 346980n,
++  348419n, 349856n, 351293n, 352729n, 354164n, 355598n, 357031n, 358463n,
++  359895n, 361326n, 362756n, 364185n, 365613n, 367040n, 368467n, 369892n,
++  371317n, 372741n, 374164n, 375586n, 377007n, 378428n, 379847n, 381266n,
++  382683n, 384100n, 385516n, 386931n, 388345n, 389758n, 391170n, 392582n,
++  393992n, 395401n, 396810n, 398218n, 399624n, 401030n, 402435n, 403838n,
++  405241n, 406643n, 408044n, 409444n, 410843n, 412241n, 413638n, 415034n,
++  416430n, 417824n, 419217n, 420609n, 422000n, 423390n, 424780n, 426168n,
++  427555n, 428941n, 430326n, 431711n, 433094n, 434476n, 435857n, 437237n,
++  438616n, 439994n, 441371n, 442747n, 444122n, 445496n, 446869n, 448241n,
++  449611n, 450981n, 452350n, 453717n, 455084n, 456449n, 457813n, 459177n,
++  460539n, 461900n, 463260n, 464619n, 465976n, 467333n, 468689n, 470043n,
++  471397n, 472749n, 474100n, 475450n, 476799n, 478147n, 479494n, 480839n,
++  482184n, 483527n, 484869n, 486210n, 487550n, 488889n, 490226n, 491563n,
++  492898n, 494232n, 495565n, 496897n, 498228n, 499557n, 500885n, 502212n,
++  503538n, 504863n, 506187n, 507509n, 508830n, 510150n, 511469n, 512786n,
++  514103n, 515418n, 516732n, 518045n, 519356n, 520666n, 521975n, 523283n,
++  524590n, 525895n, 527199n, 528502n, 529804n, 531104n, 532403n, 533701n,
++  534998n, 536293n, 537587n, 538880n, 540171n, 541462n, 542751n, 544039n,
++  545325n, 546610n, 547894n, 549177n, 550458n, 551738n, 553017n, 554294n,
++  555570n, 556845n, 558119n, 559391n, 560662n, 561931n, 563199n, 564466n,
++  565732n, 566996n, 568259n, 569521n, 570781n, 572040n, 573297n, 574553n,
++  575808n, 577062n, 578314n, 579565n, 580814n, 582062n, 583309n, 584554n,
++  585798n, 587040n, 588282n, 589521n, 590760n, 591997n, 593232n, 594466n,
++  595699n, 596931n, 598161n, 599389n, 600616n, 601842n, 603067n, 604290n,
++  605511n, 606731n, 607950n, 609167n, 610383n, 611597n, 612810n, 614022n,
++  615232n, 616440n, 617647n, 618853n, 620057n, 621260n, 622461n, 623661n,
++  624859n, 626056n, 627252n, 628446n, 629638n, 630829n, 632019n, 633207n,
++  634393n, 635578n, 636762n, 637944n, 639124n, 640303n, 641481n, 642657n,
++  643832n, 645005n, 646176n, 647346n, 648514n, 649681n, 650847n, 652011n,
++  653173n, 654334n, 655493n, 656651n, 657807n, 658961n, 660114n, 661266n,
++  662416n, 663564n, 664711n, 665856n, 667000n, 668142n, 669283n, 670422n,
++  671559n, 672695n, 673829n, 674962n, 676093n, 677222n, 678350n, 679476n,
++  680601n, 681724n, 682846n, 683965n, 685084n, 686200n, 687315n, 688429n,
++  689541n, 690651n, 691759n, 692866n, 693971n, 695075n, 696177n, 697278n,
++  698376n, 699473n, 700569n, 701663n, 702755n, 703845n, 704934n, 706021n,
++  707107n, 708191n, 709273n, 710353n, 711432n, 712509n, 713585n, 714659n,
++  715731n, 716801n, 717870n, 718937n, 720003n, 721066n, 722128n, 723188n,
++  724247n, 725304n, 726359n, 727413n, 728464n, 729514n, 730563n, 731609n,
++  732654n, 733697n, 734739n, 735779n, 736817n, 737853n, 738887n, 739920n,
++  740951n, 741980n, 743008n, 744034n, 745058n, 746080n, 747101n, 748119n,
++  749136n, 750152n, 751165n, 752177n, 753187n, 754195n, 755201n, 756206n,
++  757209n, 758210n, 759209n, 760207n, 761202n, 762196n, 763188n, 764179n,
++  765167n, 766154n, 767139n, 768122n, 769103n, 770083n, 771061n, 772036n,
++  773010n, 773983n, 774953n, 775922n, 776888n, 777853n, 778817n, 779778n,
++  780737n, 781695n, 782651n, 783605n, 784557n, 785507n, 786455n, 787402n,
++  788346n, 789289n, 790230n, 791169n, 792107n, 793042n, 793975n, 794907n,
++  795837n, 796765n, 797691n, 798615n, 799537n, 800458n, 801376n, 802293n,
++  803208n, 804120n, 805031n, 805940n, 806848n, 807753n, 808656n, 809558n,
++  810457n, 811355n, 812251n, 813144n, 814036n, 814926n, 815814n, 816701n,
++  817585n, 818467n, 819348n, 820226n, 821103n, 821977n, 822850n, 823721n,
++  824589n, 825456n, 826321n, 827184n, 828045n, 828904n, 829761n, 830616n,
++  831470n, 832321n, 833170n, 834018n, 834863n, 835706n, 836548n, 837387n,
++  838225n, 839060n, 839894n, 840725n, 841555n, 842383n, 843208n, 844032n,
++  844854n, 845673n, 846491n, 847307n, 848120n, 848932n, 849742n, 850549n,
++  851355n, 852159n, 852961n, 853760n, 854558n, 855354n, 856147n, 856939n,
++  857729n, 858516n, 859302n, 860085n, 860867n, 861646n, 862424n, 863199n,
++  863973n, 864744n, 865514n, 866281n, 867046n, 867809n, 868571n, 869330n,
++  870087n, 870842n, 871595n, 872346n, 873095n, 873842n, 874587n, 875329n,
++  876070n, 876809n, 877545n, 878280n, 879012n, 879743n, 880471n, 881197n,
++  881921n, 882643n, 883363n, 884081n, 884797n, 885511n, 886223n, 886932n,
++  887640n, 888345n, 889048n, 889750n, 890449n, 891146n, 891841n, 892534n,
++  893224n, 893913n, 894599n, 895284n, 895966n, 896646n, 897325n, 898001n,
++  898674n, 899346n, 900016n, 900683n, 901349n, 902012n, 902673n, 903332n,
++  903989n, 904644n, 905297n, 905947n, 906596n, 907242n, 907886n, 908528n,
++  909168n, 909806n, 910441n, 911075n, 911706n, 912335n, 912962n, 913587n,
++  914210n, 914830n, 915449n, 916065n, 916679n, 917291n, 917901n, 918508n,
++  919114n, 919717n, 920318n, 920917n, 921514n, 922109n, 922701n, 923291n,
++  923880n, 924465n, 925049n, 925631n, 926210n, 926787n, 927363n, 927935n,
++  928506n, 929075n, 929641n, 930205n, 930767n, 931327n, 931884n, 932440n,
++  932993n, 933544n, 934093n, 934639n, 935184n, 935726n, 936266n, 936803n,
++  937339n, 937872n, 938404n, 938932n, 939459n, 939984n, 940506n, 941026n,
++  941544n, 942060n, 942573n, 943084n, 943593n, 944100n, 944605n, 945107n,
++  945607n, 946105n, 946601n, 947094n, 947586n, 948075n, 948561n, 949046n,
++  949528n, 950008n, 950486n, 950962n, 951435n, 951906n, 952375n, 952842n,
++  953306n, 953768n, 954228n, 954686n, 955141n, 955594n, 956045n, 956494n,
++  956940n, 957385n, 957826n, 958266n, 958703n, 959139n, 959572n, 960002n,
++  960431n, 960857n, 961280n, 961702n, 962121n, 962538n, 962953n, 963366n,
++  963776n, 964184n, 964590n, 964993n, 965394n, 965793n, 966190n, 966584n,
++  966976n, 967366n, 967754n, 968139n, 968522n, 968903n, 969281n, 969657n,
++  970031n, 970403n, 970772n, 971139n, 971504n, 971866n, 972226n, 972584n,
++  972940n, 973293n, 973644n, 973993n, 974339n, 974684n, 975025n, 975365n,
++  975702n, 976037n, 976370n, 976700n, 977028n, 977354n, 977677n, 977999n,
++  978317n, 978634n, 978948n, 979260n, 979570n, 979877n, 980182n, 980485n,
++  980785n, 981083n, 981379n, 981673n, 981964n, 982253n, 982539n, 982824n,
++  983105n, 983385n, 983662n, 983937n, 984210n, 984480n, 984749n, 985014n,
++  985278n, 985539n, 985798n, 986054n, 986308n, 986560n, 986809n, 987057n,
++  987301n, 987544n, 987784n, 988022n, 988258n, 988491n, 988722n, 988950n,
++  989177n, 989400n, 989622n, 989841n, 990058n, 990273n, 990485n, 990695n,
++  990903n, 991108n, 991311n, 991511n, 991710n, 991906n, 992099n, 992291n,
++  992480n, 992666n, 992850n, 993032n, 993212n, 993389n, 993564n, 993737n,
++  993907n, 994075n, 994240n, 994404n, 994565n, 994723n, 994879n, 995033n,
++  995185n, 995334n, 995481n, 995625n, 995767n, 995907n, 996045n, 996180n,
++  996313n, 996443n, 996571n, 996697n, 996820n, 996941n, 997060n, 997176n,
++  997290n, 997402n, 997511n, 997618n, 997723n, 997825n, 997925n, 998023n,
++  998118n, 998211n, 998302n, 998390n, 998476n, 998559n, 998640n, 998719n,
++  998795n, 998870n, 998941n, 999011n, 999078n, 999142n, 999205n, 999265n,
++  999322n, 999378n, 999431n, 999481n, 999529n, 999575n, 999619n, 999660n,
++  999699n, 999735n, 999769n, 999801n, 999831n, 999858n, 999882n, 999905n,
++  999925n, 999942n, 999958n, 999971n, 999981n, 999989n, 999995n, 999999n,
++  1000000n, 999999n, 999995n, 999989n, 999981n, 999971n, 999958n, 999942n,
++  999925n, 999905n, 999882n, 999858n, 999831n, 999801n, 999769n, 999735n,
++  999699n, 999660n, 999619n, 999575n, 999529n, 999481n, 999431n, 999378n,
++  999322n, 999265n, 999205n, 999142n, 999078n, 999011n, 998941n, 998870n,
++  998795n, 998719n, 998640n, 998559n, 998476n, 998390n, 998302n, 998211n,
++  998118n, 998023n, 997925n, 997825n, 997723n, 997618n, 997511n, 997402n,
++  997290n, 997176n, 997060n, 996941n, 996820n, 996697n, 996571n, 996443n,
++  996313n, 996180n, 996045n, 995907n, 995767n, 995625n, 995481n, 995334n,
++  995185n, 995033n, 994879n, 994723n, 994565n, 994404n, 994240n, 994075n,
++  993907n, 993737n, 993564n, 993389n, 993212n, 993032n, 992850n, 992666n,
++  992480n, 992291n, 992099n, 991906n, 991710n, 991511n, 991311n, 991108n,
++  990903n, 990695n, 990485n, 990273n, 990058n, 989841n, 989622n, 989400n,
++  989177n, 988950n, 988722n, 988491n, 988258n, 988022n, 987784n, 987544n,
++  987301n, 987057n, 986809n, 986560n, 986308n, 986054n, 985798n, 985539n,
++  985278n, 985014n, 984749n, 984480n, 984210n, 983937n, 983662n, 983385n,
++  983105n, 982824n, 982539n, 982253n, 981964n, 981673n, 981379n, 981083n,
++  980785n, 980485n, 980182n, 979877n, 979570n, 979260n, 978948n, 978634n,
++  978317n, 977999n, 977677n, 977354n, 977028n, 976700n, 976370n, 976037n,
++  975702n, 975365n, 975025n, 974684n, 974339n, 973993n, 973644n, 973293n,
++  972940n, 972584n, 972226n, 971866n, 971504n, 971139n, 970772n, 970403n,
++  970031n, 969657n, 969281n, 968903n, 968522n, 968139n, 967754n, 967366n,
++  966976n, 966584n, 966190n, 965793n, 965394n, 964993n, 964590n, 964184n,
++  963776n, 963366n, 962953n, 962538n, 962121n, 961702n, 961280n, 960857n,
++  960431n, 960002n, 959572n, 959139n, 958703n, 958266n, 957826n, 957385n,
++  956940n, 956494n, 956045n, 955594n, 955141n, 954686n, 954228n, 953768n,
++  953306n, 952842n, 952375n, 951906n, 951435n, 950962n, 950486n, 950008n,
++  949528n, 949046n, 948561n, 948075n, 947586n, 947094n, 946601n, 946105n,
++  945607n, 945107n, 944605n, 944100n, 943593n, 943084n, 942573n, 942060n,
++  941544n, 941026n, 940506n, 939984n, 939459n, 938932n, 938404n, 937872n,
++  937339n, 936803n, 936266n, 935726n, 935184n, 934639n, 934093n, 933544n,
++  932993n, 932440n, 931884n, 931327n, 930767n, 930205n, 929641n, 929075n,
++  928506n, 927935n, 927363n, 926787n, 926210n, 925631n, 925049n, 924465n,
++  923880n, 923291n, 922701n, 922109n, 921514n, 920917n, 920318n, 919717n,
++  919114n, 918508n, 917901n, 917291n, 916679n, 916065n, 915449n, 914830n,
++  914210n, 913587n, 912962n, 912335n, 911706n, 911075n, 910441n, 909806n,
++  909168n, 908528n, 907886n, 907242n, 906596n, 905947n, 905297n, 904644n,
++  903989n, 903332n, 902673n, 902012n, 901349n, 900683n, 900016n, 899346n,
++  898674n, 898001n, 897325n, 896646n, 895966n, 895284n, 894599n, 893913n,
++  893224n, 892534n, 891841n, 891146n, 890449n, 889750n, 889048n, 888345n,
++  887640n, 886932n, 886223n, 885511n, 884797n, 884081n, 883363n, 882643n,
++  881921n, 881197n, 880471n, 879743n, 879012n, 878280n, 877545n, 876809n,
++  876070n, 875329n, 874587n, 873842n, 873095n, 872346n, 871595n, 870842n,
++  870087n, 869330n, 868571n, 867809n, 867046n, 866281n, 865514n, 864744n,
++  863973n, 863199n, 862424n, 861646n, 860867n, 860085n, 859302n, 858516n,
++  857729n, 856939n, 856147n, 855354n, 854558n, 853760n, 852961n, 852159n,
++  851355n, 850549n, 849742n, 848932n, 848120n, 847307n, 846491n, 845673n,
++  844854n, 844032n, 843208n, 842383n, 841555n, 840725n, 839894n, 839060n,
++  838225n, 837387n, 836548n, 835706n, 834863n, 834018n, 833170n, 832321n,
++  831470n, 830616n, 829761n, 828904n, 828045n, 827184n, 826321n, 825456n,
++  824589n, 823721n, 822850n, 821977n, 821103n, 820226n, 819348n, 818467n,
++  817585n, 816701n, 815814n, 814926n, 814036n, 813144n, 812251n, 811355n,
++  810457n, 809558n, 808656n, 807753n, 806848n, 805940n, 805031n, 804120n,
++  803208n, 802293n, 801376n, 800458n, 799537n, 798615n, 797691n, 796765n,
++  795837n, 794907n, 793975n, 793042n, 792107n, 791169n, 790230n, 789289n,
++  788346n, 787402n, 786455n, 785507n, 784557n, 783605n, 782651n, 781695n,
++  780737n, 779778n, 778817n, 777853n, 776888n, 775922n, 774953n, 773983n,
++  773010n, 772036n, 771061n, 770083n, 769103n, 768122n, 767139n, 766154n,
++  765167n, 764179n, 763188n, 762196n, 761202n, 760207n, 759209n, 758210n,
++  757209n, 756206n, 755201n, 754195n, 753187n, 752177n, 751165n, 750152n,
++  749136n, 748119n, 747101n, 746080n, 745058n, 744034n, 743008n, 741980n,
++  740951n, 739920n, 738887n, 737853n, 736817n, 735779n, 734739n, 733697n,
++  732654n, 731609n, 730563n, 729514n, 728464n, 727413n, 726359n, 725304n,
++  724247n, 723188n, 722128n, 721066n, 720003n, 718937n, 717870n, 716801n,
++  715731n, 714659n, 713585n, 712509n, 711432n, 710353n, 709273n, 708191n,
++  707107n, 706021n, 704934n, 703845n, 702755n, 701663n, 700569n, 699473n,
++  698376n, 697278n, 696177n, 695075n, 693971n, 692866n, 691759n, 690651n,
++  689541n, 688429n, 687315n, 686200n, 685084n, 683965n, 682846n, 681724n,
++  680601n, 679476n, 678350n, 677222n, 676093n, 674962n, 673829n, 672695n,
++  671559n, 670422n, 669283n, 668142n, 667000n, 665856n, 664711n, 663564n,
++  662416n, 661266n, 660114n, 658961n, 657807n, 656651n, 655493n, 654334n,
++  653173n, 652011n, 650847n, 649681n, 648514n, 647346n, 646176n, 645005n,
++  643832n, 642657n, 641481n, 640303n, 639124n, 637944n, 636762n, 635578n,
++  634393n, 633207n, 632019n, 630829n, 629638n, 628446n, 627252n, 626056n,
++  624859n, 623661n, 622461n, 621260n, 620057n, 618853n, 617647n, 616440n,
++  615232n, 614022n, 612810n, 611597n, 610383n, 609167n, 607950n, 606731n,
++  605511n, 604290n, 603067n, 601842n, 600616n, 599389n, 598161n, 596931n,
++  595699n, 594466n, 593232n, 591997n, 590760n, 589521n, 588282n, 587040n,
++  585798n, 584554n, 583309n, 582062n, 580814n, 579565n, 578314n, 577062n,
++  575808n, 574553n, 573297n, 572040n, 570781n, 569521n, 568259n, 566996n,
++  565732n, 564466n, 563199n, 561931n, 560662n, 559391n, 558119n, 556845n,
++  555570n, 554294n, 553017n, 551738n, 550458n, 549177n, 547894n, 546610n,
++  545325n, 544039n, 542751n, 541462n, 540171n, 538880n, 537587n, 536293n,
++  534998n, 533701n, 532403n, 531104n, 529804n, 528502n, 527199n, 525895n,
++  524590n, 523283n, 521975n, 520666n, 519356n, 518045n, 516732n, 515418n,
++  514103n, 512786n, 511469n, 510150n, 508830n, 507509n, 506187n, 504863n,
++  503538n, 502212n, 500885n, 499557n, 498228n, 496897n, 495565n, 494232n,
++  492898n, 491563n, 490226n, 488889n, 487550n, 486210n, 484869n, 483527n,
++  482184n, 480839n, 479494n, 478147n, 476799n, 475450n, 474100n, 472749n,
++  471397n, 470043n, 468689n, 467333n, 465976n, 464619n, 463260n, 461900n,
++  460539n, 459177n, 457813n, 456449n, 455084n, 453717n, 452350n, 450981n,
++  449611n, 448241n, 446869n, 445496n, 444122n, 442747n, 441371n, 439994n,
++  438616n, 437237n, 435857n, 434476n, 433094n, 431711n, 430326n, 428941n,
++  427555n, 426168n, 424780n, 423390n, 422000n, 420609n, 419217n, 417824n,
++  416430n, 415034n, 413638n, 412241n, 410843n, 409444n, 408044n, 406643n,
++  405241n, 403838n, 402435n, 401030n, 399624n, 398218n, 396810n, 395401n,
++  393992n, 392582n, 391170n, 389758n, 388345n, 386931n, 385516n, 384100n,
++  382683n, 381266n, 379847n, 378428n, 377007n, 375586n, 374164n, 372741n,
++  371317n, 369892n, 368467n, 367040n, 365613n, 364185n, 362756n, 361326n,
++  359895n, 358463n, 357031n, 355598n, 354164n, 352729n, 351293n, 349856n,
++  348419n, 346980n, 345541n, 344101n, 342661n, 341219n, 339777n, 338334n,
++  336890n, 335445n, 334000n, 332553n, 331106n, 329658n, 328210n, 326760n,
++  325310n, 323859n, 322408n, 320955n, 319502n, 318048n, 316593n, 315138n,
++  313682n, 312225n, 310767n, 309309n, 307850n, 306390n, 304929n, 303468n,
++  302006n, 300543n, 299080n, 297616n, 296151n, 294685n, 293219n, 291752n,
++  290285n, 288816n, 287347n, 285878n, 284408n, 282937n, 281465n, 279993n,
++  278520n, 277046n, 275572n, 274097n, 272621n, 271145n, 269668n, 268191n,
++  266713n, 265234n, 263755n, 262275n, 260794n, 259313n, 257831n, 256349n,
++  254866n, 253382n, 251898n, 250413n, 248928n, 247442n, 245955n, 244468n,
++  242980n, 241492n, 240003n, 238514n, 237024n, 235533n, 234042n, 232550n,
++  231058n, 229565n, 228072n, 226578n, 225084n, 223589n, 222094n, 220598n,
++  219101n, 217604n, 216107n, 214609n, 213110n, 211611n, 210112n, 208612n,
++  207111n, 205610n, 204109n, 202607n, 201105n, 199602n, 198098n, 196595n,
++  195090n, 193586n, 192080n, 190575n, 189069n, 187562n, 186055n, 184548n,
++  183040n, 181532n, 180023n, 178514n, 177004n, 175494n, 173984n, 172473n,
++  170962n, 169450n, 167938n, 166426n, 164913n, 163400n, 161886n, 160372n,
++  158858n, 157343n, 155828n, 154313n, 152797n, 151281n, 149765n, 148248n,
++  146730n, 145213n, 143695n, 142177n, 140658n, 139139n, 137620n, 136101n,
++  134581n, 133061n, 131540n, 130019n, 128498n, 126977n, 125455n, 123933n,
++  122411n, 120888n, 119365n, 117842n, 116319n, 114795n, 113271n, 111747n,
++  110222n, 108697n, 107172n, 105647n, 104122n, 102596n, 101070n, 99544n,
++  98017n, 96490n, 94963n, 93436n, 91909n, 90381n, 88854n, 87326n,
++  85797n, 84269n, 82740n, 81211n, 79682n, 78153n, 76624n, 75094n,
++  73565n, 72035n, 70505n, 68974n, 67444n, 65913n, 64383n, 62852n,
++  61321n, 59790n, 58258n, 56727n, 55195n, 53664n, 52132n, 50600n,
++  49068n, 47535n, 46003n, 44471n, 42938n, 41406n, 39873n, 38340n,
++  36807n, 35274n, 33741n, 32208n, 30675n, 29142n, 27608n, 26075n,
++  24541n, 23008n, 21474n, 19940n, 18407n, 16873n, 15339n, 13805n,
++  12272n, 10738n, 9204n, 7670n, 6136n, 4602n, 3068n, 1534n,
++  0n, -1534n, -3068n, -4602n, -6136n, -7670n, -9204n, -10738n,
++  -12272n, -13805n, -15339n, -16873n, -18407n, -19940n, -21474n, -23008n,
++  -24541n, -26075n, -27608n, -29142n, -30675n, -32208n, -33741n, -35274n,
++  -36807n, -38340n, -39873n, -41406n, -42938n, -44471n, -46003n, -47535n,
++  -49068n, -50600n, -52132n, -53664n, -55195n, -56727n, -58258n, -59790n,
++  -61321n, -62852n, -64383n, -65913n, -67444n, -68974n, -70505n, -72035n,
++  -73565n, -75094n, -76624n, -78153n, -79682n, -81211n, -82740n, -84269n,
++  -85797n, -87326n, -88854n, -90381n, -91909n, -93436n, -94963n, -96490n,
++  -98017n, -99544n, -101070n, -102596n, -104122n, -105647n, -107172n, -108697n,
++  -110222n, -111747n, -113271n, -114795n, -116319n, -117842n, -119365n, -120888n,
++  -122411n, -123933n, -125455n, -126977n, -128498n, -130019n, -131540n, -133061n,
++  -134581n, -136101n, -137620n, -139139n, -140658n, -142177n, -143695n, -145213n,
++  -146730n, -148248n, -149765n, -151281n, -152797n, -154313n, -155828n, -157343n,
++  -158858n, -160372n, -161886n, -163400n, -164913n, -166426n, -167938n, -169450n,
++  -170962n, -172473n, -173984n, -175494n, -177004n, -178514n, -180023n, -181532n,
++  -183040n, -184548n, -186055n, -187562n, -189069n, -190575n, -192080n, -193586n,
++  -195090n, -196595n, -198098n, -199602n, -201105n, -202607n, -204109n, -205610n,
++  -207111n, -208612n, -210112n, -211611n, -213110n, -214609n, -216107n, -217604n,
++  -219101n, -220598n, -222094n, -223589n, -225084n, -226578n, -228072n, -229565n,
++  -231058n, -232550n, -234042n, -235533n, -237024n, -238514n, -240003n, -241492n,
++  -242980n, -244468n, -245955n, -247442n, -248928n, -250413n, -251898n, -253382n,
++  -254866n, -256349n, -257831n, -259313n, -260794n, -262275n, -263755n, -265234n,
++  -266713n, -268191n, -269668n, -271145n, -272621n, -274097n, -275572n, -277046n,
++  -278520n, -279993n, -281465n, -282937n, -284408n, -285878n, -287347n, -288816n,
++  -290285n, -291752n, -293219n, -294685n, -296151n, -297616n, -299080n, -300543n,
++  -302006n, -303468n, -304929n, -306390n, -307850n, -309309n, -310767n, -312225n,
++  -313682n, -315138n, -316593n, -318048n, -319502n, -320955n, -322408n, -323859n,
++  -325310n, -326760n, -328210n, -329658n, -331106n, -332553n, -334000n, -335445n,
++  -336890n, -338334n, -339777n, -341219n, -342661n, -344101n, -345541n, -346980n,
++  -348419n, -349856n, -351293n, -352729n, -354164n, -355598n, -357031n, -358463n,
++  -359895n, -361326n, -362756n, -364185n, -365613n, -367040n, -368467n, -369892n,
++  -371317n, -372741n, -374164n, -375586n, -377007n, -378428n, -379847n, -381266n,
++  -382683n, -384100n, -385516n, -386931n, -388345n, -389758n, -391170n, -392582n,
++  -393992n, -395401n, -396810n, -398218n, -399624n, -401030n, -402435n, -403838n,
++  -405241n, -406643n, -408044n, -409444n, -410843n, -412241n, -413638n, -415034n,
++  -416430n, -417824n, -419217n, -420609n, -422000n, -423390n, -424780n, -426168n,
++  -427555n, -428941n, -430326n, -431711n, -433094n, -434476n, -435857n, -437237n,
++  -438616n, -439994n, -441371n, -442747n, -444122n, -445496n, -446869n, -448241n,
++  -449611n, -450981n, -452350n, -453717n, -455084n, -456449n, -457813n, -459177n,
++  -460539n, -461900n, -463260n, -464619n, -465976n, -467333n, -468689n, -470043n,
++  -471397n, -472749n, -474100n, -475450n, -476799n, -478147n, -479494n, -480839n,
++  -482184n, -483527n, -484869n, -486210n, -487550n, -488889n, -490226n, -491563n,
++  -492898n, -494232n, -495565n, -496897n, -498228n, -499557n, -500885n, -502212n,
++  -503538n, -504863n, -506187n, -507509n, -508830n, -510150n, -511469n, -512786n,
++  -514103n, -515418n, -516732n, -518045n, -519356n, -520666n, -521975n, -523283n,
++  -524590n, -525895n, -527199n, -528502n, -529804n, -531104n, -532403n, -533701n,
++  -534998n, -536293n, -537587n, -538880n, -540171n, -541462n, -542751n, -544039n,
++  -545325n, -546610n, -547894n, -549177n, -550458n, -551738n, -553017n, -554294n,
++  -555570n, -556845n, -558119n, -559391n, -560662n, -561931n, -563199n, -564466n,
++  -565732n, -566996n, -568259n, -569521n, -570781n, -572040n, -573297n, -574553n,
++  -575808n, -577062n, -578314n, -579565n, -580814n, -582062n, -583309n, -584554n,
++  -585798n, -587040n, -588282n, -589521n, -590760n, -591997n, -593232n, -594466n,
++  -595699n, -596931n, -598161n, -599389n, -600616n, -601842n, -603067n, -604290n,
++  -605511n, -606731n, -607950n, -609167n, -610383n, -611597n, -612810n, -614022n,
++  -615232n, -616440n, -617647n, -618853n, -620057n, -621260n, -622461n, -623661n,
++  -624859n, -626056n, -627252n, -628446n, -629638n, -630829n, -632019n, -633207n,
++  -634393n, -635578n, -636762n, -637944n, -639124n, -640303n, -641481n, -642657n,
++  -643832n, -645005n, -646176n, -647346n, -648514n, -649681n, -650847n, -652011n,
++  -653173n, -654334n, -655493n, -656651n, -657807n, -658961n, -660114n, -661266n,
++  -662416n, -663564n, -664711n, -665856n, -667000n, -668142n, -669283n, -670422n,
++  -671559n, -672695n, -673829n, -674962n, -676093n, -677222n, -678350n, -679476n,
++  -680601n, -681724n, -682846n, -683965n, -685084n, -686200n, -687315n, -688429n,
++  -689541n, -690651n, -691759n, -692866n, -693971n, -695075n, -696177n, -697278n,
++  -698376n, -699473n, -700569n, -701663n, -702755n, -703845n, -704934n, -706021n,
++  -707107n, -708191n, -709273n, -710353n, -711432n, -712509n, -713585n, -714659n,
++  -715731n, -716801n, -717870n, -718937n, -720003n, -721066n, -722128n, -723188n,
++  -724247n, -725304n, -726359n, -727413n, -728464n, -729514n, -730563n, -731609n,
++  -732654n, -733697n, -734739n, -735779n, -736817n, -737853n, -738887n, -739920n,
++  -740951n, -741980n, -743008n, -744034n, -745058n, -746080n, -747101n, -748119n,
++  -749136n, -750152n, -751165n, -752177n, -753187n, -754195n, -755201n, -756206n,
++  -757209n, -758210n, -759209n, -760207n, -761202n, -762196n, -763188n, -764179n,
++  -765167n, -766154n, -767139n, -768122n, -769103n, -770083n, -771061n, -772036n,
++  -773010n, -773983n, -774953n, -775922n, -776888n, -777853n, -778817n, -779778n,
++  -780737n, -781695n, -782651n, -783605n, -784557n, -785507n, -786455n, -787402n,
++  -788346n, -789289n, -790230n, -791169n, -792107n, -793042n, -793975n, -794907n,
++  -795837n, -796765n, -797691n, -798615n, -799537n, -800458n, -801376n, -802293n,
++  -803208n, -804120n, -805031n, -805940n, -806848n, -807753n, -808656n, -809558n,
++  -810457n, -811355n, -812251n, -813144n, -814036n, -814926n, -815814n, -816701n,
++  -817585n, -818467n, -819348n, -820226n, -821103n, -821977n, -822850n, -823721n,
++  -824589n, -825456n, -826321n, -827184n, -828045n, -828904n, -829761n, -830616n,
++  -831470n, -832321n, -833170n, -834018n, -834863n, -835706n, -836548n, -837387n,
++  -838225n, -839060n, -839894n, -840725n, -841555n, -842383n, -843208n, -844032n,
++  -844854n, -845673n, -846491n, -847307n, -848120n, -848932n, -849742n, -850549n,
++  -851355n, -852159n, -852961n, -853760n, -854558n, -855354n, -856147n, -856939n,
++  -857729n, -858516n, -859302n, -860085n, -860867n, -861646n, -862424n, -863199n,
++  -863973n, -864744n, -865514n, -866281n, -867046n, -867809n, -868571n, -869330n,
++  -870087n, -870842n, -871595n, -872346n, -873095n, -873842n, -874587n, -875329n,
++  -876070n, -876809n, -877545n, -878280n, -879012n, -879743n, -880471n, -881197n,
++  -881921n, -882643n, -883363n, -884081n, -884797n, -885511n, -886223n, -886932n,
++  -887640n, -888345n, -889048n, -889750n, -890449n, -891146n, -891841n, -892534n,
++  -893224n, -893913n, -894599n, -895284n, -895966n, -896646n, -897325n, -898001n,
++  -898674n, -899346n, -900016n, -900683n, -901349n, -902012n, -902673n, -903332n,
++  -903989n, -904644n, -905297n, -905947n, -906596n, -907242n, -907886n, -908528n,
++  -909168n, -909806n, -910441n, -911075n, -911706n, -912335n, -912962n, -913587n,
++  -914210n, -914830n, -915449n, -916065n, -916679n, -917291n, -917901n, -918508n,
++  -919114n, -919717n, -920318n, -920917n, -921514n, -922109n, -922701n, -923291n,
++  -923880n, -924465n, -925049n, -925631n, -926210n, -926787n, -927363n, -927935n,
++  -928506n, -929075n, -929641n, -930205n, -930767n, -931327n, -931884n, -932440n,
++  -932993n, -933544n, -934093n, -934639n, -935184n, -935726n, -936266n, -936803n,
++  -937339n, -937872n, -938404n, -938932n, -939459n, -939984n, -940506n, -941026n,
++  -941544n, -942060n, -942573n, -943084n, -943593n, -944100n, -944605n, -945107n,
++  -945607n, -946105n, -946601n, -947094n, -947586n, -948075n, -948561n, -949046n,
++  -949528n, -950008n, -950486n, -950962n, -951435n, -951906n, -952375n, -952842n,
++  -953306n, -953768n, -954228n, -954686n, -955141n, -955594n, -956045n, -956494n,
++  -956940n, -957385n, -957826n, -958266n, -958703n, -959139n, -959572n, -960002n,
++  -960431n, -960857n, -961280n, -961702n, -962121n, -962538n, -962953n, -963366n,
++  -963776n, -964184n, -964590n, -964993n, -965394n, -965793n, -966190n, -966584n,
++  -966976n, -967366n, -967754n, -968139n, -968522n, -968903n, -969281n, -969657n,
++  -970031n, -970403n, -970772n, -971139n, -971504n, -971866n, -972226n, -972584n,
++  -972940n, -973293n, -973644n, -973993n, -974339n, -974684n, -975025n, -975365n,
++  -975702n, -976037n, -976370n, -976700n, -977028n, -977354n, -977677n, -977999n,
++  -978317n, -978634n, -978948n, -979260n, -979570n, -979877n, -980182n, -980485n,
++  -980785n, -981083n, -981379n, -981673n, -981964n, -982253n, -982539n, -982824n,
++  -983105n, -983385n, -983662n, -983937n, -984210n, -984480n, -984749n, -985014n,
++  -985278n, -985539n, -985798n, -986054n, -986308n, -986560n, -986809n, -987057n,
++  -987301n, -987544n, -987784n, -988022n, -988258n, -988491n, -988722n, -988950n,
++  -989177n, -989400n, -989622n, -989841n, -990058n, -990273n, -990485n, -990695n,
++  -990903n, -991108n, -991311n, -991511n, -991710n, -991906n, -992099n, -992291n,
++  -992480n, -992666n, -992850n, -993032n, -993212n, -993389n, -993564n, -993737n,
++  -993907n, -994075n, -994240n, -994404n, -994565n, -994723n, -994879n, -995033n,
++  -995185n, -995334n, -995481n, -995625n, -995767n, -995907n, -996045n, -996180n,
++  -996313n, -996443n, -996571n, -996697n, -996820n, -996941n, -997060n, -997176n,
++  -997290n, -997402n, -997511n, -997618n, -997723n, -997825n, -997925n, -998023n,
++  -998118n, -998211n, -998302n, -998390n, -998476n, -998559n, -998640n, -998719n,
++  -998795n, -998870n, -998941n, -999011n, -999078n, -999142n, -999205n, -999265n,
++  -999322n, -999378n, -999431n, -999481n, -999529n, -999575n, -999619n, -999660n,
++  -999699n, -999735n, -999769n, -999801n, -999831n, -999858n, -999882n, -999905n,
++  -999925n, -999942n, -999958n, -999971n, -999981n, -999989n, -999995n, -999999n,
++  -1000000n, -999999n, -999995n, -999989n, -999981n, -999971n, -999958n, -999942n,
++  -999925n, -999905n, -999882n, -999858n, -999831n, -999801n, -999769n, -999735n,
++  -999699n, -999660n, -999619n, -999575n, -999529n, -999481n, -999431n, -999378n,
++  -999322n, -999265n, -999205n, -999142n, -999078n, -999011n, -998941n, -998870n,
++  -998795n, -998719n, -998640n, -998559n, -998476n, -998390n, -998302n, -998211n,
++  -998118n, -998023n, -997925n, -997825n, -997723n, -997618n, -997511n, -997402n,
++  -997290n, -997176n, -997060n, -996941n, -996820n, -996697n, -996571n, -996443n,
++  -996313n, -996180n, -996045n, -995907n, -995767n, -995625n, -995481n, -995334n,
++  -995185n, -995033n, -994879n, -994723n, -994565n, -994404n, -994240n, -994075n,
++  -993907n, -993737n, -993564n, -993389n, -993212n, -993032n, -992850n, -992666n,
++  -992480n, -992291n, -992099n, -991906n, -991710n, -991511n, -991311n, -991108n,
++  -990903n, -990695n, -990485n, -990273n, -990058n, -989841n, -989622n, -989400n,
++  -989177n, -988950n, -988722n, -988491n, -988258n, -988022n, -987784n, -987544n,
++  -987301n, -987057n, -986809n, -986560n, -986308n, -986054n, -985798n, -985539n,
++  -985278n, -985014n, -984749n, -984480n, -984210n, -983937n, -983662n, -983385n,
++  -983105n, -982824n, -982539n, -982253n, -981964n, -981673n, -981379n, -981083n,
++  -980785n, -980485n, -980182n, -979877n, -979570n, -979260n, -978948n, -978634n,
++  -978317n, -977999n, -977677n, -977354n, -977028n, -976700n, -976370n, -976037n,
++  -975702n, -975365n, -975025n, -974684n, -974339n, -973993n, -973644n, -973293n,
++  -972940n, -972584n, -972226n, -971866n, -971504n, -971139n, -970772n, -970403n,
++  -970031n, -969657n, -969281n, -968903n, -968522n, -968139n, -967754n, -967366n,
++  -966976n, -966584n, -966190n, -965793n, -965394n, -964993n, -964590n, -964184n,
++  -963776n, -963366n, -962953n, -962538n, -962121n, -961702n, -961280n, -960857n,
++  -960431n, -960002n, -959572n, -959139n, -958703n, -958266n, -957826n, -957385n,
++  -956940n, -956494n, -956045n, -955594n, -955141n, -954686n, -954228n, -953768n,
++  -953306n, -952842n, -952375n, -951906n, -951435n, -950962n, -950486n, -950008n,
++  -949528n, -949046n, -948561n, -948075n, -947586n, -947094n, -946601n, -946105n,
++  -945607n, -945107n, -944605n, -944100n, -943593n, -943084n, -942573n, -942060n,
++  -941544n, -941026n, -940506n, -939984n, -939459n, -938932n, -938404n, -937872n,
++  -937339n, -936803n, -936266n, -935726n, -935184n, -934639n, -934093n, -933544n,
++  -932993n, -932440n, -931884n, -931327n, -930767n, -930205n, -929641n, -929075n,
++  -928506n, -927935n, -927363n, -926787n, -926210n, -925631n, -925049n, -924465n,
++  -923880n, -923291n, -922701n, -922109n, -921514n, -920917n, -920318n, -919717n,
++  -919114n, -918508n, -917901n, -917291n, -916679n, -916065n, -915449n, -914830n,
++  -914210n, -913587n, -912962n, -912335n, -911706n, -911075n, -910441n, -909806n,
++  -909168n, -908528n, -907886n, -907242n, -906596n, -905947n, -905297n, -904644n,
++  -903989n, -903332n, -902673n, -902012n, -901349n, -900683n, -900016n, -899346n,
++  -898674n, -898001n, -897325n, -896646n, -895966n, -895284n, -894599n, -893913n,
++  -893224n, -892534n, -891841n, -891146n, -890449n, -889750n, -889048n, -888345n,
++  -887640n, -886932n, -886223n, -885511n, -884797n, -884081n, -883363n, -882643n,
++  -881921n, -881197n, -880471n, -879743n, -879012n, -878280n, -877545n, -876809n,
++  -876070n, -875329n, -874587n, -873842n, -873095n, -872346n, -871595n, -870842n,
++  -870087n, -869330n, -868571n, -867809n, -867046n, -866281n, -865514n, -864744n,
++  -863973n, -863199n, -862424n, -861646n, -860867n, -860085n, -859302n, -858516n,
++  -857729n, -856939n, -856147n, -855354n, -854558n, -853760n, -852961n, -852159n,
++  -851355n, -850549n, -849742n, -848932n, -848120n, -847307n, -846491n, -845673n,
++  -844854n, -844032n, -843208n, -842383n, -841555n, -840725n, -839894n, -839060n,
++  -838225n, -837387n, -836548n, -835706n, -834863n, -834018n, -833170n, -832321n,
++  -831470n, -830616n, -829761n, -828904n, -828045n, -827184n, -826321n, -825456n,
++  -824589n, -823721n, -822850n, -821977n, -821103n, -820226n, -819348n, -818467n,
++  -817585n, -816701n, -815814n, -814926n, -814036n, -813144n, -812251n, -811355n,
++  -810457n, -809558n, -808656n, -807753n, -806848n, -805940n, -805031n, -804120n,
++  -803208n, -802293n, -801376n, -800458n, -799537n, -798615n, -797691n, -796765n,
++  -795837n, -794907n, -793975n, -793042n, -792107n, -791169n, -790230n, -789289n,
++  -788346n, -787402n, -786455n, -785507n, -784557n, -783605n, -782651n, -781695n,
++  -780737n, -779778n, -778817n, -777853n, -776888n, -775922n, -774953n, -773983n,
++  -773010n, -772036n, -771061n, -770083n, -769103n, -768122n, -767139n, -766154n,
++  -765167n, -764179n, -763188n, -762196n, -761202n, -760207n, -759209n, -758210n,
++  -757209n, -756206n, -755201n, -754195n, -753187n, -752177n, -751165n, -750152n,
++  -749136n, -748119n, -747101n, -746080n, -745058n, -744034n, -743008n, -741980n,
++  -740951n, -739920n, -738887n, -737853n, -736817n, -735779n, -734739n, -733697n,
++  -732654n, -731609n, -730563n, -729514n, -728464n, -727413n, -726359n, -725304n,
++  -724247n, -723188n, -722128n, -721066n, -720003n, -718937n, -717870n, -716801n,
++  -715731n, -714659n, -713585n, -712509n, -711432n, -710353n, -709273n, -708191n,
++  -707107n, -706021n, -704934n, -703845n, -702755n, -701663n, -700569n, -699473n,
++  -698376n, -697278n, -696177n, -695075n, -693971n, -692866n, -691759n, -690651n,
++  -689541n, -688429n, -687315n, -686200n, -685084n, -683965n, -682846n, -681724n,
++  -680601n, -679476n, -678350n, -677222n, -676093n, -674962n, -673829n, -672695n,
++  -671559n, -670422n, -669283n, -668142n, -667000n, -665856n, -664711n, -663564n,
++  -662416n, -661266n, -660114n, -658961n, -657807n, -656651n, -655493n, -654334n,
++  -653173n, -652011n, -650847n, -649681n, -648514n, -647346n, -646176n, -645005n,
++  -643832n, -642657n, -641481n, -640303n, -639124n, -637944n, -636762n, -635578n,
++  -634393n, -633207n, -632019n, -630829n, -629638n, -628446n, -627252n, -626056n,
++  -624859n, -623661n, -622461n, -621260n, -620057n, -618853n, -617647n, -616440n,
++  -615232n, -614022n, -612810n, -611597n, -610383n, -609167n, -607950n, -606731n,
++  -605511n, -604290n, -603067n, -601842n, -600616n, -599389n, -598161n, -596931n,
++  -595699n, -594466n, -593232n, -591997n, -590760n, -589521n, -588282n, -587040n,
++  -585798n, -584554n, -583309n, -582062n, -580814n, -579565n, -578314n, -577062n,
++  -575808n, -574553n, -573297n, -572040n, -570781n, -569521n, -568259n, -566996n,
++  -565732n, -564466n, -563199n, -561931n, -560662n, -559391n, -558119n, -556845n,
++  -555570n, -554294n, -553017n, -551738n, -550458n, -549177n, -547894n, -546610n,
++  -545325n, -544039n, -542751n, -541462n, -540171n, -538880n, -537587n, -536293n,
++  -534998n, -533701n, -532403n, -531104n, -529804n, -528502n, -527199n, -525895n,
++  -524590n, -523283n, -521975n, -520666n, -519356n, -518045n, -516732n, -515418n,
++  -514103n, -512786n, -511469n, -510150n, -508830n, -507509n, -506187n, -504863n,
++  -503538n, -502212n, -500885n, -499557n, -498228n, -496897n, -495565n, -494232n,
++  -492898n, -491563n, -490226n, -488889n, -487550n, -486210n, -484869n, -483527n,
++  -482184n, -480839n, -479494n, -478147n, -476799n, -475450n, -474100n, -472749n,
++  -471397n, -470043n, -468689n, -467333n, -465976n, -464619n, -463260n, -461900n,
++  -460539n, -459177n, -457813n, -456449n, -455084n, -453717n, -452350n, -450981n,
++  -449611n, -448241n, -446869n, -445496n, -444122n, -442747n, -441371n, -439994n,
++  -438616n, -437237n, -435857n, -434476n, -433094n, -431711n, -430326n, -428941n,
++  -427555n, -426168n, -424780n, -423390n, -422000n, -420609n, -419217n, -417824n,
++  -416430n, -415034n, -413638n, -412241n, -410843n, -409444n, -408044n, -406643n,
++  -405241n, -403838n, -402435n, -401030n, -399624n, -398218n, -396810n, -395401n,
++  -393992n, -392582n, -391170n, -389758n, -388345n, -386931n, -385516n, -384100n,
++  -382683n, -381266n, -379847n, -378428n, -377007n, -375586n, -374164n, -372741n,
++  -371317n, -369892n, -368467n, -367040n, -365613n, -364185n, -362756n, -361326n,
++  -359895n, -358463n, -357031n, -355598n, -354164n, -352729n, -351293n, -349856n,
++  -348419n, -346980n, -345541n, -344101n, -342661n, -341219n, -339777n, -338334n,
++  -336890n, -335445n, -334000n, -332553n, -331106n, -329658n, -328210n, -326760n,
++  -325310n, -323859n, -322408n, -320955n, -319502n, -318048n, -316593n, -315138n,
++  -313682n, -312225n, -310767n, -309309n, -307850n, -306390n, -304929n, -303468n,
++  -302006n, -300543n, -299080n, -297616n, -296151n, -294685n, -293219n, -291752n,
++  -290285n, -288816n, -287347n, -285878n, -284408n, -282937n, -281465n, -279993n,
++  -278520n, -277046n, -275572n, -274097n, -272621n, -271145n, -269668n, -268191n,
++  -266713n, -265234n, -263755n, -262275n, -260794n, -259313n, -257831n, -256349n,
++  -254866n, -253382n, -251898n, -250413n, -248928n, -247442n, -245955n, -244468n,
++  -242980n, -241492n, -240003n, -238514n, -237024n, -235533n, -234042n, -232550n,
++  -231058n, -229565n, -228072n, -226578n, -225084n, -223589n, -222094n, -220598n,
++  -219101n, -217604n, -216107n, -214609n, -213110n, -211611n, -210112n, -208612n,
++  -207111n, -205610n, -204109n, -202607n, -201105n, -199602n, -198098n, -196595n,
++  -195090n, -193586n, -192080n, -190575n, -189069n, -187562n, -186055n, -184548n,
++  -183040n, -181532n, -180023n, -178514n, -177004n, -175494n, -173984n, -172473n,
++  -170962n, -169450n, -167938n, -166426n, -164913n, -163400n, -161886n, -160372n,
++  -158858n, -157343n, -155828n, -154313n, -152797n, -151281n, -149765n, -148248n,
++  -146730n, -145213n, -143695n, -142177n, -140658n, -139139n, -137620n, -136101n,
++  -134581n, -133061n, -131540n, -130019n, -128498n, -126977n, -125455n, -123933n,
++  -122411n, -120888n, -119365n, -117842n, -116319n, -114795n, -113271n, -111747n,
++  -110222n, -108697n, -107172n, -105647n, -104122n, -102596n, -101070n, -99544n,
++  -98017n, -96490n, -94963n, -93436n, -91909n, -90381n, -88854n, -87326n,
++  -85797n, -84269n, -82740n, -81211n, -79682n, -78153n, -76624n, -75094n,
++  -73565n, -72035n, -70505n, -68974n, -67444n, -65913n, -64383n, -62852n,
++  -61321n, -59790n, -58258n, -56727n, -55195n, -53664n, -52132n, -50600n,
++  -49068n, -47535n, -46003n, -44471n, -42938n, -41406n, -39873n, -38340n,
++  -36807n, -35274n, -33741n, -32208n, -30675n, -29142n, -27608n, -26075n,
++  -24541n, -23008n, -21474n, -19940n, -18407n, -16873n, -15339n, -13805n,
++  -12272n, -10738n, -9204n, -7670n, -6136n, -4602n, -3068n, -1534n,
++]);
++
++/**
++ * Encodes the 4096-point sine table as canonical little-endian signed 64-bit integers
++ * and returns its SHA-256 hex digest using @forge-arena/math.
++ */
++export function computeTrigTableSha256(table: readonly bigint[] = SIN_TABLE_4096): string {
++  const buf = new ArrayBuffer(table.length * 8);
++  const view = new DataView(buf);
++  for (let i = 0; i < table.length; i++) {
++    view.setBigInt64(i * 8, table[i]!, true);
++  }
++  return sha256Hex(new Uint8Array(buf));
++}
++
++/**
++ * Encodes the 4096-point sine table as canonical little-endian signed 32-bit integers
++ * (`i32 LE`, 16,384 bytes) and returns its SHA-256 hex digest using @forge-arena/math.
++ */
++export function computeTrigTableI32Sha256(table: readonly bigint[] = SIN_TABLE_4096): string {
++  const buf = new ArrayBuffer(table.length * 4);
++  const view = new DataView(buf);
++  for (let i = 0; i < table.length; i++) {
++    view.setInt32(i * 4, Number(table[i]!), true);
++  }
++  return sha256Hex(new Uint8Array(buf));
++}
++
++/**
++ * Verifies that SIN_TABLE_4096 matches both pinned digests (`i64 LE` and `i32 LE`).
++ */
++export function verifyTrigTableIntegrity(): boolean {
++  return (
++    SIN_TABLE_4096.length === TRIG_TABLE_SIZE &&
++    computeTrigTableSha256(SIN_TABLE_4096) === TRIG_TABLE_SHA256 &&
++    computeTrigTableI32Sha256(SIN_TABLE_4096) === TRIG_TABLE_I32_SHA256
++  );
++}
++
++function sampleTableAtRationalPos(pos: bigint): bigint {
++  const idx = Number(pos / TRIG_PERIOD);
++  const rem = pos % TRIG_PERIOD;
++  const y0 = SIN_TABLE_4096[idx]!;
++  if (rem === 0n) {
++    return y0;
++  }
++  const y1 = SIN_TABLE_4096[(idx + 1) & 4095]!;
++  return y0 + roundDiv((y1 - y0) * rem, TRIG_PERIOD);
++}
++
++/**
++ * Deterministic fixed-point sine:
++ * - u = ((x % TRIG_PERIOD) + TRIG_PERIOD) % TRIG_PERIOD (Euclidean modulo)
++ * - pos = u * 4096n
++ * - Linear interpolation between adjacent table points with roundDiv.
++ */
++export function fixedSin(x: bigint): bigint {
++  const u = ((x % TRIG_PERIOD) + TRIG_PERIOD) % TRIG_PERIOD;
++  const pos = u * TRIG_TABLE_SIZE_BIGINT;
++  return sampleTableAtRationalPos(pos);
++}
++
++/**
++ * Deterministic fixed-point cosine:
++ * Uses the exact same 4096-point sine table shifted by 1/4 period (+1024 table steps)
++ * in exact rational index space before linear interpolation with roundDiv.
++ */
++export function fixedCos(x: bigint): bigint {
++  const u = ((x % TRIG_PERIOD) + TRIG_PERIOD) % TRIG_PERIOD;
++  const pos = (u * TRIG_TABLE_SIZE_BIGINT + TRIG_QUARTER_RATIONAL_OFFSET) % TRIG_TOTAL_RATIONAL_RANGE;
++  return sampleTableAtRationalPos(pos);
++}
+diff --git a/forge-arena/packages/controller-vm/src/vm.ts b/forge-arena/packages/controller-vm/src/vm.ts
+new file mode 100644
+index 0000000..75dd103
+--- /dev/null
++++ b/forge-arena/packages/controller-vm/src/vm.ts
+@@ -0,0 +1,1009 @@
++/**
++ * FORGE ARENA Bounded Fixed-Point Controller VM (Spec Section 7 & Section 14.3 CF06).
++ *
++ * - Registers: 1..128 signed 64-bit BigInt registers (initial 0n, persisted across control ticks)
++ * - Program: 1..1024 instructions, straight-line execution (no loops, jumps, recursion, or allocation)
++ * - Diagnostics: per-tick bitmask (cleared at start of each tick) + cumulative counters
++ * - Power gating: powered=false clears output latches to 0n and skips execution (preserving registers)
++ * - Rollback: full snapshot() / restore() with strict invariant validation
++ */
++
++import {
++  VM_MAX,
++  VM_MIN,
++  VM_SCALE,
++  fixedAbs,
++  fixedAdd,
++  fixedDiv,
++  fixedMod,
++  fixedMul,
++  fixedNeg,
++  fixedSqrt,
++  fixedSub,
++  parseDecimalToFixed,
++  quantizeFiniteNumberToFixed,
++  saturateFixed,
++} from './fixed-point';
++import { fixedCos, fixedSin } from './trig-table';
++
++export const DIAG_DIV_ZERO = 1;
++export const DIAG_MOD_DOMAIN = 2;
++export const DIAG_SQRT_DOMAIN = 4;
++export const DIAG_SATURATED = 8;
++export const DIAG_VALID_MASK = DIAG_DIV_ZERO | DIAG_MOD_DOMAIN | DIAG_SQRT_DOMAIN | DIAG_SATURATED;
++
++export const VM_MIN_REGISTERS = 1;
++export const VM_MAX_REGISTERS = 128;
++export const VM_MAX_ACTUATORS = 32;
++export const VM_MIN_PROGRAM_LENGTH = 1;
++export const VM_MAX_PROGRAM_LENGTH = 1024;
++
++export type VmErrorCode = 'INVALID_DESIGN' | 'SIM_NUMERICAL_FAILURE' | 'VM_ERROR';
++
++export class VmError extends Error {
++  readonly code: VmErrorCode;
++
++  constructor(code: VmErrorCode, message: string) {
++    super(`[${code}] ${message}`);
++    this.name = 'VmError';
++    this.code = code;
++  }
++}
++
++export type VmInstruction =
++  | { readonly op: 'const'; readonly d: number; readonly value: number | string | bigint; readonly rawToken?: string }
++  | { readonly op: 'sensor'; readonly d: number; readonly id: string }
++  | { readonly op: 'time'; readonly d: number }
++  | { readonly op: 'copy'; readonly d: number; readonly a: number }
++  | { readonly op: 'add'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'sub'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'mul'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'div'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'min'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'max'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'lt'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'gt'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'abs'; readonly d: number; readonly a: number }
++  | { readonly op: 'neg'; readonly d: number; readonly a: number }
++  | { readonly op: 'sin'; readonly d: number; readonly a: number }
++  | { readonly op: 'cos'; readonly d: number; readonly a: number }
++  | { readonly op: 'sqrt'; readonly d: number; readonly a: number }
++  | { readonly op: 'mod'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'select'; readonly d: number; readonly c: number; readonly a: number; readonly b: number }
++  | { readonly op: 'output'; readonly id: string; readonly a: number }
++  | { readonly op: 'brake'; readonly id: string; readonly a: number };
++
++export type VmOpcode = VmInstruction['op'];
++
++export const VM_OPCODES: readonly VmOpcode[] = Object.freeze([
++  'const',
++  'sensor',
++  'time',
++  'copy',
++  'add',
++  'sub',
++  'mul',
++  'div',
++  'min',
++  'max',
++  'lt',
++  'gt',
++  'abs',
++  'neg',
++  'sin',
++  'cos',
++  'sqrt',
++  'mod',
++  'select',
++  'output',
++  'brake',
++]);
++
++const ALLOWED_KEYS_BY_OP: Readonly<Record<VmOpcode, ReadonlySet<string>>> = Object.freeze({
++  const: new Set(['op', 'd', 'value', 'rawToken']),
++  sensor: new Set(['op', 'd', 'id']),
++  time: new Set(['op', 'd']),
++  copy: new Set(['op', 'd', 'a']),
++  add: new Set(['op', 'd', 'a', 'b']),
++  sub: new Set(['op', 'd', 'a', 'b']),
++  mul: new Set(['op', 'd', 'a', 'b']),
++  div: new Set(['op', 'd', 'a', 'b']),
++  min: new Set(['op', 'd', 'a', 'b']),
++  max: new Set(['op', 'd', 'a', 'b']),
++  lt: new Set(['op', 'd', 'a', 'b']),
++  gt: new Set(['op', 'd', 'a', 'b']),
++  abs: new Set(['op', 'd', 'a']),
++  neg: new Set(['op', 'd', 'a']),
++  sin: new Set(['op', 'd', 'a']),
++  cos: new Set(['op', 'd', 'a']),
++  sqrt: new Set(['op', 'd', 'a']),
++  mod: new Set(['op', 'd', 'a', 'b']),
++  select: new Set(['op', 'd', 'c', 'a', 'b']),
++  output: new Set(['op', 'id', 'a']),
++  brake: new Set(['op', 'id', 'a']),
++});
++
++export interface ControllerProgram {
++  readonly registers: number;
++  readonly program: readonly VmInstruction[];
++}
++
++export type ConstRawTokenMap =
++  | ReadonlyMap<number, string>
++  | Readonly<Record<number, string>>;
++
++export interface ControllerVmOptions {
++  /** Ordered list of valid actuator IDs on the machine (used for validation and Tag 4 codec order). */
++  readonly actuatorIds?: readonly string[];
++  /** List of valid sensor IDs on the machine (used for static validation). */
++  readonly sensorIds?: readonly string[];
++  /**
++   * Optional mapping from instruction index (`pc`) to the original raw JSON decimal token
++   * for `const` instructions so fixed-point quantization bypasses IEEE-754 float64.
++   */
++  readonly constRawTokens?: ConstRawTokenMap;
++}
++
++export interface VmDiagCounts {
++  divZero: number;
++  modDomain: number;
++  sqrtDomain: number;
++  saturated: number;
++}
++
++export type SensorInputMap =
++  | Readonly<Record<string, number | bigint>>
++  | ReadonlyMap<string, number | bigint>;
++
++export interface VmStepInput {
++  readonly tick: number;
++  readonly powered: boolean;
++  readonly sensors: SensorInputMap;
++}
++
++export interface VmStepOutput {
++  readonly driveOutputs: ReadonlyMap<string, bigint>;
++  readonly brakeOutputs: ReadonlyMap<string, bigint>;
++  readonly lastTickDiagFlags: number;
++  readonly cumulativeDiagCounts: Readonly<VmDiagCounts>;
++  readonly executed: boolean;
++}
++
++export interface VmSnapshot {
++  readonly registers: BigInt64Array;
++  readonly driveOutputs: ReadonlyArray<readonly [string, bigint]>;
++  readonly brakeOutputs: ReadonlyArray<readonly [string, bigint]>;
++  readonly lastTickDiagFlags: number;
++  readonly cumulativeDiagCounts: Readonly<VmDiagCounts>;
++}
++
++export type CompiledInstruction =
++  | { readonly op: 'const'; readonly d: number; readonly value: bigint; readonly saturated: boolean }
++  | { readonly op: 'sensor'; readonly d: number; readonly id: string }
++  | { readonly op: 'time'; readonly d: number }
++  | { readonly op: 'copy'; readonly d: number; readonly a: number }
++  | { readonly op: 'add'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'sub'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'mul'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'div'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'min'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'max'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'lt'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'gt'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'abs'; readonly d: number; readonly a: number }
++  | { readonly op: 'neg'; readonly d: number; readonly a: number }
++  | { readonly op: 'sin'; readonly d: number; readonly a: number }
++  | { readonly op: 'cos'; readonly d: number; readonly a: number }
++  | { readonly op: 'sqrt'; readonly d: number; readonly a: number }
++  | { readonly op: 'mod'; readonly d: number; readonly a: number; readonly b: number }
++  | { readonly op: 'select'; readonly d: number; readonly c: number; readonly a: number; readonly b: number }
++  | { readonly op: 'output'; readonly id: string; readonly a: number }
++  | { readonly op: 'brake'; readonly id: string; readonly a: number };
++
++export interface CompiledController {
++  readonly registerCount: number;
++  readonly compiled: readonly CompiledInstruction[];
++  readonly actuatorOrder: readonly string[];
++  readonly referencedSensors: ReadonlySet<string>;
++}
++
++function assertRegIndex(reg: unknown, registerCount: number, field: string, pc: number): number {
++  if (typeof reg !== 'number' || !Number.isInteger(reg) || reg < 0 || reg >= registerCount) {
++    throw new VmError(
++      'INVALID_DESIGN',
++      `Instruction #${pc}: register "${field}" (${String(reg)}) out of range [0, ${registerCount - 1}]`,
++    );
++  }
++  return reg;
++}
++
++function assertNonEmptyId(id: unknown, field: string, pc: number): string {
++  if (typeof id !== 'string' || id.length === 0) {
++    throw new VmError('INVALID_DESIGN', `Instruction #${pc}: "${field}" must be a non-empty string`);
++  }
++  return id;
++}
++
++function assertAllowedInstructionKeys(inst: object, op: VmOpcode, pc: number): void {
++  const allowed = ALLOWED_KEYS_BY_OP[op];
++  for (const key of Object.keys(inst)) {
++    if (!allowed.has(key)) {
++      throw new VmError(
++        'INVALID_DESIGN',
++        `Instruction #${pc}: unknown property "${key}" for opcode "${op}"`,
++      );
++    }
++  }
++}
++
++function getConstRawToken(
++  constRawTokens: ConstRawTokenMap | undefined,
++  pc: number,
++): string | undefined {
++  if (!constRawTokens) {
++    return undefined;
++  }
++  if (constRawTokens instanceof Map) {
++    return constRawTokens.get(pc);
++  }
++  const rec = constRawTokens as Readonly<Record<number, string>>;
++  return Object.prototype.hasOwnProperty.call(rec, pc) ? rec[pc] : undefined;
++}
++
++function clampDrive(v: bigint): bigint {
++  if (v > VM_SCALE) return VM_SCALE;
++  if (v < -VM_SCALE) return -VM_SCALE;
++  return v;
++}
++
++function clampBrake(v: bigint): bigint {
++  if (v > VM_SCALE) return VM_SCALE;
++  if (v < 0n) return 0n;
++  return v;
++}
++
++/**
++ * Statically validates and compiles a controller program into its fixed-point IR.
++ * Throws VmError('INVALID_DESIGN', ...) on any static or schema violation.
++ */
++export function compileController(
++  controller: ControllerProgram,
++  options?: ControllerVmOptions,
++): CompiledController {
++  if (!controller || typeof controller !== 'object') {
++    throw new VmError('INVALID_DESIGN', 'Controller program must be an object');
++  }
++
++  const { registers, program } = controller;
++  if (
++    typeof registers !== 'number' ||
++    !Number.isInteger(registers) ||
++    registers < VM_MIN_REGISTERS ||
++    registers > VM_MAX_REGISTERS
++  ) {
++    throw new VmError(
++      'INVALID_DESIGN',
++      `registers (${String(registers)}) must be an integer in [${VM_MIN_REGISTERS}, ${VM_MAX_REGISTERS}]`,
++    );
++  }
++
++  if (
++    !Array.isArray(program) ||
++    program.length < VM_MIN_PROGRAM_LENGTH ||
++    program.length > VM_MAX_PROGRAM_LENGTH
++  ) {
++    throw new VmError(
++      'INVALID_DESIGN',
++      `program length (${Array.isArray(program) ? program.length : 'invalid'}) must be in [${VM_MIN_PROGRAM_LENGTH}, ${VM_MAX_PROGRAM_LENGTH}]`,
++    );
++  }
++
++  let allowedActuators: Set<string> | null = null;
++  if (options?.actuatorIds !== undefined) {
++    if (options.actuatorIds.length > VM_MAX_ACTUATORS) {
++      throw new VmError(
++        'INVALID_DESIGN',
++        `actuatorIds length (${options.actuatorIds.length}) exceeds limit ${VM_MAX_ACTUATORS}`,
++      );
++    }
++    allowedActuators = new Set<string>();
++    for (const id of options.actuatorIds) {
++      if (allowedActuators.has(id)) {
++        throw new VmError('INVALID_DESIGN', `Duplicate actuator id "${id}" in actuatorIds`);
++      }
++      allowedActuators.add(id);
++    }
++  }
++
++  const allowedSensors = options?.sensorIds ? new Set(options.sensorIds) : null;
++  const usedActuators = new Set<string>();
++  const discoveredActuators: string[] = [];
++  const referencedSensors = new Set<string>();
++  const compiled: CompiledInstruction[] = [];
++
++  for (let pc = 0; pc < program.length; pc++) {
++    const inst = program[pc] as VmInstruction | undefined;
++    if (!inst || typeof inst !== 'object' || typeof inst.op !== 'string') {
++      throw new VmError('INVALID_DESIGN', `Instruction #${pc}: missing or invalid op`);
++    }
++
++    switch (inst.op) {
++      case 'const': {
++        assertAllowedInstructionKeys(inst, 'const', pc);
++        const d = assertRegIndex(inst.d, registers, 'd', pc);
++        const mappedRawToken = getConstRawToken(options?.constRawTokens, pc);
++        const rawToken = mappedRawToken !== undefined ? mappedRawToken : inst.rawToken;
++        let parsed: { value: bigint; saturated: boolean };
++        try {
++          if (rawToken !== undefined) {
++            parsed = parseDecimalToFixed(rawToken);
++          } else if (typeof inst.value === 'string') {
++            parsed = parseDecimalToFixed(inst.value);
++          } else if (typeof inst.value === 'bigint') {
++            parsed = saturateFixed(inst.value);
++          } else if (typeof inst.value === 'number') {
++            if (!Number.isFinite(inst.value)) {
++              throw new RangeError(`Non-finite const value: ${String(inst.value)}`);
++            }
++            parsed = parseDecimalToFixed(Object.is(inst.value, -0) ? '0' : inst.value.toString());
++          } else {
++            throw new RangeError(`Unsupported const value type: ${typeof inst.value}`);
++          }
++        } catch (err) {
++          throw new VmError(
++            'INVALID_DESIGN',
++            `Instruction #${pc}: invalid const value (${err instanceof Error ? err.message : String(err)})`,
++          );
++        }
++        compiled.push({ op: 'const', d, value: parsed.value, saturated: parsed.saturated });
++        break;
++      }
++
++      case 'sensor': {
++        assertAllowedInstructionKeys(inst, 'sensor', pc);
++        const d = assertRegIndex(inst.d, registers, 'd', pc);
++        const id = assertNonEmptyId(inst.id, 'id', pc);
++        if (allowedSensors !== null && !allowedSensors.has(id)) {
++          throw new VmError('INVALID_DESIGN', `Instruction #${pc}: unknown sensor id "${id}"`);
++        }
++        referencedSensors.add(id);
++        compiled.push({ op: 'sensor', d, id });
++        break;
++      }
++
++      case 'time': {
++        assertAllowedInstructionKeys(inst, 'time', pc);
++        const d = assertRegIndex(inst.d, registers, 'd', pc);
++        compiled.push({ op: 'time', d });
++        break;
++      }
++
++      case 'copy':
++      case 'abs':
++      case 'neg':
++      case 'sin':
++      case 'cos':
++      case 'sqrt': {
++        assertAllowedInstructionKeys(inst, inst.op, pc);
++        const d = assertRegIndex(inst.d, registers, 'd', pc);
++        const a = assertRegIndex(inst.a, registers, 'a', pc);
++        compiled.push({ op: inst.op, d, a });
++        break;
++      }
++
++      case 'add':
++      case 'sub':
++      case 'mul':
++      case 'div':
++      case 'min':
++      case 'max':
++      case 'lt':
++      case 'gt':
++      case 'mod': {
++        assertAllowedInstructionKeys(inst, inst.op, pc);
++        const d = assertRegIndex(inst.d, registers, 'd', pc);
++        const a = assertRegIndex(inst.a, registers, 'a', pc);
++        const b = assertRegIndex(inst.b, registers, 'b', pc);
++        compiled.push({ op: inst.op, d, a, b });
++        break;
++      }
++
++      case 'select': {
++        assertAllowedInstructionKeys(inst, 'select', pc);
++        const d = assertRegIndex(inst.d, registers, 'd', pc);
++        const c = assertRegIndex(inst.c, registers, 'c', pc);
++        const a = assertRegIndex(inst.a, registers, 'a', pc);
++        const b = assertRegIndex(inst.b, registers, 'b', pc);
++        compiled.push({ op: 'select', d, c, a, b });
++        break;
++      }
++
++      case 'output':
++      case 'brake': {
++        assertAllowedInstructionKeys(inst, inst.op, pc);
++        const id = assertNonEmptyId(inst.id, 'id', pc);
++        const a = assertRegIndex(inst.a, registers, 'a', pc);
++        if (allowedActuators !== null && !allowedActuators.has(id)) {
++          throw new VmError('INVALID_DESIGN', `Instruction #${pc}: unknown actuator id "${id}"`);
++        }
++        if (usedActuators.has(id)) {
++          throw new VmError(
++            'INVALID_DESIGN',
++            `Instruction #${pc}: duplicate output/brake command for actuator "${id}"`,
++          );
++        }
++        usedActuators.add(id);
++        discoveredActuators.push(id);
++        compiled.push({ op: inst.op, id, a });
++        break;
++      }
++
++      default: {
++        const badOp = (inst as { op: string }).op;
++        throw new VmError('INVALID_DESIGN', `Instruction #${pc}: unknown opcode "${badOp}"`);
++      }
++    }
++  }
++
++  const actuatorOrder = options?.actuatorIds
++    ? Object.freeze([...options.actuatorIds].sort())
++    : Object.freeze(discoveredActuators.sort());
++
++  if (actuatorOrder.length > VM_MAX_ACTUATORS) {
++    throw new VmError(
++      'INVALID_DESIGN',
++      `Actuator count (${actuatorOrder.length}) exceeds limit ${VM_MAX_ACTUATORS}`,
++    );
++  }
++
++  return { registerCount: registers, compiled, actuatorOrder, referencedSensors };
++}
++
++/**
++ * Validates a controller program statically without instantiating a full VM.
++ * Throws VmError('INVALID_DESIGN', ...) on any violation.
++ */
++export function validateControllerProgram(
++  controller: ControllerProgram,
++  options?: ControllerVmOptions,
++): void {
++  compileController(controller, options);
++}
++
++function readSensorValue(sensors: SensorInputMap, id: string): number | bigint | undefined {
++  if (sensors instanceof Map) {
++    return sensors.get(id);
++  }
++  const rec = sensors as Readonly<Record<string, number | bigint>>;
++  return Object.prototype.hasOwnProperty.call(rec, id) ? rec[id] : undefined;
++}
++
++function precheckSensorInputs(
++  sensors: SensorInputMap,
++  referencedSensors: ReadonlySet<string>,
++): void {
++  if (!sensors || typeof sensors !== 'object') {
++    throw new VmError('SIM_NUMERICAL_FAILURE', 'sensors input must be a Map or plain object');
++  }
++
++  if (sensors instanceof Map) {
++    for (const [id, val] of sensors.entries()) {
++      if (typeof val === 'number') {
++        if (!Number.isFinite(val)) {
++          throw new VmError(
++            'SIM_NUMERICAL_FAILURE',
++            `Non-finite sensor value for "${id}": ${String(val)}`,
++          );
++        }
++      } else if (typeof val !== 'bigint') {
++        throw new VmError(
++          'SIM_NUMERICAL_FAILURE',
++          `Invalid sensor value type for "${id}": ${typeof val}`,
++        );
++      }
++    }
++  } else {
++    const rec = sensors as Readonly<Record<string, number | bigint>>;
++    for (const id of Object.keys(rec)) {
++      const val = rec[id];
++      if (typeof val === 'number') {
++        if (!Number.isFinite(val)) {
++          throw new VmError(
++            'SIM_NUMERICAL_FAILURE',
++            `Non-finite sensor value for "${id}": ${String(val)}`,
++          );
++        }
++      } else if (typeof val !== 'bigint') {
++        throw new VmError(
++          'SIM_NUMERICAL_FAILURE',
++          `Invalid sensor value type for "${id}": ${typeof val}`,
++        );
++      }
++    }
++  }
++
++  for (const id of referencedSensors) {
++    if (readSensorValue(sensors, id) === undefined) {
++      throw new VmError('VM_ERROR', `Missing required sensor input "${id}"`);
++    }
++  }
++}
++
++export const VM_DIAG_COUNT_MAX = 0xffff_ffff;
++
++export function assertDiagCount(value: unknown, field: string): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > VM_DIAG_COUNT_MAX) {
++    throw new VmError('VM_ERROR', `Snapshot ${field} must be an unsigned 32-bit integer, got ${String(value)}`);
++  }
++  return value;
++}
++
++export class ControllerVm {
++  readonly registerCount: number;
++  readonly actuatorOrder: readonly string[];
++
++  private readonly _registers: BigInt64Array;
++  private readonly _driveOutputs: Map<string, bigint>;
++  private readonly _brakeOutputs: Map<string, bigint>;
++  private _lastTickDiagFlags: number;
++  private readonly _cumulativeDiagCounts: VmDiagCounts;
++  private readonly actuatorSet: ReadonlySet<string>;
++
++  private readonly compiled: readonly CompiledInstruction[];
++  private readonly referencedSensors: ReadonlySet<string>;
++
++  constructor(controller: ControllerProgram, options?: ControllerVmOptions) {
++    const { registerCount, compiled, actuatorOrder, referencedSensors } = compileController(
++      controller,
++      options,
++    );
++    this.registerCount = registerCount;
++    this.actuatorOrder = actuatorOrder;
++    this.actuatorSet = new Set(actuatorOrder);
++    this.compiled = compiled;
++    this.referencedSensors = referencedSensors;
++
++    this._registers = new BigInt64Array(this.registerCount);
++    this._driveOutputs = new Map<string, bigint>();
++    this._brakeOutputs = new Map<string, bigint>();
++    for (const id of this.actuatorOrder) {
++      this._driveOutputs.set(id, 0n);
++      this._brakeOutputs.set(id, 0n);
++    }
++
++    this._lastTickDiagFlags = 0;
++    this._cumulativeDiagCounts = {
++      divZero: 0,
++      modDomain: 0,
++      sqrtDomain: 0,
++      saturated: 0,
++    };
++  }
++
++  /** Returns a defensive copy of the current registers. */
++  get registers(): BigInt64Array {
++    return new BigInt64Array(this._registers);
++  }
++
++  /** Returns a defensive copy of the current registers. */
++  getRegisters(): BigInt64Array {
++    return new BigInt64Array(this._registers);
++  }
++
++  /** Returns a defensive copy of the current drive output latches. */
++  get driveOutputs(): ReadonlyMap<string, bigint> {
++    return new Map(this._driveOutputs);
++  }
++
++  /** Returns a defensive copy of the current brake output latches. */
++  get brakeOutputs(): ReadonlyMap<string, bigint> {
++    return new Map(this._brakeOutputs);
++  }
++
++  /** Returns the diagnostic bitmask from the most recent control tick. */
++  get lastTickDiagFlags(): number {
++    return this._lastTickDiagFlags;
++  }
++
++  /** Returns a defensive copy of the cumulative diagnostic counts. */
++  get cumulativeDiagCounts(): Readonly<VmDiagCounts> {
++    return { ...this._cumulativeDiagCounts };
++  }
++
++  private clearOutputLatches(): void {
++    for (const id of this.actuatorOrder) {
++      this._driveOutputs.set(id, 0n);
++      this._brakeOutputs.set(id, 0n);
++    }
++  }
++
++  private recordDivZero(): void {
++    this._lastTickDiagFlags |= DIAG_DIV_ZERO;
++    this._cumulativeDiagCounts.divZero += 1;
++  }
++
++  private recordModDomain(): void {
++    this._lastTickDiagFlags |= DIAG_MOD_DOMAIN;
++    this._cumulativeDiagCounts.modDomain += 1;
++  }
++
++  private recordSqrtDomain(): void {
++    this._lastTickDiagFlags |= DIAG_SQRT_DOMAIN;
++    this._cumulativeDiagCounts.sqrtDomain += 1;
++  }
++
++  private recordSaturated(): void {
++    this._lastTickDiagFlags |= DIAG_SATURATED;
++    this._cumulativeDiagCounts.saturated += 1;
++  }
++
++  /**
++   * Executes one control tick.
++   * - powered=false: clears all output latches to 0n, clears lastTickDiagFlags to 0, skips VM execution (preserves registers).
++   * - powered=true: validates tick is a non-negative safe integer, pre-validates all sensor inputs for finiteness
++   *   (throwing SIM_NUMERICAL_FAILURE on NaN/Infinity), clears output latches and lastTickDiagFlags, then executes all
++   *   instructions sequentially.
++   * Always returns defensive copies of driveOutputs/brakeOutputs so subsequent ticks cannot mutate prior results.
++   */
++  step(input: VmStepInput): VmStepOutput {
++    if (!input.powered) {
++      this.clearOutputLatches();
++      this._lastTickDiagFlags = 0;
++      return {
++        driveOutputs: new Map(this._driveOutputs),
++        brakeOutputs: new Map(this._brakeOutputs),
++        lastTickDiagFlags: this._lastTickDiagFlags,
++        cumulativeDiagCounts: { ...this._cumulativeDiagCounts },
++        executed: false,
++      };
++    }
++
++    const { tick, sensors } = input;
++    if (typeof tick !== 'number' || !Number.isSafeInteger(tick) || tick < 0) {
++      throw new VmError('SIM_NUMERICAL_FAILURE', `Invalid tick value: ${String(tick)}`);
++    }
++
++    // Finite check BEFORE any mutation or clamping.
++    precheckSensorInputs(sensors, this.referencedSensors);
++
++    // One instruction can increment a given counter at most once. Reject a state
++    // too close to u32 overflow before mutating registers or output latches.
++    for (const [name, count] of Object.entries(this._cumulativeDiagCounts)) {
++      if (count > VM_DIAG_COUNT_MAX - this.compiled.length) {
++        throw new VmError('VM_ERROR', `Diagnostic counter ${name} cannot safely execute another tick`);
++      }
++    }
++    // Clear per-tick output latches and diagnostic flags at start of control tick.
++    this.clearOutputLatches();
++    this._lastTickDiagFlags = 0;
++
++    const regs = this._registers;
++    const prog = this.compiled;
++
++    for (let pc = 0; pc < prog.length; pc++) {
++      const inst = prog[pc]!;
++      switch (inst.op) {
++        case 'const': {
++          regs[inst.d] = inst.value;
++          if (inst.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'sensor': {
++          const raw = readSensorValue(sensors, inst.id);
++          if (raw === undefined) {
++            throw new VmError('VM_ERROR', `Missing required sensor input "${inst.id}"`);
++          }
++          const quantized =
++            typeof raw === 'bigint' ? saturateFixed(raw) : quantizeFiniteNumberToFixed(raw);
++          regs[inst.d] = quantized.value;
++          if (quantized.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'time': {
++          const t = saturateFixed(BigInt(tick) * VM_SCALE);
++          regs[inst.d] = t.value;
++          if (t.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'copy': {
++          regs[inst.d] = regs[inst.a]!;
++          break;
++        }
++
++        case 'add': {
++          const res = fixedAdd(regs[inst.a]!, regs[inst.b]!);
++          regs[inst.d] = res.value;
++          if (res.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'sub': {
++          const res = fixedSub(regs[inst.a]!, regs[inst.b]!);
++          regs[inst.d] = res.value;
++          if (res.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'mul': {
++          const res = fixedMul(regs[inst.a]!, regs[inst.b]!);
++          regs[inst.d] = res.value;
++          if (res.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'div': {
++          const res = fixedDiv(regs[inst.a]!, regs[inst.b]!);
++          regs[inst.d] = res.value;
++          if (res.divZero) {
++            this.recordDivZero();
++          }
++          if (res.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'min': {
++          const a = regs[inst.a]!;
++          const b = regs[inst.b]!;
++          regs[inst.d] = a <= b ? a : b;
++          break;
++        }
++
++        case 'max': {
++          const a = regs[inst.a]!;
++          const b = regs[inst.b]!;
++          regs[inst.d] = a >= b ? a : b;
++          break;
++        }
++
++        case 'lt': {
++          regs[inst.d] = regs[inst.a]! < regs[inst.b]! ? VM_SCALE : 0n;
++          break;
++        }
++
++        case 'gt': {
++          regs[inst.d] = regs[inst.a]! > regs[inst.b]! ? VM_SCALE : 0n;
++          break;
++        }
++
++        case 'abs': {
++          const res = fixedAbs(regs[inst.a]!);
++          regs[inst.d] = res.value;
++          if (res.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'neg': {
++          const res = fixedNeg(regs[inst.a]!);
++          regs[inst.d] = res.value;
++          if (res.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'sin': {
++          regs[inst.d] = fixedSin(regs[inst.a]!);
++          break;
++        }
++
++        case 'cos': {
++          regs[inst.d] = fixedCos(regs[inst.a]!);
++          break;
++        }
++
++        case 'sqrt': {
++          const res = fixedSqrt(regs[inst.a]!);
++          regs[inst.d] = res.value;
++          if (res.sqrtDomain) {
++            this.recordSqrtDomain();
++          }
++          if (res.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'mod': {
++          const res = fixedMod(regs[inst.a]!, regs[inst.b]!);
++          regs[inst.d] = res.value;
++          if (res.modDomain) {
++            this.recordModDomain();
++          }
++          if (res.saturated) {
++            this.recordSaturated();
++          }
++          break;
++        }
++
++        case 'select': {
++          regs[inst.d] = regs[inst.c]! !== 0n ? regs[inst.a]! : regs[inst.b]!;
++          break;
++        }
++
++        case 'output': {
++          this._driveOutputs.set(inst.id, clampDrive(regs[inst.a]!));
++          break;
++        }
++
++        case 'brake': {
++          this._brakeOutputs.set(inst.id, clampBrake(regs[inst.a]!));
++          break;
++        }
++
++        default: {
++          const neverInst: never = inst;
++          throw new VmError('VM_ERROR', `Impossible runtime opcode: ${String(neverInst)}`);
++        }
++      }
++    }
++
++    return {
++      driveOutputs: new Map(this._driveOutputs),
++      brakeOutputs: new Map(this._brakeOutputs),
++      lastTickDiagFlags: this._lastTickDiagFlags,
++      cumulativeDiagCounts: { ...this._cumulativeDiagCounts },
++      executed: true,
++    };
++  }
++
++  /**
++   * Captures a deep immutable snapshot of all VM state for exact rollback.
++   */
++  snapshot(): VmSnapshot {
++    const driveEntries: Array<readonly [string, bigint]> = [];
++    const brakeEntries: Array<readonly [string, bigint]> = [];
++    for (const id of this.actuatorOrder) {
++      driveEntries.push([id, this._driveOutputs.get(id) ?? 0n]);
++      brakeEntries.push([id, this._brakeOutputs.get(id) ?? 0n]);
++    }
++    return {
++      registers: new BigInt64Array(this._registers),
++      driveOutputs: driveEntries,
++      brakeOutputs: brakeEntries,
++      lastTickDiagFlags: this._lastTickDiagFlags,
++      cumulativeDiagCounts: { ...this._cumulativeDiagCounts },
++    };
++  }
++
++  /**
++   * Atomically validates and restores all VM state (registers, drive/brake latches,
++   * lastTickDiagFlags, and cumulativeDiagCounts) from a prior snapshot.
++   * Throws VmError('VM_ERROR', ...) without mutating internal state on any invariant violation.
++   */
++  restore(snap: VmSnapshot): void {
++    if (!snap || typeof snap !== 'object') {
++      throw new VmError('VM_ERROR', 'Snapshot must be an object');
++    }
++    if (!(snap.registers instanceof BigInt64Array)) {
++      throw new VmError('VM_ERROR', 'Snapshot registers must be a BigInt64Array');
++    }
++    if (snap.registers.length !== this._registers.length) {
++      throw new VmError(
++        'VM_ERROR',
++        `Snapshot register count (${snap.registers.length}) does not match VM (${this._registers.length})`,
++      );
++    }
++    for (let i = 0; i < snap.registers.length; i++) {
++      const val = snap.registers[i]!;
++      if (val < VM_MIN || val > VM_MAX) {
++        throw new VmError(
++          'VM_ERROR',
++          `Snapshot register[${i}] (${val}) out of valid range [${VM_MIN}, ${VM_MAX}]`,
++        );
++      }
++    }
++
++    if (!Array.isArray(snap.driveOutputs) || !Array.isArray(snap.brakeOutputs)) {
++      throw new VmError('VM_ERROR', 'Snapshot driveOutputs and brakeOutputs must be arrays');
++    }
++
++    const nextDrive = new Map<string, bigint>();
++    for (const entry of snap.driveOutputs) {
++      if (!Array.isArray(entry) || entry.length !== 2) {
++        throw new VmError('VM_ERROR', 'Snapshot driveOutputs contains malformed entry');
++      }
++      const [id, val] = entry;
++      if (typeof id !== 'string' || !this.actuatorSet.has(id)) {
++        throw new VmError('VM_ERROR', `Snapshot driveOutputs contains unknown actuator "${String(id)}"`);
++      }
++      if (nextDrive.has(id)) {
++        throw new VmError('VM_ERROR', `Snapshot driveOutputs contains duplicate actuator "${id}"`);
++      }
++      if (typeof val !== 'bigint' || val < -VM_SCALE || val > VM_SCALE) {
++        throw new VmError(
++          'VM_ERROR',
++          `Snapshot driveOutputs["${id}"] (${String(val)}) out of valid range [${-VM_SCALE}, ${VM_SCALE}]`,
++        );
++      }
++      nextDrive.set(id, val);
++    }
++    if (nextDrive.size !== this.actuatorSet.size) {
++      throw new VmError(
++        'VM_ERROR',
++        `Snapshot driveOutputs actuator set mismatch (got ${nextDrive.size}, expected ${this.actuatorSet.size})`,
++      );
++    }
++
++    const nextBrake = new Map<string, bigint>();
++    for (const entry of snap.brakeOutputs) {
++      if (!Array.isArray(entry) || entry.length !== 2) {
++        throw new VmError('VM_ERROR', 'Snapshot brakeOutputs contains malformed entry');
++      }
++      const [id, val] = entry;
++      if (typeof id !== 'string' || !this.actuatorSet.has(id)) {
++        throw new VmError('VM_ERROR', `Snapshot brakeOutputs contains unknown actuator "${String(id)}"`);
++      }
++      if (nextBrake.has(id)) {
++        throw new VmError('VM_ERROR', `Snapshot brakeOutputs contains duplicate actuator "${id}"`);
++      }
++      if (typeof val !== 'bigint' || val < 0n || val > VM_SCALE) {
++        throw new VmError(
++          'VM_ERROR',
++          `Snapshot brakeOutputs["${id}"] (${String(val)}) out of valid range [0, ${VM_SCALE}]`,
++        );
++      }
++      nextBrake.set(id, val);
++    }
++    if (nextBrake.size !== this.actuatorSet.size) {
++      throw new VmError(
++        'VM_ERROR',
++        `Snapshot brakeOutputs actuator set mismatch (got ${nextBrake.size}, expected ${this.actuatorSet.size})`,
++      );
++    }
++
++    if (
++      typeof snap.lastTickDiagFlags !== 'number' ||
++      !Number.isSafeInteger(snap.lastTickDiagFlags) ||
++      snap.lastTickDiagFlags < 0 ||
++      snap.lastTickDiagFlags > DIAG_VALID_MASK
++    ) {
++      throw new VmError(
++        'VM_ERROR',
++        `Snapshot lastTickDiagFlags (${String(snap.lastTickDiagFlags)}) has invalid bits outside 0x0F`,
++      );
++    }
++
++    if (!snap.cumulativeDiagCounts || typeof snap.cumulativeDiagCounts !== 'object') {
++      throw new VmError('VM_ERROR', 'Snapshot cumulativeDiagCounts must be an object');
++    }
++    const divZero = assertDiagCount(snap.cumulativeDiagCounts.divZero, 'cumulativeDiagCounts.divZero');
++    const modDomain = assertDiagCount(snap.cumulativeDiagCounts.modDomain, 'cumulativeDiagCounts.modDomain');
++    const sqrtDomain = assertDiagCount(snap.cumulativeDiagCounts.sqrtDomain, 'cumulativeDiagCounts.sqrtDomain');
++    const saturated = assertDiagCount(snap.cumulativeDiagCounts.saturated, 'cumulativeDiagCounts.saturated');
++
++    // All validations succeeded — commit atomically.
++    this._registers.set(snap.registers);
++
++    this._driveOutputs.clear();
++    this._brakeOutputs.clear();
++    for (const id of this.actuatorOrder) {
++      this._driveOutputs.set(id, nextDrive.get(id)!);
++      this._brakeOutputs.set(id, nextBrake.get(id)!);
++    }
++
++    this._lastTickDiagFlags = snap.lastTickDiagFlags;
++    this._cumulativeDiagCounts.divZero = divZero;
++    this._cumulativeDiagCounts.modDomain = modDomain;
++    this._cumulativeDiagCounts.sqrtDomain = sqrtDomain;
++    this._cumulativeDiagCounts.saturated = saturated;
++  }
++}
+diff --git a/forge-arena/packages/protocol/machine.schema.json b/forge-arena/packages/protocol/machine.schema.json
+new file mode 100644
+index 0000000..1c61669
+--- /dev/null
++++ b/forge-arena/packages/protocol/machine.schema.json
+@@ -0,0 +1,513 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://forge-arena.dev/schemas/machine-1.0.schema.json",
++  "title": "FORGE ARENA Machine Specification v1.0",
++  "description": "Strict Draft 2020-12 JSON Schema for FORGE ARENA machine.json conforming to FORGE_ARENA_design_v1.3.md Sections 3.1, 3.2, 4, and 7.",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "schemaVersion",
++    "catalogVersion",
++    "name",
++    "root",
++    "parts",
++    "joints",
++    "actuators",
++    "sensors",
++    "controller"
++  ],
++  "properties": {
++    "schemaVersion": {
++      "const": "1.0"
++    },
++    "catalogVersion": {
++      "const": "ground-1.1"
++    },
++    "name": {
++      "type": "string",
++      "minLength": 1,
++      "maxLength": 320,
++      "description": "Display-only machine name. Semantic validation additionally enforces NFC 1-80 Unicode scalar values, <=320 UTF-8 bytes, and forbids C0/C1, Bidi control characters, and lone surrogates."
++    },
++    "root": {
++      "$ref": "#/$defs/id"
++    },
++    "parts": {
++      "type": "array",
++      "minItems": 1,
++      "maxItems": 128,
++      "items": {
++        "$ref": "#/$defs/part"
++      }
++    },
++    "joints": {
++      "type": "array",
++      "minItems": 0,
++      "maxItems": 127,
++      "items": {
++        "$ref": "#/$defs/joint"
++      }
++    },
++    "actuators": {
++      "type": "array",
++      "minItems": 0,
++      "maxItems": 32,
++      "items": {
++        "$ref": "#/$defs/actuator"
++      }
++    },
++    "sensors": {
++      "type": "array",
++      "minItems": 0,
++      "maxItems": 32,
++      "items": {
++        "$ref": "#/$defs/sensor"
++      }
++    },
++    "controller": {
++      "$ref": "#/$defs/controller"
++    }
++  },
++  "$defs": {
++    "id": {
++      "type": "string",
++      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$"
++    },
++    "vec3": {
++      "type": "array",
++      "prefixItems": [
++        { "type": "number" },
++        { "type": "number" },
++        { "type": "number" }
++      ],
++      "minItems": 3,
++      "maxItems": 3,
++      "items": false
++    },
++    "posePosition": {
++      "type": "array",
++      "prefixItems": [
++        { "type": "number", "minimum": -2, "maximum": 2 },
++        { "type": "number", "minimum": -2, "maximum": 2 },
++        { "type": "number", "minimum": -2, "maximum": 2 }
++      ],
++      "minItems": 3,
++      "maxItems": 3,
++      "items": false
++    },
++    "quat": {
++      "type": "array",
++      "prefixItems": [
++        { "type": "number" },
++        { "type": "number" },
++        { "type": "number" },
++        { "type": "number" }
++      ],
++      "minItems": 4,
++      "maxItems": 4,
++      "items": false
++    },
++    "pose": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["p", "q"],
++      "properties": {
++        "p": { "$ref": "#/$defs/posePosition" },
++        "q": { "$ref": "#/$defs/quat" }
++      }
++    },
++    "material": {
++      "type": "string",
++      "enum": ["AL6061", "STEEL", "HDPE"]
++    },
++    "boxSize": {
++      "type": "array",
++      "prefixItems": [
++        { "type": "number", "minimum": 0.015, "maximum": 1.5 },
++        { "type": "number", "minimum": 0.015, "maximum": 1.5 },
++        { "type": "number", "minimum": 0.015, "maximum": 1.5 }
++      ],
++      "minItems": 3,
++      "maxItems": 3,
++      "items": false
++    },
++    "wheelSku": {
++      "type": "string",
++      "enum": ["W090", "W140", "W210"]
++    },
++    "motorSku": {
++      "type": "string",
++      "enum": ["M200", "M400"]
++    },
++    "gearRatio": {
++      "type": "integer",
++      "enum": [1, 3, 5, 10, 20]
++    },
++    "batterySku": {
++      "type": "string",
++      "enum": ["B30", "B50", "B100", "B200"]
++    },
++    "computerSku": {
++      "type": "string",
++      "enum": ["C1"]
++    },
++    "boxPart": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "pose", "material", "size"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "box" },
++        "pose": { "$ref": "#/$defs/pose" },
++        "material": { "$ref": "#/$defs/material" },
++        "size": { "$ref": "#/$defs/boxSize" }
++      }
++    },
++    "tubePart": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "pose", "material", "length", "outerRadius", "wall"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "tube" },
++        "pose": { "$ref": "#/$defs/pose" },
++        "material": { "$ref": "#/$defs/material" },
++        "length": { "type": "number", "minimum": 0.03, "maximum": 1.5 },
++        "outerRadius": { "type": "number", "minimum": 0.01, "maximum": 0.12 },
++        "wall": { "type": "number", "minimum": 0.003, "exclusiveMaximum": 0.12 }
++      }
++    },
++    "wheelPart": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "pose", "sku"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "wheel" },
++        "pose": { "$ref": "#/$defs/pose" },
++        "sku": { "$ref": "#/$defs/wheelSku" }
++      }
++    },
++    "motorPart": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "pose", "sku", "ratio"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "motor" },
++        "pose": { "$ref": "#/$defs/pose" },
++        "sku": { "$ref": "#/$defs/motorSku" },
++        "ratio": { "$ref": "#/$defs/gearRatio" }
++      }
++    },
++    "batteryPart": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "pose", "sku"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "battery" },
++        "pose": { "$ref": "#/$defs/pose" },
++        "sku": { "$ref": "#/$defs/batterySku" }
++      }
++    },
++    "computerPart": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "pose", "sku"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "computer" },
++        "pose": { "$ref": "#/$defs/pose" },
++        "sku": { "$ref": "#/$defs/computerSku" }
++      }
++    },
++    "ballastPart": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "pose", "size"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "ballast" },
++        "pose": { "$ref": "#/$defs/pose" },
++        "size": { "$ref": "#/$defs/boxSize" }
++      }
++    },
++    "part": {
++      "oneOf": [
++        { "$ref": "#/$defs/boxPart" },
++        { "$ref": "#/$defs/tubePart" },
++        { "$ref": "#/$defs/wheelPart" },
++        { "$ref": "#/$defs/motorPart" },
++        { "$ref": "#/$defs/batteryPart" },
++        { "$ref": "#/$defs/computerPart" },
++        { "$ref": "#/$defs/ballastPart" }
++      ]
++    },
++    "hingeLimit": {
++      "oneOf": [
++        { "type": "null" },
++        {
++          "type": "array",
++          "prefixItems": [
++            { "type": "number", "minimum": -3.141592653589793, "maximum": 0 },
++            { "type": "number", "minimum": 0, "maximum": 3.141592653589793 }
++          ],
++          "minItems": 2,
++          "maxItems": 2,
++          "items": false
++        }
++      ]
++    },
++    "sliderLimit": {
++      "type": "array",
++      "prefixItems": [
++        { "type": "number", "minimum": -0.06, "maximum": 0 },
++        { "type": "number", "minimum": 0, "maximum": 0.06 }
++      ],
++      "minItems": 2,
++      "maxItems": 2,
++      "items": false
++    },
++    "spring": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["k", "c", "rest"],
++      "properties": {
++        "k": { "type": "number", "minimum": 0, "maximum": 5000 },
++        "c": { "type": "number", "minimum": 0, "maximum": 300 },
++        "rest": { "const": 0 }
++      }
++    },
++    "fixedJoint": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "a", "b", "anchorA", "anchorB"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "fixed" },
++        "a": { "$ref": "#/$defs/id" },
++        "b": { "$ref": "#/$defs/id" },
++        "anchorA": { "$ref": "#/$defs/vec3" },
++        "anchorB": { "$ref": "#/$defs/vec3" }
++      }
++    },
++    "hingeJoint": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "a", "b", "anchorA", "anchorB", "axisA", "axisB", "limit"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "hinge" },
++        "a": { "$ref": "#/$defs/id" },
++        "b": { "$ref": "#/$defs/id" },
++        "anchorA": { "$ref": "#/$defs/vec3" },
++        "anchorB": { "$ref": "#/$defs/vec3" },
++        "axisA": { "$ref": "#/$defs/vec3" },
++        "axisB": { "$ref": "#/$defs/vec3" },
++        "limit": { "$ref": "#/$defs/hingeLimit" }
++      }
++    },
++    "sliderJoint": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "a", "b", "anchorA", "anchorB", "axisA", "axisB", "limit", "spring"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "const": "slider" },
++        "a": { "$ref": "#/$defs/id" },
++        "b": { "$ref": "#/$defs/id" },
++        "anchorA": { "$ref": "#/$defs/vec3" },
++        "anchorB": { "$ref": "#/$defs/vec3" },
++        "axisA": { "$ref": "#/$defs/vec3" },
++        "axisB": { "$ref": "#/$defs/vec3" },
++        "limit": { "$ref": "#/$defs/sliderLimit" },
++        "spring": {
++          "oneOf": [
++            { "type": "null" },
++            { "$ref": "#/$defs/spring" }
++          ]
++        }
++      }
++    },
++    "joint": {
++      "oneOf": [
++        { "$ref": "#/$defs/fixedJoint" },
++        { "$ref": "#/$defs/hingeJoint" },
++        { "$ref": "#/$defs/sliderJoint" }
++      ]
++    },
++    "actuator": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "joint", "motor"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "joint": { "$ref": "#/$defs/id" },
++        "motor": { "$ref": "#/$defs/id" }
++      }
++    },
++    "sensorKind": {
++      "type": "string",
++      "enum": [
++        "jointPosition",
++        "jointVelocity",
++        "bodyLinearVelocityX",
++        "bodyLinearVelocityY",
++        "bodyLinearVelocityZ",
++        "bodyAngularVelocityX",
++        "bodyAngularVelocityY",
++        "bodyAngularVelocityZ",
++        "bodyUpDot",
++        "bodyUpX",
++        "bodyUpY",
++        "bodyUpZ",
++        "bodyForwardX",
++        "bodyForwardY",
++        "bodyForwardZ",
++        "headingError",
++        "headingValid",
++        "lateralError",
++        "batterySoc",
++        "contact",
++        "contactNow",
++        "motorCurrent"
++      ]
++    },
++    "sensor": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["id", "kind", "target"],
++      "properties": {
++        "id": { "$ref": "#/$defs/id" },
++        "kind": { "$ref": "#/$defs/sensorKind" },
++        "target": { "$ref": "#/$defs/id" }
++      }
++    },
++    "registerIndex": {
++      "type": "integer",
++      "minimum": 0,
++      "maximum": 127
++    },
++    "constInstruction": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["op", "d", "value"],
++      "properties": {
++        "op": { "const": "const" },
++        "d": { "$ref": "#/$defs/registerIndex" },
++        "value": { "type": "number" }
++      }
++    },
++    "sensorInstruction": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["op", "d", "id"],
++      "properties": {
++        "op": { "const": "sensor" },
++        "d": { "$ref": "#/$defs/registerIndex" },
++        "id": { "$ref": "#/$defs/id" }
++      }
++    },
++    "timeInstruction": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["op", "d"],
++      "properties": {
++        "op": { "const": "time" },
++        "d": { "$ref": "#/$defs/registerIndex" }
++      }
++    },
++    "unaryInstruction": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["op", "d", "a"],
++      "properties": {
++        "op": {
++          "type": "string",
++          "enum": ["copy", "abs", "neg", "sin", "cos", "sqrt"]
++        },
++        "d": { "$ref": "#/$defs/registerIndex" },
++        "a": { "$ref": "#/$defs/registerIndex" }
++      }
++    },
++    "binaryInstruction": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["op", "d", "a", "b"],
++      "properties": {
++        "op": {
++          "type": "string",
++          "enum": ["add", "sub", "mul", "div", "min", "max", "lt", "gt", "mod"]
++        },
++        "d": { "$ref": "#/$defs/registerIndex" },
++        "a": { "$ref": "#/$defs/registerIndex" },
++        "b": { "$ref": "#/$defs/registerIndex" }
++      }
++    },
++    "selectInstruction": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["op", "d", "c", "a", "b"],
++      "properties": {
++        "op": { "const": "select" },
++        "d": { "$ref": "#/$defs/registerIndex" },
++        "c": { "$ref": "#/$defs/registerIndex" },
++        "a": { "$ref": "#/$defs/registerIndex" },
++        "b": { "$ref": "#/$defs/registerIndex" }
++      }
++    },
++    "outputInstruction": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["op", "id", "a"],
++      "properties": {
++        "op": { "const": "output" },
++        "id": { "$ref": "#/$defs/id" },
++        "a": { "$ref": "#/$defs/registerIndex" }
++      }
++    },
++    "brakeInstruction": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["op", "id", "a"],
++      "properties": {
++        "op": { "const": "brake" },
++        "id": { "$ref": "#/$defs/id" },
++        "a": { "$ref": "#/$defs/registerIndex" }
++      }
++    },
++    "instruction": {
++      "oneOf": [
++        { "$ref": "#/$defs/constInstruction" },
++        { "$ref": "#/$defs/sensorInstruction" },
++        { "$ref": "#/$defs/timeInstruction" },
++        { "$ref": "#/$defs/unaryInstruction" },
++        { "$ref": "#/$defs/binaryInstruction" },
++        { "$ref": "#/$defs/selectInstruction" },
++        { "$ref": "#/$defs/outputInstruction" },
++        { "$ref": "#/$defs/brakeInstruction" }
++      ]
++    },
++    "controller": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["registers", "program"],
++      "properties": {
++        "registers": {
++          "type": "integer",
++          "minimum": 1,
++          "maximum": 128
++        },
++        "program": {
++          "type": "array",
++          "minItems": 1,
++          "maxItems": 1024,
++          "items": {
++            "$ref": "#/$defs/instruction"
++          }
++        }
++      }
++    }
++  }
++}
+diff --git a/forge-arena/packages/protocol/package.json b/forge-arena/packages/protocol/package.json
+new file mode 100644
+index 0000000..4947e30
+--- /dev/null
++++ b/forge-arena/packages/protocol/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "@forge-arena/protocol",
++  "version": "0.1.0-p1",
++  "private": true,
++  "type": "module",
++  "main": "src/index.ts",
++  "types": "src/index.ts",
++  "dependencies": {
++    "@forge-arena/math": "0.1.0-p0"
++  }
++}
+diff --git a/forge-arena/packages/protocol/src/bounded-json.ts b/forge-arena/packages/protocol/src/bounded-json.ts
+new file mode 100644
+index 0000000..b8a676b
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/bounded-json.ts
+@@ -0,0 +1,1080 @@
++/**
++ * RFC 8259 compliant bounded JSON parser for FORGE ARENA (Spec 3.2, 7, 12, CF05, CF08).
++ *
++ * Enforces hard syntax boundaries in real time during parsing without relying on
++ * standard JSON.parse or allocating unbounded intermediate structures.
++ */
++
++export const MAX_JSON_BYTES = 512 * 1024; // 524,288 bytes (512 KiB)
++export const MAX_JSON_DEPTH = 32;
++export const MAX_JSON_NODES = 20_000;
++export const MAX_NUMBER_TOKEN_LEN = 64;
++export const MAX_NUMBER_EXPONENT = 100;
++
++export type BoundedJsonErrorCode =
++  | 'JSON_SIZE_LIMIT'
++  | 'JSON_BOM_FORBIDDEN'
++  | 'JSON_UTF8_INVALID'
++  | 'JSON_DEPTH_LIMIT'
++  | 'JSON_NODE_LIMIT'
++  | 'JSON_DUPLICATE_KEY'
++  | 'JSON_SURROGATE_INVALID'
++  | 'JSON_NUMBER_TOKEN_LIMIT'
++  | 'JSON_PARSE_ERROR';
++
++export interface BoundedJsonDiagnostic {
++  readonly code: BoundedJsonErrorCode;
++  readonly path: string;
++  readonly message: string;
++  readonly details?: Readonly<Record<string, unknown>>;
++}
++
++export interface BoundedJsonSpan {
++  readonly start: number;
++  readonly end: number;
++}
++
++export interface BoundedJsonNullNode {
++  readonly kind: 'null';
++  readonly value: null;
++  readonly span: BoundedJsonSpan;
++}
++
++export interface BoundedJsonBooleanNode {
++  readonly kind: 'boolean';
++  readonly value: boolean;
++  readonly span: BoundedJsonSpan;
++}
++
++export interface BoundedJsonNumberNode {
++  readonly kind: 'number';
++  readonly value: number;
++  readonly raw: string;
++  readonly span: BoundedJsonSpan;
++}
++
++export interface BoundedJsonStringNode {
++  readonly kind: 'string';
++  readonly value: string;
++  readonly span: BoundedJsonSpan;
++}
++
++export interface BoundedJsonArrayNode {
++  readonly kind: 'array';
++  readonly items: readonly BoundedJsonAstNode[];
++  readonly span: BoundedJsonSpan;
++}
++
++export interface BoundedJsonObjectEntry {
++  readonly key: string;
++  readonly keySpan: BoundedJsonSpan;
++  readonly value: BoundedJsonAstNode;
++}
++
++export interface BoundedJsonObjectNode {
++  readonly kind: 'object';
++  readonly entries: readonly BoundedJsonObjectEntry[];
++  readonly properties: ReadonlyMap<string, BoundedJsonAstNode>;
++  readonly span: BoundedJsonSpan;
++}
++
++export type BoundedJsonAstNode =
++  | BoundedJsonNullNode
++  | BoundedJsonBooleanNode
++  | BoundedJsonNumberNode
++  | BoundedJsonStringNode
++  | BoundedJsonArrayNode
++  | BoundedJsonObjectNode;
++
++export interface BoundedJsonSuccess {
++  readonly ok: true;
++  readonly value: unknown;
++  readonly ast: BoundedJsonAstNode;
++  readonly byteLength: number;
++  readonly nodeCount: number;
++  readonly maxDepth: number;
++  readonly rawBytes: Uint8Array;
++}
++
++export interface BoundedJsonFailure {
++  readonly ok: false;
++  readonly diagnostics: readonly BoundedJsonDiagnostic[];
++}
++
++export type BoundedJsonParseResult = BoundedJsonSuccess | BoundedJsonFailure;
++
++class ParseAbort extends Error {
++  readonly diagnostic: BoundedJsonDiagnostic;
++
++  constructor(diagnostic: BoundedJsonDiagnostic) {
++    super(diagnostic.message);
++    this.name = 'ParseAbort';
++    this.diagnostic = diagnostic;
++  }
++}
++
++/**
++ * Escapes a single RFC 6901 JSON Pointer reference token (`~` -> `~0`, `/` -> `~1`).
++ */
++export function escapeJsonPointerToken(token: string): string {
++  return token.replace(/~/g, '~0').replace(/\//g, '~1');
++}
++
++/**
++ * Unescapes a single RFC 6901 JSON Pointer reference token.
++ * Returns `null` if the token contains an invalid `~` escape sequence.
++ */
++export function unescapeJsonPointerToken(token: string): string | null {
++  let out = '';
++  for (let i = 0; i < token.length; i += 1) {
++    const ch = token.charCodeAt(i);
++    if (ch === 0x7e /* '~' */) {
++      if (i + 1 >= token.length) {
++        return null;
++      }
++      const next = token.charCodeAt(i + 1);
++      if (next === 0x30 /* '0' */) {
++        out += '~';
++      } else if (next === 0x31 /* '1' */) {
++        out += '/';
++      } else {
++        return null;
++      }
++      i += 1;
++    } else {
++      out += token.charAt(i);
++    }
++  }
++  return out;
++}
++
++/**
++ * Formats path segments into an RFC 6901 JSON Pointer string.
++ * Empty segment list yields `""` (root).
++ */
++export function formatJsonPointer(segments: readonly (string | number)[]): string {
++  if (segments.length === 0) {
++    return '';
++  }
++  let out = '';
++  for (let i = 0; i < segments.length; i += 1) {
++    const seg = segments[i];
++    if (seg === undefined) {
++      continue;
++    }
++    out += '/' + escapeJsonPointerToken(String(seg));
++  }
++  return out;
++}
++
++/**
++ * Parses an RFC 6901 JSON Pointer into decoded reference tokens.
++ * Returns `null` if the pointer is syntactically invalid.
++ */
++export function parseJsonPointer(pointer: string): readonly string[] | null {
++  if (pointer === '') {
++    return [];
++  }
++  if (pointer.charCodeAt(0) !== 0x2f /* '/' */) {
++    return null;
++  }
++  const rawTokens = pointer.slice(1).split('/');
++  const decoded: string[] = [];
++  for (let i = 0; i < rawTokens.length; i += 1) {
++    const raw = rawTokens[i];
++    if (raw === undefined) {
++      return null;
++    }
++    const token = unescapeJsonPointerToken(raw);
++    if (token === null) {
++      return null;
++    }
++    decoded.push(token);
++  }
++  return decoded;
++}
++
++const ARRAY_INDEX_RE = /^(?:0|[1-9][0-9]*)$/;
++
++/**
++ * Resolves an RFC 6901 JSON Pointer against a parsed `BoundedJsonAstNode`.
++ * Uses prototype-safe `Map` lookup for objects and strict RFC 6901 index rules for arrays.
++ */
++export function resolveAstPointer(
++  root: BoundedJsonAstNode,
++  pointer: string,
++): BoundedJsonAstNode | undefined {
++  const tokens = parseJsonPointer(pointer);
++  if (tokens === null) {
++    return undefined;
++  }
++  let current: BoundedJsonAstNode = root;
++  for (let i = 0; i < tokens.length; i += 1) {
++    const token = tokens[i];
++    if (token === undefined) {
++      return undefined;
++    }
++    if (current.kind === 'object') {
++      const next = current.properties.get(token);
++      if (next === undefined) {
++        return undefined;
++      }
++      current = next;
++    } else if (current.kind === 'array') {
++      if (!ARRAY_INDEX_RE.test(token)) {
++        return undefined;
++      }
++      const idx = Number(token);
++      if (!Number.isSafeInteger(idx) || idx < 0 || idx >= current.items.length) {
++        return undefined;
++      }
++      const next = current.items[idx];
++      if (next === undefined) {
++        return undefined;
++      }
++      current = next;
++    } else {
++      return undefined;
++    }
++  }
++  return current;
++}
++
++/**
++ * Returns the raw decimal token string for a number node at the given RFC 6901 JSON Pointer,
++ * or `undefined` if the pointer does not resolve to a number node.
++ */
++export function getRawNumberAtPointer(
++  root: BoundedJsonAstNode,
++  pointer: string,
++): string | undefined {
++  const node = resolveAstPointer(root, pointer);
++  if (node !== undefined && node.kind === 'number') {
++    return node.raw;
++  }
++  return undefined;
++}
++
++function isHighSurrogate(code: number): boolean {
++  return code >= 0xd800 && code <= 0xdbff;
++}
++
++function isLowSurrogate(code: number): boolean {
++  return code >= 0xdc00 && code <= 0xdfff;
++}
++
++function findLoneSurrogateIndex(text: string): number {
++  const len = text.length;
++  for (let i = 0; i < len; i += 1) {
++    const code = text.charCodeAt(i);
++    if (isHighSurrogate(code)) {
++      if (i + 1 < len && isLowSurrogate(text.charCodeAt(i + 1))) {
++        i += 1;
++      } else {
++        return i;
++      }
++    } else if (isLowSurrogate(code)) {
++      return i;
++    }
++  }
++  return -1;
++}
++
++function hexDigitValue(code: number): number {
++  if (code >= 0x30 && code <= 0x39) {
++    return code - 0x30;
++  }
++  if (code >= 0x41 && code <= 0x46) {
++    return code - 0x41 + 10;
++  }
++  if (code >= 0x61 && code <= 0x66) {
++    return code - 0x61 + 10;
++  }
++  return -1;
++}
++
++function isRfc8259Whitespace(code: number): boolean {
++  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
++}
++
++function isDigit(code: number): boolean {
++  return code >= 0x30 && code <= 0x39;
++}
++
++class BoundedJsonParser {
++  private readonly src: string;
++  private readonly len: number;
++  private pos = 0;
++  private nodeCount = 0;
++  private maxDepth = 0;
++  private readonly pathStack: (string | number)[] = [];
++
++  constructor(src: string) {
++    this.src = src;
++    this.len = src.length;
++  }
++
++  parse(): {
++    value: unknown;
++    ast: BoundedJsonAstNode;
++    nodeCount: number;
++    maxDepth: number;
++  } {
++    this.skipWhitespace();
++    if (this.pos >= this.len) {
++      this.abort('JSON_PARSE_ERROR', 'Unexpected end of JSON input', {
++        offset: this.pos,
++      });
++    }
++
++    const result = this.parseValue(1);
++    this.skipWhitespace();
++
++    if (this.pos < this.len) {
++      this.abort(
++        'JSON_PARSE_ERROR',
++        `Unexpected trailing character at offset ${this.pos}`,
++        { offset: this.pos },
++      );
++    }
++
++    return {
++      value: result.value,
++      ast: result.ast,
++      nodeCount: this.nodeCount,
++      maxDepth: this.maxDepth,
++    };
++  }
++
++  private currentPath(): string {
++    return formatJsonPointer(this.pathStack);
++  }
++
++  private abort(
++    code: BoundedJsonErrorCode,
++    message: string,
++    details?: Readonly<Record<string, unknown>>,
++    pathOverride?: string,
++  ): never {
++    throw new ParseAbort({
++      code,
++      path: pathOverride ?? this.currentPath(),
++      message,
++      details,
++    });
++  }
++
++  private incrementNodeCount(kind: string): void {
++    this.nodeCount += 1;
++    if (this.nodeCount > MAX_JSON_NODES) {
++      this.abort(
++        'JSON_NODE_LIMIT',
++        `JSON node count exceeded limit of ${MAX_JSON_NODES}`,
++        {
++          nodeCount: this.nodeCount,
++          limitNodes: MAX_JSON_NODES,
++          kind,
++          offset: this.pos,
++        },
++      );
++    }
++  }
++
++  private skipWhitespace(): void {
++    while (this.pos < this.len && isRfc8259Whitespace(this.src.charCodeAt(this.pos))) {
++      this.pos += 1;
++    }
++  }
++
++  private parseValue(depth: number): { value: unknown; ast: BoundedJsonAstNode } {
++    if (depth > MAX_JSON_DEPTH) {
++      this.abort(
++        'JSON_DEPTH_LIMIT',
++        `JSON nesting depth ${depth} exceeded limit of ${MAX_JSON_DEPTH}`,
++        {
++          depth,
++          limitDepth: MAX_JSON_DEPTH,
++          offset: this.pos,
++        },
++      );
++    }
++    if (depth > this.maxDepth) {
++      this.maxDepth = depth;
++    }
++
++    if (this.pos >= this.len) {
++      this.abort('JSON_PARSE_ERROR', 'Unexpected end of JSON input while expecting value', {
++        offset: this.pos,
++      });
++    }
++
++    const ch = this.src.charCodeAt(this.pos);
++    switch (ch) {
++      case 0x7b /* '{' */:
++        return this.parseObject(depth);
++      case 0x5b /* '[' */:
++        return this.parseArray(depth);
++      case 0x22 /* '"' */: {
++        this.incrementNodeCount('string');
++        const start = this.pos;
++        const str = this.parseStringRaw();
++        return {
++          value: str,
++          ast: {
++            kind: 'string',
++            value: str,
++            span: { start, end: this.pos },
++          },
++        };
++      }
++      case 0x74 /* 't' */:
++        return this.parseTrue();
++      case 0x66 /* 'f' */:
++        return this.parseFalse();
++      case 0x6e /* 'n' */:
++        return this.parseNull();
++      default:
++        if (ch === 0x2d /* '-' */ || isDigit(ch)) {
++          return this.parseNumber();
++        }
++        this.abort(
++          'JSON_PARSE_ERROR',
++          `Unexpected character '${this.src.charAt(this.pos)}' at offset ${this.pos}`,
++          { offset: this.pos },
++        );
++    }
++  }
++
++  private parseObject(depth: number): { value: unknown; ast: BoundedJsonObjectNode } {
++    this.incrementNodeCount('object');
++    const start = this.pos;
++    this.pos += 1; // consume '{'
++    this.skipWhitespace();
++
++    const obj: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
++    const seenKeys = new Set<string>();
++    const entries: BoundedJsonObjectEntry[] = [];
++    const properties = new Map<string, BoundedJsonAstNode>();
++
++    if (this.pos < this.len && this.src.charCodeAt(this.pos) === 0x7d /* '}' */) {
++      this.pos += 1;
++      return {
++        value: obj,
++        ast: {
++          kind: 'object',
++          entries,
++          properties,
++          span: { start, end: this.pos },
++        },
++      };
++    }
++
++    while (true) {
++      if (this.pos >= this.len) {
++        this.abort('JSON_PARSE_ERROR', 'Unterminated object: expected string key', {
++          offset: this.pos,
++        });
++      }
++      if (this.src.charCodeAt(this.pos) !== 0x22 /* '"' */) {
++        this.abort(
++          'JSON_PARSE_ERROR',
++          `Expected property name string at offset ${this.pos}`,
++          { offset: this.pos },
++        );
++      }
++
++      // Spec 3.2: each object member name counts as 1 node.
++      this.incrementNodeCount('member_key');
++      const keyStart = this.pos;
++      const key = this.parseStringRaw();
++      const keyEnd = this.pos;
++
++      if (seenKeys.has(key)) {
++        const dupPath = formatJsonPointer([...this.pathStack, key]);
++        this.abort(
++          'JSON_DUPLICATE_KEY',
++          `Duplicate object key "${key}"`,
++          { key, offset: keyStart },
++          dupPath,
++        );
++      }
++      seenKeys.add(key);
++
++      this.skipWhitespace();
++      if (this.pos >= this.len || this.src.charCodeAt(this.pos) !== 0x3a /* ':' */) {
++        this.abort(
++          'JSON_PARSE_ERROR',
++          `Expected ':' after object key at offset ${this.pos}`,
++          { offset: this.pos, key },
++        );
++      }
++      this.pos += 1; // consume ':'
++      this.skipWhitespace();
++
++      this.pathStack.push(key);
++      const memberVal = this.parseValue(depth + 1);
++      this.pathStack.pop();
++
++      Object.defineProperty(obj, key, {
++        value: memberVal.value,
++        enumerable: true,
++        writable: true,
++        configurable: true,
++      });
++      entries.push({
++        key,
++        keySpan: { start: keyStart, end: keyEnd },
++        value: memberVal.ast,
++      });
++      properties.set(key, memberVal.ast);
++
++      this.skipWhitespace();
++      if (this.pos >= this.len) {
++        this.abort('JSON_PARSE_ERROR', "Unterminated object: expected ',' or '}'", {
++          offset: this.pos,
++        });
++      }
++      const sep = this.src.charCodeAt(this.pos);
++      if (sep === 0x7d /* '}' */) {
++        this.pos += 1;
++        break;
++      }
++      if (sep === 0x2c /* ',' */) {
++        this.pos += 1;
++        this.skipWhitespace();
++        continue;
++      }
++      this.abort(
++        'JSON_PARSE_ERROR',
++        `Expected ',' or '}' in object at offset ${this.pos}`,
++        { offset: this.pos },
++      );
++    }
++
++    return {
++      value: obj,
++      ast: {
++        kind: 'object',
++        entries,
++        properties,
++        span: { start, end: this.pos },
++      },
++    };
++  }
++
++  private parseArray(depth: number): { value: unknown; ast: BoundedJsonArrayNode } {
++    this.incrementNodeCount('array');
++    const start = this.pos;
++    this.pos += 1; // consume '['
++    this.skipWhitespace();
++
++    const arr: unknown[] = [];
++    const items: BoundedJsonAstNode[] = [];
++
++    if (this.pos < this.len && this.src.charCodeAt(this.pos) === 0x5d /* ']' */) {
++      this.pos += 1;
++      return {
++        value: arr,
++        ast: {
++          kind: 'array',
++          items,
++          span: { start, end: this.pos },
++        },
++      };
++    }
++
++    let index = 0;
++    while (true) {
++      this.pathStack.push(index);
++      const elem = this.parseValue(depth + 1);
++      this.pathStack.pop();
++
++      arr.push(elem.value);
++      items.push(elem.ast);
++      index += 1;
++
++      this.skipWhitespace();
++      if (this.pos >= this.len) {
++        this.abort('JSON_PARSE_ERROR', "Unterminated array: expected ',' or ']'", {
++          offset: this.pos,
++        });
++      }
++      const sep = this.src.charCodeAt(this.pos);
++      if (sep === 0x5d /* ']' */) {
++        this.pos += 1;
++        break;
++      }
++      if (sep === 0x2c /* ',' */) {
++        this.pos += 1;
++        this.skipWhitespace();
++        continue;
++      }
++      this.abort(
++        'JSON_PARSE_ERROR',
++        `Expected ',' or ']' in array at offset ${this.pos}`,
++        { offset: this.pos },
++      );
++    }
++
++    return {
++      value: arr,
++      ast: {
++        kind: 'array',
++        items,
++        span: { start, end: this.pos },
++      },
++    };
++  }
++
++  private parseStringRaw(): string {
++    // Assumes this.src.charCodeAt(this.pos) === '"'
++    this.pos += 1;
++    let out = '';
++    let chunkStart = this.pos;
++
++    while (this.pos < this.len) {
++      const code = this.src.charCodeAt(this.pos);
++
++      if (code === 0x22 /* '"' */) {
++        if (this.pos > chunkStart) {
++          out += this.src.slice(chunkStart, this.pos);
++        }
++        this.pos += 1;
++        return out;
++      }
++
++      if (code === 0x5c /* '\\' */) {
++        if (this.pos > chunkStart) {
++          out += this.src.slice(chunkStart, this.pos);
++        }
++        this.pos += 1;
++        if (this.pos >= this.len) {
++          this.abort('JSON_PARSE_ERROR', 'Unterminated escape sequence in string', {
++            offset: this.pos,
++          });
++        }
++        const esc = this.src.charCodeAt(this.pos);
++        switch (esc) {
++          case 0x22 /* '"' */:
++            out += '"';
++            this.pos += 1;
++            break;
++          case 0x5c /* '\\' */:
++            out += '\\';
++            this.pos += 1;
++            break;
++          case 0x2f /* '/' */:
++            out += '/';
++            this.pos += 1;
++            break;
++          case 0x62 /* 'b' */:
++            out += '\b';
++            this.pos += 1;
++            break;
++          case 0x66 /* 'f' */:
++            out += '\f';
++            this.pos += 1;
++            break;
++          case 0x6e /* 'n' */:
++            out += '\n';
++            this.pos += 1;
++            break;
++          case 0x72 /* 'r' */:
++            out += '\r';
++            this.pos += 1;
++            break;
++          case 0x74 /* 't' */:
++            out += '\t';
++            this.pos += 1;
++            break;
++          case 0x75 /* 'u' */: {
++            const escapeStart = this.pos - 1;
++            this.pos += 1;
++            const unit = this.parseHex4();
++            if (isLowSurrogate(unit)) {
++              this.abort(
++                'JSON_SURROGATE_INVALID',
++                `Lone low surrogate escape \\u${unit.toString(16).padStart(4, '0')}`,
++                { codeUnit: unit, offset: escapeStart },
++              );
++            }
++            if (isHighSurrogate(unit)) {
++              if (
++                this.pos + 1 >= this.len ||
++                this.src.charCodeAt(this.pos) !== 0x5c /* '\\' */ ||
++                this.src.charCodeAt(this.pos + 1) !== 0x75 /* 'u' */
++              ) {
++                this.abort(
++                  'JSON_SURROGATE_INVALID',
++                  `Lone high surrogate escape \\u${unit.toString(16).padStart(4, '0')}`,
++                  { codeUnit: unit, offset: escapeStart },
++                );
++              }
++              this.pos += 2; // consume '\u'
++              const lowUnit = this.parseHex4();
++              if (!isLowSurrogate(lowUnit)) {
++                this.abort(
++                  'JSON_SURROGATE_INVALID',
++                  `High surrogate \\u${unit.toString(16).padStart(4, '0')} followed by non-low surrogate \\u${lowUnit.toString(16).padStart(4, '0')}`,
++                  { high: unit, low: lowUnit, offset: escapeStart },
++                );
++              }
++              out += String.fromCharCode(unit, lowUnit);
++            } else {
++              out += String.fromCharCode(unit);
++            }
++            break;
++          }
++          default:
++            this.abort(
++              'JSON_PARSE_ERROR',
++              `Invalid escape sequence '\\${this.src.charAt(this.pos)}' at offset ${this.pos - 1}`,
++              { offset: this.pos - 1 },
++            );
++        }
++        chunkStart = this.pos;
++        continue;
++      }
++
++      if (code <= 0x1f) {
++        this.abort(
++          'JSON_PARSE_ERROR',
++          `Unescaped control character U+${code.toString(16).toUpperCase().padStart(4, '0')} in string at offset ${this.pos}`,
++          { codeUnit: code, offset: this.pos },
++        );
++      }
++
++      this.pos += 1;
++    }
++
++    this.abort('JSON_PARSE_ERROR', 'Unterminated string literal', {
++      offset: this.pos,
++    });
++  }
++
++  private parseHex4(): number {
++    if (this.pos + 4 > this.len) {
++      this.abort('JSON_PARSE_ERROR', 'Incomplete \\uXXXX unicode escape sequence', {
++        offset: this.pos,
++      });
++    }
++    let value = 0;
++    for (let i = 0; i < 4; i += 1) {
++      const d = hexDigitValue(this.src.charCodeAt(this.pos + i));
++      if (d < 0) {
++        this.abort(
++          'JSON_PARSE_ERROR',
++          `Invalid hex digit in \\uXXXX escape at offset ${this.pos + i}`,
++          { offset: this.pos + i },
++        );
++      }
++      value = (value << 4) | d;
++    }
++    this.pos += 4;
++    return value;
++  }
++
++  private parseNumber(): { value: number; ast: BoundedJsonNumberNode } {
++    this.incrementNodeCount('number');
++    const start = this.pos;
++    const maxEnd = start + MAX_NUMBER_TOKEN_LEN;
++
++    const advanceChecked = (): void => {
++      this.pos += 1;
++      if (this.pos > maxEnd) {
++        this.abort(
++          'JSON_NUMBER_TOKEN_LIMIT',
++          `Number token length exceeded limit of ${MAX_NUMBER_TOKEN_LEN} characters`,
++          { limitLength: MAX_NUMBER_TOKEN_LEN, offset: start },
++        );
++      }
++    };
++
++    // Optional leading minus
++    if (this.pos < this.len && this.src.charCodeAt(this.pos) === 0x2d /* '-' */) {
++      advanceChecked();
++    }
++
++    // Integer part
++    if (this.pos >= this.len) {
++      this.abort('JSON_PARSE_ERROR', 'Invalid number: unexpected end of input', {
++        offset: start,
++      });
++    }
++
++    const firstDigit = this.src.charCodeAt(this.pos);
++    if (firstDigit === 0x30 /* '0' */) {
++      advanceChecked();
++      if (this.pos < this.len && isDigit(this.src.charCodeAt(this.pos))) {
++        this.abort('JSON_PARSE_ERROR', 'Invalid number: leading zeros are not allowed', {
++          offset: start,
++        });
++      }
++    } else if (firstDigit >= 0x31 && firstDigit <= 0x39) {
++      advanceChecked();
++      while (this.pos < this.len && isDigit(this.src.charCodeAt(this.pos))) {
++        advanceChecked();
++      }
++    } else {
++      this.abort('JSON_PARSE_ERROR', `Invalid number at offset ${start}`, {
++        offset: start,
++      });
++    }
++
++    // Optional fractional part
++    if (this.pos < this.len && this.src.charCodeAt(this.pos) === 0x2e /* '.' */) {
++      advanceChecked();
++      if (this.pos >= this.len || !isDigit(this.src.charCodeAt(this.pos))) {
++        this.abort('JSON_PARSE_ERROR', 'Invalid number: expected digit after decimal point', {
++          offset: this.pos,
++        });
++      }
++      while (this.pos < this.len && isDigit(this.src.charCodeAt(this.pos))) {
++        advanceChecked();
++      }
++    }
++
++    // Optional exponent part
++    if (
++      this.pos < this.len &&
++      (this.src.charCodeAt(this.pos) === 0x65 /* 'e' */ ||
++        this.src.charCodeAt(this.pos) === 0x45 /* 'E' */)
++    ) {
++      advanceChecked();
++      let expSign = 1;
++      if (this.pos < this.len) {
++        const signChar = this.src.charCodeAt(this.pos);
++        if (signChar === 0x2b /* '+' */) {
++          advanceChecked();
++        } else if (signChar === 0x2d /* '-' */) {
++          expSign = -1;
++          advanceChecked();
++        }
++      }
++      if (this.pos >= this.len || !isDigit(this.src.charCodeAt(this.pos))) {
++        this.abort('JSON_PARSE_ERROR', 'Invalid number: expected digit in exponent', {
++          offset: this.pos,
++        });
++      }
++      let expMagnitude = 0;
++      while (this.pos < this.len && isDigit(this.src.charCodeAt(this.pos))) {
++        const digit = this.src.charCodeAt(this.pos) - 0x30;
++        advanceChecked();
++        expMagnitude = expMagnitude * 10 + digit;
++        if (expMagnitude > MAX_NUMBER_EXPONENT) {
++          this.abort(
++            'JSON_NUMBER_TOKEN_LIMIT',
++            `Number exponent magnitude exceeded limit of ${MAX_NUMBER_EXPONENT}`,
++            {
++              exponentSign: expSign,
++              limitExponent: MAX_NUMBER_EXPONENT,
++              offset: start,
++            },
++          );
++        }
++      }
++    }
++
++    const raw = this.src.slice(start, this.pos);
++    const parsed = Number(raw);
++    if (!Number.isFinite(parsed)) {
++      this.abort(
++        'JSON_NUMBER_TOKEN_LIMIT',
++        `Non-finite number token "${raw}"`,
++        { raw, offset: start },
++      );
++    }
++
++    // Normalize -0 to +0 while preserving the exact raw decimal token in the AST.
++    const normalized = Object.is(parsed, -0) ? 0 : parsed;
++    return {
++      value: normalized,
++      ast: {
++        kind: 'number',
++        value: normalized,
++        raw,
++        span: { start, end: this.pos },
++      },
++    };
++  }
++
++  private parseTrue(): { value: true; ast: BoundedJsonBooleanNode } {
++    this.incrementNodeCount('boolean');
++    const start = this.pos;
++    if (this.src.startsWith('true', this.pos)) {
++      this.pos += 4;
++      return {
++        value: true,
++        ast: {
++          kind: 'boolean',
++          value: true,
++          span: { start, end: this.pos },
++        },
++      };
++    }
++    this.abort('JSON_PARSE_ERROR', `Invalid literal at offset ${start}`, {
++      offset: start,
++    });
++  }
++
++  private parseFalse(): { value: false; ast: BoundedJsonBooleanNode } {
++    this.incrementNodeCount('boolean');
++    const start = this.pos;
++    if (this.src.startsWith('false', this.pos)) {
++      this.pos += 5;
++      return {
++        value: false,
++        ast: {
++          kind: 'boolean',
++          value: false,
++          span: { start, end: this.pos },
++        },
++      };
++    }
++    this.abort('JSON_PARSE_ERROR', `Invalid literal at offset ${start}`, {
++      offset: start,
++    });
++  }
++
++  private parseNull(): { value: null; ast: BoundedJsonNullNode } {
++    this.incrementNodeCount('null');
++    const start = this.pos;
++    if (this.src.startsWith('null', this.pos)) {
++      this.pos += 4;
++      return {
++        value: null,
++        ast: {
++          kind: 'null',
++          value: null,
++          span: { start, end: this.pos },
++        },
++      };
++    }
++    this.abort('JSON_PARSE_ERROR', `Invalid literal at offset ${start}`, {
++      offset: start,
++    });
++  }
++}
++
++function fail(
++  code: BoundedJsonErrorCode,
++  message: string,
++  details?: Readonly<Record<string, unknown>>,
++  path = '',
++): BoundedJsonFailure {
++  return {
++    ok: false,
++    diagnostics: [{ code, path, message, details }],
++  };
++}
++
++/**
++ * Parses UTF-8 bytes or a string as a single RFC 8259 JSON value subject to
++ * FORGE ARENA's hard syntax boundaries (512 KiB, depth 32, 20,000 nodes,
++ * no BOM, fatal UTF-8, no lone surrogates, no duplicate keys, bounded numbers).
++ */
++export function parseBoundedJson(input: Uint8Array | string): BoundedJsonParseResult {
++  let text: string;
++  let rawBytes: Uint8Array;
++
++  if (input instanceof Uint8Array) {
++    // 1. Byte length guard before decoding
++    if (input.byteLength > MAX_JSON_BYTES) {
++      return fail(
++        'JSON_SIZE_LIMIT',
++        `JSON input size ${input.byteLength} bytes exceeds limit of ${MAX_JSON_BYTES} bytes`,
++        { byteLength: input.byteLength, limitBytes: MAX_JSON_BYTES },
++      );
++    }
++
++    // 2. Reject UTF-8 BOM (EF BB BF)
++    if (
++      input.byteLength >= 3 &&
++      input[0] === 0xef &&
++      input[1] === 0xbb &&
++      input[2] === 0xbf
++    ) {
++      return fail('JSON_BOM_FORBIDDEN', 'UTF-8 BOM (EF BB BF) is not allowed', {
++        byteLength: input.byteLength,
++      });
++    }
++
++    // 3. Fatal UTF-8 decode
++    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
++    try {
++      text = decoder.decode(input);
++    } catch {
++      return fail('JSON_UTF8_INVALID', 'Input contains invalid UTF-8 byte sequence', {
++        byteLength: input.byteLength,
++      });
++    }
++
++    rawBytes = input.slice();
++  } else {
++    // 1. O(1) fast pre-check: any valid UTF-16 string encodes to at least `input.length` UTF-8
++    // bytes, so strings exceeding MAX_JSON_BYTES code units are rejected immediately without
++    // scanning multi-megabyte inputs for lone surrogates.
++    if (input.length > MAX_JSON_BYTES) {
++      return fail(
++        'JSON_SIZE_LIMIT',
++        `JSON input length exceeds limit of ${MAX_JSON_BYTES} bytes`,
++        { codeUnitLength: input.length, limitBytes: MAX_JSON_BYTES },
++      );
++    }
++
++    // 2. Reject lone surrogates BEFORE TextEncoder().encode() so strings within the 512 KiB
++    // code-unit budget (including at the 512 KiB boundary) are never silently expanded to
++    // 3-byte U+FFFD and misclassified as JSON_SIZE_LIMIT.
++    const loneSurrogateIdx = findLoneSurrogateIndex(input);
++    if (loneSurrogateIdx >= 0) {
++      return fail(
++        'JSON_SURROGATE_INVALID',
++        `Input string contains a lone surrogate at offset ${loneSurrogateIdx}`,
++        {
++          offset: loneSurrogateIdx,
++          codeUnit: input.charCodeAt(loneSurrogateIdx),
++        },
++      );
++    }
++
++    // 3. Exact UTF-8 byte length check
++    const encoder = new TextEncoder();
++    rawBytes = encoder.encode(input);
++    if (rawBytes.byteLength > MAX_JSON_BYTES) {
++      return fail(
++        'JSON_SIZE_LIMIT',
++        `JSON input size ${rawBytes.byteLength} bytes exceeds limit of ${MAX_JSON_BYTES} bytes`,
++        { byteLength: rawBytes.byteLength, limitBytes: MAX_JSON_BYTES },
++      );
++    }
++
++    // 4. Reject leading BOM (U+FEFF)
++    if (input.length > 0 && input.charCodeAt(0) === 0xfeff) {
++      return fail('JSON_BOM_FORBIDDEN', 'Leading UTF-16/UTF-8 BOM (U+FEFF) is not allowed');
++    }
++
++    text = input;
++  }
++
++  try {
++    const parser = new BoundedJsonParser(text);
++    const parsed = parser.parse();
++    return {
++      ok: true,
++      value: parsed.value,
++      ast: parsed.ast,
++      byteLength: rawBytes.byteLength,
++      nodeCount: parsed.nodeCount,
++      maxDepth: parsed.maxDepth,
++      rawBytes,
++    };
++  } catch (err) {
++    if (err instanceof ParseAbort) {
++      return {
++        ok: false,
++        diagnostics: [err.diagnostic],
++      };
++    }
++    throw err;
++  }
++}
+diff --git a/forge-arena/packages/protocol/src/decimal-fixed.ts b/forge-arena/packages/protocol/src/decimal-fixed.ts
+new file mode 100644
+index 0000000..0a429cf
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/decimal-fixed.ts
+@@ -0,0 +1,123 @@
++/** Shared exact decimal-to-VM conversion; Spec 7. */
++export const VM_SCALE = 1_000_000n;
++export const VM_MIN = -1_000_000_000_000n;
++export const VM_MAX = 1_000_000_000_000n;
++
++export const MAX_DECIMAL_TOKEN_LENGTH = 64;
++export const MAX_DECIMAL_EXPONENT_ABS = 100;
++
++export interface FixedResult {
++  readonly value: bigint;
++  readonly saturated: boolean;
++}
++
++const STRICT_JSON_DECIMAL_RE = /^(-)?(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/;
++
++/**
++ * Half-away-from-zero integer division.
++ * Normalizes divisor to d > 0, then computes:
++ *   sign(n) * floor((2 * |n| + d) / (2 * d))
++ *
++ * Exact for arbitrarily large BigInt inputs (including 10^24+ intermediates).
++ */
++export function roundDiv(n: bigint, d: bigint): bigint {
++  if (d === 0n) {
++    throw new RangeError('roundDiv: division by zero');
++  }
++  let num = n;
++  let den = d;
++  if (den < 0n) {
++    num = -num;
++    den = -den;
++  }
++  if (num === 0n) {
++    return 0n;
++  }
++  const neg = num < 0n;
++  const absN = neg ? -num : num;
++  const q = (2n * absN + den) / (2n * den);
++  return neg ? -q : q;
++}
++
++/**
++ * Saturates a BigInt value into [VM_MIN, VM_MAX] = [-10^12, +10^12].
++ */
++export function saturateFixed(v: bigint): FixedResult {
++  if (v > VM_MAX) {
++    return { value: VM_MAX, saturated: true };
++  }
++  if (v < VM_MIN) {
++    return { value: VM_MIN, saturated: true };
++  }
++  return { value: v, saturated: false };
++}
++
++/**
++ * Strictly parses a raw JSON decimal token (optional '-', integer part, optional fraction,
++ * optional exponent e/E) directly into a BigInt rational num/den -> roundDiv(num * VM_SCALE, den)
++ * -> saturateFixed, NEVER passing through IEEE-754 float64.
++ *
++ * Constraints (Spec Section 7):
++ * - Token length <= 64 characters
++ * - |exponent| <= 100
++ * - Strict RFC 8259 JSON number grammar (rejects NaN, Infinity, leading '+', leading zeros, whitespace)
++ * - '-0' normalizes to 0n
++ */
++export function parseDecimalToFixed(rawToken: string): FixedResult {
++  if (typeof rawToken !== 'string' || rawToken.length === 0) {
++    throw new RangeError('parseDecimalToFixed: empty or non-string token');
++  }
++  if (rawToken.length > MAX_DECIMAL_TOKEN_LENGTH) {
++    throw new RangeError(
++      `parseDecimalToFixed: token length ${rawToken.length} exceeds limit ${MAX_DECIMAL_TOKEN_LENGTH}`,
++    );
++  }
++
++  const match = STRICT_JSON_DECIMAL_RE.exec(rawToken);
++  if (match === null) {
++    throw new RangeError(`parseDecimalToFixed: invalid JSON decimal token "${rawToken}"`);
++  }
++
++  const signStr = match[1];
++  const intPart = match[2]!;
++  const fracPart = match[3] ?? '';
++  const expStr = match[4];
++
++  let exp = 0;
++  if (expStr !== undefined) {
++    const expBig = BigInt(expStr);
++    if (expBig > BigInt(MAX_DECIMAL_EXPONENT_ABS) || expBig < BigInt(-MAX_DECIMAL_EXPONENT_ABS)) {
++      throw new RangeError(
++        `parseDecimalToFixed: exponent ${expStr} exceeds |exp| <= ${MAX_DECIMAL_EXPONENT_ABS}`,
++      );
++    }
++    exp = Number(expBig);
++  }
++
++  const digits = BigInt(intPart + fracPart);
++  if (digits === 0n) {
++    return { value: 0n, saturated: false };
++  }
++
++  const sign = signStr === '-' ? -1n : 1n;
++  // Value = sign * digits * 10^(exp - fracPart.length)
++  // Scaled by VM_SCALE (10^6): sign * digits * 10^(exp - fracPart.length + 6)
++  const scaledExp = exp - fracPart.length + 6;
++
++  if (scaledExp >= 0) {
++    const scaled = sign * digits * 10n ** BigInt(scaledExp);
++    return saturateFixed(scaled);
++  }
++
++  const den = 10n ** BigInt(-scaledExp);
++  const rounded = roundDiv(sign * digits, den);
++  return saturateFixed(rounded);
++}
++
++/** Numeric canonical representative preserving both the fixed integer and saturation flag. */
++export function canonicalVmConstant(raw: string): number {
++  const q = parseDecimalToFixed(raw);
++  // A saturated bound and an exact bound produce different diagnostic state.
++  // Use the same legal, exactly representable out-of-range representative for each sign.
++  return q.saturated ? (q.value < 0n ? -1_000_001 : 1_000_001) : Number(q.value) / Number(VM_SCALE);
++}
+diff --git a/forge-arena/packages/protocol/src/deterministic-norm.ts b/forge-arena/packages/protocol/src/deterministic-norm.ts
+new file mode 100644
+index 0000000..3fcb30e
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/deterministic-norm.ts
+@@ -0,0 +1,15 @@
++/** Fixed evaluation order for P1 geometric length comparisons.
++ * Avoid Math.hypot's implementation-dependent summation. This is not a claim
++ * that different browser engines have already passed the full determinism gate.
++ */
++export function deterministicHypot(x: number, y: number, z = 0): number {
++  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
++    return Number.NaN;
++  }
++  const scale = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
++  if (scale === 0) return 0;
++  const a = x / scale;
++  const b = y / scale;
++  const c = z / scale;
++  return scale * Math.sqrt((a * a + b * b) + c * c);
++}
+diff --git a/forge-arena/packages/protocol/src/index.ts b/forge-arena/packages/protocol/src/index.ts
+new file mode 100644
+index 0000000..81fa619
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/index.ts
+@@ -0,0 +1,30 @@
++export * from './types';
++export {
++  MAX_JSON_BYTES,
++  MAX_JSON_DEPTH,
++  MAX_JSON_NODES,
++  MAX_NUMBER_TOKEN_LEN,
++  MAX_NUMBER_EXPONENT,
++  escapeJsonPointerToken,
++  unescapeJsonPointerToken,
++  formatJsonPointer,
++  parseJsonPointer,
++  resolveAstPointer,
++  getRawNumberAtPointer,
++  parseBoundedJson,
++  type BoundedJsonErrorCode,
++  type BoundedJsonDiagnostic,
++  type BoundedJsonSpan,
++  type BoundedJsonObjectEntry,
++  type BoundedJsonAstNode,
++  type BoundedJsonSuccess,
++  type BoundedJsonFailure,
++} from './bounded-json';
++export * from './jcs';
++export * from './schema-validator';
++export * from './normalize';
++export * from './sensor-quantize';
++export * from './prng';
++
++export * from './decimal-fixed';
++export * from './deterministic-norm';
+diff --git a/forge-arena/packages/protocol/src/jcs.ts b/forge-arena/packages/protocol/src/jcs.ts
+new file mode 100644
+index 0000000..d9972f1
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/jcs.ts
+@@ -0,0 +1,218 @@
++/**
++ * RFC 8785 (JCS - JSON Canonicalization Scheme) compatible serializer.
++ *
++ * - Object keys sorted in ascending UTF-16 code unit order (RFC 8785 Section 3.2.3).
++ * - Own enumerable properties only (`Object.keys`); prototype chain is never traversed.
++ * - IEEE 754 `-0` normalized to `0`; `NaN` and `±Infinity` rejected.
++ * - Numbers formatted with ECMAScript ES2015+ `Number.prototype.toString()` shortest form.
++ * - Strings escaped per RFC 8785 Section 3.2.2.2 (lowercase `\u00xx` for control chars,
++ *   verbatim non-ASCII, lone surrogates rejected).
++ * - Recursion depth guard (`maxDepth = 128` by default) and non-plain object rejection
++ *   (`Date`, `Map`, `Set`, `RegExp`, TypedArray/DataView/ArrayBuffer, boxed primitives).
++ */
++
++import { normalizeZero } from '@forge-arena/math';
++
++const HEX_LOWER = '0123456789abcdef';
++
++/** Default maximum nesting depth for JCS serialization (CV-11). */
++export const JCS_MAX_DEPTH = 128;
++
++export interface SerializeJcsOptions {
++  readonly maxDepth?: number;
++}
++
++/**
++ * Compare two strings by ascending UTF-16 code unit order (RFC 8785 Section 3.2.3).
++ */
++export function compareUtf16CodeUnits(a: string, b: string): number {
++  const len = a.length < b.length ? a.length : b.length;
++  for (let i = 0; i < len; i++) {
++    const ca = a.charCodeAt(i);
++    const cb = b.charCodeAt(i);
++    if (ca !== cb) {
++      return ca - cb;
++    }
++  }
++  return a.length - b.length;
++}
++
++/**
++ * Reject non-plain built-in objects that have no valid RFC 8785 JSON representation.
++ */
++function assertSerializableObject(value: object): void {
++  if (
++    value instanceof Date ||
++    value instanceof Map ||
++    value instanceof Set ||
++    value instanceof RegExp ||
++    value instanceof Error ||
++    value instanceof Promise ||
++    value instanceof WeakMap ||
++    value instanceof WeakSet ||
++    value instanceof ArrayBuffer ||
++    ArrayBuffer.isView(value) ||
++    value instanceof Number ||
++    value instanceof String ||
++    value instanceof Boolean
++  ) {
++    const tag = Object.prototype.toString.call(value);
++    throw new TypeError(`JCS does not support non-plain object: ${tag}`);
++  }
++}
++
++/**
++ * Serialize a JS string according to RFC 8785 Section 3.2.2.2.
++ * Rejects lone UTF-16 surrogates.
++ */
++function serializeJcsString(str: string): string {
++  let out = '"';
++  for (let i = 0; i < str.length; i++) {
++    const code = str.charCodeAt(i);
++
++    // Detect lone surrogates
++    if (code >= 0xd800 && code <= 0xdbff) {
++      if (i + 1 >= str.length) {
++        throw new RangeError('JCS string contains a trailing high surrogate');
++      }
++      const next = str.charCodeAt(i + 1);
++      if (next < 0xdc00 || next > 0xdfff) {
++        throw new RangeError('JCS string contains an unpaired high surrogate');
++      }
++      out += str[i]! + str[i + 1]!;
++      i++;
++      continue;
++    }
++    if (code >= 0xdc00 && code <= 0xdfff) {
++      throw new RangeError('JCS string contains an unpaired low surrogate');
++    }
++
++    switch (code) {
++      case 0x08:
++        out += '\\b';
++        break;
++      case 0x09:
++        out += '\\t';
++        break;
++      case 0x0a:
++        out += '\\n';
++        break;
++      case 0x0c:
++        out += '\\f';
++        break;
++      case 0x0d:
++        out += '\\r';
++        break;
++      case 0x22:
++        out += '\\"';
++        break;
++      case 0x5c:
++        out += '\\\\';
++        break;
++      default:
++        if (code < 0x20) {
++          out +=
++            '\\u00' +
++            HEX_LOWER[(code >>> 4) & 0x0f]! +
++            HEX_LOWER[code & 0x0f]!;
++        } else {
++          out += str[i]!;
++        }
++        break;
++    }
++  }
++  out += '"';
++  return out;
++}
++
++function serializeJcsNumber(num: number): string {
++  if (!Number.isFinite(num)) {
++    throw new RangeError(`JCS does not permit non-finite number: ${String(num)}`);
++  }
++  const normalized = normalizeZero(num);
++  return String(normalized);
++}
++
++function serializeValue(
++  value: unknown,
++  seen: Set<object>,
++  depth: number,
++  maxDepth: number,
++): string {
++  if (value === null) {
++    return 'null';
++  }
++
++  switch (typeof value) {
++    case 'boolean':
++      return value ? 'true' : 'false';
++    case 'number':
++      return serializeJcsNumber(value);
++    case 'string':
++      return serializeJcsString(value);
++    case 'object':
++      break;
++    default:
++      throw new TypeError(`JCS does not support value of type: ${typeof value}`);
++  }
++
++  if (depth > maxDepth) {
++    throw new RangeError(`JCS maximum nesting depth (${maxDepth}) exceeded`);
++  }
++
++  if (seen.has(value)) {
++    throw new TypeError('JCS cannot serialize circular structure');
++  }
++  seen.add(value);
++
++  try {
++    if (Array.isArray(value)) {
++      let out = '[';
++      for (let i = 0; i < value.length; i++) {
++        if (i > 0) {
++          out += ',';
++        }
++        out += serializeValue(value[i], seen, depth + 1, maxDepth);
++      }
++      out += ']';
++      return out;
++    }
++
++    assertSerializableObject(value);
++
++    const record = value as Record<string, unknown>;
++    const keys = Object.keys(record).sort(compareUtf16CodeUnits);
++
++    let out = '{';
++    let written = 0;
++    for (let i = 0; i < keys.length; i++) {
++      const key = keys[i]!;
++      const propVal = record[key];
++      if (propVal === undefined) {
++        continue;
++      }
++      if (written > 0) {
++        out += ',';
++      }
++      out += serializeJcsString(key);
++      out += ':';
++      out += serializeValue(propVal, seen, depth + 1, maxDepth);
++      written++;
++    }
++    out += '}';
++    return out;
++  } finally {
++    seen.delete(value);
++  }
++}
++
++/**
++ * Serialize any JSON-compatible value to an RFC 8785 canonical JSON string.
++ */
++export function serializeJcs(value: unknown, options?: SerializeJcsOptions): string {
++  const maxDepth = options?.maxDepth ?? JCS_MAX_DEPTH;
++  if (!Number.isInteger(maxDepth) || maxDepth < 1) {
++    throw new RangeError(`JCS maxDepth must be a positive integer, got ${String(maxDepth)}`);
++  }
++  return serializeValue(value, new Set<object>(), 1, maxDepth);
++}
+diff --git a/forge-arena/packages/protocol/src/normalize.ts b/forge-arena/packages/protocol/src/normalize.ts
+new file mode 100644
+index 0000000..2340bfa
+--- /dev/null
++++ b/forge-arena/packages/protocol/src/normalize.ts
+@@ -0,0 +1,334 @@
++/**
++ * Domain normalization and three-level SHA-256 identity hashing for FORGE ARENA machines
++ * per Design Spec v1.3 Sections 3.1, 3.2, 9, CF08, CF12.
++ *
++ * Domain normalization (performed BEFORE RFC 8785 JCS serialization):
++ * - `name` normalized to Unicode NFC
++ * - `parts`, `joints`, `actuators`, `sensors` sorted by ascending ASCII `id` code point order
++ * - `controller.program` order preserved; constants canonicalized by exact VM semantics
++ * - All part pose quaternions canonicalized via `@forge-arena/math` `canonicalizeQuat`
++ * - All `-0` scalars normalized to `+0` via `@forge-arena/math` `normalizeZero`
++ *
++ * Hashes:
++ * - `rawMachineHash`: SHA-256 of original UTF-8 input bytes
++ * - `machineHash`: SHA-256 of RFC 8785 JCS of `NormalizedMachine`
++ * - `physicsHash`: SHA-256 of RFC 8785 JCS of `PhysicsMachine` (`NormalizedMachine` without `name`)
++ */
++
++import { canonicalizeQuat, normalizeZero, sha256Hex } from '@forge-arena/math';
++import { serializeJcs } from './jcs';
++import { canonicalVmConstant } from './decimal-fixed';
++import type {
++  ActuatorInput,
++  ControllerInstructionInput,
++  JointInput,
++  JointLimit,
++  MachineHashes,
++  MachineJson,
++  NormalizedMachine,
++  PartInput,
++  PhysicsMachine,
++  PoseInput,
++  SensorInput,
++  SpringSpec,
++  Vec3,
++} from './types';
++
++/**
++ * Compare two ASCII identifier strings by ascending code point order.
++ */
++export function compareAsciiId(a: string, b: string): number {
++  if (a < b) return -1;
++  if (a > b) return 1;
++  return 0;
++}
++
++function normalizeVec3(v: readonly [number, number, number]): Vec3 {
++  return [normalizeZero(v[0]), normalizeZero(v[1]), normalizeZero(v[2])];
++}
++
++function normalizePose(pose: PoseInput): PoseInput {
++  return {
++    p: normalizeVec3(pose.p),
++    q: canonicalizeQuat(pose.q),
++  };
++}
++
++function normalizeLimit(limit: JointLimit): JointLimit {
++  return [normalizeZero(limit[0]), normalizeZero(limit[1])];
++}
++
++function normalizeSpring(spring: SpringSpec | null): SpringSpec | null {
++  if (spring === null) {
++    return null;
++  }
++  return {
++    k: normalizeZero(spring.k),
++    c: normalizeZero(spring.c),
++    rest: 0,
++  };
++}
++
++function normalizePart(part: PartInput): PartInput {
++  const pose = normalizePose(part.pose);
++  switch (part.kind) {
++    case 'box':
++      return {
++        id: part.id,
++        kind: 'box',
++        pose,
++        material: part.material,
++        size: normalizeVec3(part.size),
++      };
++    case 'tube':
++      return {
++        id: part.id,
++        kind: 'tube',
++        pose,
++        material: part.material,
++        length: normalizeZero(part.length),
++        outerRadius: normalizeZero(part.outerRadius),
++        wall: normalizeZero(part.wall),
++      };
++    case 'wheel':
++      return {
++        id: part.id,
++        kind: 'wheel',
++        pose,
++        sku: part.sku,
++      };
++    case 'motor':
++      return {
++        id: part.id,
++        kind: 'motor',
++        pose,
++        sku: part.sku,
