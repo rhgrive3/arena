@@ -42,7 +42,8 @@ describe('v1.4 versioned assembly and single-step runtime',()=>{
   });
   it('bounds local free acceleration and never predicts from stall speed alone',()=>{
     const m={actuatorId:'motor',sku:'M400' as const,ratio:10 as const,efficiency:0.87,pRatedW:400,vNominalV:24,tauMaxNm:1.6,resistanceOhm:0.35,ktNmPerA:0.0382,keVsPerRad:0.0382};
-    const p=predictWithLocalInertia(m,0,1,50);
+    // High inverse inertia makes electrical limiting active before the torque limit.
+    const p=predictWithLocalInertia(m,0,1,500);
     expect(p.motorSpeedRadS).toBeGreaterThan(0);
     expect(p.maxCurrentA!).toBeGreaterThan(0);
     expect(p.maxCurrentA!).toBeLessThan(m.tauMaxNm/m.ktNmPerA);
