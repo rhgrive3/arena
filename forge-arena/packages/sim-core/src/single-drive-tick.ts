@@ -1,0 +1,231 @@
+/**
+ * v1.4 §§6.2.1–6.2.3: single-step drive planning and actual-work settlement.
+ * This is a migration building block; the v1.3 live runner is unchanged until
+ * the one-step physics/rules/worker integration passes its acceptance tests.
+ */
+import { allocateBatteryBudget, reserveComputerEnergyForOuterTick } from './battery-budget';
+import { computeFeasibleCurrentInterval, computeGearEfficiencyFactor } from './motor-gear';
+import type { BatteryLedgerState, MotorElectricalParams } from './types';
+
+export const DRIVE_TICK_DT = 1 / 120;
+
+export interface DriveRequest {
+  readonly motor: MotorElectricalParams;
+  readonly command: number;
+  /** Predicted mean motor-shaft speed, not the joint speed. */
+  readonly predictedMotorSpeedRadS: number;
+  /** True if a sign reversal during this tick cannot be excluded. */
+  readonly uncertainWorkSign: boolean;
+}
+
+export interface PlannedDrive {
+  readonly motor: MotorElectricalParams;
+  readonly command: number;
+  readonly predictedMotorSpeedRadS: number;
+  readonly currentA: number;
+  readonly outputTorqueNm: number;
+}
+
+export interface DriveTickPlan {
+  readonly initialLedger: BatteryLedgerState;
+  readonly computerEnergyJ: number;
+  readonly controlPowered: boolean;
+  readonly motorCapJ: number;
+  readonly lambda: number;
+  readonly drives: readonly PlannedDrive[];
+}
+
+export interface DriveAudit {
+  readonly batteryExcessJ: number;
+  readonly gearExcessJ: number;
+}
+
+export interface DriveAuditLimits {
+  readonly perTickJ: number;
+  readonly cumulativeJ: number;
+  readonly voltageV: number;
+  readonly shaftPowerW: number;
+}
+
+export interface DriveActualWork {
+  readonly actuatorId: string;
+  readonly deltaThetaRad: number;
+  readonly motorWorkJ: number;
+  readonly outputWorkJ: number;
+  readonly gearLossJ: number;
+  readonly copperLossJ: number;
+  readonly busEnergyJ: number;
+  readonly dumpEnergyJ: number;
+  readonly terminalVoltageV: number;
+  readonly shaftPowerW: number;
+}
+
+export interface DriveSettlement {
+  readonly reason: 'OK' | 'SIM_ENERGY_ANOMALY' | 'SIM_NUMERICAL_FAILURE';
+  /** Null for an invalid result. Never publish an accepted score in this case. */
+  readonly ledger: BatteryLedgerState | null;
+  readonly audit: DriveAudit;
+  readonly tickBatteryExcessJ: number;
+  readonly tickGearExcessJ: number;
+  readonly actual: readonly DriveActualWork[];
+}
+
+function finite(value: number, label: string): number {
+  if (!Number.isFinite(value)) throw new RangeError(label + ' must be finite');
+  return value === 0 ? 0 : value;
+}
+
+function nonnegative(value: number, label: string): number {
+  if (finite(value, label) < 0) throw new RangeError(label + ' must be nonnegative');
+  return value;
+}
+
+/** Plans the electrical and torque commands without touching the physics world. */
+export function planSingleDriveTick(
+  ledger: BatteryLedgerState,
+  requests: readonly DriveRequest[],
+): DriveTickPlan {
+  nonnegative(ledger.remainingJ, 'remainingJ');
+  nonnegative(ledger.maxDischargeW, 'maxDischargeW');
+  // Sort a copy to ensure stable floating-point accumulation, never mutate input.
+  const ordered = [...requests].sort((a, b) =>
+    a.motor.actuatorId < b.motor.actuatorId ? -1 : a.motor.actuatorId > b.motor.actuatorId ? 1 : 0);
+  for (let i = 1; i < ordered.length; i++) {
+    if (ordered[i]!.motor.actuatorId === ordered[i - 1]!.motor.actuatorId) {
+      throw new RangeError('Duplicate drive actuator');
+    }
+  }
+  const reserve = reserveComputerEnergyForOuterTick(ledger, DRIVE_TICK_DT);
+  const motors = ordered.map(r => r.motor);
+  const commands = ordered.map(r => {
+    const u = finite(r.command, 'command');
+    if (Math.abs(u) > 1) throw new RangeError('Command outside [-1,1]');
+    return reserve.powerAvailable ? u : 0;
+  });
+  const speeds = ordered.map(r => finite(r.predictedMotorSpeedRadS, 'predicted motor speed'));
+  const intervals = motors.map((m, i) => computeFeasibleCurrentInterval(m, commands[i]!, speeds[i]!));
+  const allocation = allocateBatteryBudget(
+    motors, commands, speeds, intervals, ledger.maxDischargeW,
+    reserve.motorEnergyRemainingJ, DRIVE_TICK_DT, ledger.hasBattery && reserve.powerAvailable,
+  );
+  const drives = ordered.map((r, i): PlannedDrive => {
+    const currentA = allocation.currentsA[i]!;
+    const tauMotor = r.motor.ktNmPerA * currentA;
+    const f = r.uncertainWorkSign ? 1
+      : computeGearEfficiencyFactor(tauMotor * speeds[i]!, r.motor.efficiency);
+    return Object.freeze({
+      motor: Object.freeze({ ...r.motor }), command: commands[i]!,
+      predictedMotorSpeedRadS: speeds[i]!, currentA,
+      outputTorqueNm: finite(r.motor.ratio * tauMotor * f, 'output torque'),
+    });
+  });
+  return Object.freeze({
+    initialLedger: Object.freeze({ ...ledger }),
+    computerEnergyJ: reserve.computerEnergyReservedJ,
+    controlPowered: reserve.powerAvailable,
+    motorCapJ: allocation.pCapW * DRIVE_TICK_DT,
+    lambda: allocation.lambda,
+    drives: Object.freeze(drives),
+  });
+}
+
+/**
+ * Settle against actual continuous joint displacement, NOT a wrapped sensor
+ * angle. In particular, do not recompute the applied gear factor using the
+ * measured speed: doing that would conceal work created by a sign reversal.
+ */
+export function settleSingleDriveTick(
+  plan: DriveTickPlan,
+  deltaByActuator: ReadonlyMap<string, number>,
+  previous: DriveAudit,
+  limits: DriveAuditLimits,
+): DriveSettlement {
+  nonnegative(previous.batteryExcessJ, 'previous battery excess');
+  nonnegative(previous.gearExcessJ, 'previous gear excess');
+  nonnegative(limits.perTickJ, 'per-tick tolerance');
+  nonnegative(limits.cumulativeJ, 'cumulative tolerance');
+  nonnegative(limits.voltageV, 'voltage tolerance');
+  nonnegative(limits.shaftPowerW, 'shaft-power tolerance');
+  const actual: DriveActualWork[] = [];
+  const numericalFailure = (): DriveSettlement => ({
+    reason: 'SIM_NUMERICAL_FAILURE', ledger: null, audit: previous,
+    tickBatteryExcessJ: 0, tickGearExcessJ: 0, actual,
+  });
+  if (deltaByActuator.size !== plan.drives.length) return numericalFailure();
+
+  let bus = 0, copper = 0, gear = 0, dump = 0, gearExcess = 0;
+  let electricalViolation = false;
+  for (const drive of plan.drives) {
+    const m = drive.motor;
+    const theta = deltaByActuator.get(m.actuatorId);
+    if (theta === undefined || !Number.isFinite(theta)) return numericalFailure();
+    const wMotor = m.ratio * theta / DRIVE_TICK_DT;
+    const motorWork = m.ktNmPerA * drive.currentA * m.ratio * theta;
+    const outputWork = drive.outputTorqueNm * theta;
+    const loss = motorWork - outputWork;
+    const cu = m.resistanceOhm * drive.currentA ** 2 * DRIVE_TICK_DT;
+    const net = motorWork + cu;
+    const voltage = drive.currentA === 0 ? 0 : m.resistanceOhm * drive.currentA + m.keVsPerRad * wMotor;
+    const shaftPower = motorWork / DRIVE_TICK_DT;
+    if (![motorWork, outputWork, loss, cu, net, voltage, shaftPower].every(Number.isFinite)) {
+      return numericalFailure();
+    }
+    if (Math.abs(voltage) > m.vNominalV + limits.voltageV ||
+        Math.abs(shaftPower) > m.pRatedW + limits.shaftPowerW) electricalViolation = true;
+    const busEnergy = Math.max(0, net);
+    const dumpEnergy = Math.max(0, -net);
+    bus += busEnergy; copper += cu; gear += loss; dump += dumpEnergy;
+    gearExcess += Math.max(0, -loss);
+    actual.push({
+      actuatorId: m.actuatorId, deltaThetaRad: theta, motorWorkJ: motorWork,
+      outputWorkJ: outputWork, gearLossJ: loss, copperLossJ: cu,
+      busEnergyJ: busEnergy, dumpEnergyJ: dumpEnergy,
+      terminalVoltageV: voltage, shaftPowerW: shaftPower,
+    });
+  }
+  const initial = plan.initialLedger;
+  const spent = plan.computerEnergyJ + bus;
+  const tickBatteryExcessJ = Math.max(0, spent - initial.remainingJ, bus - plan.motorCapJ);
+  const audit = {
+    batteryExcessJ: previous.batteryExcessJ + tickBatteryExcessJ,
+    gearExcessJ: previous.gearExcessJ + gearExcess,
+  };
+  const remainingJ = Math.max(0, initial.remainingJ - spent);
+  const ledger: BatteryLedgerState = {
+    ...initial, remainingJ,
+    cumulativeEnergyJ: initial.cumulativeEnergyJ + spent,
+    cumulativeComputerEnergyJ: initial.cumulativeComputerEnergyJ + plan.computerEnergyJ,
+    cumulativeMotorBusEnergyJ: initial.cumulativeMotorBusEnergyJ + bus,
+    cumulativeCopperLossJ: initial.cumulativeCopperLossJ + copper,
+    cumulativeGearLossJ: initial.cumulativeGearLossJ + gear,
+    cumulativeDumpEnergyJ: initial.cumulativeDumpEnergyJ + dump,
+    powerAvailable: initial.hasBattery && plan.controlPowered && remainingJ > 0,
+  };
+  if (![bus, copper, gear, dump, spent, gearExcess, audit.batteryExcessJ,
+        audit.gearExcessJ, ledger.cumulativeEnergyJ, ledger.cumulativeComputerEnergyJ,
+        ledger.cumulativeMotorBusEnergyJ, ledger.cumulativeCopperLossJ,
+        ledger.cumulativeGearLossJ, ledger.cumulativeDumpEnergyJ].every(Number.isFinite)) {
+    return numericalFailure();
+  }
+  const invalid = electricalViolation ||
+    tickBatteryExcessJ > limits.perTickJ || gearExcess > limits.perTickJ ||
+    audit.batteryExcessJ > limits.cumulativeJ || audit.gearExcessJ > limits.cumulativeJ;
+  return {
+    reason: invalid ? 'SIM_ENERGY_ANOMALY' : 'OK',
+    ledger: invalid ? null : ledger, audit, tickBatteryExcessJ,
+    tickGearExcessJ: gearExcess, actual,
+  };
+}
+
+/** The callback applies the prepared torques, steps exactly once, and reads actual displacement. */
+export function executeSingleDriveTick(
+  ledger: BatteryLedgerState,
+  requests: readonly DriveRequest[],
+  previous: DriveAudit,
+  limits: DriveAuditLimits,
+  stepOnce: (plan: DriveTickPlan, dt: number) => ReadonlyMap<string, number>,
+): DriveSettlement {
+  const plan = planSingleDriveTick(ledger, requests);
+  const measured = stepOnce(plan, DRIVE_TICK_DT);
+  return settleSingleDriveTick(plan, measured, previous, limits);
+}
