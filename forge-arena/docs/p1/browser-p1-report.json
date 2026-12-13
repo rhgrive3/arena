@@ -1,0 +1,508 @@
+{
+  "reportVersion": "1.1",
+  "suite": "forge-arena-p1-browser",
+  "mode": "integrated",
+  "generatedAtIso": "2026-12-13T00:45:10.216Z",
+  "environment": {
+    "chromiumExecutable": "/usr/bin/chromium",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "hardwareConcurrency": 2,
+    "rapierVersion": "0.21.0",
+    "secureContext": true,
+    "webglUsed": false,
+    "workerCountSpawned": 2,
+    "consoleErrorCount": 0,
+    "pageErrorCount": 0
+  },
+  "epochAndRunIdVerification": {
+    "initialEpoch": 1,
+    "restartedEpoch": 2,
+    "guardStatsBefore": {
+      "discardedStaleEpochCount": 0,
+      "discardedStaleRunCount": 0
+    },
+    "guardStatsAfterStaleRun": {
+      "discardedStaleEpochCount": 0,
+      "discardedStaleRunCount": 1
+    },
+    "guardStatsAfterStaleEpoch": {
+      "discardedStaleEpochCount": 1,
+      "discardedStaleRunCount": 1
+    },
+    "staleEpochDiscardedByWorker": true,
+    "staleRunIdDiscardedByMainGuard": true,
+    "activeRunIdAcceptedByMainGuard": true,
+    "postRestartHashMatch": true,
+    "postRestartVmDigestMatch": true
+  },
+  "fixtures": {
+    "referenceRover": {
+      "status": "OK",
+      "valid": true,
+      "elapsedMs": 23.4,
+      "catalogHash": "e0a1f7e1af113836fec0d0d99c63668f64988a6c9ad8337a8a3f7b0cb3d57500",
+      "hashes": {
+        "rawMachineHash": "43c42494849f7a5b3a9cebc8a8b64e4bb19029803d71157a681fa76c69cbd886",
+        "machineHash": "5cfb9e3b459a59f4f6a8370f25dc7e6093dc21a1acadbe3dc5ee8d1a062aaf07",
+        "physicsHash": "97fac46979cdcdc3c20db61985686f8c30a44193f4d64833f7b61fc8c8b74d4d"
+      },
+      "summary": {
+        "name": "Reference Rover",
+        "schemaVersion": "1.0",
+        "catalogVersion": "ground-1.1",
+        "rulesetId": "terrain-open-1",
+        "byteLength": 8471,
+        "partCount": 11,
+        "rigidBodyCount": 5,
+        "colliderCount": 11,
+        "jointCount": 10,
+        "fixedJointCount": 6,
+        "movableJointCount": 4,
+        "continuousJointCount": 4,
+        "actuatorCount": 4,
+        "sensorCount": 3,
+        "totalMassKg": 19.226,
+        "totalCostCr": 800,
+        "totalMotorRatedPowerW": 1600,
+        "batteryCapacityWh": 50,
+        "batteryMaxDischargeW": 2000,
+        "boundingBoxM": [
+          0.72,
+          0.42,
+          0.86
+        ],
+        "initialCenterOfMassM": [
+          0,
+          0.002839,
+          0
+        ],
+        "maxDynamicRadiusM": 0.560817,
+        "controllerRegisters": 10,
+        "controllerInstructions": 22
+      },
+      "vmProbe": {
+        "executedTicks": 10,
+        "instructionCount": 22,
+        "registerCount": 10,
+        "finalDrives": {
+          "driveL": 0.75,
+          "driveR": -0.75,
+          "driveRearL": 0.75,
+          "driveRearR": -0.75
+        },
+        "finalBrakes": {
+          "driveL": 0,
+          "driveR": 0,
+          "driveRearL": 0,
+          "driveRearR": 0
+        },
+        "lastTickDiagFlags": 0,
+        "cumulativeDiagCounts": {
+          "divZero": 0,
+          "modDomain": 0,
+          "sqrtDomain": 0,
+          "saturated": 0
+        },
+        "tickTimingMs": {
+          "samples": 10,
+          "minMs": 0,
+          "p50Ms": 0,
+          "p95Ms": 0.4,
+          "p99Ms": 0.4,
+          "maxMs": 0.4,
+          "meanMs": 0.06
+        },
+        "stateDigestHex": "faf4a1340e5da13205f3a1cfb6792a83c123607b2d61309f6e86b92035caf243"
+      }
+    },
+    "walker": {
+      "status": "OK",
+      "valid": true,
+      "elapsedMs": 5.7,
+      "hashes": {
+        "rawMachineHash": "097effaf70d8ed68d5d2b683c548974270cbd498bf0ecfb58e14a6cb9a7d0745",
+        "machineHash": "1b89f132373f94b347c2c1dd8c5bbdb6eb205962cd753d356bdd1d2d6ffc0101",
+        "physicsHash": "83020f3a05494791418d638d489b4ac0d0899e5f1e2b47b038d62809de4ac370"
+      },
+      "summary": {
+        "name": "Quadruped Walker 4-Leg",
+        "schemaVersion": "1.0",
+        "catalogVersion": "ground-1.1",
+        "rulesetId": "terrain-open-1",
+        "byteLength": 7872,
+        "partCount": 11,
+        "rigidBodyCount": 5,
+        "colliderCount": 11,
+        "jointCount": 10,
+        "fixedJointCount": 6,
+        "movableJointCount": 4,
+        "continuousJointCount": 0,
+        "actuatorCount": 4,
+        "sensorCount": 3,
+        "totalMassKg": 17.7652,
+        "totalCostCr": 477,
+        "totalMotorRatedPowerW": 800,
+        "batteryCapacityWh": 50,
+        "batteryMaxDischargeW": 2000,
+        "boundingBoxM": [
+          0.46,
+          0.35,
+          0.44
+        ],
+        "initialCenterOfMassM": [
+          0,
+          -0.013726,
+          0
+        ],
+        "maxDynamicRadiusM": 0.347921,
+        "controllerRegisters": 8,
+        "controllerInstructions": 11
+      },
+      "vmProbe": {
+        "executedTicks": 10,
+        "instructionCount": 11,
+        "registerCount": 8,
+        "finalDrives": {
+          "actFL": -0.260979,
+          "actFR": 0.260979,
+          "actRL": 0.260979,
+          "actRR": -0.260979
+        },
+        "finalBrakes": {
+          "actFL": 0,
+          "actFR": 0,
+          "actRL": 0,
+          "actRR": 0
+        },
+        "lastTickDiagFlags": 0,
+        "cumulativeDiagCounts": {
+          "divZero": 0,
+          "modDomain": 0,
+          "sqrtDomain": 0,
+          "saturated": 0
+        },
+        "tickTimingMs": {
+          "samples": 10,
+          "minMs": 0,
+          "p50Ms": 0,
+          "p95Ms": 0.1,
+          "p99Ms": 0.1,
+          "maxMs": 0.1,
+          "meanMs": 0.02
+        },
+        "stateDigestHex": "fc9420b77830672ae01cf21e6b43dee2cc1fd2cf79db879f0a30e604bceb1b5d"
+      }
+    },
+    "transforming": {
+      "status": "OK",
+      "valid": true,
+      "elapsedMs": 13.5,
+      "hashes": {
+        "rawMachineHash": "7ff07379f2b74c61cb4af4df1dbb24290dac3cb8dbadc4815a1cd098bf9129cb",
+        "machineHash": "077d71b511036c934df67215addb32fba6fd37acf554db4ac26ff74baf4f5d75",
+        "physicsHash": "e4f146d01ebe60424c24c307b8bb93d2e47643d7239ac31ec8c275a4d8692639"
+      },
+      "summary": {
+        "name": "Transformer S1 Suspension",
+        "schemaVersion": "1.0",
+        "catalogVersion": "ground-1.1",
+        "rulesetId": "terrain-open-1",
+        "byteLength": 6189,
+        "partCount": 9,
+        "rigidBodyCount": 5,
+        "colliderCount": 13,
+        "jointCount": 8,
+        "fixedJointCount": 4,
+        "movableJointCount": 4,
+        "continuousJointCount": 2,
+        "actuatorCount": 2,
+        "sensorCount": 3,
+        "totalMassKg": 28.2489,
+        "totalCostCr": 495,
+        "totalMotorRatedPowerW": 400,
+        "batteryCapacityWh": 30,
+        "batteryMaxDischargeW": 1000,
+        "boundingBoxM": [
+          1.31,
+          0.28,
+          0.3
+        ],
+        "initialCenterOfMassM": [
+          0.000072,
+          0.001703,
+          0
+        ],
+        "maxDynamicRadiusM": 0.670223,
+        "controllerRegisters": 6,
+        "controllerInstructions": 6
+      },
+      "vmProbe": {
+        "executedTicks": 10,
+        "instructionCount": 6,
+        "registerCount": 6,
+        "finalDrives": {
+          "driveL": 0.5,
+          "driveR": -0.5
+        },
+        "finalBrakes": {
+          "driveL": 0,
+          "driveR": 0
+        },
+        "lastTickDiagFlags": 0,
+        "cumulativeDiagCounts": {
+          "divZero": 0,
+          "modDomain": 0,
+          "sqrtDomain": 0,
+          "saturated": 0
+        },
+        "tickTimingMs": {
+          "samples": 10,
+          "minMs": 0,
+          "p50Ms": 0,
+          "p95Ms": 0,
+          "p99Ms": 0,
+          "maxMs": 0,
+          "meanMs": 0
+        },
+        "stateDigestHex": "2d67a9b51e30003ab2070505215062799d89a58d6060818bccf696480e723f00"
+      }
+    },
+    "gait12JointVm": {
+      "status": "OK",
+      "valid": true,
+      "elapsedMs": 9.1,
+      "hashes": {
+        "rawMachineHash": "31d010341c3e5c8350ab36dee2cba95f1a785f86cc5fb0d2a420cf510cf747cc",
+        "machineHash": "be65d355c89bc8cbfd5545e0f33f51dc8ae051dcf863d34bb442614817cfb447",
+        "physicsHash": "76168e82fdbd891baea23c95bfc59b379e5a0319d6656c1eb27c119abccf6092"
+      },
+      "summary": {
+        "name": "Gait 12-Joint Full-Opcode VM",
+        "schemaVersion": "1.0",
+        "catalogVersion": "ground-1.1",
+        "rulesetId": "terrain-open-1",
+        "byteLength": 18939,
+        "partCount": 25,
+        "rigidBodyCount": 13,
+        "colliderCount": 25,
+        "jointCount": 24,
+        "fixedJointCount": 12,
+        "movableJointCount": 12,
+        "continuousJointCount": 0,
+        "actuatorCount": 10,
+        "sensorCount": 4,
+        "totalMassKg": 30.6588,
+        "totalCostCr": 842,
+        "totalMotorRatedPowerW": 2000,
+        "batteryCapacityWh": 50,
+        "batteryMaxDischargeW": 2000,
+        "boundingBoxM": [
+          0.382,
+          0.27,
+          1.16
+        ],
+        "initialCenterOfMassM": [
+          0,
+          -0.002881,
+          0
+        ],
+        "maxDynamicRadiusM": 0.581653,
+        "controllerRegisters": 24,
+        "controllerInstructions": 34
+      },
+      "vmProbe": {
+        "executedTicks": 10,
+        "instructionCount": 34,
+        "registerCount": 24,
+        "finalDrives": {
+          "actL0": 0.5,
+          "actL1": -0.5,
+          "actL2": 0.5,
+          "actL3": -0.5,
+          "actL4": 0,
+          "actR0": -0.5,
+          "actR1": 0.5,
+          "actR2": -0.5,
+          "actR3": 0.5,
+          "actR4": -0.5
+        },
+        "finalBrakes": {
+          "actL0": 0,
+          "actL1": 0,
+          "actL2": 0,
+          "actL3": 0,
+          "actL4": 0.91185,
+          "actR0": 0,
+          "actR1": 0,
+          "actR2": 0,
+          "actR3": 0,
+          "actR4": 0
+        },
+        "lastTickDiagFlags": 0,
+        "cumulativeDiagCounts": {
+          "divZero": 0,
+          "modDomain": 0,
+          "sqrtDomain": 0,
+          "saturated": 0
+        },
+        "tickTimingMs": {
+          "samples": 10,
+          "minMs": 0,
+          "p50Ms": 0,
+          "p95Ms": 1.1,
+          "p99Ms": 1.1,
+          "maxMs": 1.1,
+          "meanMs": 0.12
+        },
+        "stateDigestHex": "6cfbaddb757d1d8b3d55d7e84ef2141d5d073ee3c6c05d45ff54c43b49253c29"
+      }
+    },
+    "maxScale": {
+      "status": "OK",
+      "valid": true,
+      "elapsedMs": 27.7,
+      "hashes": {
+        "rawMachineHash": "40b893e39d72014c0031f300bc42b04a5969a2d603f3f1b11eba43bfc831b271",
+        "machineHash": "b4ce555c875ed95a745612e5209d59c0547e0265c5780f0d823cc8f7d1203bbc",
+        "physicsHash": "71dac1ca5ce0e4dc71edf210b00b4164c4c810da719664b59cc93b2aa04bc7be"
+      },
+      "summary": {
+        "name": "Max Scale 128-Part 48-Body 1024-VM",
+        "schemaVersion": "1.0",
+        "catalogVersion": "ground-1.1",
+        "rulesetId": "terrain-open-1",
+        "byteLength": 169005,
+        "partCount": 128,
+        "rigidBodyCount": 48,
+        "colliderCount": 128,
+        "jointCount": 127,
+        "fixedJointCount": 80,
+        "movableJointCount": 47,
+        "continuousJointCount": 1,
+        "actuatorCount": 1,
+        "sensorCount": 1,
+        "totalMassKg": 11.958481,
+        "totalCostCr": 724,
+        "totalMotorRatedPowerW": 200,
+        "batteryCapacityWh": 30,
+        "batteryMaxDischargeW": 1000,
+        "boundingBoxM": [
+          0.311,
+          0.1225,
+          1.2
+        ],
+        "initialCenterOfMassM": [
+          0.005049,
+          0.00364,
+          -0.046894
+        ],
+        "maxDynamicRadiusM": 0.655462,
+        "controllerRegisters": 128,
+        "controllerInstructions": 1024
+      },
+      "vmProbe": {
+        "executedTicks": 10,
+        "instructionCount": 1024,
+        "registerCount": 128,
+        "finalDrives": {
+          "act0": 1
+        },
+        "finalBrakes": {
+          "act0": 0
+        },
+        "lastTickDiagFlags": 0,
+        "cumulativeDiagCounts": {
+          "divZero": 0,
+          "modDomain": 0,
+          "sqrtDomain": 0,
+          "saturated": 0
+        },
+        "tickTimingMs": {
+          "samples": 10,
+          "minMs": 0,
+          "p50Ms": 0.1,
+          "p95Ms": 0.9,
+          "p99Ms": 0.9,
+          "maxMs": 0.9,
+          "meanMs": 0.2
+        },
+        "stateDigestHex": "036f6bea7bb80cd389ad8b0224995ee401882e7ad4659d5c8180b91ce481fa08"
+      }
+    },
+    "boundaryValid": {
+      "status": "OK",
+      "valid": true,
+      "elapsedMs": 4.1,
+      "hashes": {
+        "rawMachineHash": "ca862548a9e1d13a8bd17303465a8919aba154a9892103749d5ef44fbacb28ae",
+        "machineHash": "a00d6cc43f0e4ee50404d16f572be37d4c9b02e6f266f712b31063be213aa0d5",
+        "physicsHash": "033e247b63f9ab1dc1cdf1d91b5c2b75992f01b2385eb6df465df8a3849893e2"
+      },
+      "summary": {
+        "name": "Boundary Valid Reference",
+        "schemaVersion": "1.0",
+        "catalogVersion": "ground-1.1",
+        "rulesetId": "terrain-open-1",
+        "byteLength": 4364,
+        "partCount": 7,
+        "rigidBodyCount": 3,
+        "colliderCount": 9,
+        "jointCount": 6,
+        "fixedJointCount": 4,
+        "movableJointCount": 2,
+        "continuousJointCount": 0,
+        "actuatorCount": 0,
+        "sensorCount": 1,
+        "totalMassKg": 5.622134,
+        "totalCostCr": 99,
+        "totalMotorRatedPowerW": 0,
+        "batteryCapacityWh": 0,
+        "batteryMaxDischargeW": 0,
+        "boundingBoxM": [
+          0.535,
+          0.11,
+          0.16
+        ],
+        "initialCenterOfMassM": [
+          0.063464,
+          0.000841,
+          0
+        ],
+        "maxDynamicRadiusM": 0.378986,
+        "controllerRegisters": 1,
+        "controllerInstructions": 1
+      },
+      "vmProbe": {
+        "executedTicks": 10,
+        "instructionCount": 1,
+        "registerCount": 1,
+        "finalDrives": {},
+        "finalBrakes": {},
+        "lastTickDiagFlags": 0,
+        "cumulativeDiagCounts": {
+          "divZero": 0,
+          "modDomain": 0,
+          "sqrtDomain": 0,
+          "saturated": 0
+        },
+        "tickTimingMs": {
+          "samples": 10,
+          "minMs": 0,
+          "p50Ms": 0,
+          "p95Ms": 0,
+          "p99Ms": 0,
+          "maxMs": 0,
+          "meanMs": 0
+        },
+        "stateDigestHex": "f269ae0da9ba3fa89aea39a8238e2c42f5e3ca23906127415661ec339074a55c"
+      }
+    },
+    "invalidInputs": {
+      "duplicateKeyCode": "JSON_DUPLICATE_KEY",
+      "malformedSyntaxCode": "JSON_PARSE_ERROR",
+      "catalogHashMismatchCode": "CATALOG_HASH_MISMATCH",
+      "rulesetStubUnsupportedCode": "RULESET_UNSUPPORTED",
+      "rulesetUnknownUnsupportedCode": "RULESET_UNSUPPORTED"
+    }
+  }
+}

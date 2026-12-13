@@ -6,14 +6,19 @@
 
 import {
   PROTOCOL_VERSION,
+  DEFAULT_CATALOG_HASH,
+  P1EpochRunGuard,
   computeSnapshotByteLength,
   isValidProtocolVersion,
+  validateAndProbeVm,
   type GateResult,
   type GateStatus,
   type MainToWorkerMessage,
   type P0BrowserBenchReport,
   type WorkerToMainMessage,
-} from '../../web-worker/src/protocol';
+  type ValidateMessage,
+  type ValidationMessage,
+} from '@forge-arena/web-worker';
 
 interface ForgeP0WindowState {
   ready: boolean;
@@ -32,6 +37,24 @@ declare global {
     __FORGE_P0_REPORT__?: P0BrowserBenchReport | null;
     __FORGE_P0_STATE__?: ForgeP0WindowState;
     __FORGE_RUN_P0__?: () => void;
+    __FORGE_P1_API__?: {
+      validate: (
+        req: Omit<ValidateMessage, 'protocolVersion' | 'workerEpoch' | 'type'> & {
+          workerEpoch?: number;
+        },
+        timeoutMs?: number,
+      ) => Promise<
+        | ValidationMessage
+        | { discardedByWorker: true; reason: string }
+        | { workerError: true; status: string; code: string; message: string; runId: string | null; workerEpoch: number }
+      >;
+      validateAndProbeVm: typeof validateAndProbeVm;
+      getGuardStats: () => ReturnType<P1EpochRunGuard['getStats']>;
+      checkGuardResponse: (msg: ValidationMessage) => boolean;
+      getEpoch: () => number;
+      restartWorker: () => void;
+      catalogHash: string;
+    };
   }
 }
 
@@ -64,6 +87,11 @@ let worker: Worker | null = null;
 let workerEpoch = 0;
 let activeRunId: string | null = null;
 let latestReport: P0BrowserBenchReport | null = null;
+const p1Guard = new P1EpochRunGuard(0);
+type PendingValidationOutcome =
+  | ValidationMessage
+  | { workerError: true; status: string; code: string; message: string; runId: string | null; workerEpoch: number };
+const pendingValidations = new Map<string, (msg: PendingValidationOutcome) => void>();
 
 const state: ForgeP0WindowState = {
   ready: false,
@@ -193,6 +221,9 @@ function handleWorkerMessage(msg: WorkerToMainMessage): void {
     return;
   }
   if (msg.workerEpoch !== workerEpoch) {
+    if (msg.type === 'validation') {
+      p1Guard.shouldAcceptResponse(msg);
+    }
     return;
   }
 
@@ -229,6 +260,18 @@ function handleWorkerMessage(msg: WorkerToMainMessage): void {
       break;
     }
 
+    case 'validation': {
+      if (!p1Guard.shouldAcceptResponse(msg)) {
+        return;
+      }
+      const resolver = pendingValidations.get(msg.runId);
+      if (resolver) {
+        pendingValidations.delete(msg.runId);
+        resolver(msg);
+      }
+      break;
+    }
+
     case 'benchResult': {
       if (msg.runId !== activeRunId) return;
       state.running = false;
@@ -250,6 +293,19 @@ function handleWorkerMessage(msg: WorkerToMainMessage): void {
     }
 
     case 'error': {
+      if (msg.runId !== null && pendingValidations.has(msg.runId)) {
+        const resolver = pendingValidations.get(msg.runId)!;
+        pendingValidations.delete(msg.runId);
+        resolver({
+          workerError: true,
+          status: msg.status,
+          code: msg.code,
+          message: msg.message,
+          runId: msg.runId,
+          workerEpoch: msg.workerEpoch,
+        });
+        return;
+      }
       if (msg.runId !== null && msg.runId !== activeRunId) return;
       state.running = false;
       state.status = msg.status;
@@ -326,6 +382,8 @@ function spawnWorker(): void {
   }
 
   workerEpoch += 1;
+  p1Guard.advanceEpoch(workerEpoch);
+  pendingValidations.clear();
   activeRunId = null;
   state.ready = false;
   state.running = false;
@@ -429,6 +487,45 @@ function downloadLatestReport(): void {
 }
 
 window.__FORGE_RUN_P0__ = startBenchRun;
+window.__FORGE_P1_API__ = {
+  validate(req, timeoutMs = 10000) {
+    const targetEpoch = req.workerEpoch ?? workerEpoch;
+    const isStaleEpoch = targetEpoch !== workerEpoch;
+    if (!isStaleEpoch) {
+      p1Guard.registerRun(req.runId);
+    }
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        pendingValidations.delete(req.runId);
+        resolve({
+          discardedByWorker: true,
+          reason: isStaleEpoch ? 'STALE_EPOCH_DISCARDED' : 'TIMEOUT',
+        });
+      }, isStaleEpoch ? Math.min(timeoutMs, 350) : timeoutMs);
+      pendingValidations.set(req.runId, (res) => {
+        window.clearTimeout(timer);
+        resolve(res);
+      });
+      postToWorker({
+        type: 'validate',
+        protocolVersion: PROTOCOL_VERSION,
+        workerEpoch: targetEpoch,
+        runId: req.runId,
+        requestId: req.requestId,
+        machineJson: req.machineJson,
+        rulesetId: req.rulesetId,
+        expectedCatalogHash: req.expectedCatalogHash,
+        probeVmTicks: req.probeVmTicks,
+      });
+    });
+  },
+  validateAndProbeVm,
+  getGuardStats: () => p1Guard.getStats(),
+  checkGuardResponse: (msg) => p1Guard.shouldAcceptResponse(msg),
+  getEpoch: () => workerEpoch,
+  restartWorker: spawnWorker,
+  catalogHash: DEFAULT_CATALOG_HASH,
+};
 
 elBtnRun.addEventListener('click', startBenchRun);
 elBtnAbort.addEventListener('click', abortBenchRun);

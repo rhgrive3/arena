@@ -147,8 +147,24 @@ export interface RecycleBufferMessage extends MessageEnvelope {
   buffer: ArrayBuffer;
 }
 
+import type {
+  ValidateMessage,
+  ValidationMessage,
+  ValidationDiagnostic,
+  MachineHashes,
+  ValidationIrSummary,
+} from './p1-validate-handler';
+export type {
+  ValidateMessage,
+  ValidationMessage,
+  ValidationDiagnostic,
+  MachineHashes,
+  ValidationIrSummary,
+};
+
 export type MainToWorkerMessage =
   | InitMessage
+  | ValidateMessage
   | BenchMessage
   | AbortMessage
   | DisposeMessage
@@ -210,6 +226,7 @@ export interface DisposedMessage extends MessageEnvelope {
 
 export type WorkerToMainMessage =
   | ReadyMessage
+  | ValidationMessage
   | ProgressMessage
   | BenchResultMessage
   | SnapshotMessage

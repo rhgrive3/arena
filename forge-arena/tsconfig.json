@@ -4,10 +4,30 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "@forge-arena/math": ["packages/math/src/index.ts"],
-      "@forge-arena/physics-rapier": ["packages/physics-rapier/src/index.ts"],
-      "@forge-arena/physics-probes": ["packages/physics-probes/src/index.ts"],
-      "@forge-arena/web-worker": ["apps/web-worker/src/index.ts"]
+      "@forge-arena/math": [
+        "packages/math/src/index.ts"
+      ],
+      "@forge-arena/protocol": [
+        "packages/protocol/src/index.ts"
+      ],
+      "@forge-arena/catalog": [
+        "packages/catalog/src/index.ts"
+      ],
+      "@forge-arena/assembly": [
+        "packages/assembly/src/index.ts"
+      ],
+      "@forge-arena/controller-vm": [
+        "packages/controller-vm/src/index.ts"
+      ],
+      "@forge-arena/physics-rapier": [
+        "packages/physics-rapier/src/index.ts"
+      ],
+      "@forge-arena/physics-probes": [
+        "packages/physics-probes/src/index.ts"
+      ],
+      "@forge-arena/web-worker": [
+        "apps/web-worker/src/index.ts"
+      ]
     }
   },
   "include": [

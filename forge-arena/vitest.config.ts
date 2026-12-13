@@ -21,6 +21,22 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'packages/math/src/index.ts'),
       },
       {
+        find: '@forge-arena/protocol',
+        replacement: path.resolve(__dirname, 'packages/protocol/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/catalog',
+        replacement: path.resolve(__dirname, 'packages/catalog/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/assembly',
+        replacement: path.resolve(__dirname, 'packages/assembly/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/controller-vm',
+        replacement: path.resolve(__dirname, 'packages/controller-vm/src/index.ts'),
+      },
+      {
         find: '@forge-arena/physics-rapier',
         replacement: path.resolve(__dirname, 'packages/physics-rapier/src/index.ts'),
       },

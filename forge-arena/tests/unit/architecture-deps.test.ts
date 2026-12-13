@@ -7,6 +7,10 @@ const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), 
 
 const WORKSPACE_DIRS = [
   'packages/math',
+  'packages/protocol',
+  'packages/catalog',
+  'packages/assembly',
+  'packages/controller-vm',
   'packages/physics-rapier',
   'packages/physics-probes',
   'apps/web-worker',
@@ -23,10 +27,22 @@ const WORKSPACE_DIRS = [
  */
 const ALLOWED_WORKSPACE_DEPS: Record<string, ReadonlySet<string>> = {
   '@forge-arena/math': new Set([]),
+  '@forge-arena/protocol': new Set(['@forge-arena/math']),
+  '@forge-arena/catalog': new Set(['@forge-arena/math', '@forge-arena/protocol']),
+  '@forge-arena/assembly': new Set([
+    '@forge-arena/math',
+    '@forge-arena/protocol',
+    '@forge-arena/catalog',
+  ]),
+  '@forge-arena/controller-vm': new Set(['@forge-arena/math', '@forge-arena/protocol']),
   '@forge-arena/physics-rapier': new Set(['@forge-arena/math']),
   '@forge-arena/physics-probes': new Set(['@forge-arena/math', '@forge-arena/physics-rapier']),
   '@forge-arena/web-worker': new Set([
     '@forge-arena/math',
+    '@forge-arena/protocol',
+    '@forge-arena/catalog',
+    '@forge-arena/assembly',
+    '@forge-arena/controller-vm',
     '@forge-arena/physics-rapier',
     '@forge-arena/physics-probes',
   ]),
@@ -496,6 +512,10 @@ describe('P0 Architecture & Dependency Integrity', () => {
   it('ensures packages/math, packages/physics-rapier, and packages/physics-probes/src have zero forbidden dependencies', () => {
     const coreTargets = [
       path.join(REPO_ROOT, 'packages/math/src'),
+      path.join(REPO_ROOT, 'packages/protocol/src'),
+      path.join(REPO_ROOT, 'packages/catalog/src'),
+      path.join(REPO_ROOT, 'packages/assembly/src'),
+      path.join(REPO_ROOT, 'packages/controller-vm/src'),
       path.join(REPO_ROOT, 'packages/physics-rapier/src'),
     ];
     const probeTarget = path.join(REPO_ROOT, 'packages/physics-probes/src');
@@ -564,5 +584,39 @@ describe('P0 Architecture & Dependency Integrity', () => {
     expect(fs.existsSync(adrPath)).toBe(true);
     expect(fs.readFileSync(archPath, 'utf-8')).toContain('PhysicsAdapter');
     expect(fs.readFileSync(adrPath, 'utf-8')).toContain(expectedWasmSha256);
+  });
+
+  it('enforces zero cross-workspace relative imports (../../) and zero JS transcendentals in P1 deterministic core packages', () => {
+    const crossRelativeViolations: Array<{ file: string; specifier: string }> = [];
+    for (const wsDir of WORKSPACE_DIRS) {
+      const srcDir = path.join(REPO_ROOT, wsDir, 'src');
+      for (const file of collectSourceFiles(srcDir)) {
+        const content = fs.readFileSync(file, 'utf-8');
+        for (const spec of extractImportSpecifiers(content)) {
+          if (spec.startsWith('../..') && !spec.endsWith('.json')) {
+            crossRelativeViolations.push({ file: path.relative(REPO_ROOT, file), specifier: spec });
+          }
+        }
+      }
+    }
+    expect(crossRelativeViolations).toEqual([]);
+
+    const P1_TRANSCENDENTAL_PATTERNS: ForbiddenRule[] = [
+      { rule: 'Browser-dependent JS transcendental (Math.sin/cos/tan/asin/acos/atan/atan2)', regex: /\bMath\s*\.\s*(?:sin|cos|tan|asin|acos|atan|atan2)\b/g },
+    ];
+    const p1CoreDirs = [
+      path.join(REPO_ROOT, 'packages/protocol/src'),
+      path.join(REPO_ROOT, 'packages/catalog/src'),
+      path.join(REPO_ROOT, 'packages/assembly/src'),
+      path.join(REPO_ROOT, 'packages/controller-vm/src'),
+    ];
+    const trigViolations: ForbiddenViolation[] = [];
+    for (const dir of p1CoreDirs) {
+      for (const file of collectSourceFiles(dir)) {
+        const content = fs.readFileSync(file, 'utf-8');
+        trigViolations.push(...scanSourceForForbiddenApis(file, content, P1_TRANSCENDENTAL_PATTERNS));
+      }
+    }
+    expect(trigViolations).toEqual([]);
   });
 });

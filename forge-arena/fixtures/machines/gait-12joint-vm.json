@@ -1,0 +1,1347 @@
+{
+  "schemaVersion": "1.0",
+  "catalogVersion": "ground-1.1",
+  "name": "Gait 12-Joint Full-Opcode VM",
+  "root": "spine",
+  "parts": [
+    {
+      "id": "spine",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0,
+          0,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.2,
+        0.04,
+        1.0
+      ]
+    },
+    {
+      "id": "batt",
+      "kind": "battery",
+      "pose": {
+        "p": [
+          0,
+          0.06,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "B50"
+    },
+    {
+      "id": "comp",
+      "kind": "computer",
+      "pose": {
+        "p": [
+          0,
+          0.115,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "C1"
+    },
+    {
+      "id": "mR0",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.1355,
+          0,
+          -0.4
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legR0",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0.181,
+          -0.06,
+          -0.4
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "mL0",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.1355,
+          0,
+          -0.4
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legL0",
+      "kind": "box",
+      "pose": {
+        "p": [
+          -0.181,
+          -0.06,
+          -0.4
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "mR1",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.1355,
+          0,
+          -0.2
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legR1",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0.181,
+          -0.06,
+          -0.2
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "mL1",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.1355,
+          0,
+          -0.2
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legL1",
+      "kind": "box",
+      "pose": {
+        "p": [
+          -0.181,
+          -0.06,
+          -0.2
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "mR2",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.1355,
+          0,
+          0.0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legR2",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0.181,
+          -0.06,
+          0.0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "mL2",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.1355,
+          0,
+          0.0
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legL2",
+      "kind": "box",
+      "pose": {
+        "p": [
+          -0.181,
+          -0.06,
+          0.0
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "mR3",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.1355,
+          0,
+          0.2
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legR3",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0.181,
+          -0.06,
+          0.2
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "mL3",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.1355,
+          0,
+          0.2
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legL3",
+      "kind": "box",
+      "pose": {
+        "p": [
+          -0.181,
+          -0.06,
+          0.2
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "mR4",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.1355,
+          0,
+          0.4
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legR4",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0.181,
+          -0.06,
+          0.4
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "mL4",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.1355,
+          0,
+          0.4
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M200",
+      "ratio": 1
+    },
+    {
+      "id": "legL4",
+      "kind": "box",
+      "pose": {
+        "p": [
+          -0.181,
+          -0.06,
+          0.4
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.02,
+        0.16,
+        0.03
+      ]
+    },
+    {
+      "id": "stabF",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0,
+          0,
+          -0.54
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.08,
+        0.03,
+        0.08
+      ]
+    },
+    {
+      "id": "stabR",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0,
+          0,
+          0.54
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.08,
+        0.03,
+        0.08
+      ]
+    }
+  ],
+  "joints": [
+    {
+      "id": "jBatt",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "batt",
+      "anchorA": [
+        0,
+        0.02,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.04,
+        0
+      ]
+    },
+    {
+      "id": "jComp",
+      "kind": "fixed",
+      "a": "batt",
+      "b": "comp",
+      "anchorA": [
+        0,
+        0.04,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.015,
+        0
+      ]
+    },
+    {
+      "id": "jFixMR0",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mR0",
+      "anchorA": [
+        0.1,
+        0,
+        -0.4
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeR0",
+      "kind": "hinge",
+      "a": "mR0",
+      "b": "legR0",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jFixML0",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mL0",
+      "anchorA": [
+        -0.1,
+        0,
+        -0.4
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeL0",
+      "kind": "hinge",
+      "a": "mL0",
+      "b": "legL0",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jFixMR1",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mR1",
+      "anchorA": [
+        0.1,
+        0,
+        -0.2
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeR1",
+      "kind": "hinge",
+      "a": "mR1",
+      "b": "legR1",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jFixML1",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mL1",
+      "anchorA": [
+        -0.1,
+        0,
+        -0.2
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeL1",
+      "kind": "hinge",
+      "a": "mL1",
+      "b": "legL1",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jFixMR2",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mR2",
+      "anchorA": [
+        0.1,
+        0,
+        0.0
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeR2",
+      "kind": "hinge",
+      "a": "mR2",
+      "b": "legR2",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jFixML2",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mL2",
+      "anchorA": [
+        -0.1,
+        0,
+        0.0
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeL2",
+      "kind": "hinge",
+      "a": "mL2",
+      "b": "legL2",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jFixMR3",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mR3",
+      "anchorA": [
+        0.1,
+        0,
+        0.2
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeR3",
+      "kind": "hinge",
+      "a": "mR3",
+      "b": "legR3",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jFixML3",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mL3",
+      "anchorA": [
+        -0.1,
+        0,
+        0.2
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeL3",
+      "kind": "hinge",
+      "a": "mL3",
+      "b": "legL3",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jFixMR4",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mR4",
+      "anchorA": [
+        0.1,
+        0,
+        0.4
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeR4",
+      "kind": "hinge",
+      "a": "mR4",
+      "b": "legR4",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jFixML4",
+      "kind": "fixed",
+      "a": "spine",
+      "b": "mL4",
+      "anchorA": [
+        -0.1,
+        0,
+        0.4
+      ],
+      "anchorB": [
+        -0.0355,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHingeL4",
+      "kind": "hinge",
+      "a": "mL4",
+      "b": "legL4",
+      "anchorA": [
+        0.0355,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.01,
+        0.06,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.7,
+        0.7
+      ]
+    },
+    {
+      "id": "jStabF",
+      "kind": "hinge",
+      "a": "spine",
+      "b": "stabF",
+      "anchorA": [
+        0,
+        0,
+        -0.5
+      ],
+      "anchorB": [
+        0,
+        0,
+        0.04
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.4,
+        0.4
+      ]
+    },
+    {
+      "id": "jStabR",
+      "kind": "hinge",
+      "a": "spine",
+      "b": "stabR",
+      "anchorA": [
+        0,
+        0,
+        0.5
+      ],
+      "anchorB": [
+        0,
+        0,
+        -0.04
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.4,
+        0.4
+      ]
+    }
+  ],
+  "actuators": [
+    {
+      "id": "actR0",
+      "joint": "jHingeR0",
+      "motor": "mR0"
+    },
+    {
+      "id": "actL0",
+      "joint": "jHingeL0",
+      "motor": "mL0"
+    },
+    {
+      "id": "actR1",
+      "joint": "jHingeR1",
+      "motor": "mR1"
+    },
+    {
+      "id": "actL1",
+      "joint": "jHingeL1",
+      "motor": "mL1"
+    },
+    {
+      "id": "actR2",
+      "joint": "jHingeR2",
+      "motor": "mR2"
+    },
+    {
+      "id": "actL2",
+      "joint": "jHingeL2",
+      "motor": "mL2"
+    },
+    {
+      "id": "actR3",
+      "joint": "jHingeR3",
+      "motor": "mR3"
+    },
+    {
+      "id": "actL3",
+      "joint": "jHingeL3",
+      "motor": "mL3"
+    },
+    {
+      "id": "actR4",
+      "joint": "jHingeR4",
+      "motor": "mR4"
+    },
+    {
+      "id": "actL4",
+      "joint": "jHingeL4",
+      "motor": "mL4"
+    }
+  ],
+  "sensors": [
+    {
+      "id": "sUp",
+      "kind": "bodyUpDot",
+      "target": "spine"
+    },
+    {
+      "id": "sSoc",
+      "kind": "batterySoc",
+      "target": "batt"
+    },
+    {
+      "id": "sPos0",
+      "kind": "jointPosition",
+      "target": "jHingeR0"
+    },
+    {
+      "id": "sVel0",
+      "kind": "jointVelocity",
+      "target": "jHingeR0"
+    }
+  ],
+  "controller": {
+    "registers": 24,
+    "program": [
+      {
+        "op": "time",
+        "d": 0
+      },
+      {
+        "op": "const",
+        "d": 1,
+        "value": 120
+      },
+      {
+        "op": "div",
+        "d": 2,
+        "a": 0,
+        "b": 1
+      },
+      {
+        "op": "const",
+        "d": 3,
+        "value": 6.283185
+      },
+      {
+        "op": "const",
+        "d": 4,
+        "value": 1.25
+      },
+      {
+        "op": "mul",
+        "d": 5,
+        "a": 2,
+        "b": 4
+      },
+      {
+        "op": "mul",
+        "d": 5,
+        "a": 5,
+        "b": 3
+      },
+      {
+        "op": "mod",
+        "d": 5,
+        "a": 5,
+        "b": 3
+      },
+      {
+        "op": "sin",
+        "d": 6,
+        "a": 5
+      },
+      {
+        "op": "cos",
+        "d": 7,
+        "a": 5
+      },
+      {
+        "op": "abs",
+        "d": 8,
+        "a": 7
+      },
+      {
+        "op": "sqrt",
+        "d": 9,
+        "a": 8
+      },
+      {
+        "op": "sensor",
+        "d": 10,
+        "id": "sUp"
+      },
+      {
+        "op": "const",
+        "d": 11,
+        "value": 0.5
+      },
+      {
+        "op": "lt",
+        "d": 12,
+        "a": 6,
+        "b": 11
+      },
+      {
+        "op": "gt",
+        "d": 13,
+        "a": 10,
+        "b": 11
+      },
+      {
+        "op": "add",
+        "d": 14,
+        "a": 6,
+        "b": 9
+      },
+      {
+        "op": "sub",
+        "d": 15,
+        "a": 6,
+        "b": 9
+      },
+      {
+        "op": "min",
+        "d": 14,
+        "a": 14,
+        "b": 11
+      },
+      {
+        "op": "neg",
+        "d": 16,
+        "a": 11
+      },
+      {
+        "op": "max",
+        "d": 14,
+        "a": 14,
+        "b": 16
+      },
+      {
+        "op": "copy",
+        "d": 17,
+        "a": 14
+      },
+      {
+        "op": "select",
+        "d": 18,
+        "c": 13,
+        "a": 17,
+        "b": 16
+      },
+      {
+        "op": "neg",
+        "d": 19,
+        "a": 18
+      },
+      {
+        "op": "output",
+        "id": "actR0",
+        "a": 18
+      },
+      {
+        "op": "output",
+        "id": "actR1",
+        "a": 19
+      },
+      {
+        "op": "output",
+        "id": "actR2",
+        "a": 18
+      },
+      {
+        "op": "output",
+        "id": "actR3",
+        "a": 19
+      },
+      {
+        "op": "output",
+        "id": "actR4",
+        "a": 18
+      },
+      {
+        "op": "output",
+        "id": "actL0",
+        "a": 19
+      },
+      {
+        "op": "output",
+        "id": "actL1",
+        "a": 18
+      },
+      {
+        "op": "output",
+        "id": "actL2",
+        "a": 19
+      },
+      {
+        "op": "output",
+        "id": "actL3",
+        "a": 18
+      },
+      {
+        "op": "brake",
+        "id": "actL4",
+        "a": 9
+      }
+    ]
+  }
+}

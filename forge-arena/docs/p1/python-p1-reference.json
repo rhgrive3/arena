@@ -1,0 +1,1635 @@
+{
+  "oracleVersion": "p1-1.0",
+  "specVersion": "v1.3",
+  "referenceRover": {
+    "name": "Reference Rover",
+    "partCount": 11,
+    "jointCount": 10,
+    "actuatorCount": 4,
+    "sensorCount": 3,
+    "bodyCount": 5,
+    "totalMassKg": 19.226,
+    "totalCostCr": 800,
+    "boundingBox": {
+      "min": [
+        -0.36,
+        -0.21,
+        -0.43
+      ],
+      "max": [
+        0.36,
+        0.21,
+        0.43
+      ],
+      "size": [
+        0.72,
+        0.42,
+        0.86
+      ]
+    },
+    "parts": [
+      {
+        "id": "battery",
+        "kind": "battery",
+        "sku": "B50",
+        "volumeM3": 0.001536,
+        "massKg": 0.85,
+        "costCr": 72,
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.12,
+            0.08,
+            0.16
+          ]
+        },
+        "localInertia": [
+          [
+            0.002266666666666667,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.002833333333333333,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0014733333333333332
+          ]
+        ]
+      },
+      {
+        "id": "chassis",
+        "kind": "box",
+        "volumeM3": 0.00288,
+        "massKg": 7.776,
+        "costCr": 63,
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.3,
+            0.015,
+            0.64
+          ]
+        },
+        "localInertia": [
+          [
+            0.2655666,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.32374080000000005,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0584658
+          ]
+        ]
+      },
+      {
+        "id": "computer",
+        "kind": "computer",
+        "sku": "C1",
+        "volumeM3": 0.000144,
+        "massKg": 0.12,
+        "costCr": 15,
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.08,
+            0.03,
+            0.06
+          ]
+        },
+        "localInertia": [
+          [
+            4.4999999999999996e-05,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0001,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            7.3e-05
+          ]
+        ]
+      },
+      {
+        "id": "frontL",
+        "kind": "wheel",
+        "sku": "W210",
+        "volumeM3": 0.015239865962564087,
+        "massKg": 1.8,
+        "costCr": 60,
+        "shape": {
+          "kind": "cylinderX",
+          "length": 0.11,
+          "radius": 0.21
+        },
+        "localInertia": [
+          [
+            0.039689999999999996,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.021659999999999995,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.021659999999999995
+          ]
+        ]
+      },
+      {
+        "id": "frontR",
+        "kind": "wheel",
+        "sku": "W210",
+        "volumeM3": 0.015239865962564087,
+        "massKg": 1.8,
+        "costCr": 60,
+        "shape": {
+          "kind": "cylinderX",
+          "length": 0.11,
+          "radius": 0.21
+        },
+        "localInertia": [
+          [
+            0.039689999999999996,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.021659999999999995,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.021659999999999995
+          ]
+        ]
+      },
+      {
+        "id": "motorL",
+        "kind": "motor",
+        "sku": "M400",
+        "ratio": 10,
+        "volumeM3": 0.00048,
+        "massKg": 0.73,
+        "costCr": 93,
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.1,
+            0.06,
+            0.08
+          ]
+        },
+        "localInertia": [
+          [
+            0.0006083333333333333,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0009976666666666667,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0008273333333333333
+          ]
+        ]
+      },
+      {
+        "id": "motorR",
+        "kind": "motor",
+        "sku": "M400",
+        "ratio": 10,
+        "volumeM3": 0.00048,
+        "massKg": 0.73,
+        "costCr": 93,
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.1,
+            0.06,
+            0.08
+          ]
+        },
+        "localInertia": [
+          [
+            0.0006083333333333333,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0009976666666666667,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0008273333333333333
+          ]
+        ]
+      },
+      {
+        "id": "rearL",
+        "kind": "wheel",
+        "sku": "W210",
+        "volumeM3": 0.015239865962564087,
+        "massKg": 1.8,
+        "costCr": 60,
+        "shape": {
+          "kind": "cylinderX",
+          "length": 0.11,
+          "radius": 0.21
+        },
+        "localInertia": [
+          [
+            0.039689999999999996,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.021659999999999995,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.021659999999999995
+          ]
+        ]
+      },
+      {
+        "id": "rearMountL",
+        "kind": "motor",
+        "sku": "M400",
+        "ratio": 10,
+        "volumeM3": 0.00048,
+        "massKg": 0.73,
+        "costCr": 93,
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.1,
+            0.06,
+            0.08
+          ]
+        },
+        "localInertia": [
+          [
+            0.0006083333333333333,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0009976666666666667,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0008273333333333333
+          ]
+        ]
+      },
+      {
+        "id": "rearMountR",
+        "kind": "motor",
+        "sku": "M400",
+        "ratio": 10,
+        "volumeM3": 0.00048,
+        "massKg": 0.73,
+        "costCr": 93,
+        "shape": {
+          "kind": "box",
+          "size": [
+            0.1,
+            0.06,
+            0.08
+          ]
+        },
+        "localInertia": [
+          [
+            0.0006083333333333333,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0009976666666666667,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0008273333333333333
+          ]
+        ]
+      },
+      {
+        "id": "rearR",
+        "kind": "wheel",
+        "sku": "W210",
+        "volumeM3": 0.015239865962564087,
+        "massKg": 1.8,
+        "costCr": 60,
+        "shape": {
+          "kind": "cylinderX",
+          "length": 0.11,
+          "radius": 0.21
+        },
+        "localInertia": [
+          [
+            0.039689999999999996,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.021659999999999995,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.021659999999999995
+          ]
+        ]
+      }
+    ],
+    "bodies": {
+      "chassis": {
+        "bodyId": "chassis",
+        "partIds": [
+          "battery",
+          "chassis",
+          "computer",
+          "motorL",
+          "motorR",
+          "rearMountL",
+          "rearMountR"
+        ],
+        "massKg": 11.905999999999995,
+        "comWorld": [
+          -3.642540475341861e-19,
+          0.004583823282378634,
+          1.4570161901367444e-19
+        ],
+        "inertiaTensorWorld": [
+          [
+            0.4244118503443641,
+            -1.3552527156068805e-20,
+            0.0
+          ],
+          [
+            -1.3552527156068805e-20,
+            0.6077823999999998,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.19251371701103087
+          ]
+        ],
+        "principalInertia": [
+          0.19251371701103087,
+          0.4244118503443641,
+          0.6077823999999998
+        ],
+        "principalAxesQuat": [
+          -0.5,
+          -0.5,
+          -0.5,
+          0.5
+        ],
+        "frobeniusRelError": 2.5024723681551336e-20
+      },
+      "frontL": {
+        "bodyId": "frontL",
+        "partIds": [
+          "frontL"
+        ],
+        "massKg": 1.83,
+        "comWorld": [
+          -0.3040983606557377,
+          0.0,
+          -0.22
+        ],
+        "inertiaTensorWorld": [
+          [
+            0.039691199999999996,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.021750462295081964,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.021750462295081964
+          ]
+        ],
+        "principalInertia": [
+          0.021750462295081964,
+          0.021750462295081964,
+          0.039691199999999996
+        ],
+        "principalAxesQuat": [
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "frobeniusRelError": 0.0
+      },
+      "frontR": {
+        "bodyId": "frontR",
+        "partIds": [
+          "frontR"
+        ],
+        "massKg": 1.83,
+        "comWorld": [
+          0.3040983606557377,
+          0.0,
+          -0.22
+        ],
+        "inertiaTensorWorld": [
+          [
+            0.039691199999999996,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.021750462295081964,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.021750462295081964
+          ]
+        ],
+        "principalInertia": [
+          0.021750462295081964,
+          0.021750462295081964,
+          0.039691199999999996
+        ],
+        "principalAxesQuat": [
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "frobeniusRelError": 0.0
+      },
+      "rearL": {
+        "bodyId": "rearL",
+        "partIds": [
+          "rearL"
+        ],
+        "massKg": 1.83,
+        "comWorld": [
+          -0.3040983606557377,
+          0.0,
+          0.22
+        ],
+        "inertiaTensorWorld": [
+          [
+            0.039691199999999996,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.021750462295081964,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.021750462295081964
+          ]
+        ],
+        "principalInertia": [
+          0.021750462295081964,
+          0.021750462295081964,
+          0.039691199999999996
+        ],
+        "principalAxesQuat": [
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "frobeniusRelError": 0.0
+      },
+      "rearR": {
+        "bodyId": "rearR",
+        "partIds": [
+          "rearR"
+        ],
+        "massKg": 1.83,
+        "comWorld": [
+          0.3040983606557377,
+          0.0,
+          0.22
+        ],
+        "inertiaTensorWorld": [
+          [
+            0.039691199999999996,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.021750462295081964,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.021750462295081964
+          ]
+        ],
+        "principalInertia": [
+          0.021750462295081964,
+          0.021750462295081964,
+          0.039691199999999996
+        ],
+        "principalAxesQuat": [
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "frobeniusRelError": 0.0
+      }
+    },
+    "hashes": {
+      "rawMachineHash": "43c42494849f7a5b3a9cebc8a8b64e4bb19029803d71157a681fa76c69cbd886",
+      "machineHash": "5cfb9e3b459a59f4f6a8370f25dc7e6093dc21a1acadbe3dc5ee8d1a062aaf07",
+      "physicsHash": "97fac46979cdcdc3c20db61985686f8c30a44193f4d64833f7b61fc8c8b74d4d"
+    }
+  },
+  "catalog": {
+    "materials": {
+      "AL6061": {
+        "densityKgM3": 2700.0,
+        "pricePerKg": 8.0,
+        "volumetricCostCrM3": 21600.0,
+        "contactClass": "metal",
+        "bar_1m_15mm_15mm": {
+          "volumeM3": 0.000225,
+          "massKg": 0.6075,
+          "costCr": 5
+        }
+      },
+      "STEEL": {
+        "densityKgM3": 7850.0,
+        "pricePerKg": 2.0,
+        "volumetricCostCrM3": 15700.0,
+        "contactClass": "metal",
+        "bar_1m_15mm_15mm": {
+          "volumeM3": 0.000225,
+          "massKg": 1.76625,
+          "costCr": 4
+        }
+      },
+      "HDPE": {
+        "densityKgM3": 950.0,
+        "pricePerKg": 30.0,
+        "volumetricCostCrM3": 28500.0,
+        "contactClass": "polymer",
+        "bar_1m_15mm_15mm": {
+          "volumeM3": 0.000225,
+          "massKg": 0.21375,
+          "costCr": 7
+        }
+      }
+    },
+    "wheels": {
+      "W090": {
+        "radiusM": 0.09,
+        "widthM": 0.055,
+        "massKg": 0.4,
+        "costCr": 19,
+        "contactClass": "rubber",
+        "localInertia": [
+          [
+            0.00162,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0009108333333333333,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0009108333333333333
+          ]
+        ]
+      },
+      "W140": {
+        "radiusM": 0.14,
+        "widthM": 0.08,
+        "massKg": 0.85,
+        "costCr": 32,
+        "contactClass": "rubber",
+        "localInertia": [
+          [
+            0.00833,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.004618333333333334,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.004618333333333334
+          ]
+        ]
+      },
+      "W210": {
+        "radiusM": 0.21,
+        "widthM": 0.11,
+        "massKg": 1.8,
+        "costCr": 60,
+        "contactClass": "rubber",
+        "localInertia": [
+          [
+            0.039689999999999996,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.021659999999999995,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.021659999999999995
+          ]
+        ]
+      }
+    },
+    "batteries": {
+      "B30": {
+        "sizeM": [
+          0.1,
+          0.06,
+          0.12
+        ],
+        "massKg": 0.45,
+        "costCr": 40,
+        "energyWh": 30,
+        "energyJ": 108000,
+        "voltageV": 24,
+        "maxDischargeW": 1000,
+        "localInertia": [
+          [
+            0.0006749999999999999,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.000915,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.00051
+          ]
+        ]
+      },
+      "B50": {
+        "sizeM": [
+          0.12,
+          0.08,
+          0.16
+        ],
+        "massKg": 0.85,
+        "costCr": 72,
+        "energyWh": 50,
+        "energyJ": 180000,
+        "voltageV": 24,
+        "maxDischargeW": 2000,
+        "localInertia": [
+          [
+            0.002266666666666667,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.002833333333333333,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0014733333333333332
+          ]
+        ]
+      },
+      "B100": {
+        "sizeM": [
+          0.12,
+          0.08,
+          0.16
+        ],
+        "massKg": 0.85,
+        "costCr": 60,
+        "energyWh": 100,
+        "energyJ": 360000,
+        "voltageV": 24,
+        "maxDischargeW": 1000,
+        "localInertia": [
+          [
+            0.002266666666666667,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.002833333333333333,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0014733333333333332
+          ]
+        ]
+      },
+      "B200": {
+        "sizeM": [
+          0.16,
+          0.1,
+          0.2
+        ],
+        "massKg": 1.6,
+        "costCr": 95,
+        "energyWh": 200,
+        "energyJ": 720000,
+        "voltageV": 24,
+        "maxDischargeW": 2000,
+        "localInertia": [
+          [
+            0.006666666666666668,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.008746666666666666,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.004746666666666667
+          ]
+        ]
+      }
+    },
+    "computers": {
+      "C1": {
+        "sizeM": [
+          0.08,
+          0.03,
+          0.06
+        ],
+        "massKg": 0.12,
+        "costCr": 15,
+        "powerW": 2,
+        "localInertia": [
+          [
+            4.4999999999999996e-05,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0001,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            7.3e-05
+          ]
+        ]
+      }
+    },
+    "motors": {
+      "M200": {
+        "baseSizeM": [
+          0.05,
+          0.05,
+          0.06
+        ],
+        "baseMassKg": 0.3,
+        "baseCostCr": 40,
+        "ratedPowerW": 200,
+        "maxTorqueNm": 0.8,
+        "resistanceOhm": 0.7,
+        "kt": 0.0382,
+        "byRatio": {
+          "1": {
+            "ratio": 1,
+            "sizeM": [
+              0.071,
+              0.05,
+              0.06
+            ],
+            "massKg": 0.35,
+            "costCr": 45,
+            "efficiency": 0.95,
+            "outputAnchorX": 0.0355,
+            "localInertia": [
+              [
+                0.00017791666666666666,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0002520291666666666,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0002199458333333333
+              ]
+            ]
+          },
+          "3": {
+            "ratio": 3,
+            "sizeM": [
+              0.073,
+              0.05,
+              0.06
+            ],
+            "massKg": 0.38,
+            "costCr": 48,
+            "efficiency": 0.92,
+            "outputAnchorX": 0.0365,
+            "localInertia": [
+              [
+                0.00019316666666666668,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.00028275166666666667,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.00024791833333333334
+              ]
+            ]
+          },
+          "5": {
+            "ratio": 5,
+            "sizeM": [
+              0.075,
+              0.05,
+              0.06
+            ],
+            "massKg": 0.42,
+            "costCr": 52,
+            "efficiency": 0.9,
+            "outputAnchorX": 0.0375,
+            "localInertia": [
+              [
+                0.00021349999999999999,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.000322875,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.00028437499999999996
+              ]
+            ]
+          },
+          "10": {
+            "ratio": 10,
+            "sizeM": [
+              0.08,
+              0.05,
+              0.06
+            ],
+            "massKg": 0.48,
+            "costCr": 58,
+            "efficiency": 0.87,
+            "outputAnchorX": 0.04,
+            "localInertia": [
+              [
+                0.00024400000000000002,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0004,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0003560000000000001
+              ]
+            ]
+          },
+          "20": {
+            "ratio": 20,
+            "sizeM": [
+              0.09,
+              0.05,
+              0.06
+            ],
+            "massKg": 0.6,
+            "costCr": 70,
+            "efficiency": 0.82,
+            "outputAnchorX": 0.045,
+            "localInertia": [
+              [
+                0.000305,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0005849999999999999,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.00053
+              ]
+            ]
+          }
+        }
+      },
+      "M400": {
+        "baseSizeM": [
+          0.07,
+          0.06,
+          0.08
+        ],
+        "baseMassKg": 0.55,
+        "baseCostCr": 75,
+        "ratedPowerW": 400,
+        "maxTorqueNm": 1.6,
+        "resistanceOhm": 0.35,
+        "kt": 0.0382,
+        "byRatio": {
+          "1": {
+            "ratio": 1,
+            "sizeM": [
+              0.091,
+              0.06,
+              0.08
+            ],
+            "massKg": 0.6,
+            "costCr": 80,
+            "efficiency": 0.95,
+            "outputAnchorX": 0.0455,
+            "localInertia": [
+              [
+                0.0005,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0007340499999999999,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0005940499999999999
+              ]
+            ]
+          },
+          "3": {
+            "ratio": 3,
+            "sizeM": [
+              0.093,
+              0.06,
+              0.08
+            ],
+            "massKg": 0.63,
+            "costCr": 83,
+            "efficiency": 0.92,
+            "outputAnchorX": 0.0465,
+            "localInertia": [
+              [
+                0.000525,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0007900725,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0006430724999999999
+              ]
+            ]
+          },
+          "5": {
+            "ratio": 5,
+            "sizeM": [
+              0.095,
+              0.06,
+              0.08
+            ],
+            "massKg": 0.67,
+            "costCr": 87,
+            "efficiency": 0.9,
+            "outputAnchorX": 0.0475,
+            "localInertia": [
+              [
+                0.0005583333333333334,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0008612291666666668,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0007048958333333334
+              ]
+            ]
+          },
+          "10": {
+            "ratio": 10,
+            "sizeM": [
+              0.1,
+              0.06,
+              0.08
+            ],
+            "massKg": 0.73,
+            "costCr": 93,
+            "efficiency": 0.87,
+            "outputAnchorX": 0.05,
+            "localInertia": [
+              [
+                0.0006083333333333333,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0009976666666666667,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0008273333333333333
+              ]
+            ]
+          },
+          "20": {
+            "ratio": 20,
+            "sizeM": [
+              0.11,
+              0.06,
+              0.08
+            ],
+            "massKg": 0.85,
+            "costCr": 105,
+            "efficiency": 0.82,
+            "outputAnchorX": 0.055,
+            "localInertia": [
+              [
+                0.0007083333333333333,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0013104166666666665,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0011120833333333332
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "gearUnits": {
+      "1": {
+        "addedMassKg": 0.05,
+        "addedCostCr": 5,
+        "efficiency": 0.95,
+        "addedLengthXM": 0.021
+      },
+      "3": {
+        "addedMassKg": 0.08,
+        "addedCostCr": 8,
+        "efficiency": 0.92,
+        "addedLengthXM": 0.023
+      },
+      "5": {
+        "addedMassKg": 0.12,
+        "addedCostCr": 12,
+        "efficiency": 0.9,
+        "addedLengthXM": 0.025
+      },
+      "10": {
+        "addedMassKg": 0.18,
+        "addedCostCr": 18,
+        "efficiency": 0.87,
+        "addedLengthXM": 0.03
+      },
+      "20": {
+        "addedMassKg": 0.3,
+        "addedCostCr": 30,
+        "efficiency": 0.82,
+        "addedLengthXM": 0.04
+      }
+    },
+    "s1LinearUnit": {
+      "costCr": 20,
+      "initialSeparationM": 0.3,
+      "strokeRangeM": [
+        -0.06,
+        0.06
+      ],
+      "barrel": {
+        "lengthM": 0.2,
+        "outerRadiusM": 0.025,
+        "innerRadiusM": 0.014,
+        "massKg": 0.24,
+        "localInertia": [
+          [
+            9.852000000000001e-05,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0008492600000000001,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0008492600000000001
+          ]
+        ]
+      },
+      "rod": {
+        "lengthM": 0.19,
+        "outerRadiusM": 0.012,
+        "innerRadiusM": 0.0,
+        "massKg": 0.24,
+        "localInertia": [
+          [
+            1.728e-05,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0007306400000000001,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0007306400000000001
+          ]
+        ]
+      }
+    },
+    "springDamperSamples": [
+      {
+        "k": 0,
+        "c": 0,
+        "massKg": 0.05,
+        "costCr": 5
+      },
+      {
+        "k": 500,
+        "c": 20,
+        "massKg": 0.062,
+        "costCr": 7
+      },
+      {
+        "k": 1000,
+        "c": 50,
+        "massKg": 0.075,
+        "costCr": 8
+      },
+      {
+        "k": 2500,
+        "c": 125,
+        "massKg": 0.1125,
+        "costCr": 13
+      },
+      {
+        "k": 5000,
+        "c": 300,
+        "massKg": 0.18,
+        "costCr": 21
+      }
+    ]
+  },
+  "vm": {
+    "scale": 1000000,
+    "range": [
+      -1000000000000,
+      1000000000000
+    ],
+    "trigTable": {
+      "size": 4096,
+      "period": 6283185,
+      "halfPeriod": 3141593,
+      "sha256_int32_le": "0cb98c4525df284dea8a57d7600078d9ea640c246e248112d340a7b7e41e6b44",
+      "sha256_json": "be56bf4ffd2f53b5783c1c41f2446f94394de4f65e6fb0503ece837006da8c2f",
+      "first8": [
+        0,
+        1534,
+        3068,
+        4602,
+        6136,
+        7670,
+        9204,
+        10738
+      ],
+      "quarterPoints": {
+        "idx_0": 0,
+        "idx_1024": 1000000,
+        "idx_2048": 0,
+        "idx_3072": -1000000
+      }
+    },
+    "arithmeticEdgeCases": {
+      "roundDiv_pos_half": 1,
+      "roundDiv_neg_half": -1,
+      "roundDiv_neg_3_2": -2,
+      "roundDiv_neg_denom": -1,
+      "mul_10e24_intermediate": 1000000000000000000,
+      "mul_large_no_sat": 1000000000000,
+      "mod_neg_euclid": 500000,
+      "mod_neg_exact_mult": 0,
+      "sqrt_0": 0,
+      "sqrt_1": 1000000,
+      "sqrt_2": 1414214,
+      "sqrt_0_25": 500000,
+      "sqrt_max": 1000000000,
+      "sqrt_tie_boundary_up": 1000
+    },
+    "trigSamples": [
+      {
+        "angle": -6283185,
+        "sin": 0,
+        "cos": 1000000
+      },
+      {
+        "angle": -3141593,
+        "sin": 1,
+        "cos": -1000000
+      },
+      {
+        "angle": -1570796,
+        "sin": -1000000,
+        "cos": 0
+      },
+      {
+        "angle": -500000,
+        "sin": -479426,
+        "cos": 877582
+      },
+      {
+        "angle": 0,
+        "sin": 0,
+        "cos": 1000000
+      },
+      {
+        "angle": 500000,
+        "sin": 479426,
+        "cos": 877582
+      },
+      {
+        "angle": 1000000,
+        "sin": 841471,
+        "cos": 540302
+      },
+      {
+        "angle": 1570796,
+        "sin": 1000000,
+        "cos": 0
+      },
+      {
+        "angle": 3141593,
+        "sin": -1,
+        "cos": -1000000
+      },
+      {
+        "angle": 4712389,
+        "sin": -1000000,
+        "cos": 0
+      },
+      {
+        "angle": 6283184,
+        "sin": -1,
+        "cos": 1000000
+      },
+      {
+        "angle": 6283185,
+        "sin": 0,
+        "cos": 1000000
+      },
+      {
+        "angle": 10000000,
+        "sin": -544022,
+        "cos": -839071
+      }
+    ],
+    "referenceRoverSteps": [
+      {
+        "label": "straight_valid",
+        "tick": 0,
+        "sensors": {
+          "heading": 0,
+          "lat": 0,
+          "valid": 1000000
+        },
+        "powered": true,
+        "outputs": {
+          "driveR": -750000,
+          "driveRearR": -750000,
+          "driveL": 750000,
+          "driveRearL": 750000
+        },
+        "brakes": {},
+        "diagFlags": 0
+      },
+      {
+        "label": "steer_right",
+        "tick": 4,
+        "sensors": {
+          "heading": 200000,
+          "lat": 100000,
+          "valid": 1000000
+        },
+        "powered": true,
+        "outputs": {
+          "driveR": -910000,
+          "driveRearR": -910000,
+          "driveL": 590000,
+          "driveRearL": 590000
+        },
+        "brakes": {},
+        "diagFlags": 0
+      },
+      {
+        "label": "steer_clamp_pos",
+        "tick": 8,
+        "sensors": {
+          "heading": 1000000,
+          "lat": 1000000,
+          "valid": 1000000
+        },
+        "powered": true,
+        "outputs": {
+          "driveR": -1000000,
+          "driveRearR": -1000000,
+          "driveL": 500000,
+          "driveRearL": 500000
+        },
+        "brakes": {},
+        "diagFlags": 0
+      },
+      {
+        "label": "steer_clamp_neg",
+        "tick": 12,
+        "sensors": {
+          "heading": -1000000,
+          "lat": -1000000,
+          "valid": 1000000
+        },
+        "powered": true,
+        "outputs": {
+          "driveR": -500000,
+          "driveRearR": -500000,
+          "driveL": 1000000,
+          "driveRearL": 1000000
+        },
+        "brakes": {},
+        "diagFlags": 0
+      },
+      {
+        "label": "heading_invalid",
+        "tick": 16,
+        "sensors": {
+          "heading": 500000,
+          "lat": 500000,
+          "valid": 0
+        },
+        "powered": true,
+        "outputs": {
+          "driveR": -750000,
+          "driveRearR": -750000,
+          "driveL": 750000,
+          "driveRearL": 750000
+        },
+        "brakes": {},
+        "diagFlags": 0
+      },
+      {
+        "label": "unpowered",
+        "tick": 20,
+        "sensors": {
+          "heading": 200000,
+          "lat": 100000,
+          "valid": 1000000
+        },
+        "powered": false,
+        "outputs": {},
+        "brakes": {},
+        "diagFlags": 0
+      }
+    ],
+    "gait12JointSteps": [
+      {
+        "tick": 0,
+        "outputs": {
+          "hip_0": 0,
+          "knee_0": 350000,
+          "hip_1": -1,
+          "knee_1": 0,
+          "hip_2": 0,
+          "knee_2": 350000,
+          "hip_3": -1,
+          "knee_3": 0,
+          "hip_4": 0,
+          "knee_4": 350000,
+          "hip_5": -1,
+          "knee_5": 0
+        },
+        "diagFlags": 0
+      },
+      {
+        "tick": 4,
+        "outputs": {
+          "hip_0": 154509,
+          "knee_0": 332870,
+          "hip_1": -154509,
+          "knee_1": 0,
+          "hip_2": 154509,
+          "knee_2": 332870,
+          "hip_3": -154509,
+          "knee_3": 0,
+          "hip_4": 154509,
+          "knee_4": 332870,
+          "hip_5": -154509,
+          "knee_5": 0
+        },
+        "diagFlags": 0
+      },
+      {
+        "tick": 20,
+        "outputs": {
+          "hip_0": 500000,
+          "knee_0": 0,
+          "hip_1": -500000,
+          "knee_1": 2,
+          "hip_2": 500000,
+          "knee_2": 0,
+          "hip_3": -500000,
+          "knee_3": 2,
+          "hip_4": 500000,
+          "knee_4": 0,
+          "hip_5": -500000,
+          "knee_5": 2
+        },
+        "diagFlags": 0
+      },
+      {
+        "tick": 40,
+        "outputs": {
+          "hip_0": -1,
+          "knee_0": 0,
+          "hip_1": 1,
+          "knee_1": 350000,
+          "hip_2": -1,
+          "knee_2": 0,
+          "hip_3": 1,
+          "knee_3": 350000,
+          "hip_4": -1,
+          "knee_4": 0,
+          "hip_5": 1,
+          "knee_5": 350000
+        },
+        "diagFlags": 0
+      },
+      {
+        "tick": 80,
+        "outputs": {
+          "hip_0": 3,
+          "knee_0": 350000,
+          "hip_1": -4,
+          "knee_1": 0,
+          "hip_2": 3,
+          "knee_2": 350000,
+          "hip_3": -4,
+          "knee_3": 0,
+          "hip_4": 3,
+          "knee_4": 350000,
+          "hip_5": -4,
+          "knee_5": 0
+        },
+        "diagFlags": 0
+      },
+      {
+        "tick": 120,
+        "outputs": {
+          "hip_0": -1,
+          "knee_0": 0,
+          "hip_1": 1,
+          "knee_1": 350000,
+          "hip_2": -1,
+          "knee_2": 0,
+          "hip_3": 1,
+          "knee_3": 350000,
+          "hip_4": -1,
+          "knee_4": 0,
+          "hip_5": 1,
+          "knee_5": 350000
+        },
+        "diagFlags": 0
+      }
+    ]
+  }
+}

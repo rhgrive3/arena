@@ -1,0 +1,215 @@
+{
+  "schemaVersion": "1.1",
+  "layoutId": "forge-state-layout-p1",
+  "formatMagic": "FORGE-STATE-1",
+  "formatMagicNullTerminatedBytes": 14,
+  "phase": "P1",
+  "specReference": "FORGE_ARENA_design_v1.3.md (Section 7 & Section 9.1)",
+  "supersedes": "docs/p0/state-layout-p0.json",
+  "p0RevisionAdr": {
+    "adrId": "ADR-P1-STATE-TAG4",
+    "summary": "Formalize Tag 4 (controller_vm) binary layout for P1 BigInt fixed-point Controller VM",
+    "rationale": "docs/p0/state-layout-p0.json intentionally remains frozen for P0 regression baselines. Its provisional Tag 4 placeholder encoded outputLatches as a single f64[] and a single u32 cumulativeDiagCount, which cannot represent Spec Section 7 / 9.1's separate fixed-point i64 drive/brake output latches per actuator or the 4 distinct diagnostic counters (divZero, modDomain, sqrtDomain, saturated). P1 therefore defines this formal state-layout-p1.json contract with Tag 4 basePayloadByteLength = 28 bytes.",
+    "p0FrozenContractUntouched": true
+  },
+  "encodingRules": {
+    "endianness": "little-endian",
+    "signedIntegerFormat": "twos-complement",
+    "booleanEncoding": "u8 (0 = false, 1 = true)",
+    "float64Encoding": "IEEE-754 binary64, finite required, -0.0 normalized to +0.0 before bit serialization",
+    "arrayEncoding": "u32 elementCount followed by elementCount consecutive elements",
+    "stringEncoding": "u32 utf8ByteLength followed by UTF-8 bytes (no null terminator)",
+    "quaternionNormalization": "sign-canonicalized only (first non-zero component in w,x,y,z order made positive; NO grid quantization so stateDigest does not mask drift)",
+    "digestAlgorithm": "SHA-256 over concatenation of header + all 7 sections in ascending tag order (1..7)",
+    "sectionEnvelope": {
+      "tag": "u16",
+      "byteLength": "u32",
+      "payload": "byte[byteLength]"
+    }
+  },
+  "header": [
+    { "name": "magic", "type": "ascii_z", "bytes": 14, "value": "FORGE-STATE-1\u0000" },
+    { "name": "physicsHash", "type": "bytes32", "bytes": 32 },
+    { "name": "rulesetHash", "type": "bytes32", "bytes": 32 },
+    { "name": "catalogHash", "type": "bytes32", "bytes": 32 },
+    { "name": "engineHash", "type": "bytes32", "bytes": 32 },
+    { "name": "courseHash", "type": "bytes32", "bytes": 32 },
+    { "name": "simCoreHash", "type": "bytes32", "bytes": 32 },
+    { "name": "phase", "type": "u8", "bytes": 1, "enum": { "0": "SETTLING", "1": "COMPETITION" } },
+    { "name": "tick", "type": "u32", "bytes": 4, "note": "Committed outer ticks within current phase (initial 0)" }
+  ],
+  "headerByteLength": 211,
+  "sections": [
+    {
+      "tag": 1,
+      "name": "bodies",
+      "status": "FROZEN_P0",
+      "introducedIn": "P0",
+      "ordering": "Deterministic rigid-body insertion index order (PhysicsAdapter.getBodyIds())",
+      "structure": "array",
+      "countType": "u32",
+      "elementByteLength": 105,
+      "elementFields": [
+        { "name": "positionX", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "positionY", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "positionZ", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "rotationX", "type": "f64", "bytes": 8 },
+        { "name": "rotationY", "type": "f64", "bytes": 8 },
+        { "name": "rotationZ", "type": "f64", "bytes": 8 },
+        { "name": "rotationW", "type": "f64", "bytes": 8 },
+        { "name": "linvelX", "type": "f64", "bytes": 8, "units": "m/s" },
+        { "name": "linvelY", "type": "f64", "bytes": 8, "units": "m/s" },
+        { "name": "linvelZ", "type": "f64", "bytes": 8, "units": "m/s" },
+        { "name": "angvelX", "type": "f64", "bytes": 8, "units": "rad/s" },
+        { "name": "angvelY", "type": "f64", "bytes": 8, "units": "rad/s" },
+        { "name": "angvelZ", "type": "f64", "bytes": 8, "units": "rad/s" },
+        { "name": "isSleeping", "type": "u8", "bytes": 1, "enum": { "0": "AWAKE", "1": "SLEEPING" } }
+      ]
+    },
+    {
+      "tag": 2,
+      "name": "joints",
+      "status": "FROZEN_P0",
+      "introducedIn": "P0",
+      "ordering": "Deterministic joint insertion index order (PhysicsAdapter.getJointIds())",
+      "structure": "array",
+      "countType": "u32",
+      "elementByteLength": 24,
+      "elementFields": [
+        { "name": "positionOrAngle", "type": "f64", "bytes": 8, "units": "rad_or_m" },
+        { "name": "velocity", "type": "f64", "bytes": 8, "units": "rad/s_or_m/s" },
+        { "name": "unwrappedAngle", "type": "f64", "bytes": 8, "units": "rad" }
+      ]
+    },
+    {
+      "tag": 3,
+      "name": "power_and_actuators",
+      "status": "FROZEN_P0_SCHEMA",
+      "introducedIn": "P0",
+      "structure": "struct",
+      "basePayloadByteLength": 20,
+      "fields": [
+        { "name": "batteryRemainingJ", "type": "f64", "bytes": 8, "units": "J" },
+        { "name": "cumulativeEnergyJ", "type": "f64", "bytes": 8, "units": "J" },
+        {
+          "name": "actuators",
+          "type": "array",
+          "countType": "u32",
+          "elementByteLength": 24,
+          "elementFields": [
+            { "name": "command", "type": "f64", "bytes": 8 },
+            { "name": "actualCurrentA", "type": "f64", "bytes": 8, "units": "A" },
+            { "name": "passiveBrake", "type": "f64", "bytes": 8 }
+          ]
+        }
+      ]
+    },
+    {
+      "tag": 4,
+      "name": "controller_vm",
+      "status": "FROZEN_P1",
+      "introducedIn": "P1",
+      "specVersion": "v1",
+      "ordering": "i64 registers, actuator-order (i64 drive, i64 brake) latches, u32 lastTickDiagFlags, u32x4 cumulativeDiagCounts",
+      "structure": "struct",
+      "sectionHeaderByteLength": 6,
+      "basePayloadByteLength": 28,
+      "payloadByteFormula": "4 + regCount * 8 + 4 + actCount * 16 + 20",
+      "limits": {
+        "maxRegisters": 128,
+        "maxActuators": 32,
+        "registerMin": -1000000000000,
+        "registerMax": 1000000000000,
+        "driveMin": -1000000,
+        "driveMax": 1000000,
+        "brakeMin": 0,
+        "brakeMax": 1000000,
+        "diagFlagsValidMask": 15
+      },
+      "fields": [
+        {
+          "name": "registers",
+          "type": "array",
+          "countType": "u32",
+          "countBytes": 4,
+          "elementType": "i64",
+          "elementByteLength": 8,
+          "note": "Fixed-point registers (S=1,000,000, range [-10^12, +10^12])"
+        },
+        {
+          "name": "actuatorOutputs",
+          "type": "array",
+          "countType": "u32",
+          "countBytes": 4,
+          "elementByteLength": 16,
+          "elementFields": [
+            { "name": "drive", "type": "i64", "bytes": 8, "note": "Clamped signed drive in [-1,000,000, +1,000,000]" },
+            { "name": "brake", "type": "i64", "bytes": 8, "note": "Clamped passive brake in [0, +1,000,000]" }
+          ]
+        },
+        {
+          "name": "lastTickDiagFlags",
+          "type": "u32",
+          "bytes": 4,
+          "validMask": 15,
+          "bits": {
+            "1": "DIAG_DIV_ZERO",
+            "2": "DIAG_MOD_DOMAIN",
+            "4": "DIAG_SQRT_DOMAIN",
+            "8": "DIAG_SATURATED"
+          }
+        },
+        {
+          "name": "cumulativeDiagCounts",
+          "type": "struct",
+          "bytes": 16,
+          "fields": [
+            { "name": "divZero", "type": "u32", "bytes": 4 },
+            { "name": "modDomain", "type": "u32", "bytes": 4 },
+            { "name": "sqrtDomain", "type": "u32", "bytes": 4 },
+            { "name": "saturated", "type": "u32", "bytes": 4 }
+          ]
+        }
+      ]
+    },
+    {
+      "tag": 5,
+      "name": "contacts",
+      "status": "FROZEN_P0",
+      "introducedIn": "P0",
+      "structure": "array",
+      "countType": "u32",
+      "elementByteLength": 2,
+      "elementFields": [
+        { "name": "latchedContact", "type": "u8", "bytes": 1 },
+        { "name": "contactNow", "type": "u8", "bytes": 1 }
+      ]
+    },
+    {
+      "tag": 6,
+      "name": "course_progress_and_rules",
+      "status": "FROZEN_P0_SCHEMA",
+      "introducedIn": "P0",
+      "structure": "struct",
+      "basePayloadByteLength": 38,
+      "fields": [
+        { "name": "progressDistanceM", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "originM", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "maxProjectionM", "type": "f64", "bytes": 8, "units": "m" },
+        { "name": "confirmedGateIndex", "type": "i32", "bytes": 4 },
+        { "name": "pendingGate", "type": "u8", "bytes": 1 },
+        { "name": "outOfBoundsTicks", "type": "u32", "bytes": 4 },
+        { "name": "envelopeViolated", "type": "u8", "bytes": 1 },
+        { "name": "terminationReason", "type": "utf8_string", "countType": "u32" }
+      ]
+    },
+    {
+      "tag": 7,
+      "name": "extension_state",
+      "status": "FROZEN_P0_SCHEMA",
+      "introducedIn": "P0",
+      "structure": "raw_bytes",
+      "basePayloadByteLength": 0
+    }
+  ]
+}

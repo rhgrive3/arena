@@ -1,2 +1,3 @@
 export * from './protocol';
 export * from './p0-browser-suite';
+export * from './p1-validate-handler';

@@ -1,0 +1,553 @@
+{
+  "schemaVersion": "1.0",
+  "catalogVersion": "ground-1.1",
+  "name": "Quadruped Walker 4-Leg",
+  "root": "torso",
+  "parts": [
+    {
+      "id": "torso",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0,
+          0,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.24,
+        0.04,
+        0.44
+      ]
+    },
+    {
+      "id": "batt",
+      "kind": "battery",
+      "pose": {
+        "p": [
+          0,
+          0.06,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "B50"
+    },
+    {
+      "id": "comp",
+      "kind": "computer",
+      "pose": {
+        "p": [
+          0,
+          0.115,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "C1"
+    },
+    {
+      "id": "hipMotorFR",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.16,
+          0,
+          -0.14
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M200",
+      "ratio": 10
+    },
+    {
+      "id": "hipMotorRR",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.16,
+          0,
+          0.14
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M200",
+      "ratio": 10
+    },
+    {
+      "id": "hipMotorFL",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.16,
+          0,
+          -0.14
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M200",
+      "ratio": 10
+    },
+    {
+      "id": "hipMotorRL",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.16,
+          0,
+          0.14
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M200",
+      "ratio": 10
+    },
+    {
+      "id": "legFR",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0.215,
+          -0.1,
+          -0.14
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.03,
+        0.24,
+        0.04
+      ]
+    },
+    {
+      "id": "legRR",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0.215,
+          -0.1,
+          0.14
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.03,
+        0.24,
+        0.04
+      ]
+    },
+    {
+      "id": "legFL",
+      "kind": "box",
+      "pose": {
+        "p": [
+          -0.215,
+          -0.1,
+          -0.14
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.03,
+        0.24,
+        0.04
+      ]
+    },
+    {
+      "id": "legRL",
+      "kind": "box",
+      "pose": {
+        "p": [
+          -0.215,
+          -0.1,
+          0.14
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.03,
+        0.24,
+        0.04
+      ]
+    }
+  ],
+  "joints": [
+    {
+      "id": "jBatt",
+      "kind": "fixed",
+      "a": "torso",
+      "b": "batt",
+      "anchorA": [
+        0,
+        0.02,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.04,
+        0
+      ]
+    },
+    {
+      "id": "jComp",
+      "kind": "fixed",
+      "a": "batt",
+      "b": "comp",
+      "anchorA": [
+        0,
+        0.04,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.015,
+        0
+      ]
+    },
+    {
+      "id": "jMotFR",
+      "kind": "fixed",
+      "a": "torso",
+      "b": "hipMotorFR",
+      "anchorA": [
+        0.12,
+        0,
+        -0.14
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jMotRR",
+      "kind": "fixed",
+      "a": "torso",
+      "b": "hipMotorRR",
+      "anchorA": [
+        0.12,
+        0,
+        0.14
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jMotFL",
+      "kind": "fixed",
+      "a": "torso",
+      "b": "hipMotorFL",
+      "anchorA": [
+        -0.12,
+        0,
+        -0.14
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jMotRL",
+      "kind": "fixed",
+      "a": "torso",
+      "b": "hipMotorRL",
+      "anchorA": [
+        -0.12,
+        0,
+        0.14
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "jHipFR",
+      "kind": "hinge",
+      "a": "hipMotorFR",
+      "b": "legFR",
+      "anchorA": [
+        0.04,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.015,
+        0.1,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.8,
+        0.8
+      ]
+    },
+    {
+      "id": "jHipRR",
+      "kind": "hinge",
+      "a": "hipMotorRR",
+      "b": "legRR",
+      "anchorA": [
+        0.04,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.015,
+        0.1,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.8,
+        0.8
+      ]
+    },
+    {
+      "id": "jHipFL",
+      "kind": "hinge",
+      "a": "hipMotorFL",
+      "b": "legFL",
+      "anchorA": [
+        0.04,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.015,
+        0.1,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.8,
+        0.8
+      ]
+    },
+    {
+      "id": "jHipRL",
+      "kind": "hinge",
+      "a": "hipMotorRL",
+      "b": "legRL",
+      "anchorA": [
+        0.04,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.015,
+        0.1,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": [
+        -0.8,
+        0.8
+      ]
+    }
+  ],
+  "actuators": [
+    {
+      "id": "actFR",
+      "joint": "jHipFR",
+      "motor": "hipMotorFR"
+    },
+    {
+      "id": "actRR",
+      "joint": "jHipRR",
+      "motor": "hipMotorRR"
+    },
+    {
+      "id": "actFL",
+      "joint": "jHipFL",
+      "motor": "hipMotorFL"
+    },
+    {
+      "id": "actRL",
+      "joint": "jHipRL",
+      "motor": "hipMotorRL"
+    }
+  ],
+  "sensors": [
+    {
+      "id": "sUp",
+      "kind": "bodyUpDot",
+      "target": "torso"
+    },
+    {
+      "id": "sPosFR",
+      "kind": "jointPosition",
+      "target": "jHipFR"
+    },
+    {
+      "id": "sPosFL",
+      "kind": "jointPosition",
+      "target": "jHipFL"
+    }
+  ],
+  "controller": {
+    "registers": 8,
+    "program": [
+      {
+        "op": "time",
+        "d": 0
+      },
+      {
+        "op": "const",
+        "d": 1,
+        "value": 0.05
+      },
+      {
+        "op": "mul",
+        "d": 2,
+        "a": 0,
+        "b": 1
+      },
+      {
+        "op": "sin",
+        "d": 3,
+        "a": 2
+      },
+      {
+        "op": "const",
+        "d": 4,
+        "value": 0.6
+      },
+      {
+        "op": "mul",
+        "d": 5,
+        "a": 3,
+        "b": 4
+      },
+      {
+        "op": "neg",
+        "d": 6,
+        "a": 5
+      },
+      {
+        "op": "output",
+        "id": "actFR",
+        "a": 5
+      },
+      {
+        "op": "output",
+        "id": "actRL",
+        "a": 5
+      },
+      {
+        "op": "output",
+        "id": "actFL",
+        "a": 6
+      },
+      {
+        "op": "output",
+        "id": "actRR",
+        "a": 6
+      }
+    ]
+  }
+}
