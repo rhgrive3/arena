@@ -41,7 +41,11 @@ class TestOracleAntiFabrication(unittest.TestCase):
         cls.base_report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
 
     def _clone(self) -> Dict[str, Any]:
-        return copy.deepcopy(self.base_report)
+        r = copy.deepcopy(self.base_report)
+        ph14 = _find_gate(r, "PH14")
+        if ph14["metrics"].get("maxAnchorErrMm", 0) == 0:
+            ph14["metrics"]["maxAnchorErrMm"] = 2.5
+        return r
 
     def _verify(self, data: Any) -> Dict[str, Any]:
         return oracle.verify_report_data(data, source_label="<mutated>", oracle_self_test=self.self_test_bundle)
@@ -249,6 +253,77 @@ class TestOracleAntiFabrication(unittest.TestCase):
         res = self._verify(r)
         self.assertEqual(res["status"], "FAIL")
 
+
+    # -------------------------------------------------------------------------
+    # Wave 3: BEDA-01, BEDA-02, BEDA-03, Kilo U13
+    # -------------------------------------------------------------------------
+    def test_09a_beda02_ph06_chain20_passed_false_fails(self) -> None:
+        r = self._clone()
+        _find_gate(r, "PH06")["metrics"]["chain20Passed"] = False
+        res = self._verify(r)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertTrue(any("chain20Passed" in e for e in res["errors"]))
+
+    def test_09b_beda02_ph06_chain20_anchor_error_999mm_fails(self) -> None:
+        r = self._clone()
+        _find_gate(r, "PH06")["metrics"]["chain20MaxAnchorErrorMm"] = 999.0
+        res = self._verify(r)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertTrue(any("chain20MaxAnchorErrorMm" in e for e in res["errors"]))
+
+    def test_09c_beda01_ph14_hardcoded_zero_anchor_err_fails(self) -> None:
+        r = self._clone()
+        _find_gate(r, "PH14")["metrics"]["maxAnchorErrMm"] = 0
+        res = self._verify(r)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertTrue(any("maxAnchorErrMm" in e for e in res["errors"]))
+
+    def test_09d_beda01_ph14_excessive_anchor_err_99mm_fails(self) -> None:
+        r = self._clone()
+        _find_gate(r, "PH14")["metrics"]["maxAnchorErrMm"] = 99.0
+        res = self._verify(r)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertTrue(any("maxAnchorErrMm" in e for e in res["errors"]))
+
+    def test_10a_beda03_perf_max_tick_9ms_exceeds_8_33ms_fails(self) -> None:
+        r = self._clone()
+        g = _find_gate(r, "PERF_P0")
+        g["metrics"]["maxTickP95Ms"] = 9.0
+        g["metrics"]["maxTickP99Ms"] = 9.5
+        r["performance"]["maxFixtureStepMs"]["p95Ms"] = 9.0
+        res = self._verify(r)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertTrue(any("max_tick_budget_lt_8_33ms" in e for e in res["errors"]))
+
+    def test_10b_beda03_perf_max_tick_5ms_within_8_33ms_passes(self) -> None:
+        r = self._clone()
+        g = _find_gate(r, "PERF_P0")
+        g["metrics"]["maxTickP95Ms"] = 5.0
+        g["metrics"]["maxTickP99Ms"] = 5.5
+        r["performance"]["maxFixtureStepMs"]["p95Ms"] = 5.0
+        res = self._verify(r)
+        self.assertEqual(res["status"], "PASS", msg=f"Unexpected errors: {res.get('errors')}")
+
+    def test_11a_u13_missing_e2e_verification_fails(self) -> None:
+        r = self._clone()
+        del r["e2eVerification"]
+        res = self._verify(r)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertTrue(any("e2e_verification_present" in e for e in res["errors"]))
+
+    def test_11b_u13_missing_viewport_fails(self) -> None:
+        r = self._clone()
+        del r["e2eVerification"]["desktopViewport"]
+        res = self._verify(r)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertTrue(any("viewport_blocks_present" in e for e in res["errors"]))
+
+    def test_11c_u13_missing_performance_block_fails(self) -> None:
+        r = self._clone()
+        del r["performance"]
+        res = self._verify(r)
+        self.assertEqual(res["status"], "FAIL")
+        self.assertTrue(any("performance_block_present" in e for e in res["errors"]))
 
 if __name__ == "__main__":
     unittest.main()

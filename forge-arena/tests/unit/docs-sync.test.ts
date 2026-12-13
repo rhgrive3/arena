@@ -19,11 +19,26 @@ function formatWithCommas(n: number, decimals: number): string {
   return decPart !== undefined ? `${withCommas}.${decPart}` : withCommas;
 }
 
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Strict numeric token-boundary matcher (Kilo U14):
+ * Uses `(?<![\d.])` and `(?![\d.])` so `0.4` NEVER matches `10.45` or `0.431`.
+ */
 function containsNumber(text: string, value: number, decimals: number): boolean {
-  const plain = value.toFixed(decimals);
-  const comma = formatWithCommas(value, decimals);
-  const trimmed = Number(plain).toString();
-  return text.includes(plain) || text.includes(comma) || text.includes(trimmed);
+  const candidates = Array.from(
+    new Set([
+      value.toFixed(decimals),
+      formatWithCommas(value, decimals),
+      Number(value.toFixed(decimals)).toString(),
+    ]),
+  );
+  return candidates.some((tok) => {
+    const re = new RegExp(`(?<![\\d.])${escapeRegex(tok)}(?![\\d.])`);
+    return re.test(text);
+  });
 }
 
 interface BrowserP0Report {
@@ -49,17 +64,26 @@ interface PerfBaseline {
     maxScaleTickP95Ms: number;
   };
   representativeRover: {
+    tickBenchmark: {
+      tickStats: { meanMs: number; p50Ms: number; p95Ms: number; p99Ms: number };
+    };
     snapshotRestore: {
       snapshotBytes: number;
       takeSnapshotStats: { p95Ms: number };
-      restoreSnapshotStats: { p95Ms: number };
+      restoreSnapshotStats: { p50Ms: number; p95Ms: number; p99Ms: number };
+      legacyRestoreSnapshotStats: { p95Ms: number };
+      restoreComparison: { p95ImprovementPct: number };
     };
   };
   maxScalePH14: {
+    longRun14400Ticks: {
+      tickStats: { meanMs: number; p50Ms: number; p95Ms: number; p99Ms: number };
+      stability: { stepTimeRatioLateOverEarly: number };
+    };
     snapshotRestore: {
       snapshotBytes: number;
       takeSnapshotStats: { p95Ms: number };
-      restoreSnapshotStats: { p95Ms: number };
+      restoreSnapshotStats: { p50Ms: number; p95Ms: number; p99Ms: number };
     };
   };
 }
@@ -74,7 +98,7 @@ interface PythonRefValues {
   };
 }
 
-describe('Docs-to-JSON Synchronization Checks (Req #7)', () => {
+describe('Docs-to-JSON Synchronization Checks (Req #7, Kilo U14 & U15)', () => {
   const browserReport = readJson<BrowserP0Report>('docs/p0/browser-p0-report.json');
   const perfBaseline = readJson<PerfBaseline>('docs/p0/perf-baseline.json');
   const pythonRef = readJson<PythonRefValues>('docs/p0/python-reference-values.json');
@@ -84,15 +108,23 @@ describe('Docs-to-JSON Synchronization Checks (Req #7)', () => {
   const scopeDoc = readText('docs/p0/p0-scope-matrix.md');
   const ledgerDoc = readText('docs/p0/review-ledger.md');
   const historyDoc = readText('docs/p0/review-history.md');
+  const featureMatrixDoc = readText('docs/p0/pr6-pr7-feature-matrix.md');
 
-  const expectedTotalDurMs = browserReport.summary.totalDurationMs; // e.g. 1321.4
-  const expectedWasmInitMs = browserReport.environment.wasmInitMs; // e.g. 59.4
-  const expectedRepTickP95 = perfBaseline.budgetsSection10_3.representativeTickP95Ms; // ~0.665
-  const expectedMaxTickP95 = perfBaseline.budgetsSection10_3.maxScaleTickP95Ms; // ~1.236
-  const expectedRepRestoreP95 = perfBaseline.representativeRover.snapshotRestore.restoreSnapshotStats.p95Ms; // ~0.450
-  const expectedMaxRestoreP95 = perfBaseline.maxScalePH14.snapshotRestore.restoreSnapshotStats.p95Ms; // ~0.640
+  const expectedTotalDurMs = browserReport.summary.totalDurationMs;
+  const expectedWasmInitMs = browserReport.environment.wasmInitMs;
+  const expectedRepTickP95 = perfBaseline.budgetsSection10_3.representativeTickP95Ms;
+  const expectedMaxTickP95 = perfBaseline.budgetsSection10_3.maxScaleTickP95Ms;
+  const expectedRepRestoreP95 = perfBaseline.representativeRover.snapshotRestore.restoreSnapshotStats.p95Ms;
+  const expectedMaxRestoreP95 = perfBaseline.maxScalePH14.snapshotRestore.restoreSnapshotStats.p95Ms;
 
-  it('docs/adr/0001-physics-engine-p0.md matches browser-p0-report.json and perf-baseline.json', () => {
+  it('Kilo U14: containsNumber enforces strict numeric token boundaries (0.4 never matches 10.45 or 0.431)', () => {
+    expect(containsNumber('value is 10.45 ms and 0.431 ms', 0.4, 1)).toBe(false);
+    expect(containsNumber('value is 0.4 ms', 0.4, 1)).toBe(true);
+    expect(containsNumber('duration 1,321.4 ms', 1321.4, 1)).toBe(true);
+    expect(containsNumber('duration 11,321.45 ms', 1321.4, 1)).toBe(false);
+  });
+
+  it('docs/adr/0001-physics-engine-p0.md matches browser-p0-report.json and full perf-baseline.json stats', () => {
     expect(containsNumber(adrDoc, expectedWasmInitMs, 1)).toBe(true);
     expect(containsNumber(adrDoc, browserReport.performance.smallFixtureStepMs.p95Ms, 1)).toBe(true);
     expect(containsNumber(adrDoc, browserReport.performance.restoreSmallMs.p95Ms, 1)).toBe(true);
@@ -100,6 +132,17 @@ describe('Docs-to-JSON Synchronization Checks (Req #7)', () => {
     expect(containsNumber(adrDoc, expectedMaxTickP95, 3)).toBe(true);
     expect(containsNumber(adrDoc, expectedRepRestoreP95, 3)).toBe(true);
     expect(containsNumber(adrDoc, expectedMaxRestoreP95, 3)).toBe(true);
+
+    // Kilo U15: meanMs, late/early ratio, restore p50/p99, legacy p95, and improvement %
+    expect(containsNumber(adrDoc, perfBaseline.representativeRover.tickBenchmark.tickStats.meanMs, 3)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.maxScalePH14.longRun14400Ticks.tickStats.meanMs, 3)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.maxScalePH14.longRun14400Ticks.stability.stepTimeRatioLateOverEarly, 3)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.representativeRover.snapshotRestore.restoreSnapshotStats.p50Ms, 3)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.representativeRover.snapshotRestore.restoreSnapshotStats.p99Ms, 3)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.representativeRover.snapshotRestore.legacyRestoreSnapshotStats.p95Ms, 3)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.representativeRover.snapshotRestore.restoreComparison.p95ImprovementPct, 1)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.maxScalePH14.snapshotRestore.restoreSnapshotStats.p50Ms, 3)).toBe(true);
+    expect(containsNumber(adrDoc, perfBaseline.maxScalePH14.snapshotRestore.restoreSnapshotStats.p99Ms, 3)).toBe(true);
 
     // Must not cite known stale browser numbers (1371.2 / 58.6)
     expect(adrDoc).not.toMatch(/1,?371\.2/);
@@ -128,9 +171,7 @@ describe('Docs-to-JSON Synchronization Checks (Req #7)', () => {
     expect(historyDoc).not.toMatch(/\b58\.6\s*ms\b/);
   });
 
-  it('docs/p0/review-ledger.md FIXED_VERIFIED entries match current browser-p0-report.json and perf-baseline.json (catches stale 1371.2 / 58.6)', () => {
-    // Check that FIXED_VERIFIED resolution/evidence claims do not assert stale 1,371.2 ms / 58.6 ms as current
-    // (ignoring historical issue-description rows that explicitly say "cited stale ... instead of ...")
+  it('docs/p0/review-ledger.md FIXED_VERIFIED entries match current browser-p0-report.json and perf-baseline.json', () => {
     const staleBrowserLines = ledgerDoc
       .split('\n')
       .filter(
@@ -143,26 +184,42 @@ describe('Docs-to-JSON Synchronization Checks (Req #7)', () => {
     expect(containsNumber(ledgerDoc, expectedTotalDurMs, 1)).toBe(true);
     expect(containsNumber(ledgerDoc, expectedWasmInitMs, 1)).toBe(true);
 
-    // Ensure current perf-baseline p95 numbers are present in ledger
     expect(containsNumber(ledgerDoc, expectedRepTickP95, 3)).toBe(true);
     expect(containsNumber(ledgerDoc, expectedMaxTickP95, 3)).toBe(true);
     expect(containsNumber(ledgerDoc, expectedRepRestoreP95, 3)).toBe(true);
     expect(containsNumber(ledgerDoc, expectedMaxRestoreP95, 3)).toBe(true);
   });
 
-  it('docs/p0/p0-scope-matrix.md PH01 labels and python-reference-values.json 120Hz/240Hz ordering are consistent', () => {
+  it('docs/p0/p0-scope-matrix.md PH01 labels and python-reference-values.json 120Hz/240Hz & K=1/K=8 ordering are consistent', () => {
     const lag120 = pythonRef.PH01.semi_implicit_euler['120Hz'].pos_err_vs_continuous_cm;
     const lag240 = pythonRef.PH01.semi_implicit_euler['240Hz'].pos_err_vs_continuous_cm;
-    // Fundamental 1st-order convergence check: 120Hz lag must be ~2x 240Hz lag (never swapped)
     expect(lag120 / lag240).toBeGreaterThan(1.99);
     expect(lag120 / lag240).toBeLessThan(2.01);
 
-    // Scope matrix PH01 row must explicitly reference 60/120/240Hz and 240Hz K=1 / K=8 g=9.5 negative control
     expect(scopeDoc).toContain('60/120/240Hz');
     expect(scopeDoc).toMatch(/240Hz\s*`?K=1`?/);
     expect(scopeDoc).toMatch(/240Hz\s*`?K=8`?/);
-    // Catch inverted/swapped 120Hz vs 240Hz error claims (e.g. claiming 240Hz error is 1.226 cm or 120Hz error is 0.613 cm)
+
+    // Kilo U14: Catch swapped 120Hz/240Hz (cm) AND swapped 120Hz/240Hz K=1/K=8 g=9.5 negative-control values (14.183 mm vs 13.991 mm)
     expect(scopeDoc).not.toMatch(/240Hz[^.\n]*1\.22[56]\s*cm/i);
     expect(scopeDoc).not.toMatch(/120Hz[^.\n]*0\.61[23]\s*cm/i);
+    expect(scopeDoc).not.toMatch(/240Hz\s*`?K=1`?[^,(\n]*14\.183\s*mm/i);
+    expect(scopeDoc).not.toMatch(/120Hz\s*`?K=1`?[^,(\n]*13\.991?\s*mm/i);
+    expect(scopeDoc).not.toMatch(/240Hz\s*`?K=8`?[^,(\n]*(?:14\.183|13\.991?)\s*mm/i);
+  });
+
+  it('Kilo U15: docs/p0/pr6-pr7-feature-matrix.md matches browser totalDurationMs, 20 Vitest suites, and ph06-joints-stability.ts ported status', () => {
+    expect(containsNumber(featureMatrixDoc, expectedTotalDurMs, 1)).toBe(true);
+    expect(featureMatrixDoc).toMatch(/\b20\s+Vitest\s+suites\b/i);
+    expect(featureMatrixDoc).not.toMatch(/\b17\s+Vitest\s+suites\b/i);
+
+    expect(featureMatrixDoc).toContain('ph06-joints-stability.ts');
+    const ph06Lines = featureMatrixDoc
+      .split('\n')
+      .filter((line) => line.includes('ph06-joints-stability.ts'));
+    expect(ph06Lines.length).toBeGreaterThan(0);
+    for (const line of ph06Lines) {
+      expect(line).not.toContain('Not-Ported');
+    }
   });
 });

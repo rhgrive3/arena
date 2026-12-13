@@ -105,7 +105,7 @@ P0 の `apps/web-worker/src/protocol.ts`（`MessageEnvelope`, `TransferableBuffe
 
 | ID | 課題項目 | 影響先 | P0 最終ステータス・確定実測値（`perf-baseline.json` / `browser-p0-report.json` 同期済） |
 |---|---|---|---|
-| **G-01** | Snapshot / Restore レイテンシ・WASM メモリ | P2 (`sim-core`) | **実測確定・回避策実装済:** 再利用 `SerializationPipeline` + `raw.free()` で WASM 増分 `0 B`、Node restore p95 **`0.431 ms`**（小 `299,438 B`）/ **`0.668 ms`**（大 `522,016 B`）、Browser restore p95 **`0.6 ms`**（小 `299,482 B`）/ **`1.0 ms`**（大 `539,628 B`）。P2 で複数反復時の軽量化要 |
+| **G-01** | Snapshot / Restore レイテンシ・WASM メモリ | P2 (`sim-core`) | **実測確定・回避策実装済:** 再利用 `SerializationPipeline` + `raw.free()` で WASM 増分 `0 B`、Node restore p95 **`0.431 ms`**（小 `299,438 B`）/ **`0.668 ms`**（大 `522,016 B`）、Browser restore p95 **`0.4 ms`**（小 `299,482 B`）/ **`1.1 ms`**（大 `539,628 B`）。P2 で複数反復時の軽量化要 |
 | **G-02** | `ForceBased` 受動ブレーキ実挙動・散逸性 | P2 (`sim-core` 6.2.5) | **実測確定:** ゼロ交差・逆加速・正の仕事 `0 J` を確認。低 `factor` で坂道クリープ発生（`factor = 1e5〜1e6` 固定で解消） |
 | **G-03** | `FIX_INTERNAL_EDGES` 材質境界ゴースト衝突 | P3 (`tracks` PH28) | **実測確定:** 球 `maxVy = 0 m/s`、円柱 `ΔY = 1.851 mm`（無効時 `7.165 mm`）。P3 勾配遷移で最終判定 |
 | **G-04** | Cross-Browser & ARM64 実機ビット一致（CF02） | P0 出口留保 / P5 | **未検証（環境制約）:** Linux x86_64 Node + Chromium 156 で CF01 10/10 一致確認済み。Firefox / Safari / `iPad mini 6` / `Android Nothing` 系は実機試験待ち |

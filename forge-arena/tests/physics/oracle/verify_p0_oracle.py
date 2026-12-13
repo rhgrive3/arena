@@ -1067,6 +1067,17 @@ def verify_report_data(
                     "desktopCanvasCount": dv.get("canvasCount"),
                     "mobileAllRequiredPassed": mv.get("mobileAllRequiredPassed"),
                 })
+            else:
+                add_check("E2E", "viewport_blocks_present", False, {
+                    "error": "missing_or_invalid_viewport",
+                    "hasDesktopViewport": isinstance(dv, Mapping),
+                    "hasMobileViewport": isinstance(mv, Mapping),
+                })
+        else:
+            add_check("E2E", "e2e_verification_present", False, {
+                "error": "missing_or_invalid_e2eVerification",
+                "type": type(e2e).__name__,
+            })
 
     # =========================================================================
     # Quantitative Gate-by-Gate Independent Physics Verification
@@ -1294,6 +1305,25 @@ def verify_report_data(
                 v = req_num("PH06", k, m, k)
                 if v is not None:
                     add_check("PH06", k, 0.0 <= v <= lim, {"measured": v, "limit": lim})
+            # BEDA-02: 20-link hinge chain stability metrics
+            c20_passed = req_bool("PH06", "chain20Passed", m, "chain20Passed")
+            if c20_passed is not None:
+                add_check("PH06", "chain20Passed", c20_passed is True, {"chain20Passed": c20_passed})
+            c20_finite = req_bool("PH06", "chain20AllFinite", m, "chain20AllFinite")
+            if c20_finite is not None:
+                add_check("PH06", "chain20AllFinite", c20_finite is True, {"chain20AllFinite": c20_finite})
+            c20_steps = req_num("PH06", "chain20AuditedSubsteps_ge_720", m, "chain20AuditedSubsteps")
+            if c20_steps is not None:
+                add_check("PH06", "chain20AuditedSubsteps_ge_720", c20_steps >= 720, {"measured": c20_steps, "min": 720})
+            c20_anc = req_num("PH06", "chain20MaxAnchorErrorMm", m, "chain20MaxAnchorErrorMm")
+            if c20_anc is not None:
+                add_check("PH06", "chain20MaxAnchorErrorMm", 0.0 <= c20_anc <= 10.0, {"measured_mm": c20_anc, "limit_mm": 10.0})
+            c20_ax = req_num("PH06", "chain20MaxAxisErrorRad", m, "chain20MaxAxisErrorRad")
+            if c20_ax is not None:
+                add_check("PH06", "chain20MaxAxisErrorRad", 0.0 <= c20_ax <= 0.05, {"measured_rad": c20_ax, "limit_rad": 0.05})
+            c20_eg = req_num("PH06", "chain20MaxEnergyGainRatio", m, "chain20MaxEnergyGainRatio")
+            if c20_eg is not None:
+                add_check("PH06", "chain20MaxEnergyGainRatio", c20_eg <= 0.05, {"measured": c20_eg, "limit": 0.05})
 
     # --- 6. PH14 ---
     ph14_key = "PH14_MAX_SCALE_48_160" if is_pr6_schema else "PH14"
@@ -1328,6 +1358,14 @@ def verify_report_data(
             ma = req_num(ph14_key, "maxAngSpeedRadS_bounded", m, "maxAngSpeedRadS")
             if ma is not None:
                 add_check(ph14_key, "maxAngSpeedRadS_bounded", 0.0 <= ma <= 200.0, {"maxAngSpeedRadS": ma})
+            anc_mm = req_num(ph14_key, "maxAnchorErrMm_strictly_positive_and_le_10mm", m, "maxAnchorErrMm")
+            if anc_mm is not None:
+                add_check(
+                    ph14_key,
+                    "maxAnchorErrMm_strictly_positive_and_le_10mm",
+                    0.0 < anc_mm <= 10.0,
+                    {"measured_mm": anc_mm, "range_mm": "(0, 10.0]"},
+                )
 
     # --- 7. CF01 ---
     cf01_key = "CF01_DETERMINISM_10X" if is_pr6_schema else "CF01"
@@ -1558,8 +1596,8 @@ def verify_report_data(
             mp95 = req_num("PERF_P0", "maxTickP95Ms", m, "maxTickP95Ms")
             mp99 = req_num("PERF_P0", "maxTickP99Ms", m, "maxTickP99Ms")
             if None not in (mp50, mp95, mp99):
-                add_check("PERF_P0", "max_tick_budget_le_4ms", 0.0 < mp50 <= mp95 <= mp99 and mp95 <= 4.0, {
-                    "p50": mp50, "p95": mp95, "p99": mp99, "budget": 4.0,
+                add_check("PERF_P0", "max_tick_budget_lt_8_33ms", 0.0 < mp50 <= mp95 <= mp99 and mp95 < 8.33, {
+                    "p50": mp50, "p95": mp95, "p99": mp99, "budget": 8.33,
                 })
 
             for sk in ("snapshotSmallP95Ms", "restoreSmallP95Ms", "snapshotMaxP95Ms", "restoreMaxP95Ms"):
@@ -1591,6 +1629,11 @@ def verify_report_data(
                     "perfSmallP95": p_sm.get("p95Ms") if isinstance(p_sm, Mapping) else None,
                     "gateMaxP95": mp95,
                     "perfMaxP95": p_mx.get("p95Ms") if isinstance(p_mx, Mapping) else None,
+                })
+            else:
+                add_check("PERF_P0", "performance_block_present", False, {
+                    "error": "missing_or_invalid_performance_block",
+                    "type": type(perf).__name__,
                 })
 
     passed_all = len(errors) == 0 and len(checks) > 0

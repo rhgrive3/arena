@@ -1024,6 +1024,59 @@ function runPH14(): GateResult {
 
     for (let tick = 0; tick < 240; tick += 1) {
       runner.stepOuterTick(tick, true);
+
+      // BEDA-01: Measure real anchor separation error across all 47 joints on every tick
+      for (const joint of fixture.joints) {
+        const parentBody = fixture.world.getRigidBody(fixture.dynamicBodyHandles[joint.parentBodyIndex]!);
+        const childBody = fixture.world.getRigidBody(fixture.dynamicBodyHandles[joint.childBodyIndex]!);
+        if (!parentBody || !childBody) {
+          tracker.checkFinite(`ph14_joint_${joint.id}_missing`, Number.NaN);
+          continue;
+        }
+        const tp = parentBody.translation();
+        const rp = parentBody.rotation();
+        const tc = childBody.translation();
+        const rc = childBody.rotation();
+        tracker.checkFinite(
+          `ph14_joint_${joint.id}`,
+          tp.x,
+          tp.y,
+          tp.z,
+          rp.x,
+          rp.y,
+          rp.z,
+          rp.w,
+          tc.x,
+          tc.y,
+          tc.z,
+          rc.x,
+          rc.y,
+          rc.z,
+          rc.w,
+        );
+        const qp: TupleQuat = [rp.x, rp.y, rp.z, rp.w];
+        const qc: TupleQuat = [rc.x, rc.y, rc.z, rc.w];
+        const apW = quatRotateVec3(qp, joint.anchorParent);
+        const acW = quatRotateVec3(qc, joint.anchorChild);
+        const dx = tc.x + acW[0] - (tp.x + apW[0]);
+        const dy = tc.y + acW[1] - (tp.y + apW[1]);
+        const dz = tc.z + acW[2] - (tp.z + apW[2]);
+        let anchorErrM: number;
+        if (joint.kind === 'prismatic') {
+          const axW = quatRotateVec3(qp, joint.axis);
+          const axLen = Math.hypot(axW[0], axW[1], axW[2]);
+          const invAxLen = axLen > 0 ? 1 / axLen : 0;
+          const ux = axW[0] * invAxLen;
+          const uy = axW[1] * invAxLen;
+          const uz = axW[2] * invAxLen;
+          const proj = dx * ux + dy * uy + dz * uz;
+          anchorErrM = Math.hypot(dx - proj * ux, dy - proj * uy, dz - proj * uz);
+        } else {
+          anchorErrM = Math.hypot(dx, dy, dz);
+        }
+        tracker.trackMax('maxAnchorErrM', anchorErrM);
+      }
+
       if (tick % 12 === 11) {
         const stateVec = runner.captureStateVector();
         for (let i = 0; i < fixture.dynamicBodyHandles.length; i += 1) {
@@ -1045,12 +1098,14 @@ function runPH14(): GateResult {
     const maxPosNorm = tracker.getMax('maxPosNorm');
     const maxLinSpeed = tracker.getMax('maxLinSpeed');
     const maxAngSpeed = tracker.getMax('maxAngSpeed');
+    const maxAnchorErrM = tracker.getMax('maxAnchorErrM');
 
     const passed =
       fixture.counts.dynamicBodies === 48 &&
       fixture.counts.dynamicColliders === 160 &&
       fixture.counts.movableJoints === 47 &&
       allFinite &&
+      maxAnchorErrM <= 0.01 &&
       maxPosNorm < 50 &&
       maxLinSpeed < 30 &&
       maxAngSpeed < 100;
@@ -1063,15 +1118,15 @@ function runPH14(): GateResult {
       status: passed ? 'PASS' : 'FAIL',
       durationMs: round6(performance.now() - t0),
       summary: passed
-        ? `本番最大fixture (48剛体/160 collider/47関節+TriMesh+駆動) 240 tick 全値有限・発散なし (最大速度 ${round6(maxLinSpeed)} m/s)`
-        : 'PH14 最大境界負荷で非有限値または発散を検知',
+        ? `本番最大fixture (48剛体/160 collider/47関節+TriMesh+駆動) 240 tick 全値有限・発散なし (最大速度 ${round6(maxLinSpeed)} m/s, 最大アンカー誤差 ${round6(maxAnchorErrM * 1000)} mm)`
+        : 'PH14 最大境界負荷で非有限値・発散またはアンカー誤差超過を検知',
       metrics: {
         bodyCount: fixture.counts.dynamicBodies,
         colliderCount: fixture.counts.dynamicColliders,
         jointCount: fixture.counts.movableJoints,
         ticks: 240,
         maxSpeedMs: round6(maxLinSpeed),
-        maxAnchorErrMm: 0,
+        maxAnchorErrMm: round6(maxAnchorErrM * 1000),
         dynamicBodyCount: fixture.counts.dynamicBodies,
         dynamicColliderCount: fixture.counts.dynamicColliders,
         outerTicks: 240,
@@ -1290,7 +1345,27 @@ function runPassiveBrakeProbe(RAPIER: RapierApi): GateResult {
       let prevEnergy = 0.5 * inertiaX * 20.0 * 20.0;
       for (let i = 0; i < 240; i += 1) {
         world.step();
-        const wx = rotor.angvel().x;
+        const p = rotor.translation();
+        const r = rotor.rotation();
+        const lv = rotor.linvel();
+        const av = rotor.angvel();
+        tracker.checkFinite(
+          'brakeSpindownState',
+          p.x,
+          p.y,
+          p.z,
+          r.x,
+          r.y,
+          r.z,
+          r.w,
+          lv.x,
+          lv.y,
+          lv.z,
+          av.x,
+          av.y,
+          av.z,
+        );
+        const wx = av.x;
         tracker.trackMin('minOmegaSpindown', wx, Infinity);
         const energy = 0.5 * inertiaX * wx * wx;
         const inc = energy - prevEnergy;
@@ -1331,6 +1406,26 @@ function runPassiveBrakeProbe(RAPIER: RapierApi): GateResult {
         rotor.resetTorques(true);
         rotor.addTorque({ x: extTorque, y: 0, z: 0 }, true);
         world.step();
+        const p = rotor.translation();
+        const r = rotor.rotation();
+        const lv = rotor.linvel();
+        const av = rotor.angvel();
+        tracker.checkFinite(
+          `brakeLoad_${extTorque}`,
+          p.x,
+          p.y,
+          p.z,
+          r.x,
+          r.y,
+          r.z,
+          r.w,
+          lv.x,
+          lv.y,
+          lv.z,
+          av.x,
+          av.y,
+          av.z,
+        );
       }
       return rotor.angvel().x;
     } finally {
@@ -1653,6 +1748,7 @@ function runImplicitDriveProbe(RAPIER: RapierApi): GateResult {
 
 function runCcdStepProbe(RAPIER: RapierApi): GateResult {
   const t0 = performance.now();
+  const tracker = new FiniteMetricTracker();
 
   // 1) 0.08m transverse step contact with W210 wheel
   let stepContactOk = false;
@@ -1702,6 +1798,26 @@ function runCcdStepProbe(RAPIER: RapierApi): GateResult {
         wheel.resetTorques(true);
         wheel.addTorque({ x: -6.0, y: 0, z: 0 }, true);
         world.step();
+        const wp = wheel.translation();
+        const wr = wheel.rotation();
+        const wlv = wheel.linvel();
+        const wav = wheel.angvel();
+        tracker.checkFinite(
+          'ccdStepWheel',
+          wp.x,
+          wp.y,
+          wp.z,
+          wr.x,
+          wr.y,
+          wr.z,
+          wr.w,
+          wlv.x,
+          wlv.y,
+          wlv.z,
+          wav.x,
+          wav.y,
+          wav.z,
+        );
       }
       const p = wheel.translation();
       stepMaxZ = p.z;
@@ -1733,6 +1849,26 @@ function runCcdStepProbe(RAPIER: RapierApi): GateResult {
 
       for (let i = 0; i < 6; i += 1) {
         world.step();
+        const bp = ball.translation();
+        const br = ball.rotation();
+        const blv = ball.linvel();
+        const bav = ball.angvel();
+        tracker.checkFinite(
+          enableCcd ? 'ccdBallOn' : 'ccdBallOff',
+          bp.x,
+          bp.y,
+          bp.z,
+          br.x,
+          br.y,
+          br.z,
+          br.w,
+          blv.x,
+          blv.y,
+          blv.z,
+          bav.x,
+          bav.y,
+          bav.z,
+        );
       }
       return ball.translation().z;
     } finally {
@@ -1746,7 +1882,6 @@ function runCcdStepProbe(RAPIER: RapierApi): GateResult {
   const ballFinalZ = runThinWallImpact(true);
   const ccdPreventedTunneling = Number.isFinite(ballFinalZ) && ballFinalZ > -1.0;
 
-  const tracker = new FiniteMetricTracker();
   tracker.checkFinite('ccdStep', stepMaxZ, ccdDisabledFinalZ, ballFinalZ);
   const passed = tracker.allFinite && stepContactOk && ccdDisabledTunneled && ccdPreventedTunneling;
 
