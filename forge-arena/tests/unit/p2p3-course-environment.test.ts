@@ -7,7 +7,7 @@ import {
   buildCompetitionCourseFromParams, createLabCourse, createPractice01Course,
   generateCompetitionCourseSet, LAB_COURSE_IDS,
 } from '@forge-arena/tracks';
-import { P2WorkerSimSession, PROTOCOL_VERSION, TransferableBufferPool } from '@forge-arena/web-worker';
+import { P2WorkerSimSession, PROTOCOL_VERSION, TransferableBufferPool, type P2PostCallbacks } from '@forge-arena/web-worker';
 import { createP2CourseEnvironment } from '../../apps/web-worker/src/p2p3-course-environment';
 
 const courses = [
@@ -66,12 +66,32 @@ describe('canonical P3 courses in the real P2 Rapier environment', () => {
     const load = { type: 'load' as const, protocolVersion: PROTOCOL_VERSION, workerEpoch: 1, runId: 'course', machineJsonBytes: machine, course };
     try {
       expect(() => session.load({ ...load, environment: createP2CourseEnvironment(course) }, 1, pool)).toThrow(/either a course or an environment/);
+      expect(() => session.load({ ...load, config: { hashes: { courseHash: '0'.repeat(64) } } }, 1, pool)).toThrow(/courseHash conflicts/);
       const first = session.load(load, 1, pool);
       expect(first.snapshotLayout.bodyCount).toBeGreaterThan(0);
       const second = session.load(load, 1, pool);
       expect(second.stateDigest).toBe(first.stateDigest);
       const lab = session.load({ ...load, course: createLabCourse('lab-flat') }, 1, pool);
       expect(lab.stateDigest).not.toBe(first.stateDigest);
+      const snapshots: number[] = [];
+      const telemetryTicks: number[] = [];
+      const callbacks: P2PostCallbacks = {
+        isAborted: () => false,
+        post: (msg, transfer) => {
+          if (msg.type === 'snapshot') {
+            const received = structuredClone(msg, { transfer: transfer ?? [] });
+            expect(received.buffer.byteLength).toBeGreaterThan(0);
+            snapshots.push(received.tick);
+          } else if (msg.type === 'telemetry') {
+            telemetryTicks.push(msg.telemetry.tick);
+          } else if (msg.type === 'result') {
+            throw new Error('unexpected early termination: ' + msg.result.reason);
+          }
+        },
+      };
+      session.stepTicks(12, 1, undefined, pool, callbacks);
+      expect(snapshots).toEqual([4, 8, 12]);
+      expect(telemetryTicks).toEqual([12]);
     } finally {
       session.dispose();
       pool.dispose();
