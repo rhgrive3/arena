@@ -12,6 +12,7 @@ import { validateAndAssembleMachine, type MachineIR } from '@forge-arena/assembl
 import type { DecodedReplayV2 } from '@forge-arena/render/interpolation';
 import { sampleReplayBodyPoses } from '../sim-bridge/p2p3-live-runtime';
 import { sha256Hex } from '@forge-arena/math';
+import { mountV14RunPanel } from './v14-run-panel';
 
 import type {
   SimRunEvent,
@@ -489,6 +490,17 @@ export function mountArenaView(
 
   const queueListEl = el('div', 'arena-queue-list');
   setupCard.appendChild(queueListEl);
+  const v14Panel = mountV14RunPanel(root, {
+    canStart: () => !queueRunning && !disposed && ctx.simRuntime.runtimeMode === 'LIVE_P2P3_WORKER',
+    course: () => ({id:selectedCourse, seed: ARENA_COURSE_PRESETS.find(c=>c.id===selectedCourse)?.isFixed ? undefined : Number(seedInput.value)}),
+    onStart: (id,seed) => { pausePlayback(); ctx.onCourseChange?.(id as ArenaCourseId,seed); },
+    onPose: (runId,tick,progress,poses,ir,courseId,courseSeed) => {
+      const index=ir.bodies.findIndex(b=>b.bodyId===ir.rootBodyId),p=poses[index];
+      if(!p||disposed)return;
+      ctx.onPlaybackFrame?.({runId,tick,timeS:tick/120,progress,bodyPos:p.position,bodyQuat:p.quaternion,
+        bodyPoses:poses,machineIr:ir,physicalPlayback:true,courseId,courseSeed,ghosts:[],ghostStates:[]});
+    },
+  });
   root.appendChild(setupCard);
 
   // Main Stage: 3D Viewport + HUD
@@ -901,7 +913,7 @@ export function mountArenaView(
   }
 
   async function runSequentialQueue(): Promise<void> {
-    if (queueRunning || disposed) return;
+    if (queueRunning || disposed || v14Panel.busy) return;
     const pending = queue.filter((q) => q.status === 'queued');
     if (pending.length === 0) {
       btnEnqueue.click();
@@ -1535,6 +1547,7 @@ export function mountArenaView(
       queueAbortRequested = true;
       activeSimHandle?.abort('VIEW_DISPOSED');
       activeSimHandle = null;
+      v14Panel.dispose();
       pausePlayback();
       window.removeEventListener('resize', onWindowResize);
       unsubscribe();

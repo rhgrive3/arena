@@ -12,7 +12,7 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
   active=a;
   let runner:V14CourseRun|null=null;
   const times:number[]=[];
-  let activeWallMs=0,competitionSteps=0;
+  let activeWallMs=0,competitionSteps=0,totalSteps=0;
   try{
     runner=new V14CourseRun(msg.machineJson,msg.courseId,msg.seed);
     a.bodyCount=runner.bodyCount;a.buffer=new ArrayBuffer(a.bodyCount*28);
@@ -20,6 +20,7 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
     const snapshot=()=>{
       if(!runner||a.inFlight||a.buffer===null)return;
       runner.writePoses(a.buffer);
+      if (!new Float32Array(a.buffer).every(Number.isFinite)) return;
       const buffer=a.buffer;a.buffer=null;a.inFlight=true;
       send({type:'snapshot',runId:a.id,tick:runner.competitionTick,progress:runner.progress,bodyCount:a.bodyCount,buffer},[buffer]);
     };
@@ -33,11 +34,13 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
       for(let i=0;i<chunk&&!runner.done;i++){
         const competing=runner.phase==='COMPETITION';
         const t=performance.now();
-        runner.step();executed++;
+        runner.step();executed++;totalSteps++;
         if(competing){
           competitionSteps++;
-          if(competitionSteps%12===0||runner.done)send({type:'telemetry',runId:a.id,telemetry:runner.telemetry()});
+          if(competitionSteps%12===0&&!runner.done)send({type:'telemetry',runId:a.id,telemetry:runner.telemetry()});
           times.push(performance.now()-t);
+        }else if(totalSteps%12===0&&!runner.done){
+          send({type:'telemetry',runId:a.id,telemetry:runner.telemetry()});
         }
       }
       if(msg.realtime||runner.done)snapshot();
@@ -57,7 +60,7 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
       meanTickMs:times.length?times.reduce((sum,x)=>sum+x,0)/times.length:null,
       p95TickMs:times.length?ordered[Math.max(0,Math.ceil(0.95*times.length)-1)]!:null,
       // Wall time includes the fixed settling period; compare against all executed phase ticks.
-      realTimeFactor:activeWallMs>0?(result.timeS+(competitionSteps>0?3:0))*1000/activeWallMs:null};
+      realTimeFactor:activeWallMs>0?totalSteps*1000/120/activeWallMs:null};
     send({type:'result',runId:a.id,result,timing});
   }catch(err){send({type:'error',runId:a.id,message:err instanceof Error?err.message:String(err)});}
   finally{runner?.dispose();if(active===a)active=null;}

@@ -85,7 +85,7 @@ export class V14CourseRun {
   telemetry():V14Telemetry{
     const root=this.sim.readRuleBodies()[this.rootIndex];
     const battery=this.sim.getBattery(),physical=this.sim.getPhysicalTelemetry();
-    return {phase:this.phase,tick:this.tick,progress:this.progress,speedMps:root?Math.hypot(...root.linvel):0,
+    return {phase:this.phase,tick:this.phase==='SETTLING'?this.sim.getTick():this.tick,progress:this.progress,speedMps:root?Math.hypot(...root.linvel):0,
       batterySoc:physical.batterySoc,batteryPowerW:physical.batteryPowerW,energyJ:battery.cumulativeEnergyJ};
   }
   writePoses(buffer:ArrayBuffer):void{
