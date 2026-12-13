@@ -7,3 +7,4 @@ export * from './p3-headless-handler';
 export { resolveCourseForRun } from './p2p3-course-environment';
 export { parseAndVerifyReplay, decodeReplayChunk, interpolateSnapshots, type ReplaySnapshotFrame, type ReplayJointMapEntry } from '@forge-arena/replay';
 export { getSimCoreHash } from '@forge-arena/sim-core';
+export type * from './v14-contract';

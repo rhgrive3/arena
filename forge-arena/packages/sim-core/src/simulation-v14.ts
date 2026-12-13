@@ -5,7 +5,7 @@
  */
 import type { V14AssemblyResult } from '@forge-arena/assembly';
 import { Float64Controller } from '@forge-arena/controller-vm';
-import { quatRotateVec3 } from '@forge-arena/math';
+import { quatRotateVec3, quatMultiply } from '@forge-arena/math';
 import {
   RapierPhysicsAdapter, DEFAULT_P0_ENGINE_CONFIG,
   type ActiveContactInfo, type PhysicsAdapter,
@@ -206,7 +206,21 @@ export class V14PhysicsSimulation {
       for(const c of this.machine.ir.bodies[i]!.colliders){
         const p=quatRotateVec3(s.rotation,c.localPosition);
         const cx=s.translation[0]+p[0],cz=s.translation[2]+p[2];
-        if(cx<this.env.startArea.minX||cx>this.env.startArea.maxX||cz<this.env.startArea.minZ||cz>this.env.startArea.maxZ)return 'INVALID_DESIGN';
+        const q=quatMultiply(s.rotation,c.localRotation);
+        const ax=quatRotateVec3(q,[1,0,0]);
+        let extentX:number,extentZ:number;
+        if(c.shape.kind==='box'){
+          const ay=quatRotateVec3(q,[0,1,0]),az=quatRotateVec3(q,[0,0,1]);
+          const [sx,sy,sz]=c.shape.size;
+          extentX=(Math.abs(ax[0])*sx+Math.abs(ay[0])*sy+Math.abs(az[0])*sz)/2;
+          extentZ=(Math.abs(ax[2])*sx+Math.abs(ay[2])*sy+Math.abs(az[2])*sz)/2;
+        }else{
+          const radius=c.shape.radius,halfLength=c.shape.length/2;
+          extentX=Math.abs(ax[0])*halfLength+radius*Math.sqrt(Math.max(0,1-ax[0]*ax[0]));
+          extentZ=Math.abs(ax[2])*halfLength+radius*Math.sqrt(Math.max(0,1-ax[2]*ax[2]));
+        }
+        if(cx-extentX<this.env.startArea.minX||cx+extentX>this.env.startArea.maxX||
+           cz-extentZ<this.env.startArea.minZ||cz+extentZ>this.env.startArea.maxZ)return 'INVALID_DESIGN';
       }
       if(finalWindow){
         if(Math.hypot(...s.linvel)>SETTLING_MAX_LINVEL_MPS||speed>SETTLING_MAX_ANGVEL_RAD_S)return 'INVALID_DESIGN';
