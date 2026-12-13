@@ -64,7 +64,7 @@ P0 の `packages/math/src/{quaternion,inertia}.ts` は Python `eigh` 参照値�
 P0 の `PROBE_IMPLICIT_DRIVE`（M400 `ratio=20`, 60 substep）では全 60 substep 受理・最大残差 `9.3345e-4 rad/s`・最大電圧 `23.998001 V` で成立を実証済みだが、以下の **2 つの性能・物理制約** を P2 で解決する必要がある：
 
 1. **フルスナップショット復元コストの最適化（H-02 / `perf-baseline.json`・`browser-p0-report.json` 同期済み）:**
-   - 再利用 `SerializationPipeline` + `raw.free()` により WASM メモリリークは `0 B` へ解消済みで、Node 実測の単発 restore p95 は代表機体 **`0.450 ms`**（take `0.315 ms`, `299,438 B`）、最大規模 **`0.640 ms`**（take `0.511 ms`, `522,016 B`）。Chromium Web Worker 実測では代表機体 take/restore p95 **`0.6 / 0.6 ms`**（`299,482 B`）、最大規模 **`1.3 / 1 ms`**（`539,628 B`）。
+   - 再利用 `SerializationPipeline` + `raw.free()` により WASM メモリリークは `0 B` へ解消済みで、Node 実測の単発 restore p95 は代表機体 **`0.431 ms`**（take `0.311 ms`, `299,438 B`）、最大規模 **`0.668 ms`**（take `0.484 ms`, `522,016 B`）。Chromium Web Worker 実測では代表機体 take/restore p95 **`0.5 / 0.3 ms`**（`299,482 B`）、最大規模 **`0.9 / 0.9 ms`**（`539,628 B`）。
    - しかし最大規模で 1 内部 substep あたり複数回試行すると `restore + step` で 10.3 節の `4 ms` p95 予算を超過し得る。
    - **推奨設計:**
      - (a) まず 6.2.1–6.2.3 の純粋関数（`python-reference-values.json` の 8 動作点・2kW/1kW 配分と一致確認）と参照結合ソルバーを実装。
@@ -105,7 +105,7 @@ P0 の `apps/web-worker/src/protocol.ts`（`MessageEnvelope`, `TransferableBuffe
 
 | ID | 課題項目 | 影響先 | P0 最終ステータス・確定実測値（`perf-baseline.json` / `browser-p0-report.json` 同期済） |
 |---|---|---|---|
-| **G-01** | Snapshot / Restore レイテンシ・WASM メモリ | P2 (`sim-core`) | **実測確定・回避策実装済:** 再利用 `SerializationPipeline` + `raw.free()` で WASM 増分 `0 B`、Node restore p95 **`0.450 ms`**（小 `299,438 B`）/ **`0.640 ms`**（大 `522,016 B`）、Browser restore p95 **`0.6 ms`**（小 `299,482 B`）/ **`1.0 ms`**（大 `539,628 B`）。P2 で複数反復時の軽量化要 |
+| **G-01** | Snapshot / Restore レイテンシ・WASM メモリ | P2 (`sim-core`) | **実測確定・回避策実装済:** 再利用 `SerializationPipeline` + `raw.free()` で WASM 増分 `0 B`、Node restore p95 **`0.431 ms`**（小 `299,438 B`）/ **`0.668 ms`**（大 `522,016 B`）、Browser restore p95 **`0.6 ms`**（小 `299,482 B`）/ **`1.0 ms`**（大 `539,628 B`）。P2 で複数反復時の軽量化要 |
 | **G-02** | `ForceBased` 受動ブレーキ実挙動・散逸性 | P2 (`sim-core` 6.2.5) | **実測確定:** ゼロ交差・逆加速・正の仕事 `0 J` を確認。低 `factor` で坂道クリープ発生（`factor = 1e5〜1e6` 固定で解消） |
 | **G-03** | `FIX_INTERNAL_EDGES` 材質境界ゴースト衝突 | P3 (`tracks` PH28) | **実測確定:** 球 `maxVy = 0 m/s`、円柱 `ΔY = 1.851 mm`（無効時 `7.165 mm`）。P3 勾配遷移で最終判定 |
 | **G-04** | Cross-Browser & ARM64 実機ビット一致（CF02） | P0 出口留保 / P5 | **未検証（環境制約）:** Linux x86_64 Node + Chromium 156 で CF01 10/10 一致確認済み。Firefox / Safari / `iPad mini 6` / `Android Nothing` 系は実機試験待ち |

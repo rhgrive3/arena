@@ -6,6 +6,7 @@ import {
   GEAR_EFFICIENCY,
   COMPUTER_POWER_W,
   MAX_EVALS,
+  V_LIM_RESERVE,
   computeLocalCurrentBounds,
   solveBatteryAllocation,
   computeBlendedGearTorque,
@@ -1572,6 +1573,176 @@ describe('P0 Probe: Sec 6.2.4 Implicit Coupled Drive Feasibility (Rapier Snapsho
       expect(() =>
         solveCoupledImplicitStep(world, stepFn, { ...baseOpts, maxNewtonUpdates: -1 }),
       ).toThrow(RangeError);
+    } finally {
+      world.free();
+    }
+  });
+
+  it('U10: classifies initial, intermediate, and final/fallback non-finite Δθ as NON_FINITE_STATE with atomic rollback and clean WASM ownership', () => {
+    const dt = 1 / 240;
+
+    const runScenario = (label: string, failOnCall: number, maxRelax: number, maxNewt: number) => {
+      const { world, rotorHandle } = createIsolatedRotorWorld(dt, CATALOG_WHEELS.W090.inertiaAxial, 5.0);
+      const rBefore = world.getRigidBody(rotorHandle)!;
+      const rotBefore = { ...rBefore.rotation() };
+      const angvelBefore = { ...rBefore.angvel() };
+
+      let callCount = 0;
+      const res = solveCoupledImplicitStep(
+        world,
+        (trialWorld, torques) => {
+          callCount++;
+          const r = trialWorld.getRigidBody(rotorHandle)!;
+          r.addTorque({ x: torques[0]!, y: 0, z: 0 }, true);
+          trialWorld.step();
+          if (callCount === failOnCall) {
+            return { deltaThetas: [Number.NaN] };
+          }
+          // Return a finite but intentionally non-converging deltaTheta so solver advances to later stages
+          return { deltaThetas: [0.05] };
+        },
+        {
+          dt,
+          pCap: 1998,
+          maxRelaxationUpdates: maxRelax,
+          maxNewtonUpdates: maxNewt,
+          motors: [
+            {
+              id: `m_${label}`,
+              motor: CATALOG_MOTORS.M400,
+              ratio: 10,
+              eta: GEAR_EFFICIENCY[10],
+              u: 0.8,
+              initialMotorSpeedRadS: 50,
+            },
+          ],
+        },
+      );
+
+      // Must NEVER throw assertFinite; must classify as NON_FINITE_STATE with world === null
+      expect(res.accepted).toBe(false);
+      expect(res.world).toBeNull();
+      expect(res.failureReason).toBe('NON_FINITE_STATE');
+      expect(res.maxResidual).toBe(Number.POSITIVE_INFINITY);
+      expect(callCount).toBe(failOnCall);
+
+      // Caller's world must remain bit-for-bit untouched (atomic rollback) and still valid/freeable
+      const rAfter = world.getRigidBody(rotorHandle)!;
+      expect(rAfter.isValid()).toBe(true);
+      expect(rAfter.rotation().x).toBe(rotBefore.x);
+      expect(rAfter.rotation().y).toBe(rotBefore.y);
+      expect(rAfter.rotation().z).toBe(rotBefore.z);
+      expect(rAfter.rotation().w).toBe(rotBefore.w);
+      expect(rAfter.angvel().x).toBe(angvelBefore.x);
+      expect(rAfter.angvel().y).toBe(angvelBefore.y);
+      expect(rAfter.angvel().z).toBe(angvelBefore.z);
+
+      // Cleanly free caller's world (verifies no double-free or dangling pointer)
+      world.free();
+    };
+
+    // (a) Initial evaluation (Step 1, call #1)
+    runScenario('initial', 1, 3, 4);
+    // (b) Intermediate relaxation evaluation (Step 2, call #2)
+    runScenario('intermediate_relax', 2, 3, 4);
+    // (c) Intermediate Newton Jacobian probe (Step 3, maxRelax=0 so call #2 is Jacobian probe)
+    runScenario('intermediate_newton', 2, 0, 2);
+    // (d) Final/fallback Step 4 zero-seed restart (maxRelax=0, maxNewt=0 -> call #1 is z0=50, call #2 is z=0 restart)
+    runScenario('fallback_restart', 2, 0, 0);
+  });
+
+  it('matches independent 240Hz backward-Euler DC motor analytical trajectory and verifies motor/torque readback constraints', () => {
+    const dt = 1 / 240; // v1.3 240 Hz internal substep
+    const motor = CATALOG_MOTORS.M400;
+    const ratio = 10 as const;
+    const eta = GEAR_EFFICIENCY[ratio];
+    const I_w = CATALOG_WHEELS.W210.inertiaAxial; // 0.03969 kg·m²
+    const w0 = 45.0; // rad/s -> wm0 = 450 rad/s (strictly voltage-limited linear back-EMF regime)
+    const vLim = motor.vNominal - V_LIM_RESERVE;
+    const pCap = 1998;
+    const steps = 48; // 0.2 s @ 240 Hz
+
+    const setup = createIsolatedRotorWorld(dt, I_w, w0);
+    let world = setup.world;
+    const { baseHandle, rotorHandle } = setup;
+
+    let wAnalytical = w0;
+    let zPrev = ratio * w0;
+    let maxRelSpeedErr = 0;
+
+    try {
+      for (let s = 0; s < steps; s++) {
+        clearDynamicForcesAndTorques(world);
+        const qA0 = { ...world.getRigidBody(baseHandle)!.rotation() };
+        const qB0 = { ...world.getRigidBody(rotorHandle)!.rotation() };
+
+        const res = solveCoupledImplicitStep(
+          world,
+          (trialWorld, torques) => {
+            const b = trialWorld.getRigidBody(baseHandle)!;
+            const r = trialWorld.getRigidBody(rotorHandle)!;
+            r.addTorque({ x: torques[0]!, y: 0, z: 0 }, true);
+            trialWorld.step();
+            return {
+              deltaThetas: [
+                computeRelativeHingeDeltaTheta(qA0, qB0, b.rotation(), r.rotation(), { x: 1, y: 0, z: 0 }),
+              ],
+            };
+          },
+          {
+            dt,
+            pCap,
+            motors: [
+              {
+                id: 'm_analytical',
+                motor,
+                ratio,
+                eta,
+                u: 1.0,
+                initialMotorSpeedRadS: zPrev,
+              },
+            ],
+          },
+        );
+
+        expect(res.accepted).toBe(true);
+        expect(res.world).not.toBeNull();
+        world.free();
+        world = res.world!;
+        zPrev = res.z[0]!;
+
+        // Independent backward-Euler analytical step in voltage-limited linear back-EMF regime:
+        // w_{k+1} = (w_k + (eta * g * Kt * V_lim / (I_w * R)) * dt) / (1 + (eta * g^2 * Kt * Ke / (I_w * R)) * dt)
+        const num = wAnalytical + ((eta * ratio * motor.Kt * vLim) / (I_w * motor.R)) * dt;
+        const den = 1 + ((eta * ratio * ratio * motor.Kt * motor.Ke) / (I_w * motor.R)) * dt;
+        wAnalytical = num / den;
+
+        const wMeasured = world.getRigidBody(rotorHandle)!.angvel().x;
+        const relErr = Math.abs(wMeasured - wAnalytical) / Math.max(1e-6, Math.abs(wAnalytical));
+        if (relErr > maxRelSpeedErr) maxRelSpeedErr = relErr;
+
+        // Verify motor/torque readback constraints on every substep
+        const sum = res.motorSummaries[0]!;
+        const iMaxWinding = motor.tauMax / motor.Kt;
+        expect(Math.abs(sum.terminalVoltageV)).toBeLessThanOrEqual(motor.vNominal);
+        expect(Math.abs(sum.currentA)).toBeLessThanOrEqual(iMaxWinding + 1e-12);
+        expect(Math.abs(motor.Kt * sum.currentA * sum.motorSpeedRadS)).toBeLessThanOrEqual(motor.pRated);
+        expect(sum.Wgear).toBeGreaterThanOrEqual(-1e-8);
+        // Driving regime (P0 >> Pblend=1W): torque readback matches eta * ratio * Kt * I
+        expect(Math.abs(sum.torqueNm - eta * ratio * motor.Kt * sum.currentA)).toBeLessThan(1e-6);
+        // Exact energy conservation: E_bus - E_dump = Wj + Wgear + E_cu
+        expect(
+          Math.abs(sum.E_bus - sum.E_dump - (sum.Wj + sum.Wgear + sum.E_cu)),
+        ).toBeLessThan(1e-9);
+      }
+
+      const wFinal = world.getRigidBody(rotorHandle)!.angvel().x;
+      expect(wFinal).toBeGreaterThan(w0 + 2.0);
+      expect(maxRelSpeedErr).toBeLessThan(5e-3); // < 0.5% agreement over 48 substeps @ 240Hz
+      console.log(
+        `[PROBE implicit-drive] 240Hz backward-Euler DC analytical comparison (${steps} steps): ` +
+          `wFinal=${wFinal.toFixed(4)} vs analytical=${wAnalytical.toFixed(4)} rad/s, maxRelErr=${(maxRelSpeedErr * 100).toFixed(4)}%`,
+      );
     } finally {
       world.free();
     }

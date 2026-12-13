@@ -12,8 +12,27 @@ import {
   MAT3_IDENTITY,
   QUAT_IDENTITY,
   assertValidRotationMat3,
+  boxInertia,
+  canonicalizeQuat as mathCanonicalizeQuat,
+  canonicalizeQuatPhysics,
+  canonicalizeQuatSignOnly,
+  composeCompositeMassProperties,
+  cylinderXInertia,
   decomposeInertiaTensor,
+  invertMat3,
+  mat3FrobeniusDiff,
+  mat3FrobeniusNorm,
+  mat3Mul,
+  mat3ToQuat as mathMat3ToQuat,
+  quatNorm,
+  quatNormalize as mathQuatNormalize,
+  quatToMat3 as mathQuatToMat3,
+  reconstructInertiaTensor,
+  sphereInertia,
   validateQuatInput,
+  vec3Norm,
+  type Mat3 as FlatMat3,
+  type Quat as MathQuat,
 } from '@forge-arena/math';
 import { runP0BrowserSuite, type RapierApi } from '@forge-arena/web-worker';
 
@@ -945,5 +964,204 @@ describe('Mandatory Negative Controls (NEG-03, NEG-07, NEG-08)', () => {
     expect(notRunOrFail.length).toBe(report.gates.length);
     expect(report.summary.passed).toBe(0);
     expect(report.summary.notRun + report.summary.failed).toBe(report.gates.length);
+  });
+});
+
+
+// ===========================================================================
+// 4. SHAPE BOUNDARY, DEGENERATE-INPUT & ROUND-TRIP DETERMINISM PROPERTIES
+// ===========================================================================
+describe('P0 Shape Boundary, Degenerate-Input & Round-Trip Determinism Property Tests', () => {
+  const isCanonicalQuatSign = (q: readonly [number, number, number, number]): boolean => {
+    for (let i = 0; i < 4; i++) {
+      if (!Number.isFinite(q[i]!) || Object.is(q[i]!, -0)) return false;
+    }
+    const order = [3, 0, 1, 2] as const;
+    for (const idx of order) {
+      if (q[idx]! !== 0) {
+        return q[idx]! > 0;
+      }
+    }
+    return false;
+  };
+
+  it('handles tiny dimensions and extreme aspect ratios (1000:1 slender rods, thin wafers, thin-walled tubes) with finite canonical outputs', () => {
+    const validCases: Array<{ name: string; tensor: FlatMat3 }> = [
+      { name: 'tiny_steel_box_0.1mm', tensor: boxInertia(1e-6, 1e-4, 1e-4, 1e-4) },
+      { name: 'slender_rod_1000_to_1', tensor: boxInertia(0.5, 1.0, 0.001, 0.001) },
+      { name: 'thin_wafer_1000_to_1', tensor: boxInertia(0.5, 0.001, 1.0, 1.0) },
+      { name: 'needle_cylinder_1000_to_1', tensor: cylinderXInertia(0.2, 1.0, 0.001, 0) },
+      { name: 'flat_disc_cylinder_1000_to_1', tensor: cylinderXInertia(1.0, 0.001, 1.0, 0) },
+      {
+        name: 'ultra_thin_hollow_tube',
+        tensor: cylinderXInertia(0.4, 0.5, 0.1, 0.1 * (1 - 1e-6)),
+      },
+      { name: 'tiny_sphere_0.1mm', tensor: sphereInertia(1e-5, 1e-4) },
+    ];
+
+    const rotQ = mathQuatNormalize([0.27, -0.41, 0.53, 0.69]);
+    const R = mathQuatToMat3(rotQ);
+    const RT: FlatMat3 = [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]];
+
+    for (const tc of validCases) {
+      // Rotate into arbitrary 3D orientation to test non-diagonal extreme aspect ratios
+      const rotated = mat3Mul(mat3Mul(R, tc.tensor), RT);
+      for (let i = 0; i < 9; i++) {
+        expect(Number.isFinite(rotated[i]!), `${tc.name}[${i}] finite`).toBe(true);
+        expect(Object.is(rotated[i]!, -0), `${tc.name}[${i}] no -0`).toBe(false);
+      }
+
+      const dec = decomposeInertiaTensor(rotated);
+      expect(dec.frobeniusRelError, `${tc.name} frobRelErr`).toBeLessThanOrEqual(1e-10);
+      expect(dec.principalInertia[0]).toBeGreaterThan(0);
+      expect(dec.principalInertia[0]).toBeLessThanOrEqual(dec.principalInertia[1]);
+      expect(dec.principalInertia[1]).toBeLessThanOrEqual(dec.principalInertia[2]);
+      expect(isCanonicalQuatSign(dec.principalAxesQuat), `${tc.name} canonical quat`).toBe(true);
+
+      // Reconstruction accuracy
+      const recon = reconstructInertiaTensor(dec.principalInertia, dec.principalAxesQuat);
+      const relFrob = mat3FrobeniusDiff(recon, rotated) / mat3FrobeniusNorm(rotated);
+      expect(relFrob, `${tc.name} recon relFrob`).toBeLessThanOrEqual(1e-10);
+
+      // Scale-aware inversion works even for tiny-scale tensors (RL-036)
+      const inv = invertMat3(rotated);
+      const prod = mat3Mul(rotated, inv);
+      expect(mat3FrobeniusDiff(prod, MAT3_IDENTITY), `${tc.name} I*I^-1=I`).toBeLessThan(1e-7);
+    }
+  });
+
+  it('rejects degenerate/invalid shape dimensions, zero/asymmetric inertia, and empty composites', () => {
+    // Box invalid dimensions / mass
+    expect(() => boxInertia(0, 0.1, 0.1, 0.1)).toThrow(RangeError);
+    expect(() => boxInertia(-1, 0.1, 0.1, 0.1)).toThrow(RangeError);
+    expect(() => boxInertia(1, 0, 0.1, 0.1)).toThrow(RangeError);
+    expect(() => boxInertia(1, 0.1, -0.01, 0.1)).toThrow(RangeError);
+    expect(() => boxInertia(1, 0.1, 0.1, Number.NaN)).toThrow(RangeError);
+    expect(() => boxInertia(1, Number.POSITIVE_INFINITY, 0.1, 0.1)).toThrow(RangeError);
+
+    // Cylinder / hollow tube invalid dimensions
+    expect(() => cylinderXInertia(0, 0.5, 0.1, 0)).toThrow(RangeError);
+    expect(() => cylinderXInertia(1, 0, 0.1, 0)).toThrow(RangeError);
+    expect(() => cylinderXInertia(1, 0.5, 0, 0)).toThrow(RangeError);
+    expect(() => cylinderXInertia(1, 0.5, 0.1, -0.01)).toThrow(RangeError);
+    expect(() => cylinderXInertia(1, 0.5, 0.1, 0.1)).toThrow(RangeError); // ri === ro
+    expect(() => cylinderXInertia(1, 0.5, 0.1, 0.12)).toThrow(RangeError); // ri > ro
+
+    // Sphere invalid dimensions
+    expect(() => sphereInertia(0, 0.1)).toThrow(RangeError);
+    expect(() => sphereInertia(1, 0)).toThrow(RangeError);
+    expect(() => sphereInertia(1, Number.NaN)).toThrow(RangeError);
+
+    // Zero tensor & sub-unit asymmetric tensor (RL-015)
+    expect(() => decomposeInertiaTensor([0, 0, 0, 0, 0, 0, 0, 0, 0])).toThrow();
+    expect(() => decomposeInertiaTensor([1e-6, 1e-11, 0, 0, 1e-6, 0, 0, 0, 1e-6])).toThrow();
+    expect(() => decomposeInertiaTensor([Number.NaN, 0, 0, 0, 1, 0, 0, 0, 1])).toThrow();
+
+    // Empty composite
+    expect(() => composeCompositeMassProperties([])).toThrow(RangeError);
+  });
+
+  it('enforces quaternion & inertia round-trip determinism across 100 random and boundary cases', () => {
+    const rng = new XorShift32(0x57415631); // 'WAV1'
+
+    // Extreme scale Math.hypot immunity (no 1e+-200 overflow/underflow)
+    expect(vec3Norm([1e200, 0, 0])).toBe(1e200);
+    expect(vec3Norm([1e-200, 0, 0])).toBe(1e-200);
+    expect(mathQuatNormalize([1e200, 0, 0, 0])).toEqual([1, 0, 0, 0]);
+    expect(mathQuatNormalize([0, 0, 0, 1e-200])).toEqual([0, 0, 0, 1]);
+
+    const boundaryQuats: MathQuat[] = [
+      [0, 0, 0, 1],
+      [0, 0, 0, -1],
+      [1, 0, 0, 0],
+      [-1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, -1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, -1, 0],
+      [-0, -1, 0, -5e-13],
+      [-0, 1, -0, 5e-13],
+    ];
+    for (let i = 0; i < 100; i++) {
+      boundaryQuats.push(rng.randomUnitQuat());
+    }
+
+    for (const q of boundaryQuats) {
+      const qNeg: MathQuat = [-q[0], -q[1], -q[2], -q[3]];
+      const cPos = mathCanonicalizeQuat(q);
+      const cNeg = mathCanonicalizeQuat(qNeg);
+      expect(cPos).toEqual(cNeg);
+      expect(isCanonicalQuatSign(cPos)).toBe(true);
+      // Bit-identical determinism & bounded re-canonicalization (<= 2 grid quanta from re-normalizing 1e-12 grid norm)
+      expect(mathCanonicalizeQuat(q)).toEqual(cPos);
+      const cTwice = mathCanonicalizeQuat(cPos);
+      for (let k = 0; k < 4; k++) {
+        expect(Math.abs(cTwice[k]! - cPos[k]!)).toBeLessThanOrEqual(2e-12);
+      }
+
+      // Physics canonicalization yields unit norm & matches for q / -q
+      const pPos = canonicalizeQuatPhysics(q);
+      const pNeg = canonicalizeQuatPhysics(qNeg);
+      expect(pPos).toEqual(pNeg);
+      expect(Math.abs(quatNorm(pPos) - 1)).toBeLessThan(1e-14);
+      expect(isCanonicalQuatSign(pPos)).toBe(true);
+
+      // Sign-only canonicalization matches for q / -q and preserves no -0
+      const sPos = canonicalizeQuatSignOnly(q);
+      const sNeg = canonicalizeQuatSignOnly(qNeg);
+      expect(sPos).toEqual(sNeg);
+      expect(canonicalizeQuatSignOnly(sPos)).toEqual(sPos);
+      expect(isCanonicalQuatSign(sPos)).toBe(true);
+
+      // Rotation matrix round-trip: q -> Mat3 -> Quat -> Mat3
+      const M1 = mathQuatToMat3(pPos);
+      const qBack = canonicalizeQuatPhysics(mathMat3ToQuat(M1, { canonicalize: false }));
+      const M2 = mathQuatToMat3(qBack);
+      expect(mat3FrobeniusDiff(M1, M2)).toBeLessThan(1e-11);
+    }
+
+    // 40 inertia round-trip determinism cases (random + degenerate + near-degenerate)
+    const specialDiagList: Array<[number, number, number]> = [
+      [0.05, 0.05, 0.05], // triple degenerate
+      [0.02, 0.06, 0.06], // double degenerate (high)
+      [0.04, 0.04, 0.07], // double degenerate (low)
+      [0.05, 0.05 * (1 + 5e-13), 0.08], // <= 1e-12 cluster
+      [0.05, 0.05 * (1 + 1e-11), 0.08], // > 1e-12 distinct
+    ];
+    for (let i = 0; i < 35; i++) {
+      const m = rng.range(0.05, 25.0);
+      const sx = rng.range(0.01, 0.8);
+      const sy = rng.range(0.01, 0.8);
+      const sz = rng.range(0.01, 0.8);
+      const bi = boxInertia(m, sx, sy, sz);
+      specialDiagList.push([bi[0], bi[4], bi[8]]);
+    }
+
+    for (const [d0, d1, d2] of specialDiagList) {
+      const qR = rng.randomUnitQuat();
+      const R = mathQuatToMat3(qR);
+      const RT: FlatMat3 = [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]];
+      const diag: FlatMat3 = [d0, 0, 0, 0, d1, 0, 0, 0, d2];
+      const I = mat3Mul(mat3Mul(R, diag), RT);
+
+      const dec1 = decomposeInertiaTensor(I);
+      const dec2 = decomposeInertiaTensor(I);
+      // Bit-identical determinism
+      expect(dec1.principalInertia).toEqual(dec2.principalInertia);
+      expect(dec1.principalAxesQuat).toEqual(dec2.principalAxesQuat);
+      expect(dec1.frobeniusRelError).toBeLessThanOrEqual(1e-10);
+      expect(isCanonicalQuatSign(dec1.principalAxesQuat)).toBe(true);
+
+      // Reconstruct & re-decompose stability
+      const IRecon = reconstructInertiaTensor(dec1.principalInertia, dec1.principalAxesQuat);
+      expect(mat3FrobeniusDiff(IRecon, I) / mat3FrobeniusNorm(I)).toBeLessThanOrEqual(1e-10);
+      const decRe = decomposeInertiaTensor(IRecon);
+      for (let k = 0; k < 3; k++) {
+        const rel =
+          Math.abs(decRe.principalInertia[k]! - dec1.principalInertia[k]!) /
+          dec1.principalInertia[k]!;
+        expect(rel).toBeLessThan(1e-10);
+      }
+    }
   });
 });

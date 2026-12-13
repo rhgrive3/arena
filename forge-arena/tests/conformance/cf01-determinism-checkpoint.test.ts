@@ -14,9 +14,13 @@ import {
   verifySha256WebCryptoParity,
 } from '../../packages/physics-probes/src/sha256.js';
 import {
+  BINARY_STATE_WRITER_MAX_CAPACITY,
+  BinaryStateWriter,
   P0_ENGINE_WASM_HASH_HEX,
   P0_RULESET_HASH_HEX,
   STATE_DIGEST_MAGIC_BYTES,
+  UNWRAP_ALIAS_THRESHOLD_RAD,
+  UnwrappedAngleTracker,
   STATE_PHASE_COMPETITION,
   applyIntegrationParameters,
   canonicalizeQuaternionSign,
@@ -31,7 +35,6 @@ import {
   findFirstByteDiff,
   normalizeFiniteF64,
   restoreCheckpoint,
-  updateUnwrappedRevoluteAngles,
   type BodyDigestRecord,
   type HandleRegistry,
   type ApplyIntegrationParametersInput,
@@ -61,7 +64,7 @@ interface ComplexFixtureContext {
   bodiesById: Map<string, RAPIER.RigidBody>;
   jointsById: Map<string, RAPIER.ImpulseJoint>;
   activeContactPairs: Set<string>;
-  unwrappedAngles: Map<string, number>;
+  unwrappedTracker: UnwrappedAngleTracker;
 }
 
 /**
@@ -299,15 +302,16 @@ function buildComplexFixture(): ComplexFixtureContext {
     ccd2,
   );
 
+  const registry: HandleRegistry = { bodies, colliders, joints };
   return {
     world,
     eventQueue,
-    registry: { bodies, colliders, joints },
+    registry,
     colliderHandleToId,
     bodiesById,
     jointsById,
     activeContactPairs: new Set<string>(),
-    unwrappedAngles: new Map<string, number>(),
+    unwrappedTracker: UnwrappedAngleTracker.fromWorld(world, registry),
   };
 }
 
@@ -396,16 +400,8 @@ function stepAndObserve(
   }
 
   const bodies = extractRapierBodiesState(ctx.world, ctx.registry);
-  const wrappedJoints = extractRapierJointsState(ctx.world, ctx.registry);
-  const wrappedRevoluteMap = new Map<string, number>();
-  for (let i = 0; i < ctx.registry.joints.length; i++) {
-    const jEntry = ctx.registry.joints[i]!;
-    if (jEntry.kind === 'revolute') {
-      wrappedRevoluteMap.set(jEntry.id, wrappedJoints[i]!.positionOrAngle);
-    }
-  }
-  ctx.unwrappedAngles = updateUnwrappedRevoluteAngles(ctx.unwrappedAngles, wrappedRevoluteMap);
-  const joints = extractRapierJointsState(ctx.world, ctx.registry, ctx.unwrappedAngles);
+  ctx.unwrappedTracker.updateFromWorld(ctx.world, ctx.registry, P0_INTEGRATION_PARAMS.dt);
+  const joints = extractRapierJointsState(ctx.world, ctx.registry, ctx.unwrappedTracker);
 
   const contacts: PartContactDigestRecord[] = ctx.registry.colliders.map((c) => {
     const contactNow = activeColliders.has(c.id);
@@ -569,7 +565,7 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
 
     const savedCheckpoint = captureCheckpoint(ctxB.world, ctxB.registry);
     const savedActiveContactPairs = new Set(ctxB.activeContactPairs);
-    const savedUnwrappedAngles = new Map(ctxB.unwrappedAngles);
+    const savedUnwrappedSnapshot = ctxB.unwrappedTracker.snapshot();
 
     // Pollute the live world heavily (impulses, teleports, extra steps, bogus events)
     for (const [id, body] of ctxB.bodiesById.entries()) {
@@ -617,7 +613,7 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
       bodiesById: new Map(restored.bodiesById),
       jointsById: new Map(restored.jointsById),
       activeContactPairs: new Set(savedActiveContactPairs),
-      unwrappedAngles: new Map(savedUnwrappedAngles),
+      unwrappedTracker: UnwrappedAngleTracker.fromSnapshot(savedUnwrappedSnapshot),
     };
 
     for (let t = CHECKPOINT_TICK; t < TOTAL_TICKS; t++) {
@@ -915,13 +911,16 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
         bodiesById.set(id, b);
       }
 
-      return { world, registry: { bodies, colliders, joints } as HandleRegistry, bodiesById };
+      const registry: HandleRegistry = { bodies, colliders, joints };
+      const unwrappedTracker = UnwrappedAngleTracker.fromWorld(world, registry);
+      return { world, registry, bodiesById, unwrappedTracker };
     };
 
     const stepChain = (
       world: RAPIER.World,
       registry: HandleRegistry,
       bodiesById: ReadonlyMap<string, RAPIER.RigidBody>,
+      unwrappedTracker: UnwrappedAngleTracker,
       tick: number,
     ): string => {
       for (const b of bodiesById.values()) {
@@ -950,7 +949,8 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
 
       world.step();
       const bodies = extractRapierBodiesState(world, registry);
-      const joints = extractRapierJointsState(world, registry);
+      unwrappedTracker.updateFromWorld(world, registry, P0_INTEGRATION_PARAMS.dt);
+      const joints = extractRapierJointsState(world, registry, unwrappedTracker);
       return computeStateDigestV1({
         identity,
         phase: STATE_PHASE_COMPETITION,
@@ -964,7 +964,7 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
     const r1 = buildChainWorld();
     const digests1: string[] = [];
     for (let t = 0; t < TOTAL_TICKS; t++) {
-      digests1.push(stepChain(r1.world, r1.registry, r1.bodiesById, t));
+      digests1.push(stepChain(r1.world, r1.registry, r1.bodiesById, r1.unwrappedTracker, t));
     }
     const cp1 = captureCheckpoint(r1.world, r1.registry);
     r1.world.free();
@@ -973,7 +973,7 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
     const r2 = buildChainWorld();
     const digests2: string[] = [];
     for (let t = 0; t < TOTAL_TICKS; t++) {
-      digests2.push(stepChain(r2.world, r2.registry, r2.bodiesById, t));
+      digests2.push(stepChain(r2.world, r2.registry, r2.bodiesById, r2.unwrappedTracker, t));
     }
     const cp2 = captureCheckpoint(r2.world, r2.registry);
     r2.world.free();
@@ -982,9 +982,10 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
     const r3 = buildChainWorld();
     const digests3: string[] = [];
     for (let t = 0; t < CHECKPOINT_TICK; t++) {
-      digests3.push(stepChain(r3.world, r3.registry, r3.bodiesById, t));
+      digests3.push(stepChain(r3.world, r3.registry, r3.bodiesById, r3.unwrappedTracker, t));
     }
     const midCp = captureCheckpoint(r3.world, r3.registry);
+    const midUnwrappedSnapshot = r3.unwrappedTracker.snapshot();
 
     // Pollute chain heavily
     for (const b of r3.bodiesById.values()) {
@@ -998,8 +999,11 @@ describe('CF01: Determinism & Checkpoint Reproducibility Suite', () => {
     expect(restored.handles.collidersPreserved).toBe(true);
     expect(restored.handles.jointsPreserved).toBe(true);
 
+    const restoredTracker = UnwrappedAngleTracker.fromSnapshot(midUnwrappedSnapshot);
     for (let t = CHECKPOINT_TICK; t < TOTAL_TICKS; t++) {
-      digests3.push(stepChain(restored.world, restored.reboundRegistry, restored.bodiesById, t));
+      digests3.push(
+        stepChain(restored.world, restored.reboundRegistry, restored.bodiesById, restoredTracker, t),
+      );
     }
     const cp3 = captureCheckpoint(restored.world, restored.reboundRegistry);
     restored.world.free();
@@ -1227,7 +1231,8 @@ describe('Spec 9.1 state-layout-p0.json 1:1 schema parity, real ruleset/engine h
             },
           ],
         };
-        const [jointState] = extractRapierJointsState(world, registry);
+        const tracker = UnwrappedAngleTracker.fromWorld(world, registry);
+        const [jointState] = extractRapierJointsState(world, registry, tracker);
         return jointState!.positionOrAngle;
       } finally {
         world.free();
@@ -1405,17 +1410,15 @@ describe('Spec 9.1 state-layout-p0.json 1:1 schema parity, real ruleset/engine h
       };
 
       // Rotate in +90 deg steps from 0 -> pi/2 -> pi -> 3*pi/2 (crosses +pi boundary)
-      const stepAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
-      let unwrapped = new Map<string, number>();
+      const stepAngles = [Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+      const tracker = UnwrappedAngleTracker.fromWorld(world, registry);
       let finalJointState: { positionOrAngle: number; velocity: number; unwrappedAngle: number } | undefined;
 
       for (const theta of stepAngles) {
         const half = theta / 2;
         bB.setRotation({ x: Math.sin(half), y: 0, z: 0, w: Math.cos(half) }, true);
-        const raw = extractRapierJointsState(world, registry);
-        const wrappedMap = new Map<string, number>([['hinge', raw[0]!.positionOrAngle]]);
-        unwrapped = updateUnwrappedRevoluteAngles(unwrapped, wrappedMap);
-        finalJointState = extractRapierJointsState(world, registry, unwrapped)[0]!;
+        tracker.updateFromWorld(world, registry, 1 / 240);
+        finalJointState = extractRapierJointsState(world, registry, tracker)[0]!;
       }
 
       // Wrapped angle is -pi/2, while cumulative unwrapped angle is +3*pi/2 (> Math.PI)
@@ -1423,7 +1426,7 @@ describe('Spec 9.1 state-layout-p0.json 1:1 schema parity, real ruleset/engine h
       expect(finalJointState!.unwrappedAngle).toBeGreaterThan(Math.PI);
       expect(finalJointState!.unwrappedAngle).toBeCloseTo((3 * Math.PI) / 2, 6);
 
-      // Verify stateDigest encodes cumulative unwrappedAngle and distinguishes it from wrapped fallback
+      // Verify stateDigest distinguishes +3*pi/2 from -pi/2 at the exact same wrapped pose
       const bodies = extractRapierBodiesState(world, registry);
       const withUnwrapped = computeStateDigestV1({
         identity,
@@ -1432,14 +1435,14 @@ describe('Spec 9.1 state-layout-p0.json 1:1 schema parity, real ruleset/engine h
         bodies,
         joints: [finalJointState!],
       });
-      const withoutUnwrapped = computeStateDigestV1({
+      const atNegHalfPi = computeStateDigestV1({
         identity,
         phase: STATE_PHASE_COMPETITION,
         tick: 10,
         bodies,
-        joints: extractRapierJointsState(world, registry),
+        joints: extractRapierJointsState(world, registry, new Map([['hinge', -Math.PI / 2]])),
       });
-      expect(withUnwrapped.digestHex).not.toBe(withoutUnwrapped.digestHex);
+      expect(withUnwrapped.digestHex).not.toBe(atNegHalfPi.digestHex);
 
       // Parse Tag 2 payload directly from encoded bytes and confirm unwrappedAngle === +3*pi/2
       const dv = new DataView(
@@ -1462,6 +1465,223 @@ describe('Spec 9.1 state-layout-p0.json 1:1 schema parity, real ruleset/engine h
     } finally {
       world.free();
     }
+  });
+});
+
+describe('Wave 1: UnwrappedAngleTracker (U02/U04/U09) & BinaryStateWriter Bounds (U08)', () => {
+  const buildSingleRevoluteWorld = () => {
+    const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+    const bA = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const bB = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCanSleep(false));
+    const jd = RAPIER.JointData.revolute(
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: 0 },
+      { x: 1, y: 0, z: 0 },
+    );
+    const j = world.createImpulseJoint(jd, bA, bB, true);
+    const registry: HandleRegistry = {
+      bodies: [
+        { id: 'a', handle: bA.handle },
+        { id: 'b', handle: bB.handle },
+      ],
+      colliders: [],
+      joints: [
+        {
+          id: 'hinge',
+          handle: j.handle,
+          kind: 'revolute',
+          bodyAId: 'a',
+          bodyBId: 'b',
+          axisLocalA: [1, 0, 0],
+        },
+      ],
+    };
+    const setAngle = (theta: number) => {
+      const half = theta / 2;
+      bB.setRotation({ x: Math.sin(half), y: 0, z: 0, w: Math.cos(half) }, true);
+    };
+    return { world, bA, bB, registry, setAngle };
+  };
+
+  it('U02/U04/U09: throws explicit Error when revolute unwrapped angle is omitted or missing', () => {
+    const { world, registry } = buildSingleRevoluteWorld();
+    try {
+      // Omitting unwrappedAngles altogether must throw instead of fabricating wrapped angle
+      expect(() => extractRapierJointsState(world, registry)).toThrow(
+        /Missing cumulative unwrapped angle for revolute joint 'hinge'/,
+      );
+      // Empty Map must throw
+      expect(() => extractRapierJointsState(world, registry, new Map())).toThrow(
+        /Missing cumulative unwrapped angle for revolute joint 'hinge'/,
+      );
+      // Uninitialized tracker must throw
+      expect(() => extractRapierJointsState(world, registry, new UnwrappedAngleTracker())).toThrow(
+        /Missing cumulative unwrapped angle for revolute joint 'hinge'/,
+      );
+    } finally {
+      world.free();
+    }
+  });
+
+  it('U02/U04/U09: multi-revolution (3pi/2 vs -pi/2) produces distinct stateDigest and reversal across ±pi is exact', () => {
+    const identity = createP0FixtureIdentityHashes('wave1-multi-rev-reversal');
+    const { world, registry, setAngle } = buildSingleRevoluteWorld();
+    try {
+      const tracker = UnwrappedAngleTracker.fromWorld(world, registry);
+
+      // Forward across +pi to +3pi/2 (and further to +5pi/2)
+      for (const theta of [Math.PI / 2, Math.PI, (3 * Math.PI) / 2]) {
+        setAngle(theta);
+        tracker.updateFromWorld(world, registry, 1 / 240);
+      }
+      expect(tracker.get('hinge')).toBeCloseTo((3 * Math.PI) / 2, 6);
+      const bodies = extractRapierBodiesState(world, registry);
+      const digest3PiOver2 = computeStateDigestV1({
+        identity,
+        phase: STATE_PHASE_COMPETITION,
+        tick: 3,
+        bodies,
+        joints: extractRapierJointsState(world, registry, tracker),
+      });
+
+      // Compare against fresh tracker initialized at -pi/2 (identical wrapped pose, 1 revolution behind)
+      const trackerNegHalfPi = new UnwrappedAngleTracker().initJoint('hinge', -Math.PI / 2);
+      const digestNegPiOver2 = computeStateDigestV1({
+        identity,
+        phase: STATE_PHASE_COMPETITION,
+        tick: 3,
+        bodies,
+        joints: extractRapierJointsState(world, registry, trackerNegHalfPi),
+      });
+      expect(digest3PiOver2.digestHex).not.toBe(digestNegPiOver2.digestHex);
+
+      // Reversal back across ±pi: 3pi/2 -> pi -> pi/2 -> 0 -> -pi/2 -> -pi -> -3pi/2
+      for (const theta of [Math.PI, Math.PI / 2, 0, -Math.PI / 2, -Math.PI, (-3 * Math.PI) / 2]) {
+        setAngle(theta);
+        tracker.updateFromWorld(world, registry, 1 / 240);
+      }
+      expect(tracker.get('hinge')).toBeCloseTo((-3 * Math.PI) / 2, 6);
+      expect(tracker.hasAliasRisk('hinge')).toBe(false);
+    } finally {
+      world.free();
+    }
+  });
+
+  it('U02/U04/U09: detects unwrap alias risk at the 0.9*pi boundary (angle delta and omega*dt)', () => {
+    const tracker = new UnwrappedAngleTracker().initJoint('hinge', 0);
+
+    // Below boundary: 0.89 * pi -> no alias risk
+    tracker.update(new Map([['hinge', 0.89 * Math.PI]]));
+    expect(tracker.hasAliasRisk('hinge')).toBe(false);
+    expect(tracker.getEntry('hinge')!.maxObservedAbsDelta).toBeCloseTo(0.89 * Math.PI, 12);
+
+    // At/above boundary: delta = 0.90 * pi -> alias risk flagged
+    tracker.initJoint('hinge', 0);
+    tracker.update(new Map([['hinge', UNWRAP_ALIAS_THRESHOLD_RAD]]));
+    expect(tracker.hasAliasRisk('hinge')).toBe(true);
+
+    // Velocity-based alias risk: small angle step but |omega_rel| * dt >= 0.9 * pi
+    tracker.initJoint('hinge', 0);
+    const dt = 1 / 240;
+    const highOmega = (UNWRAP_ALIAS_THRESHOLD_RAD / dt) * 1.01;
+    tracker.update(new Map([['hinge', 0.05]]), new Map([['hinge', highOmega]]), dt);
+    expect(tracker.hasAliasRisk('hinge')).toBe(true);
+  });
+
+  it('U02/U04/U09: checkpoint save -> pollute -> restore and rejected trial rollback preserve cumulative revolutions', () => {
+    const identity = createP0FixtureIdentityHashes('wave1-checkpoint-rollback-rev');
+    const { world, registry, setAngle } = buildSingleRevoluteWorld();
+    try {
+      const tracker = UnwrappedAngleTracker.fromWorld(world, registry);
+
+      // Spin 1.5 full revolutions (+3pi)
+      for (let k = 1; k <= 6; k++) {
+        setAngle((k * Math.PI) / 2);
+        tracker.updateFromWorld(world, registry, 1 / 240);
+      }
+      expect(tracker.get('hinge')).toBeCloseTo(3 * Math.PI, 6);
+
+      // 1. Rejected trial rollback via clone()
+      const speculative = tracker.clone();
+      for (let k = 7; k <= 10; k++) {
+        setAngle((k * Math.PI) / 2);
+        speculative.updateFromWorld(world, registry, 1 / 240);
+      }
+      expect(speculative.get('hinge')).toBeCloseTo(5 * Math.PI, 6);
+      // Roll back by discarding speculative clone -> original tracker untouched at 3*pi
+      expect(tracker.get('hinge')).toBeCloseTo(3 * Math.PI, 6);
+
+      // Restore body pose back to 3*pi before taking checkpoint
+      setAngle(3 * Math.PI);
+      const savedWorldCp = captureCheckpoint(world, registry);
+      const savedTrackerSnap = tracker.snapshot();
+      const digestAtSave = computeStateDigestV1({
+        identity,
+        phase: STATE_PHASE_COMPETITION,
+        tick: 6,
+        bodies: extractRapierBodiesState(world, registry),
+        joints: extractRapierJointsState(world, registry, tracker),
+      }).digestHex;
+
+      // 2. Pollute both world and tracker by spinning 2 extra revolutions (+7pi)
+      for (let k = 7; k <= 14; k++) {
+        setAngle((k * Math.PI) / 2);
+        tracker.updateFromWorld(world, registry, 1 / 240);
+      }
+      expect(tracker.get('hinge')).toBeCloseTo(7 * Math.PI, 6);
+
+      // Restore world checkpoint + tracker snapshot
+      const restored = restoreCheckpoint(RAPIER, savedWorldCp);
+      try {
+        tracker.restore(savedTrackerSnap);
+        expect(tracker.get('hinge')).toBeCloseTo(3 * Math.PI, 6);
+        const digestAfterRestore = computeStateDigestV1({
+          identity,
+          phase: STATE_PHASE_COMPETITION,
+          tick: 6,
+          bodies: extractRapierBodiesState(restored.world, restored.reboundRegistry),
+          joints: extractRapierJointsState(restored.world, restored.reboundRegistry, tracker),
+        }).digestHex;
+        expect(digestAfterRestore).toBe(digestAtSave);
+      } finally {
+        restored.world.free();
+      }
+    } finally {
+      world.free();
+    }
+  });
+
+  it('U08: BinaryStateWriter handles initialCapacity=0 and 1 without infinite loop, rejects invalid capacities, and enforces overflow guard', () => {
+    // initialCapacity=0 must grow cleanly instead of looping infinitely on 0 * 2
+    const w0 = new BinaryStateWriter(0);
+    w0.writeU8(0xab);
+    w0.writeU32LE(0x12345678);
+    w0.writeF64LE(3.5);
+    const out0 = w0.toUint8Array();
+    expect(out0.byteLength).toBe(1 + 4 + 8);
+    expect(out0[0]).toBe(0xab);
+    const dv0 = new DataView(out0.buffer, out0.byteOffset, out0.byteLength);
+    expect(dv0.getUint32(1, true)).toBe(0x12345678);
+    expect(dv0.getFloat64(5, true)).toBe(3.5);
+
+    // initialCapacity=1 grows across multi-byte writes
+    const w1 = new BinaryStateWriter(1);
+    w1.writeBytes(new Uint8Array(200).fill(0x5a));
+    expect(w1.toUint8Array().byteLength).toBe(200);
+    expect(w1.toUint8Array()[199]).toBe(0x5a);
+
+    // Invalid initialCapacity values rejected
+    expect(() => new BinaryStateWriter(-1)).toThrow(RangeError);
+    expect(() => new BinaryStateWriter(Number.NaN)).toThrow(RangeError);
+    expect(() => new BinaryStateWriter(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    expect(() => new BinaryStateWriter(1.5)).toThrow(RangeError);
+    expect(() => new BinaryStateWriter(BINARY_STATE_WRITER_MAX_CAPACITY + 1)).toThrow(RangeError);
+
+    // Overflow guard with bounded maxCapacity
+    const bounded = new BinaryStateWriter(0, 16);
+    bounded.writeBytes(new Uint8Array(16).fill(0x11));
+    expect(bounded.toUint8Array().byteLength).toBe(16);
+    expect(() => bounded.writeU8(0x22)).toThrow(/capacity overflow/i);
   });
 });
 

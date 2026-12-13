@@ -95,6 +95,8 @@ describe('P0 Probe (Section 2.1): Wheel rolling, 0.08m step contact, CCD, and 5-
 
       expect(Math.abs(-finalP.z - expectedDist) / expectedDist).toBeLessThan(0.02);
       expect(finalSlip).toBeLessThan(0.05);
+      expect(maxSlipSpeed).toBeLessThan(0.2);
+      expect(maxAbsVy).toBeLessThan(0.1);
       expect(maxHeightErr).toBeLessThan(0.005);
       expect(contactSteps).toBe(480);
     } finally {
@@ -401,5 +403,131 @@ describe('P0 Probe (Section 2.1): Wheel rolling, 0.08m step contact, CCD, and 5-
     } finally {
       world.free();
     }
+  });
+  it('5. prevents tunneling on high-speed CCD bullet-to-bullet head-on contact and conserves linear momentum', () => {
+    function runBulletToBullet(opts: {
+      maxCcdSubsteps: number;
+      ccdEnabled: boolean;
+      softCcdPrediction: number;
+    }) {
+      const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+      world.timestep = DT;
+      world.numSolverIterations = SOLVER_ITERATIONS;
+      world.maxCcdSubsteps = opts.maxCcdSubsteps;
+
+      try {
+        const radius = 0.02; // 40 mm diameter
+        const massA = 0.5;
+        const massB = 0.5;
+        const vInit = 100; // 200 m/s relative closing speed -> 0.833 m/substep (~20.8 diameters/substep)
+        const restitution = 0.9;
+
+        const descA = RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(-1.03, 0, 0)
+          .setLinvel(vInit, 0, 0)
+          .setCcdEnabled(opts.ccdEnabled)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setCanSleep(false);
+        const descB = RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(1.0, 0, 0)
+          .setLinvel(-vInit, 0, 0)
+          .setCcdEnabled(opts.ccdEnabled)
+          .setLinearDamping(0)
+          .setAngularDamping(0)
+          .setCanSleep(false);
+
+        if (opts.softCcdPrediction > 0) {
+          descA.setSoftCcdPrediction(opts.softCcdPrediction);
+          descB.setSoftCcdPrediction(opts.softCcdPrediction);
+        }
+
+        const bodyA = world.createRigidBody(descA);
+        const colA = world.createCollider(
+          RAPIER.ColliderDesc.ball(radius)
+            .setMass(massA)
+            .setFriction(0)
+            .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+            .setRestitution(restitution)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+          bodyA,
+        );
+
+        const bodyB = world.createRigidBody(descB);
+        const colB = world.createCollider(
+          RAPIER.ColliderDesc.ball(radius)
+            .setMass(massB)
+            .setFriction(0)
+            .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply)
+            .setRestitution(restitution)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average),
+          bodyB,
+        );
+
+        const p0 = massA * vInit + massB * -vInit;
+        let hitCount = 0;
+        let crossedThrough = false;
+        let maxMomentumErr = 0;
+
+        for (let step = 1; step <= 20; step++) {
+          world.step();
+          const xA = bodyA.translation().x;
+          const xB = bodyB.translation().x;
+          if (xA > xB) crossedThrough = true;
+
+          const vA = bodyA.linvel().x;
+          const vB = bodyB.linvel().x;
+          const pNow = massA * vA + massB * vB;
+          const pErr = Math.abs(pNow - p0);
+          if (pErr > maxMomentumErr) maxMomentumErr = pErr;
+
+          world.contactPair(colA, colB, (m) => {
+            if (m.numContacts() > 0) hitCount++;
+          });
+        }
+
+        return {
+          finalXA: bodyA.translation().x,
+          finalXB: bodyB.translation().x,
+          finalVA: bodyA.linvel().x,
+          finalVB: bodyB.linvel().x,
+          hitCount,
+          crossedThrough,
+          maxMomentumErr,
+        };
+      } finally {
+        world.free();
+      }
+    }
+
+    // Negative controls: without softCcdPrediction, dynamic-vs-dynamic 200 m/s spheres tunnel in Rapier 0.21
+    const noCcd = runBulletToBullet({ maxCcdSubsteps: 0, ccdEnabled: false, softCcdPrediction: 0 });
+    const hardCcdOnly = runBulletToBullet({ maxCcdSubsteps: 2, ccdEnabled: true, softCcdPrediction: 0 });
+    // Positive verification: speculative CCD (softCcdPrediction >= half-step displacement) catches 200 m/s head-on impact
+    const specCcd = runBulletToBullet({ maxCcdSubsteps: 2, ccdEnabled: true, softCcdPrediction: 0.5 });
+
+    console.log(
+      `[Probe-5 CCD Bullet-to-Bullet (200 m/s closing, d=40mm)]\n` +
+        `  maxSub=0 pred=0  : crossed=${noCcd.crossedThrough}, hits=${noCcd.hitCount}, vA=${noCcd.finalVA.toFixed(2)}, vB=${noCcd.finalVB.toFixed(2)}\n` +
+        `  maxSub=2 pred=0  : crossed=${hardCcdOnly.crossedThrough}, hits=${hardCcdOnly.hitCount}, vA=${hardCcdOnly.finalVA.toFixed(2)}, vB=${hardCcdOnly.finalVB.toFixed(2)}\n` +
+        `  maxSub=2 pred=0.5: crossed=${specCcd.crossedThrough}, hits=${specCcd.hitCount}, vA=${specCcd.finalVA.toFixed(2)}, vB=${specCcd.finalVB.toFixed(2)}, maxPErr=${specCcd.maxMomentumErr.toExponential(3)}`,
+    );
+
+    // Negative control: discrete stepping tunnels straight through
+    expect(noCcd.crossedThrough).toBe(true);
+    expect(noCcd.hitCount).toBe(0);
+    expect(noCcd.finalVA).toBeGreaterThan(95);
+    expect(noCcd.finalVB).toBeLessThan(-95);
+
+    // Documented Rapier 0.21 dynamic-vs-dynamic CCD behavior: hard CCD alone without softCcdPrediction tunnels at 200 m/s
+    expect(hardCcdOnly.crossedThrough).toBe(true);
+
+    // Positive verification: speculative CCD prevents tunneling, rebounds with e=0.9 (-90/+90 m/s), and conserves momentum
+    expect(specCcd.crossedThrough).toBe(false);
+    expect(specCcd.hitCount).toBeGreaterThan(0);
+    expect(specCcd.finalVA).toBeCloseTo(-90.0, 1);
+    expect(specCcd.finalVB).toBeCloseTo(90.0, 1);
+    expect(specCcd.finalXA).toBeLessThan(specCcd.finalXB);
+    expect(specCcd.maxMomentumErr).toBeLessThan(1e-3);
   });
 });

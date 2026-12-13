@@ -786,4 +786,147 @@ describe('P0 Probe: Rapier RevoluteImpulseJoint Passive Brake API (Sec 2.1 & 6.2
       adapter.dispose();
     }
   });
+
+  it('verifies 240Hz passive brake static hold vs breakaway threshold, simultaneous active drive + brake row coexistence, and reaction torque conservation', () => {
+    const dt = 1 / 240; // v1.3 240 Hz internal substep
+    const I_chassis = 0.4; // kg·m²
+    const I_wheel = CATALOG_WHEELS.W210.inertiaAxial; // 0.03969 kg·m²
+    const I_eff = (I_chassis * I_wheel) / (I_chassis + I_wheel);
+
+    // (a) Passive brake static hold vs breakaway threshold sweep
+    const tauBrake = 4.0; // N·m
+    const subThresholdFractions = [0.5, 0.95, 0.99];
+    for (const frac of subThresholdFractions) {
+      const { world, rotor, joint } = createRotorWorld({ dt, inertiaX: I_wheel });
+      joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
+      joint.configureMotorVelocity(0, 1e6);
+      joint.setMotorMaxForce(tauBrake);
+
+      let maxAbsW = 0;
+      for (let i = 0; i < 48; i++) {
+        rotor.resetTorques(true);
+        rotor.addTorque({ x: frac * tauBrake, y: 0, z: 0 }, true);
+        world.step();
+        maxAbsW = Math.max(maxAbsW, Math.abs(rotor.angvel().x));
+      }
+      expect(maxAbsW).toBeLessThan(1e-3);
+      world.free();
+    }
+
+    const superThresholdFractions = [1.05, 1.25, 1.5];
+    for (const frac of superThresholdFractions) {
+      const { world, rotor, joint } = createRotorWorld({ dt, inertiaX: I_wheel });
+      joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
+      joint.configureMotorVelocity(0, 1e6);
+      joint.setMotorMaxForce(tauBrake);
+
+      const tauExt = frac * tauBrake;
+      const steps = 24;
+      for (let i = 0; i < steps; i++) {
+        rotor.resetTorques(true);
+        rotor.addTorque({ x: tauExt, y: 0, z: 0 }, true);
+        world.step();
+      }
+      const expectedW = ((tauExt - tauBrake) / I_wheel) * (steps * dt);
+      const measuredW = rotor.angvel().x;
+      expect(measuredW).toBeGreaterThan(0);
+      expect(Math.abs(measuredW - expectedW) / expectedW).toBeLessThan(0.02);
+      world.free();
+    }
+
+    // (b) & (c) Simultaneous active drive torque + independent revolute passive brake row coexistence
+    //           and equal-and-opposite reaction torque conservation on a 2-body dynamic rig
+    const adapter = new RapierPhysicsAdapter({
+      gravity: [0, 0, 0],
+      substepDt: dt,
+      internalSubsteps: 2,
+      numSolverIterations: 8,
+    });
+    try {
+      adapter.createBody({
+        id: 'chassis',
+        type: 'dynamic',
+        translation: [0, 0, 0],
+        canSleep: false,
+        linearDamping: 0,
+        angularDamping: 0,
+        explicitMassProperties: {
+          mass: 10.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [I_chassis, I_chassis, I_chassis],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createBody({
+        id: 'wheel',
+        type: 'dynamic',
+        translation: [0, 0, 0],
+        canSleep: false,
+        linearDamping: 0,
+        angularDamping: 0,
+        explicitMassProperties: {
+          mass: CATALOG_WHEELS.W210.mass,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [I_wheel, 0.02, 0.02],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createJoint({
+        id: 'hinge',
+        kind: 'revolute',
+        bodyA: 'chassis',
+        bodyB: 'wheel',
+        anchorA: [0, 0, 0],
+        anchorB: [0, 0, 0],
+        axisA: [1, 0, 0],
+        axisB: [1, 0, 0],
+        contactsEnabled: false,
+      });
+
+      const brakeRowNm = 1.5;
+      adapter.setPassiveBrake('hinge', brakeRowNm, 1e6);
+
+      // Sub-threshold drive torque (1.0 N·m < 1.5 N·m brake row) -> holds static while conserving L=0
+      for (let i = 0; i < 24; i++) {
+        adapter.clearForcesAndTorques();
+        adapter.applyEqualOppositeTorquePair({ jointId: 'hinge', torque: 1.0 });
+        adapter.stepSubstep();
+      }
+      const cHold = adapter.getBodyState('chassis');
+      const wHold = adapter.getBodyState('wheel');
+      expect(Math.abs(wHold.angvel[0] - cHold.angvel[0])).toBeLessThan(1e-3);
+      expect(Math.abs(I_chassis * cHold.angvel[0] + I_wheel * wHold.angvel[0])).toBeLessThan(1e-5);
+
+      // Super-threshold active drive torque (4.0 N·m) + 1.5 N·m passive brake row -> net 2.5 N·m
+      const driveNm = 4.0;
+      const coexistSteps = 48;
+      let maxLx = 0;
+      let maxOffAxisL = 0;
+      for (let i = 0; i < coexistSteps; i++) {
+        adapter.clearForcesAndTorques();
+        adapter.applyEqualOppositeTorquePair({ jointId: 'hinge', torque: driveNm });
+        adapter.stepSubstep();
+        const c = adapter.getBodyState('chassis');
+        const w = adapter.getBodyState('wheel');
+        const lx = I_chassis * c.angvel[0] + I_wheel * w.angvel[0];
+        const ly = I_chassis * c.angvel[1] + 0.02 * w.angvel[1];
+        const lz = I_chassis * c.angvel[2] + 0.02 * w.angvel[2];
+        maxLx = Math.max(maxLx, Math.abs(lx));
+        maxOffAxisL = Math.max(maxOffAxisL, Math.abs(ly), Math.abs(lz));
+      }
+
+      const cEnd = adapter.getBodyState('chassis');
+      const wEnd = adapter.getBodyState('wheel');
+      const wRelMeasured = wEnd.angvel[0] - cEnd.angvel[0];
+      const wRelExpected = ((driveNm - brakeRowNm) / I_eff) * (coexistSteps * dt);
+
+      expect(wEnd.angvel[0]).toBeGreaterThan(0);
+      expect(cEnd.angvel[0]).toBeLessThan(0);
+      expect(Math.abs(wRelMeasured - wRelExpected) / wRelExpected).toBeLessThan(0.01);
+      expect(maxLx).toBeLessThan(1e-5);
+      expect(maxOffAxisL).toBeLessThan(1e-5);
+    } finally {
+      adapter.dispose();
+    }
+  });
 });

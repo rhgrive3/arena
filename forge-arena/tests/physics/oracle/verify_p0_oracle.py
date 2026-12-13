@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-Unified Analytical Python Oracle for FORGE ARENA P0 Physics Verification
-Compliant with Design Spec v1.3 Sections 2.1, 5, 6.2, 6.2.5, and 14.2.
+Unified Analytical Python Oracle & Anti-Fabrication Verifier for FORGE ARENA P0
+Compliant with Design Spec v1.3 Sections 2.1, 5, 6.2, 6.2.5, 10.3, and 14.2.
 
 Zero-side-effect CLI:
-  --self-test           Run all 7 analytical oracle sections and print JSON to stdout (writes NO files).
-  --verify <report.json> Strictly verify a P0 bench/test report JSON (supports both list-shaped
-                        {"gates": [...]} and dict-shaped {"PH01": {...}} schemas). Fails if ANY
-                        required gate is missing, NOT_RUN, FAIL, or contains non-finite metrics.
-  --out <path>          Explicitly write output JSON to <path> (rejects /tmp paths).
+  --self-test            Run all 7 analytical oracle sections and print JSON to stdout (writes NO files).
+  --verify <report.json> Strictly verify a P0 browser report JSON (all 15 required gates) or PR #6 bench
+                         JSON against independent Python analytical physics & Spec v1.3 tolerances.
+                         NEVER trusts "PASS" strings alone; rejects missing/duplicate/NOT_RUN/UNKNOWN/FAIL
+                         gates, non-finite metrics, cross-field inconsistencies, and out-of-tolerance values.
+  --out <path>           Explicitly write output JSON to <path> (rejects /tmp paths).
 """
 
 from __future__ import annotations
@@ -16,7 +17,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -37,6 +37,7 @@ G_STD = 9.80665
 G_WRONG = 9.5
 SUBSTEP_DT = 1.0 / 240.0
 OUTER_DT = 1.0 / 120.0
+W_CLAMP_188_5 = 60.0 * math.pi  # 188.49555921538757 rad/s
 
 FRICTION_MACHINE: Dict[str, float] = {
     "rubber": 0.95,
@@ -49,6 +50,11 @@ FRICTION_TERRAIN: Dict[str, float] = {
     "wet": 0.35,
     "rock": 0.75,
 }
+ALL_VALID_MU_GEOM: Tuple[float, ...] = tuple(
+    math.sqrt(mu_m * mu_t)
+    for mu_m in FRICTION_MACHINE.values()
+    for mu_t in FRICTION_TERRAIN.values()
+)
 
 MOTORS: Dict[str, Dict[str, float]] = {
     "M200": {"R": 0.70, "Kt": 0.0382, "Ke": 0.0382, "tau_max": 0.8, "P_rated": 200.0},
@@ -67,11 +73,38 @@ GEAR_EFFICIENCIES: Dict[int, float] = {
     20: 0.82,
 }
 
-REQUIRED_GATES = ("PH01", "PH02", "PH04", "PH05", "PH06")
+REQUIRED_BROWSER_GATES: Tuple[str, ...] = (
+    "PH01",
+    "PH02",
+    "PH04",
+    "PH05",
+    "PH06",
+    "PH14",
+    "PROBE_TRIMESH",
+    "PROBE_BRAKE",
+    "PROBE_CHECKPOINT",
+    "PROBE_IMPLICIT_DRIVE",
+    "PROBE_CCD_STEP",
+    "PROBE_ANGVEL_CLAMP",
+    "PROBE_WORKER_POOL",
+    "CF01",
+    "PERF_P0",
+)
+
+REQUIRED_PR6_GATES: Tuple[str, ...] = (
+    "PH01",
+    "PH02",
+    "PH04",
+    "PH05",
+    "PH06",
+    "PH14_MAX_SCALE_48_160",
+    "CF01_DETERMINISM_10X",
+    "P0-IMPLICIT-DRIVE-POC",
+)
 
 
 # =============================================================================
-# Helper math utilities
+# Helper math & inspection utilities
 # =============================================================================
 def _is_finite_number(val: Any) -> bool:
     return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
@@ -97,6 +130,37 @@ def _check_all_finite(obj: Any, path: str = "") -> List[str]:
             bad.extend(_check_all_finite(v, sub))
         return bad
     return bad
+
+
+def _get_num(metrics: Mapping[str, Any], *candidate_keys: str) -> Optional[float]:
+    for k in candidate_keys:
+        if k in metrics and _is_finite_number(metrics[k]):
+            return float(metrics[k])
+    return None
+
+
+def _get_bool(metrics: Mapping[str, Any], *candidate_keys: str) -> Optional[bool]:
+    for k in candidate_keys:
+        if k in metrics and isinstance(metrics[k], bool):
+            return metrics[k]
+    return None
+
+
+def _get_str(metrics: Mapping[str, Any], *candidate_keys: str) -> Optional[str]:
+    for k in candidate_keys:
+        if k in metrics and isinstance(metrics[k], str) and len(metrics[k].strip()) > 0:
+            return metrics[k].strip()
+    return None
+
+
+def _is_hex(val: Optional[str], min_len: int = 8, exact_len: Optional[int] = None) -> bool:
+    if val is None:
+        return False
+    if exact_len is not None and len(val) != exact_len:
+        return False
+    if len(val) < min_len:
+        return False
+    return all(ch in "0123456789abcdefABCDEF" for ch in val)
 
 
 def _rot_z(theta_rad: float) -> np.ndarray:
@@ -150,30 +214,50 @@ def _quat_to_mat3(q: np.ndarray) -> np.ndarray:
 
 
 # =============================================================================
-# Section 1: PH01 — Freefall (K=1 & K=8 + g=9.5 negative control)
+# Section 1: PH01 — Freefall (K=1 & K=8 + TGS-Soft 0.3s + g=9.5 negative)
 # =============================================================================
 def compute_ph01() -> Dict[str, Any]:
     y0 = 10.0
     t_total = 1.0
 
-    def semi_implicit_euler(g: float, dt: float, steps: int) -> Tuple[float, float]:
-        # Exact closed-form for v_{k+1} = v_k - g*dt, y_{k+1} = y_k + v_{k+1}*dt
+    def semi_implicit_euler(g: float, dt: float, steps: int, y_init: float = y0) -> Tuple[float, float]:
         v_n = -g * dt * steps
-        y_n = y0 - g * (dt * dt) * (steps * (steps + 1) / 2.0)
+        y_n = y_init - g * (dt * dt) * (steps * (steps + 1) / 2.0)
         return y_n, v_n
 
     y_cont = y0 - 0.5 * G_STD * (t_total ** 2)
     v_cont = -G_STD * t_total
 
-    # K=1: 120 steps at dt=1/120
     y_k1, v_k1 = semi_implicit_euler(G_STD, OUTER_DT, 120)
-    # K=8 (240Hz substep, 240 steps)
     y_k8, v_k8 = semi_implicit_euler(G_STD, SUBSTEP_DT, 240)
 
-    # Negative control: wrong gravity g=9.5 m/s^2 at 240Hz
     y_wrong, v_wrong = semi_implicit_euler(G_WRONG, SUBSTEP_DT, 240)
     wrong_err_vs_k8 = abs(y_wrong - y_k8)
     wrong_err_vs_cont = abs(y_wrong - y_cont)
+
+    # TGS-Soft K=8 at t = 0.3 s (matching browser PH01 & PR #6 60/120/240/480 Hz)
+    t_03 = 0.3
+    k_tgs = 8
+    tgs_cases: Dict[str, Dict[str, float]] = {}
+    for hz in (60, 120, 240, 480):
+        dt_hz = 1.0 / hz
+        n_eff = int(round(t_03 * hz)) * k_tgs
+        dt_eff = dt_hz / k_tgs
+        y_disc, v_disc = semi_implicit_euler(G_STD, dt_eff, n_eff, y_init=1.0)
+        y_c03 = 1.0 - 0.5 * G_STD * (t_03 ** 2)
+        pos_lag_m = abs(y_disc - y_c03)
+        tgs_cases[f"{hz}Hz"] = {
+            "dt_s": dt_hz,
+            "pos_err_vs_cont_m": pos_lag_m,
+            "pos_err_vs_cont_cm": pos_lag_m * 100.0,
+            "y_discrete_m": y_disc,
+            "v_discrete_mps": v_disc,
+        }
+
+    neg_vel_err_03 = abs((G_STD - G_WRONG) * t_03)  # 0.091995 m/s
+    y_std_03, _ = semi_implicit_euler(G_STD, SUBSTEP_DT / k_tgs, 72 * k_tgs, y_init=1.0)
+    y_wrg_03, _ = semi_implicit_euler(G_WRONG, SUBSTEP_DT / k_tgs, 72 * k_tgs, y_init=1.0)
+    neg_pos_diff_03_m = abs(y_wrg_03 - y_std_03)
 
     passed = (
         abs(y_k8 - (y_cont - 0.5 * G_STD * SUBSTEP_DT * t_total)) < 1e-12
@@ -189,11 +273,14 @@ def compute_ph01() -> Dict[str, Any]:
         "continuous": {"y_1s": y_cont, "v_1s": v_cont},
         "K1_120Hz": {"dt": OUTER_DT, "steps": 120, "y_1s": y_k1, "v_1s": v_k1, "err_vs_cont": abs(y_k1 - y_cont)},
         "K8_240Hz": {"dt": SUBSTEP_DT, "steps": 240, "y_1s": y_k8, "v_1s": v_k8, "err_vs_cont": abs(y_k8 - y_cont)},
+        "tgs_k8_0_3s": tgs_cases,
         "negative_g9_5": {
             "y_1s": y_wrong,
             "v_1s": v_wrong,
             "err_vs_K8": wrong_err_vs_k8,
             "err_vs_cont": wrong_err_vs_cont,
+            "vel_err_at_0_3s_mps": neg_vel_err_03,
+            "pos_diff_at_0_3s_m": neg_pos_diff_03_m,
             "rejected_at_1mm_tol": wrong_err_vs_k8 > 0.001,
         },
     }
@@ -203,7 +290,6 @@ def compute_ph01() -> Dict[str, Any]:
 # Section 2: PH02 — Mass, Inertia & Torque-Free Precession (Vector L)
 # =============================================================================
 def compute_ph02() -> Dict[str, Any]:
-    # 1. Rotated 30 deg L-shape composite (two boxes)
     theta = math.radians(30.0)
     R30 = _rot_z(theta)
     comp_a_m, comp_a_pos_local = 2.0, np.array([0.0, 0.0, 0.0])
@@ -226,18 +312,15 @@ def compute_ph02() -> Dict[str, Any]:
     I_recon = eigvecs @ np.diag(eigvals) @ eigvecs.T
     rel_frob_lshape = float(np.linalg.norm(I_recon - I_total, "fro") / np.linalg.norm(I_total, "fro"))
 
-    # 2. W140 & W210 cylinders + sphere
     I_w140 = _cylinder_x_inertia(0.85, 0.08, 0.14)
     I_w210 = _cylinder_x_inertia(1.80, 0.11, 0.21)
     I_sphere = _sphere_inertia(2.0, 0.25)
 
-    # 3. Near-degenerate inertia tensor (eps = 1e-10)
     eps = 1e-10
     I_near_deg = R30 @ np.diag([0.05, 0.05 + eps, 0.08]) @ R30.T
     ev_nd, Q_nd = np.linalg.eigh(I_near_deg)
     rel_frob_nd = float(np.linalg.norm(Q_nd @ np.diag(ev_nd) @ Q_nd.T - I_near_deg, "fro") / np.linalg.norm(I_near_deg, "fro"))
 
-    # 4. Torque-free Euler precession: SciPy RK45 (or RK4 fallback) tracking VECTOR L in world frame
     I_prec = np.array([0.04, 0.07, 0.11], dtype=np.float64)
     omega0 = np.array([3.0, 2.0, 1.5], dtype=np.float64)
     q0 = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
@@ -246,9 +329,7 @@ def compute_ph02() -> Dict[str, Any]:
         q = y[:4]
         w = y[4:7]
         q_norm = q / np.linalg.norm(q)
-        # dq/dt = 0.5 * q * [wx, wy, wz, 0]
         dq = 0.5 * _quat_mul(q_norm, np.array([w[0], w[1], w[2], 0.0]))
-        # I * dw/dt = -w x (I * w)
         Iw = I_prec * w
         dw = -np.cross(w, Iw) / I_prec
         return np.concatenate([dq, dw])
@@ -260,7 +341,6 @@ def compute_ph02() -> Dict[str, Any]:
         y_end = sol.y[:, -1]
         integrator = "scipy_RK45"
     else:
-        # High-accuracy RK4 fallback (2000 steps)
         y_cur = y_init.copy()
         dt_rk = t_end / 2000.0
         for step_i in range(2000):
@@ -286,7 +366,6 @@ def compute_ph02() -> Dict[str, Any]:
     T_end = 0.5 * float(np.dot(w_end, I_prec * w_end))
     T_rel_err = abs(T_end - T0) / T0
 
-    # W140 flat-wheel check: Ix > Iy = Iz
     w140_flat_wheel_ok = bool(I_w140[0, 0] > I_w140[1, 1] and abs(I_w140[1, 1] - I_w140[2, 2]) < 1e-15)
 
     passed = (
@@ -337,36 +416,42 @@ def compute_ph02() -> Dict[str, Any]:
 # =============================================================================
 def compute_ph04() -> Dict[str, Any]:
     pairs: List[Dict[str, Any]] = []
+    pairs_by_key: Dict[str, Dict[str, Any]] = {}
     max_mul_vs_avg_diff = 0.0
     max_mul_vs_min_diff = 0.0
     max_mul_vs_max_diff = 0.0
 
     for m_name, mu_m in FRICTION_MACHINE.items():
         for t_name, mu_t in FRICTION_TERRAIN.items():
-            # Spec stores sqrt(mu) on each collider with Multiply combine rule -> mu_eff = sqrt(mu_m * mu_t)
             c_m = math.sqrt(mu_m)
             c_t = math.sqrt(mu_t)
             mu_mul = c_m * c_t
             mu_avg = 0.5 * (c_m + c_t)
             mu_min = min(c_m, c_t)
             mu_max = max(c_m, c_t)
+            theta_crit_deg = math.degrees(math.atan(mu_mul))
+            theta_slide_rad = math.radians(theta_crit_deg + 2.0)
+            slide_accel = G_STD * (math.sin(theta_slide_rad) - mu_mul * math.cos(theta_slide_rad))
 
             max_mul_vs_avg_diff = max(max_mul_vs_avg_diff, abs(mu_mul - mu_avg))
             max_mul_vs_min_diff = max(max_mul_vs_min_diff, abs(mu_mul - mu_min))
             max_mul_vs_max_diff = max(max_mul_vs_max_diff, abs(mu_mul - mu_max))
 
-            pairs.append({
+            rec = {
                 "pair": f"{m_name}_on_{t_name}",
                 "mu_machine": mu_m,
                 "mu_terrain": mu_t,
                 "stored_sqrt_m": c_m,
                 "stored_sqrt_t": c_t,
                 "mu_eff_multiply": mu_mul,
-                "critical_angle_deg": math.degrees(math.atan(mu_mul)),
+                "critical_angle_deg": theta_crit_deg,
+                "slide_accel_plus2deg_mps2": slide_accel,
                 "mu_if_average": mu_avg,
                 "mu_if_min": mu_min,
                 "mu_if_max": mu_max,
-            })
+            }
+            pairs.append(rec)
+            pairs_by_key[f"{m_name}-{t_name}"] = rec
 
     combine_rule_discriminated = (
         len(pairs) == 12
@@ -379,6 +464,7 @@ def compute_ph04() -> Dict[str, Any]:
         "status": "PASS" if combine_rule_discriminated else "FAIL",
         "pair_count": len(pairs),
         "pairs": pairs,
+        "pairs_by_key": pairs_by_key,
         "combine_rule_discrimination": {
             "max_abs_diff_multiply_vs_average": max_mul_vs_avg_diff,
             "max_abs_diff_multiply_vs_min": max_mul_vs_min_diff,
@@ -392,7 +478,6 @@ def compute_ph04() -> Dict[str, Any]:
 # Section 4: PH05 — Isolated Collision (1D + 3D Oblique + Static)
 # =============================================================================
 def compute_ph05() -> Dict[str, Any]:
-    # 1. 1D central collision (m1=2.0, v1=4.0; m2=3.0, v2=-1.0)
     m1, m2 = 2.0, 3.0
     v1_0, v2_0 = 4.0, -1.0
     cases_1d: List[Dict[str, Any]] = []
@@ -420,7 +505,11 @@ def compute_ph05() -> Dict[str, Any]:
             "ke_loss": ke0 - ke1,
         })
 
-    # 2. 3D oblique impact against static ground (normal = +Y)
+    # PR #6 Case A reference (m1=2, m2=1, v1=4, v2=0, e=0.05)
+    j_a = -(1.0 + 0.05) * (4.0 - 0.0) / (1.0 / 2.0 + 1.0 / 1.0)
+    case_a_v1_x = 4.0 + j_a / 2.0
+    case_a_v2_x = 0.0 - j_a / 1.0
+
     m_ball = 1.5
     v_in = np.array([3.0, -4.0, 1.0], dtype=np.float64)
     n_hat = np.array([0.0, 1.0, 0.0], dtype=np.float64)
@@ -435,7 +524,6 @@ def compute_ph05() -> Dict[str, Any]:
     v_out = v_in + (j_n_ob * n_hat - j_t_mag * t_hat) / m_ball
     cone_ok = j_t_mag <= mu_oblique * j_n_ob + 1e-12
 
-    # 3. Static resting equilibrium
     m_static = 2.5
     normal_force_static = m_static * G_STD
 
@@ -443,6 +531,7 @@ def compute_ph05() -> Dict[str, Any]:
     return {
         "status": "PASS" if passed else "FAIL",
         "collision_1d": cases_1d,
+        "caseA_m2_m1_e0_05": {"v1_after_x": case_a_v1_x, "v2_after_x": case_a_v2_x},
         "collision_3d_oblique": {
             "v_in": v_in.tolist(),
             "v_out": v_out.tolist(),
@@ -466,7 +555,6 @@ def _motor_eval(motor_name: str, cmd: float, omega_m: float, v_bus: float = V_NO
     R, Kt, Ke, tau_max, P_rated = m["R"], m["Kt"], m["Ke"], m["tau_max"], m["P_rated"]
     P_lim = P_rated - 0.02
 
-    # Voltage command clamped to [-V_LIM, V_LIM]
     v_cmd = max(-V_LIM, min(V_LIM, cmd * v_bus))
     emf = Ke * omega_m
     i_raw = (v_cmd - emf) / R
@@ -475,11 +563,8 @@ def _motor_eval(motor_name: str, cmd: float, omega_m: float, v_bus: float = V_NO
     v_eff = emf + i_clamped * R
     p_elec = v_eff * i_clamped
 
-    # Per-motor power cap (motoring only; regen not limited upward)
     if p_elec > P_lim and v_eff != 0.0:
-        # Solve (emf + i*R)*i = P_lim for i with same sign as i_clamped
         sign_i = 1.0 if i_clamped >= 0 else -1.0
-        # R*i^2 + emf*i - P_lim = 0
         disc = emf * emf + 4.0 * R * P_lim
         i_cap = (-emf + sign_i * math.sqrt(max(0.0, disc))) / (2.0 * R)
         i_clamped = i_cap
@@ -495,14 +580,12 @@ def _solve_bus_scale(
     p_cap_total: float,
     iters: int,
 ) -> Dict[str, Any]:
-    """Solve shared scale alpha in [0, 1] via bisection so sum(max(0, P_i(alpha))) + COMPUTER_POWER_W <= p_cap_total."""
     p_avail = max(0.0, p_cap_total - COMPUTER_POWER_W)
 
     def bus_load(alpha: float) -> float:
         total = 0.0
         for name, cmd, omega_m in motor_specs:
             ev = _motor_eval(name, alpha * cmd, omega_m)
-            # No-regen-offset: negative electrical power clamped to 0
             total += max(0.0, ev["p_elec"])
         return total
 
@@ -521,21 +604,15 @@ def _solve_bus_scale(
 
 
 def compute_sec6_2() -> Dict[str, Any]:
-    # Single-motor sanity for M200 and M400
     m200_stall = _motor_eval("M200", 1.0, 0.0)
     m400_stall = _motor_eval("M400", 1.0, 0.0)
 
-    # 4xM400 bus limiting at 2kW and 1kW
-    # Operating point where each M400 draws ~380W -> 4x ~ 1520W (under 2kW, over 1kW)
-    # and high-load point near 400W each -> compare 24-iter vs 80-iter bisection
     fleet_high = [("M400", 1.0, 260.0)] * 4
     res_2kw_24 = _solve_bus_scale(fleet_high, 2000.0, BISECTION_ITERS)
     res_1kw_24 = _solve_bus_scale(fleet_high, 1000.0, BISECTION_ITERS)
     res_1kw_80 = _solve_bus_scale(fleet_high, 1000.0, 80)
     bisection_diff = abs(res_1kw_24["alpha"] - res_1kw_80["alpha"])
 
-    # No-regen-offset test: 2 motors motoring + 2 motors regenerating
-    # Regenerating motor: cmd=0.0, omega_m=400 rad/s -> emf > 0, i < 0, p_elec < 0
     regen_ev = _motor_eval("M400", 0.0, 400.0)
     mixed_fleet = [
         ("M400", 1.0, 260.0),
@@ -554,7 +631,6 @@ def compute_sec6_2() -> Dict[str, Any]:
         and abs(res_mixed["alpha"] - res_motoring_only["alpha"]) < 1e-12
     )
 
-    # Continuous 1W blend band check around P_avail
     def blend_weight(p_excess: float) -> float:
         if p_excess <= 0.0:
             return 0.0
@@ -599,19 +675,14 @@ def compute_sec6_2() -> Dict[str, Any]:
 # Section 6: SEC6_2_5_BRAKE — TGS-8 Passive Brake, Hill-Hold/Slip, Zero-Crossing
 # =============================================================================
 def compute_sec6_2_5_brake() -> Dict[str, Any]:
-    # TGS-8 passive brake model:
-    # Effective implicit damping: omega_{k+1} = omega_k / (1 + c_eff * dt / I) when unsaturated,
-    # or capped by |tau_brake| <= tau_max.
-    I_wheel = 0.00833  # W140
-    tau_max = 4.0  # N*m
-    c_damp = 2.0  # N*m*s/rad
+    I_wheel = 0.00833
+    tau_max = 4.0
+    c_damp = 2.0
     dt = SUBSTEP_DT
 
-    # 1. Zero-crossing non-reversal check from small positive omega
     omega = 0.05
     reversed_sign = False
     for _ in range(120):
-        # Implicit clamped passive brake impulse
         tau_req = c_damp * omega
         tau_applied = min(tau_max, abs(tau_req))
         delta_w_max = (tau_applied * dt) / I_wheel
@@ -622,24 +693,15 @@ def compute_sec6_2_5_brake() -> Dict[str, Any]:
         if omega < -1e-15:
             reversed_sign = True
 
-    # 2. Hill-hold vs slip threshold
-    # Wheel radius r = 0.14m, m_share = 5.0 kg
     r = 0.14
     m_share = 5.0
-    theta_hold_deg = 20.0
-    theta_slip_deg = 45.0
-    tau_grav_hold = m_share * G_STD * math.sin(math.radians(theta_hold_deg)) * r
-    tau_grav_slip = m_share * G_STD * math.sin(math.radians(theta_slip_deg)) * r
-    # Choose brake max torque between hold and slip
+    tau_grav_hold = m_share * G_STD * math.sin(math.radians(20.0)) * r
+    tau_grav_slip = m_share * G_STD * math.sin(math.radians(45.0)) * r
     tau_brake_cap = 3.5
     holds_at_20deg = tau_grav_hold < tau_brake_cap
     slips_at_45deg = tau_grav_slip > tau_brake_cap
 
-    # 3. Negative control: un-clamped explicit Euler with oversized damping WOULD reverse sign
-    omega_explicit_bad = 0.05
-    tau_bad = c_damp * omega_explicit_bad
-    # If someone applies full tau_max blindly in wrong/unclamped explicit step:
-    omega_after_bad = omega_explicit_bad - (tau_max * dt) / I_wheel
+    omega_after_bad = 0.05 - (tau_max * dt) / I_wheel
     explicit_would_reverse = omega_after_bad < 0.0
 
     passed = (
@@ -674,9 +736,8 @@ def compute_sec6_2_5_brake() -> Dict[str, Any]:
 # Section 7: SEC6_2_ANGVEL_CLAMP_188_5 — Ratio 1 & 3 Phantom Energy Sink Table
 # =============================================================================
 def compute_sec6_2_angvel_clamp_188_5() -> Dict[str, Any]:
-    # Rapier's internal angular velocity clamp at dt=1/240 is 0.25 * pi / dt = 60 * pi rad/s
-    w_clamp = 60.0 * math.pi  # 188.49555921538757 rad/s
-    w_m_noload = V_NOM / MOTORS["M200"]["Ke"]  # 24.0 / 0.0382 = 628.2722513089005 rad/s
+    w_clamp = W_CLAMP_188_5
+    w_m_noload = V_NOM / MOTORS["M200"]["Ke"]
 
     rows: List[Dict[str, Any]] = []
     for motor_name in ("M200", "M400"):
@@ -691,8 +752,6 @@ def compute_sec6_2_angvel_clamp_188_5() -> Dict[str, Any]:
                 i_max = m["tau_max"] / Kt
                 i_at_clamp = min(i_max, max(0.0, (V_LIM - emf_at_clamp) / R))
                 tau_m_at_clamp = Kt * i_at_clamp
-                # Mechanical power entering gear = tau_m * w_m_at_clamp; delivered to joint = eff * P_mech_m
-                # Phantom energy sink at clamp = mechanical shaft power absorbed by artificial velocity clamp
                 p_sink = eff * tau_m_at_clamp * w_m_at_clamp
             else:
                 emf_at_clamp = V_NOM
@@ -710,7 +769,6 @@ def compute_sec6_2_angvel_clamp_188_5() -> Dict[str, Any]:
                 "P_sink_at_clamp_W": p_sink,
             })
 
-    # Verify expected exact values for ratio 1 and 3
     by_key = {(r["motor"], r["ratio"]): r for r in rows}
     expected_sinks = {
         ("M200", 1): 143.26,
@@ -758,7 +816,7 @@ def run_self_test() -> Dict[str, Any]:
         and all(sec.get("status") == "PASS" for sec in sections.values())
     )
     return {
-        "oracle_version": "1.0-unified",
+        "oracle_version": "2.0-unified-antifabrication",
         "overall_status": "PASS" if all_pass else "FAIL",
         "has_scipy": HAS_SCIPY,
         "non_finite_issues": non_finite,
@@ -767,95 +825,801 @@ def run_self_test() -> Dict[str, Any]:
 
 
 # =============================================================================
-# Strict Report Verifier (List-shaped & Dict-shaped schemas)
+# Strict Anti-Fabrication Report Verifier (15-Gate Browser & PR #6 Bench)
 # =============================================================================
-def _extract_gate_map(report: Mapping[str, Any]) -> Dict[str, Mapping[str, Any]]:
+def _extract_gate_map_with_duplicates(
+    report: Mapping[str, Any],
+) -> Tuple[Dict[str, Mapping[str, Any]], List[str], int]:
     """
-    Normalize both supported report schemas into a dict mapping gate_id -> gate_record:
-      1) List-shaped: {"gates": [{"id": "PH01", "status": "PASS", ...}, ...]}
-      2) Dict-shaped: {"gates": {"PH01": {"status": "PASS", ...}}} OR {"PH01": {"status": "PASS", ...}}
+    Extract gate map while explicitly detecting duplicate gate IDs.
+    Returns (gate_map, duplicate_ids, total_gate_entries).
     """
     gate_map: Dict[str, Mapping[str, Any]] = {}
+    duplicates: List[str] = []
+    total_entries = 0
+
     gates_field = report.get("gates")
     if isinstance(gates_field, list):
         for entry in gates_field:
-            if isinstance(entry, Mapping):
-                gid = entry.get("id") or entry.get("gateId") or entry.get("gate")
-                if isinstance(gid, str):
-                    gate_map[gid] = entry
+            if not isinstance(entry, Mapping):
+                continue
+            total_entries += 1
+            gid = entry.get("id") or entry.get("gateId") or entry.get("gate")
+            if isinstance(gid, str) and gid.strip():
+                gid_clean = gid.strip()
+                if gid_clean in gate_map:
+                    duplicates.append(gid_clean)
+                else:
+                    gate_map[gid_clean] = entry
     elif isinstance(gates_field, Mapping):
         for gid, entry in gates_field.items():
             if isinstance(entry, Mapping):
-                gate_map[str(gid)] = entry
+                total_entries += 1
+                gate_map[str(gid).strip()] = entry
     else:
         for gid, entry in report.items():
-            if isinstance(entry, Mapping) and ("status" in entry or "passed" in entry or "metrics" in entry):
-                gate_map[str(gid)] = entry
-    return gate_map
+            if isinstance(entry, Mapping) and ("status" in entry or "metrics" in entry):
+                total_entries += 1
+                gate_map[str(gid).strip()] = entry
+
+    return gate_map, duplicates, total_entries
 
 
-def verify_report(report_path: Path) -> Dict[str, Any]:
+def verify_report_data(
+    data: Any,
+    source_label: str = "<memory>",
+    oracle_self_test: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Verify an already-parsed P0 report dictionary against independent Python analytical physics.
+    NEVER trusts reported "PASS" strings alone.
+    """
+    if oracle_self_test is None:
+        oracle_self_test = run_self_test()
+    sec = oracle_self_test["sections"]
+
+    checks: List[Dict[str, Any]] = []
     errors: List[str] = []
+
+    def add_check(gate_id: str, check_name: str, passed: bool, detail: Dict[str, Any]) -> None:
+        checks.append({
+            "gateId": gate_id,
+            "check": check_name,
+            "status": "PASS" if passed else "FAIL",
+            "detail": detail,
+        })
+        if not passed:
+            errors.append(f"[{gate_id}] {check_name} FAILED: {detail}")
+
+    if not isinstance(data, Mapping):
+        add_check("GLOBAL", "root_is_object", False, {"type": type(data).__name__})
+        return {
+            "status": "FAIL",
+            "report_path": source_label,
+            "check_count": len(checks),
+            "failed_count": len(errors),
+            "checks": checks,
+            "errors": errors,
+        }
+
+    # 1. Global finiteness check (catches NaN, Infinity, -Infinity anywhere in the report)
+    non_finite = _check_all_finite(data)
+    add_check("GLOBAL", "all_numbers_finite", len(non_finite) == 0, {"non_finite": non_finite})
+
+    # 2. Extract gates & detect duplicates
+    gate_map, duplicates, total_entries = _extract_gate_map_with_duplicates(data)
+    add_check("GLOBAL", "no_duplicate_gate_ids", len(duplicates) == 0, {"duplicates": duplicates})
+
+    # Detect schema: PR #6 8-gate bench JSON vs PR #8 15-gate browser-p0-report.json
+    is_pr6_schema = (
+        "PH14_MAX_SCALE_48_160" in gate_map
+        or "CF01_DETERMINISM_10X" in gate_map
+        or "P0-IMPLICIT-DRIVE-POC" in gate_map
+    ) and "PERF_P0" not in gate_map
+
+    required_gates = REQUIRED_PR6_GATES if is_pr6_schema else REQUIRED_BROWSER_GATES
+
+    # 3. Verify EVERY required gate is present & has status == "PASS", and NO extra gate is NOT_RUN/UNKNOWN/FAIL
+    for gid in required_gates:
+        g = gate_map.get(gid)
+        if g is None:
+            add_check(gid, "required_gate_present", False, {"error": "missing_required_gate"})
+            continue
+        status_raw = g.get("status")
+        status_ok = isinstance(status_raw, str) and status_raw == "PASS"
+        add_check(gid, "reported_status_is_PASS", status_ok, {"status": status_raw})
+        metrics = g.get("metrics")
+        add_check(
+            gid,
+            "metrics_is_dict",
+            isinstance(metrics, Mapping) and len(metrics) > 0,
+            {"has_metrics": isinstance(metrics, Mapping), "key_count": len(metrics) if isinstance(metrics, Mapping) else 0},
+        )
+
+    for gid, g in gate_map.items():
+        if gid not in required_gates:
+            st = g.get("status")
+            ok_extra = isinstance(st, str) and st == "PASS"
+            add_check(gid, "extra_gate_status_is_PASS", ok_extra, {"status": st})
+
+    def req_num(gid: str, check_name: str, m: Mapping[str, Any], key: str) -> Optional[float]:
+        v = _get_num(m, key)
+        if v is None:
+            add_check(gid, check_name, False, {"error": "missing_or_non_finite_numeric_metric", "key": key, "raw": m.get(key)})
+            return None
+        return v
+
+    def req_bool(gid: str, check_name: str, m: Mapping[str, Any], key: str) -> Optional[bool]:
+        v = _get_bool(m, key)
+        if v is None:
+            add_check(gid, check_name, False, {"error": "missing_or_non_bool_metric", "key": key, "raw": m.get(key)})
+            return None
+        return v
+
+    # -------------------------------------------------------------------------
+    # Cross-field top-level consistency (Browser 15-gate schema)
+    # -------------------------------------------------------------------------
+    if not is_pr6_schema:
+        # Top-level status
+        add_check("GLOBAL", "top_level_status_OK", data.get("status") == "OK", {"status": data.get("status")})
+
+        # Summary block
+        summary = data.get("summary")
+        if not isinstance(summary, Mapping):
+            add_check("GLOBAL", "summary_block_present", False, {"error": "missing summary"})
+        else:
+            req_passed = _get_num(summary, "requiredPassed")
+            req_total = _get_num(summary, "requiredGates")
+            tot_gates = _get_num(summary, "totalGates")
+            passed_cnt = _get_num(summary, "passed")
+            failed_cnt = _get_num(summary, "failed")
+            not_run_cnt = _get_num(summary, "notRun")
+            req_failed = _get_num(summary, "requiredFailed")
+            req_not_run = _get_num(summary, "requiredNotRun")
+            all_req_passed = _get_bool(summary, "allRequiredPassed")
+            tot_dur = _get_num(summary, "totalDurationMs")
+
+            actual_pass_count = sum(1 for g in gate_map.values() if g.get("status") == "PASS")
+            summary_ok = (
+                req_passed == 15
+                and req_total == 15
+                and tot_gates == total_entries
+                and passed_cnt == actual_pass_count
+                and failed_cnt == 0
+                and not_run_cnt == 0
+                and req_failed == 0
+                and req_not_run == 0
+                and all_req_passed is True
+                and tot_dur is not None and tot_dur > 0
+            )
+            add_check("GLOBAL", "summary_cross_field_consistency", summary_ok, {
+                "requiredPassed": req_passed,
+                "requiredGates": req_total,
+                "totalGates": tot_gates,
+                "totalEntries": total_entries,
+                "passed": passed_cnt,
+                "actualPassCount": actual_pass_count,
+                "failed": failed_cnt,
+                "notRun": not_run_cnt,
+                "allRequiredPassed": all_req_passed,
+                "totalDurationMs": tot_dur,
+            })
+
+        # Environment solverConfig
+        env = data.get("environment")
+        if isinstance(env, Mapping) and isinstance(env.get("solverConfig"), Mapping):
+            sc = env["solverConfig"]
+            grav = sc.get("gravity")
+            grav_ok = (
+                isinstance(grav, list)
+                and len(grav) == 3
+                and all(_is_finite_number(x) for x in grav)
+                and abs(float(grav[0])) < 1e-9
+                and abs(float(grav[1]) - (-G_STD)) < 1e-6
+                and abs(float(grav[2])) < 1e-9
+            )
+            sc_ok = (
+                grav_ok
+                and _get_num(sc, "externalHz") == 120
+                and _get_num(sc, "internalSubsteps") == 2
+                and _get_num(sc, "substepDt") is not None
+                and abs(_get_num(sc, "substepDt") - SUBSTEP_DT) < 1e-9
+                and _get_num(sc, "numSolverIterations") == 8
+                and _get_num(sc, "maxCcdSubsteps") == 2
+            )
+            add_check("GLOBAL", "environment_solver_config", sc_ok, {"solverConfig": dict(sc)})
+        else:
+            add_check("GLOBAL", "environment_solver_config", False, {"error": "missing environment.solverConfig"})
+
+        # e2eVerification block (consoleErrors === 0, pageErrors === 0, etc.)
+        e2e = data.get("e2eVerification")
+        if isinstance(e2e, Mapping):
+            ce = _get_num(e2e, "consoleErrorCount")
+            pe = _get_num(e2e, "pageErrorCount")
+            add_check("E2E", "zero_console_and_page_errors", ce == 0 and pe == 0, {
+                "consoleErrorCount": ce,
+                "pageErrorCount": pe,
+            })
+            e2e_flags_ok = (
+                _get_bool(e2e, "secureContext") is True
+                and _get_bool(e2e, "workerRestartVerified") is True
+                and _get_bool(e2e, "cooperativeAbortVerified") is True
+                and _get_bool(e2e, "downloadVerified") is True
+            )
+            add_check("E2E", "e2e_verification_flags", e2e_flags_ok, {
+                "secureContext": e2e.get("secureContext"),
+                "workerRestartVerified": e2e.get("workerRestartVerified"),
+                "cooperativeAbortVerified": e2e.get("cooperativeAbortVerified"),
+                "downloadVerified": e2e.get("downloadVerified"),
+            })
+            dv = e2e.get("desktopViewport")
+            mv = e2e.get("mobileViewport")
+            if isinstance(dv, Mapping) and isinstance(mv, Mapping):
+                vp_ok = (
+                    _get_num(dv, "canvasCount") == 0
+                    and _get_num(dv, "preRunOverflowPx") == 0
+                    and _get_num(dv, "postRunOverflowPx") == 0
+                    and _get_num(mv, "preRunOverflowPx") == 0
+                    and _get_num(mv, "postRunOverflowPx") == 0
+                    and _get_bool(mv, "mobileAllRequiredPassed") is True
+                )
+                add_check("E2E", "viewport_overflow_and_mobile_pass", vp_ok, {
+                    "desktopCanvasCount": dv.get("canvasCount"),
+                    "mobileAllRequiredPassed": mv.get("mobileAllRequiredPassed"),
+                })
+
+    # =========================================================================
+    # Quantitative Gate-by-Gate Independent Physics Verification
+    # =========================================================================
+
+    # --- 1. PH01 ---
+    if "PH01" in gate_map and isinstance(gate_map["PH01"].get("metrics"), Mapping):
+        m = gate_map["PH01"]["metrics"]
+        tgs_ref = sec["PH01"]["tgs_k8_0_3s"]
+        if is_pr6_schema:
+            for k in ("posErr60HzM", "posErr120HzM", "posErr240HzM", "posErr480HzM"):
+                v = req_num("PH01", f"discrete_{k}", m, k)
+                if v is not None:
+                    add_check("PH01", f"discrete_{k}", 0.0 <= v <= 1e-3, {"measured": v, "limit": 1e-3})
+            for k in ("velErr60HzMs", "velErr120HzMs", "velErr240HzMs"):
+                v = req_num("PH01", f"vel_{k}", m, k)
+                if v is not None:
+                    add_check("PH01", f"vel_{k}", 0.0 <= v <= 1e-3, {"measured": v, "limit": 1e-3})
+            for hz, mk in (("60Hz", "lag60HzCm"), ("120Hz", "lag120HzCm"), ("240Hz", "lag240HzCm"), ("480Hz", "lag480HzCm")):
+                v = req_num("PH01", f"tgs_lag_{hz}", m, mk)
+                if v is not None:
+                    exp_cm = tgs_ref[hz]["pos_err_vs_cont_cm"]
+                    add_check("PH01", f"tgs_lag_{hz}", abs(v - exp_cm) <= 0.01, {"measured_cm": v, "expected_cm": exp_cm})
+            for sk in ("slope60To120", "slope120To240"):
+                v = req_num("PH01", f"convergence_{sk}", m, sk)
+                if v is not None:
+                    add_check("PH01", f"convergence_{sk}", 0.95 <= v <= 1.05, {"measured": v})
+            neg_mm = req_num("PH01", "negative_g95_pos_err", m, "negG95PosErrMm")
+            if neg_mm is not None:
+                exp_mm = sec["PH01"]["negative_g9_5"]["pos_diff_at_0_3s_m"] * 1000.0
+                add_check("PH01", "negative_g95_pos_err", neg_mm > 1.0 and abs(neg_mm - exp_mm) <= 0.5, {
+                    "measured_mm": neg_mm, "expected_mm": exp_mm,
+                })
+        else:
+            y_err = req_num("PH01", "y240_discrete_err", m, "y240DiscreteErrM")
+            if y_err is not None:
+                add_check("PH01", "y240_discrete_err", 0.0 <= y_err <= 1e-3, {"measured_m": y_err, "limit_m": 1e-3})
+            v_err = req_num("PH01", "v240_cont_err", m, "v240ContErrMs")
+            if v_err is not None:
+                add_check("PH01", "v240_cont_err", 0.0 <= v_err <= 1e-3, {"measured_mps": v_err, "limit_mps": 1e-3})
+            for hz, mk in (("60Hz", "contPosErr60HzM"), ("120Hz", "contPosErr120HzM"), ("240Hz", "contPosErr240HzM")):
+                v = req_num("PH01", f"tgs_k8_cont_lag_{hz}_vs_oracle", m, mk)
+                if v is not None:
+                    exp_m = tgs_ref[hz]["pos_err_vs_cont_m"]
+                    add_check("PH01", f"tgs_k8_cont_lag_{hz}_vs_oracle", abs(v - exp_m) <= 1e-4, {
+                        "measured_m": v, "expected_m": exp_m, "abs_err_m": abs(v - exp_m),
+                    })
+            for rk in ("convergenceRatio60to120", "convergenceRatio120to240"):
+                r = req_num("PH01", f"first_order_{rk}", m, rk)
+                if r is not None:
+                    add_check("PH01", f"first_order_{rk}", 1.95 <= r <= 2.05, {"measured": r, "expected": 2.0})
+            neg_rej = req_bool("PH01", "negative_g95_rejected", m, "negativeControlRejected")
+            if neg_rej is not None:
+                add_check("PH01", "negative_g95_rejected", neg_rej is True, {"negativeControlRejected": neg_rej})
+            neg_v = req_num("PH01", "negative_g95_vel_err_vs_oracle", m, "negativeControlVelErrMs")
+            if neg_v is not None:
+                exp_v = sec["PH01"]["negative_g9_5"]["vel_err_at_0_3s_mps"]  # 0.091995 m/s
+                add_check("PH01", "negative_g95_vel_err_vs_oracle", neg_v > 0.05 and abs(neg_v - exp_v) <= 0.005, {
+                    "measured_mps": neg_v, "expected_mps": exp_v,
+                })
+
+    # --- 2. PH02 ---
+    if "PH02" in gate_map and isinstance(gate_map["PH02"].get("metrics"), Mapping):
+        m = gate_map["PH02"]["metrics"]
+        if is_pr6_schema:
+            for k, lim in (
+                ("lShapeMassRelErr", 1e-5),
+                ("lShapeComErrM", 1e-5),
+                ("lShapeRelFrobErr", 1e-5),
+                ("lShapeRotatedRelFrobErr", 1e-5),
+                ("sphereRelFrobErr", 1e-5),
+                ("cylinderRelFrobErr", 1e-5),
+                ("nearDegenerateRelFrobErr", 1e-5),
+                ("torqueImpulseRelErr", 1e-5),
+                ("precessionLDriftRel", 1e-2),
+                ("precessionTDriftRel", 1e-2),
+            ):
+                v = req_num("PH02", k, m, k)
+                if v is not None:
+                    add_check("PH02", k, 0.0 <= v <= lim, {"measured": v, "limit": lim})
+        else:
+            am = req_num("PH02", "analytical_mass_positive", m, "analyticalMassKg")
+            rm = req_num("PH02", "readback_mass_positive", m, "readbackMassKg")
+            if am is not None and rm is not None:
+                rel_m = abs(rm - am) / am if am > 0 else float("inf")
+                add_check("PH02", "mass_readback_consistency", am > 0 and rm > 0 and rel_m <= 1e-5, {
+                    "analyticalMassKg": am, "readbackMassKg": rm, "computedRelErr": rel_m,
+                })
+            for k, lim in (
+                ("massRelErr", 1e-5),
+                ("comErrM", 1e-5),
+                ("inertiaRelFrobErr", 1e-5),
+                ("rotResponseRelErr", 1e-4),
+            ):
+                v = req_num("PH02", k, m, k)
+                if v is not None:
+                    add_check("PH02", k, 0.0 <= v <= lim, {"measured": v, "limit": lim})
+            ixy = req_num("PH02", "off_diagonal_inertia_nontrivial", m, "offDiagonalIxy")
+            if ixy is not None:
+                add_check("PH02", "off_diagonal_inertia_nontrivial", abs(ixy) > 1e-3, {"offDiagonalIxy": ixy})
+            # Extensible checks if Specialist #7 adds precession or W140 keys
+            if "precessionLDriftRel" in m:
+                pl = req_num("PH02", "precessionLDriftRel", m, "precessionLDriftRel")
+                if pl is not None:
+                    add_check("PH02", "precessionLDriftRel", 0.0 <= pl <= 0.02, {"measured": pl, "limit": 0.02})
+
+    # --- 3. PH04 ---
+    if "PH04" in gate_map and isinstance(gate_map["PH04"].get("metrics"), Mapping):
+        m = gate_map["PH04"]["metrics"]
+        if is_pr6_schema:
+            pairs_by_key = sec["PH04"]["pairs_by_key"]
+            for prefix, okey in (("rubber_wet", "rubber-wet"), ("rubber_asphalt", "rubber-asphalt"), ("polymer_wet", "polymer-wet")):
+                v = req_num("PH04", f"{prefix}_theta_crit_deg", m, f"{prefix}_theta_crit_deg")
+                if v is not None:
+                    exp = pairs_by_key[okey]["critical_angle_deg"]
+                    add_check("PH04", f"{prefix}_theta_crit_deg", abs(v - exp) <= 0.05, {"measured": v, "expected": exp})
+            mf = req_num("PH04", "rubber_wet_manifold_friction", m, "rubber_wet_manifold_friction")
+            if mf is not None:
+                exp = pairs_by_key["rubber-wet"]["mu_eff_multiply"]
+                add_check("PH04", "rubber_wet_manifold_friction", abs(mf - exp) <= 1e-4, {"measured": mf, "expected": exp})
+            sa = req_num("PH04", "rubber_wet_slide_accel_ms2", m, "rubber_wet_slide_accel_ms2")
+            if sa is not None:
+                exp = pairs_by_key["rubber-wet"]["slide_accel_plus2deg_mps2"]
+                add_check("PH04", "rubber_wet_slide_accel_ms2", abs(sa - exp) <= 0.02, {"measured": sa, "expected": exp})
+            nd = req_bool("PH04", "neg_avg_drift_detected", m, "neg_avg_drift_detected")
+            if nd is not None:
+                add_check("PH04", "neg_avg_drift_detected", nd is True, {"measured": nd})
+        else:
+            mu = req_num("PH04", "mu_effective_valid_geom_mean", m, "muEffective")
+            tc = req_num("PH04", "theta_crit_matches_atan_mu", m, "thetaCritDeg")
+            th = req_num("PH04", "theta_hold_offset", m, "thetaHoldDeg")
+            ts = req_num("PH04", "theta_slide_offset", m, "thetaSlideDeg")
+            if mu is not None:
+                min_pair_diff = min(abs(mu - valid_mu) for valid_mu in ALL_VALID_MU_GEOM)
+                add_check("PH04", "mu_effective_valid_geom_mean", mu > 0 and min_pair_diff <= 1e-4, {
+                    "muEffective": mu, "minDiffToSpecPair": min_pair_diff,
+                })
+            if mu is not None and tc is not None:
+                exp_tc = math.degrees(math.atan(mu))
+                add_check("PH04", "theta_crit_matches_atan_mu", abs(tc - exp_tc) <= 0.05, {
+                    "thetaCritDeg": tc, "expectedAtanDeg": exp_tc,
+                })
+            if tc is not None and th is not None and ts is not None:
+                add_check("PH04", "theta_hold_slide_pm2deg", abs((tc - th) - 2.0) <= 0.05 and abs((ts - tc) - 2.0) <= 0.05, {
+                    "thetaHoldDeg": th, "thetaCritDeg": tc, "thetaSlideDeg": ts,
+                })
+            hd = req_num("PH04", "hold_displacement_bounded", m, "holdDispM")
+            hs = req_num("PH04", "hold_speed_bounded", m, "holdSpeedMs")
+            sd = req_num("PH04", "slide_displacement_active", m, "slideDispM")
+            ss = req_num("PH04", "slide_speed_active", m, "slideSpeedMs")
+            if hd is not None and hs is not None:
+                add_check("PH04", "static_hold_verified", abs(hd) <= 0.005 and abs(hs) <= 0.01, {
+                    "holdDispM": hd, "holdSpeedMs": hs,
+                })
+            if sd is not None and ss is not None:
+                add_check("PH04", "kinetic_slide_verified", sd >= 0.05 and ss >= 0.1, {
+                    "slideDispM": sd, "slideSpeedMs": ss,
+                })
+
+    # --- 4. PH05 ---
+    if "PH05" in gate_map and isinstance(gate_map["PH05"].get("metrics"), Mapping):
+        m = gate_map["PH05"]["metrics"]
+        if is_pr6_schema:
+            for k in ("caseA_momentum_norm_err", "caseB_momentum_norm_err", "caseC_momentum_norm_err", "caseE_momentum_norm_err"):
+                v = req_num("PH05", k, m, k)
+                if v is not None:
+                    add_check("PH05", k, 0.0 <= v <= 0.01, {"measured": v, "limit": 0.01})
+            d = req_num("PH05", "caseD_momentum_abs_err", m, "caseD_momentum_abs_err")
+            if d is not None:
+                add_check("PH05", "caseD_momentum_abs_err", 0.0 <= d <= 1e-8, {"measured": d, "limit": 1e-8})
+            ea = req_num("PH05", "caseA_e_measured", m, "caseA_e_measured")
+            if ea is not None:
+                add_check("PH05", "caseA_e_measured", abs(ea - 0.05) <= 0.01, {"measured": ea, "expected": 0.05})
+            ec = req_num("PH05", "caseC_e_measured", m, "caseC_e_measured")
+            if ec is not None:
+                add_check("PH05", "caseC_e_measured", abs(ec - 1.0) <= 0.01, {"measured": ec, "expected": 1.0})
+            v1 = req_num("PH05", "caseA_v1_after_x", m, "caseA_v1_after_x")
+            v2 = req_num("PH05", "caseA_v2_after_x", m, "caseA_v2_after_x")
+            if v1 is not None and v2 is not None:
+                ref_a = sec["PH05"]["caseA_m2_m1_e0_05"]
+                add_check("PH05", "caseA_post_velocities", max(abs(v1 - ref_a["v1_after_x"]), abs(v2 - ref_a["v2_after_x"])) <= 0.01, {
+                    "measured": [v1, v2], "expected": [ref_a["v1_after_x"], ref_a["v2_after_x"]],
+                })
+        else:
+            im = req_num("PH05", "inelastic_momentum_rel_err", m, "inelasticMomentumRelErr")
+            if im is not None:
+                add_check("PH05", "inelastic_momentum_rel_err", 0.0 <= im <= 1e-4, {"measured": im, "limit": 1e-4})
+            ie = req_num("PH05", "inelastic_restitution_e0_05", m, "inelasticMeasuredE")
+            if ie is not None:
+                add_check("PH05", "inelastic_restitution_e0_05", abs(ie - 0.05) <= 0.01, {"measured": ie, "expected": 0.05})
+            em = req_num("PH05", "elastic_momentum_rel_err", m, "elasticMomentumRelErr")
+            if em is not None:
+                add_check("PH05", "elastic_momentum_rel_err", 0.0 <= em <= 1e-4, {"measured": em, "limit": 1e-4})
+            ee = req_num("PH05", "elastic_restitution_e1_0", m, "elasticMeasuredE")
+            if ee is not None:
+                add_check("PH05", "elastic_restitution_e1_0", abs(ee - 1.0) <= 0.01, {"measured": ee, "expected": 1.0})
+            zm = req_num("PH05", "zero_momentum_rel_err", m, "zeroMomentumRelErr")
+            if zm is not None:
+                add_check("PH05", "zero_momentum_rel_err", 0.0 <= zm <= 1e-6, {"measured": zm, "limit": 1e-6})
+
+    # --- 5. PH06 ---
+    if "PH06" in gate_map and isinstance(gate_map["PH06"].get("metrics"), Mapping):
+        m = gate_map["PH06"]["metrics"]
+        if is_pr6_schema:
+            for k, lim in (
+                ("hingeMaxAnchorErrM", 0.002),
+                ("hingeMaxAxisErrRad", 0.02),
+                ("sliderMaxLateralErrM", 0.002),
+                ("sliderMaxAxisErrRad", 0.02),
+                ("chain20Iter8MaxAnchorErrM", 0.01),
+            ):
+                v = req_num("PH06", k, m, k)
+                if v is not None:
+                    add_check("PH06", k, 0.0 <= v <= lim, {"measured": v, "limit": lim})
+            st20 = req_bool("PH06", "chain20Iter8Stable", m, "chain20Iter8Stable")
+            if st20 is not None:
+                add_check("PH06", "chain20Iter8Stable", st20 is True, {"measured": st20})
+        else:
+            for k, lim in (
+                ("maxHingeAnchorDriftMm", 2.0),
+                ("maxHingeLimitOvershootRad", 0.02),
+                ("maxSliderLateralDriftMm", 2.0),
+                ("maxSliderLimitOvershootMm", 2.0),
+            ):
+                v = req_num("PH06", k, m, k)
+                if v is not None:
+                    add_check("PH06", k, 0.0 <= v <= lim, {"measured": v, "limit": lim})
+
+    # --- 6. PH14 ---
+    ph14_key = "PH14_MAX_SCALE_48_160" if is_pr6_schema else "PH14"
+    if ph14_key in gate_map and isinstance(gate_map[ph14_key].get("metrics"), Mapping):
+        m = gate_map[ph14_key]["metrics"]
+        b_cnt = req_num(ph14_key, "dynamicBodyCount_48", m, "dynamicBodyCount")
+        c_cnt = _get_num(m, "dynamicColliderCount", "machineColliderCount")
+        j_cnt = _get_num(m, "jointCount", "movableJointCount")
+        add_check(ph14_key, "exact_48_160_47_counts", b_cnt == 48 and c_cnt == 160 and j_cnt == 47, {
+            "bodies": b_cnt, "colliders": c_cnt, "joints": j_cnt, "expected": [48, 160, 47],
+        })
+        if is_pr6_schema:
+            ae = req_num(ph14_key, "maxJointAnchorErrorM", m, "maxJointAnchorErrorM")
+            if ae is not None:
+                add_check(ph14_key, "maxJointAnchorErrorM", 0.0 <= ae <= 0.02, {"measured": ae, "limit": 0.02})
+            lv = req_num(ph14_key, "maxLimitViolation", m, "maxLimitViolation")
+            if lv is not None:
+                add_check(ph14_key, "maxLimitViolation", 0.0 <= lv <= 0.05, {"measured": lv, "limit": 0.05})
+        else:
+            af = req_bool(ph14_key, "allFinite", m, "allFinite")
+            if af is not None:
+                add_check(ph14_key, "allFinite", af is True, {"allFinite": af})
+            ot = req_num(ph14_key, "outerTicks_min_120", m, "outerTicks")
+            if ot is not None:
+                add_check(ph14_key, "outerTicks_min_120", ot >= 120, {"outerTicks": ot})
+            mp = req_num(ph14_key, "maxPosNormM_bounded", m, "maxPosNormM")
+            if mp is not None:
+                add_check(ph14_key, "maxPosNormM_bounded", 0.0 < mp <= 100.0, {"maxPosNormM": mp})
+            ml = req_num(ph14_key, "maxLinSpeedMs_bounded", m, "maxLinSpeedMs")
+            if ml is not None:
+                add_check(ph14_key, "maxLinSpeedMs_bounded", 0.0 <= ml <= 50.0, {"maxLinSpeedMs": ml})
+            ma = req_num(ph14_key, "maxAngSpeedRadS_bounded", m, "maxAngSpeedRadS")
+            if ma is not None:
+                add_check(ph14_key, "maxAngSpeedRadS_bounded", 0.0 <= ma <= 200.0, {"maxAngSpeedRadS": ma})
+
+    # --- 7. CF01 ---
+    cf01_key = "CF01_DETERMINISM_10X" if is_pr6_schema else "CF01"
+    if cf01_key in gate_map and isinstance(gate_map[cf01_key].get("metrics"), Mapping):
+        m = gate_map[cf01_key]["metrics"]
+        if is_pr6_schema:
+            ai = req_bool(cf01_key, "allIdentical", m, "allIdentical")
+            rc = req_num(cf01_key, "repeatCount", m, "repeatCount")
+            sd = _get_str(m, "stateDigest")
+            cd = _get_str(m, "checkpointDigest")
+            add_check(cf01_key, "determinism_10x_digests", (
+                ai is True and rc is not None and rc >= 10
+                and _is_hex(sd, exact_len=64) and _is_hex(cd, exact_len=64)
+            ), {"allIdentical": ai, "repeatCount": rc})
+        else:
+            runs = req_num("CF01", "runs_at_least_10", m, "runs")
+            if runs is not None:
+                add_check("CF01", "runs_at_least_10", runs >= 10, {"runs": runs})
+            ticks = req_num("CF01", "externalTicksPerRun_at_least_120", m, "externalTicksPerRun")
+            if ticks is not None:
+                add_check("CF01", "externalTicksPerRun_at_least_120", ticks >= 120, {"externalTicksPerRun": ticks})
+            ut = req_num("CF01", "uniqueTraceCount_1", m, "uniqueTraceCount")
+            us = req_num("CF01", "uniqueStateDigestCount_1", m, "uniqueStateDigestCount")
+            un = req_num("CF01", "uniqueSnapshotCount_1", m, "uniqueSnapshotCount")
+            if ut is not None and us is not None and un is not None:
+                add_check("CF01", "all_10_runs_bit_identical", ut == 1 and us == 1 and un == 1, {
+                    "uniqueTraceCount": ut, "uniqueStateDigestCount": us, "uniqueSnapshotCount": un,
+                })
+            for dk in ("stateDigestSha256", "traceDigestSha256", "finalSnapshotSha256"):
+                dv = _get_str(m, dk)
+                add_check("CF01", f"{dk}_valid_sha256", _is_hex(dv, exact_len=64), {"key": dk, "valid": _is_hex(dv, exact_len=64)})
+
+    # --- 8. PROBE_IMPLICIT_DRIVE / P0-IMPLICIT-DRIVE-POC ---
+    drv_key = "P0-IMPLICIT-DRIVE-POC" if is_pr6_schema else "PROBE_IMPLICIT_DRIVE"
+    if drv_key in gate_map and isinstance(gate_map[drv_key].get("metrics"), Mapping):
+        m = gate_map[drv_key]["metrics"]
+        if is_pr6_schema:
+            cr = req_num(drv_key, "convergence_rate", m, "convergence_rate")
+            mr = req_num(drv_key, "max_residual_rads", m, "max_residual_rads")
+            if cr is not None and mr is not None:
+                add_check(drv_key, "convergence_and_residual", cr == 1.0 and 0.0 <= mr <= 0.001, {
+                    "convergence_rate": cr, "max_residual_rads": mr,
+                })
+            ae = req_num(drv_key, "max_accounting_err_j", m, "max_accounting_err_j")
+            wg = req_num(drv_key, "min_wgear_j", m, "min_wgear_j")
+            if ae is not None and wg is not None:
+                add_check(drv_key, "energy_accounting", 0.0 <= ae <= 1e-4 and wg >= -1e-8, {
+                    "max_accounting_err_j": ae, "min_wgear_j": wg,
+                })
+            p1 = req_num(drv_key, "cs04_1kw_maxBusPowerW", m, "cs04_1kw_maxBusPowerW")
+            l1 = req_num(drv_key, "cs04_1kw_firstStepLambda", m, "cs04_1kw_firstStepLambda")
+            l2 = req_num(drv_key, "cs04_2kw_firstStepLambda", m, "cs04_2kw_firstStepLambda")
+            if p1 is not None and l1 is not None and l2 is not None:
+                add_check(drv_key, "cs04_bus_power_cap", p1 <= 1000.0 and 0.80 <= l1 <= 0.90 and abs(l2 - 1.0) <= 1e-9, {
+                    "p1": p1, "l1": l1, "l2": l2,
+                })
+        else:
+            acc = req_bool("PROBE_IMPLICIT_DRIVE", "allAccepted", m, "allAccepted")
+            if acc is not None:
+                add_check("PROBE_IMPLICIT_DRIVE", "allAccepted", acc is True, {"allAccepted": acc})
+            res = req_num("PROBE_IMPLICIT_DRIVE", "maxResidualRadS_le_0_001", m, "maxResidualRadS")
+            if res is not None:
+                add_check("PROBE_IMPLICIT_DRIVE", "maxResidualRadS_le_0_001", 0.0 <= res <= 0.001, {"maxResidualRadS": res, "limit": 0.001})
+            v_max = req_num("PROBE_IMPLICIT_DRIVE", "maxTerminalVoltageV_le_24V", m, "maxTerminalVoltageV")
+            if v_max is not None:
+                add_check("PROBE_IMPLICIT_DRIVE", "maxTerminalVoltageV_le_24V", 0.0 < v_max <= V_NOM + 1e-4, {"maxTerminalVoltageV": v_max, "limit": V_NOM})
+            fw = req_num("PROBE_IMPLICIT_DRIVE", "finalOmegaRadS_positive", m, "finalOmegaRadS")
+            if fw is not None:
+                add_check("PROBE_IMPLICIT_DRIVE", "finalOmegaRadS_positive", fw > 1.0, {"finalOmegaRadS": fw})
+            eb = req_num("PROBE_IMPLICIT_DRIVE", "totalBusEnergyJ", m, "totalBusEnergyJ")
+            ek = req_num("PROBE_IMPLICIT_DRIVE", "kineticEnergyJ", m, "kineticEnergyJ")
+            if eb is not None and ek is not None:
+                add_check("PROBE_IMPLICIT_DRIVE", "drive_energy_passivity", eb > 0 and ek > 0 and ek <= eb + 1e-6, {
+                    "totalBusEnergyJ": eb, "kineticEnergyJ": ek,
+                })
+
+    # --- 9..15. Remaining 7 Browser-Schema Gates ---
+    if not is_pr6_schema:
+        # 9. PROBE_TRIMESH
+        if "PROBE_TRIMESH" in gate_map and isinstance(gate_map["PROBE_TRIMESH"].get("metrics"), Mapping):
+            m = gate_map["PROBE_TRIMESH"]["metrics"]
+            flag = req_num("PROBE_TRIMESH", "fixInternalEdgesFlag_144", m, "fixInternalEdgesFlag")
+            if flag is not None:
+                add_check("PROBE_TRIMESH", "fixInternalEdgesFlag_144", flag == 144, {"flag": flag})
+            sd = req_num("PROBE_TRIMESH", "sphereDisabledMaxVyMs", m, "sphereDisabledMaxVyMs")
+            se = req_num("PROBE_TRIMESH", "sphereEnabledMaxVyMs", m, "sphereEnabledMaxVyMs")
+            if sd is not None and se is not None:
+                add_check("PROBE_TRIMESH", "sphere_ghost_collision_mitigated", sd > 0.05 and 0.0 <= se <= 0.05 and se < sd, {
+                    "disabled": sd, "enabled": se,
+                })
+            cd = req_num("PROBE_TRIMESH", "cylinderDisabledMaxDeltaYM", m, "cylinderDisabledMaxDeltaYM")
+            ce = req_num("PROBE_TRIMESH", "cylinderEnabledMaxDeltaYM", m, "cylinderEnabledMaxDeltaYM")
+            if cd is not None and ce is not None:
+                add_check("PROBE_TRIMESH", "cylinder_deltaY_reduced", ce < cd and 0.0 <= ce <= 0.005, {
+                    "disabled": cd, "enabled": ce,
+                })
+            mb = req_num("PROBE_TRIMESH", "materialBoundaryMaxDeltaYM", m, "materialBoundaryMaxDeltaYM")
+            if mb is not None:
+                add_check("PROBE_TRIMESH", "materialBoundaryMaxDeltaYM", 0.0 <= mb <= 0.01, {"measured": mb, "limit": 0.01})
+
+        # 10. PROBE_BRAKE
+        if "PROBE_BRAKE" in gate_map and isinstance(gate_map["PROBE_BRAKE"].get("metrics"), Mapping):
+            m = gate_map["PROBE_BRAKE"]["metrics"]
+            mm = _get_str(m, "motorModel")
+            add_check("PROBE_BRAKE", "motorModel_ForceBased", mm == "ForceBased", {"motorModel": mm})
+            mt = req_num("PROBE_BRAKE", "maxBrakeTorqueNm_positive", m, "maxBrakeTorqueNm")
+            if mt is not None:
+                add_check("PROBE_BRAKE", "maxBrakeTorqueNm_positive", mt > 0, {"maxBrakeTorqueNm": mt})
+            smin = req_num("PROBE_BRAKE", "no_reverse_acceleration", m, "spindownMinOmegaRadS")
+            if smin is not None:
+                add_check("PROBE_BRAKE", "no_reverse_acceleration", smin >= -1e-6, {"spindownMinOmegaRadS": smin})
+            sfin = req_num("PROBE_BRAKE", "spindown_reaches_zero", m, "spindownFinalOmegaRadS")
+            if sfin is not None:
+                add_check("PROBE_BRAKE", "spindown_reaches_zero", abs(sfin) <= 0.01, {"spindownFinalOmegaRadS": sfin})
+            mei = req_num("PROBE_BRAKE", "brake_passivity_maxEnergyIncreaseJ", m, "maxEnergyIncreaseJ")
+            if mei is not None:
+                add_check("PROBE_BRAKE", "brake_passivity_maxEnergyIncreaseJ", mei <= 1e-6, {"maxEnergyIncreaseJ": mei})
+            ho = req_num("PROBE_BRAKE", "hill_hold_below_limit", m, "holdOmegaAt1_5NmRadS")
+            so = req_num("PROBE_BRAKE", "hill_slip_above_limit", m, "slipOmegaAt3_0NmRadS")
+            if ho is not None and so is not None:
+                add_check("PROBE_BRAKE", "hold_vs_slip_discrimination", abs(ho) <= 0.1 and so >= 1.0, {
+                    "holdOmega": ho, "slipOmega": so,
+                })
+
+        # 11. PROBE_CHECKPOINT
+        if "PROBE_CHECKPOINT" in gate_map and isinstance(gate_map["PROBE_CHECKPOINT"].get("metrics"), Mapping):
+            m = gate_map["PROBE_CHECKPOINT"]["metrics"]
+            cb = req_num("PROBE_CHECKPOINT", "checkpointBytes_positive", m, "checkpointBytes")
+            if cb is not None:
+                add_check("PROBE_CHECKPOINT", "checkpointBytes_positive", cb > 0, {"checkpointBytes": cb})
+            for bk in ("paramsMatch", "handlesReacquired", "eventsMatch", "digestsMatch", "snapshotsByteIdentical"):
+                bv = req_bool("PROBE_CHECKPOINT", bk, m, bk)
+                if bv is not None:
+                    add_check("PROBE_CHECKPOINT", bk, bv is True, {bk: bv})
+            msd = req_num("PROBE_CHECKPOINT", "maxStateDiff_zero", m, "maxStateDiff")
+            if msd is not None:
+                add_check("PROBE_CHECKPOINT", "maxStateDiff_zero", msd == 0.0, {"maxStateDiff": msd})
+            dp = _get_str(m, "digestPrefix")
+            add_check("PROBE_CHECKPOINT", "digestPrefix_valid_hex", _is_hex(dp, min_len=8), {"digestPrefix": dp})
+
+        # 12. PROBE_CCD_STEP
+        if "PROBE_CCD_STEP" in gate_map and isinstance(gate_map["PROBE_CCD_STEP"].get("metrics"), Mapping):
+            m = gate_map["PROBE_CCD_STEP"]["metrics"]
+            sc = req_bool("PROBE_CCD_STEP", "stepClimbPassed", m, "stepClimbPassed")
+            wz = req_num("PROBE_CCD_STEP", "wheelFinalZM", m, "wheelFinalZM")
+            if sc is not None and wz is not None:
+                add_check("PROBE_CCD_STEP", "step_climb_verified", sc is True and wz < -1.0, {
+                    "stepClimbPassed": sc, "wheelFinalZM": wz,
+                })
+            cdt = req_bool("PROBE_CCD_STEP", "ccdDisabledTunneled", m, "ccdDisabledTunneled")
+            cdz = req_num("PROBE_CCD_STEP", "ccdDisabledFinalZM", m, "ccdDisabledFinalZM")
+            if cdt is not None and cdz is not None:
+                add_check("PROBE_CCD_STEP", "ccd_disabled_negative_control", cdt is True and cdz < 0.0, {
+                    "ccdDisabledTunneled": cdt, "ccdDisabledFinalZM": cdz,
+                })
+            cpt = req_bool("PROBE_CCD_STEP", "ccdPreventedTunneling", m, "ccdPreventedTunneling")
+            cbz = req_num("PROBE_CCD_STEP", "ccdBallFinalZM", m, "ccdBallFinalZM")
+            if cpt is not None and cbz is not None:
+                add_check("PROBE_CCD_STEP", "ccd_enabled_positive_control", cpt is True and cbz > 0.0, {
+                    "ccdPreventedTunneling": cpt, "ccdBallFinalZM": cbz,
+                })
+
+        # 13. PROBE_ANGVEL_CLAMP
+        if "PROBE_ANGVEL_CLAMP" in gate_map and isinstance(gate_map["PROBE_ANGVEL_CLAMP"].get("metrics"), Mapping):
+            m = gate_map["PROBE_ANGVEL_CLAMP"]["metrics"]
+            af = req_bool("PROBE_ANGVEL_CLAMP", "allFinite", m, "allFinite")
+            if af is not None:
+                add_check("PROBE_ANGVEL_CLAMP", "allFinite", af is True, {"allFinite": af})
+            mer = req_num("PROBE_ANGVEL_CLAMP", "maxUnclampedRelErr", m, "maxUnclampedRelErr")
+            if mer is not None:
+                add_check("PROBE_ANGVEL_CLAMP", "maxUnclampedRelErr", 0.0 <= mer <= 1e-3, {"measured": mer, "limit": 1e-3})
+            det = req_bool("PROBE_ANGVEL_CLAMP", "rapierInternalClampDetectedAt200", m, "rapierInternalClampDetectedAt200")
+            if det is not None:
+                add_check("PROBE_ANGVEL_CLAMP", "rapierInternalClampDetectedAt200", det is True, {"detected": det})
+            for nom, k in ((50.0, "omega_50_after"), (100.0, "omega_100_after"), (150.0, "omega_150_after")):
+                v = req_num("PROBE_ANGVEL_CLAMP", f"{k}_unclamped", m, k)
+                if v is not None:
+                    add_check("PROBE_ANGVEL_CLAMP", f"{k}_unclamped", abs(v - nom) / nom <= 1e-3, {
+                        "measured": v, "expected": nom,
+                    })
+            w200 = req_num("PROBE_ANGVEL_CLAMP", "omega_200_clamped_to_60pi", m, "omega_200_after")
+            if w200 is not None:
+                add_check("PROBE_ANGVEL_CLAMP", "omega_200_clamped_to_60pi", abs(w200 - W_CLAMP_188_5) <= 0.05, {
+                    "measured": w200, "expected_60pi": W_CLAMP_188_5, "abs_err": abs(w200 - W_CLAMP_188_5),
+                })
+
+        # 14. PROBE_WORKER_POOL
+        if "PROBE_WORKER_POOL" in gate_map and isinstance(gate_map["PROBE_WORKER_POOL"].get("metrics"), Mapping):
+            m = gate_map["PROBE_WORKER_POOL"]["metrics"]
+            ao = req_num("PROBE_WORKER_POOL", "alignedAnglesOffset_mod8", m, "alignedAnglesOffset")
+            sl = req_num("PROBE_WORKER_POOL", "snapshotByteLength_mod8", m, "snapshotByteLength")
+            if ao is not None and sl is not None:
+                add_check("PROBE_WORKER_POOL", "align8_layout", ao > 0 and ao % 8 == 0 and sl > ao and sl % 8 == 0, {
+                    "alignedAnglesOffset": ao, "snapshotByteLength": sl,
+                })
+            for bk in (
+                "oddBodyAlignment",
+                "exceptionSafeCommit",
+                "detachVerifiedOnAll4",
+                "exhaustionSkipsGracefully",
+                "all4RecycledFree",
+                "rejectsStaleEpoch",
+                "rejectsRunIdMismatch",
+                "rejectsStaleGeneration",
+                "rejectsByteLengthMismatch",
+            ):
+                bv = req_bool("PROBE_WORKER_POOL", bk, m, bk)
+                if bv is not None:
+                    add_check("PROBE_WORKER_POOL", bk, bv is True, {bk: bv})
+            rmp = req_num("PROBE_WORKER_POOL", "recycleMessagesProcessed_ge_4", m, "recycleMessagesProcessed")
+            if rmp is not None:
+                add_check("PROBE_WORKER_POOL", "recycleMessagesProcessed_ge_4", rmp >= 4, {"recycleMessagesProcessed": rmp})
+
+        # 15. PERF_P0 + performance block cross-check
+        if "PERF_P0" in gate_map and isinstance(gate_map["PERF_P0"].get("metrics"), Mapping):
+            m = gate_map["PERF_P0"]["metrics"]
+            sp50 = req_num("PERF_P0", "smallTickP50Ms", m, "smallTickP50Ms")
+            sp95 = req_num("PERF_P0", "smallTickP95Ms", m, "smallTickP95Ms")
+            sp99 = req_num("PERF_P0", "smallTickP99Ms", m, "smallTickP99Ms")
+            sbud = req_num("PERF_P0", "smallTickBudgetP95Ms", m, "smallTickBudgetP95Ms")
+            smet = req_bool("PERF_P0", "smallTickMeets4msTarget", m, "smallTickMeets4msTarget")
+            if None not in (sp50, sp95, sp99, sbud, smet):
+                add_check("PERF_P0", "small_tick_budget_le_4ms", (
+                    sbud == 4.0 and smet is True and 0.0 < sp50 <= sp95 <= sp99 and sp95 <= 4.0
+                ), {"p50": sp50, "p95": sp95, "p99": sp99, "budget": sbud, "meets": smet})
+
+            mp50 = req_num("PERF_P0", "maxTickP50Ms", m, "maxTickP50Ms")
+            mp95 = req_num("PERF_P0", "maxTickP95Ms", m, "maxTickP95Ms")
+            mp99 = req_num("PERF_P0", "maxTickP99Ms", m, "maxTickP99Ms")
+            if None not in (mp50, mp95, mp99):
+                add_check("PERF_P0", "max_tick_budget_le_4ms", 0.0 < mp50 <= mp95 <= mp99 and mp95 <= 4.0, {
+                    "p50": mp50, "p95": mp95, "p99": mp99, "budget": 4.0,
+                })
+
+            for sk in ("snapshotSmallP95Ms", "restoreSmallP95Ms", "snapshotMaxP95Ms", "restoreMaxP95Ms"):
+                sv = req_num("PERF_P0", f"{sk}_positive", m, sk)
+                if sv is not None:
+                    add_check("PERF_P0", f"{sk}_positive", 0.0 < sv <= 20.0, {"measured_ms": sv})
+
+            sbs = req_num("PERF_P0", "snapshotBytesSmall", m, "snapshotBytesSmall")
+            sbm = req_num("PERF_P0", "snapshotBytesMax", m, "snapshotBytesMax")
+            wmb = req_num("PERF_P0", "wasmMemoryBytes", m, "wasmMemoryBytes")
+            if None not in (sbs, sbm, wmb):
+                add_check("PERF_P0", "snapshot_and_wasm_memory_positive", sbs > 0 and sbm > sbs and wmb > 0, {
+                    "snapshotBytesSmall": sbs, "snapshotBytesMax": sbm, "wasmMemoryBytes": wmb,
+                })
+
+            perf = data.get("performance")
+            if isinstance(perf, Mapping):
+                p_sm = perf.get("smallFixtureStepMs", {})
+                p_mx = perf.get("maxFixtureStepMs", {})
+                cross_ok = (
+                    isinstance(p_sm, Mapping)
+                    and isinstance(p_mx, Mapping)
+                    and _get_num(p_sm, "p95Ms") == sp95
+                    and _get_num(p_mx, "p95Ms") == mp95
+                    and _get_num(perf, "wasmMemoryBytes") == wmb
+                )
+                add_check("PERF_P0", "performance_block_cross_consistency", cross_ok, {
+                    "gateSmallP95": sp95,
+                    "perfSmallP95": p_sm.get("p95Ms") if isinstance(p_sm, Mapping) else None,
+                    "gateMaxP95": mp95,
+                    "perfMaxP95": p_mx.get("p95Ms") if isinstance(p_mx, Mapping) else None,
+                })
+
+    passed_all = len(errors) == 0 and len(checks) > 0
+    return {
+        "status": "PASS" if passed_all else "FAIL",
+        "schema": "pr6_bench_8gate" if is_pr6_schema else "browser_p0_15gate",
+        "report_path": source_label,
+        "gates_found": sorted(gate_map.keys()),
+        "check_count": len(checks),
+        "failed_count": len(errors),
+        "checks": checks,
+        "errors": errors,
+    }
+
+
+def verify_report(report_path: Path, oracle_self_test: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     try:
         raw_text = report_path.read_text(encoding="utf-8")
-        # Parse allowing NaN/Infinity so we can explicitly detect and reject them!
         data = json.loads(raw_text)
     except Exception as exc:
         return {
             "status": "FAIL",
             "report_path": str(report_path),
+            "check_count": 0,
+            "failed_count": 1,
+            "checks": [],
             "errors": [f"Failed to read/parse JSON report: {exc}"],
         }
-
-    if not isinstance(data, Mapping):
-        return {
-            "status": "FAIL",
-            "report_path": str(report_path),
-            "errors": ["Report root must be a JSON object."],
-        }
-
-    # Check global non-finite values
-    non_finite = _check_all_finite(data)
-    for nf in non_finite:
-        errors.append(f"Non-finite numeric value: {nf}")
-
-    gate_map = _extract_gate_map(data)
-    checked_gates: Dict[str, str] = {}
-
-    for req_gate in REQUIRED_GATES:
-        entry = gate_map.get(req_gate)
-        if entry is None:
-            checked_gates[req_gate] = "MISSING"
-            errors.append(f"Required gate {req_gate} is missing.")
-            continue
-
-        status_raw = entry.get("status")
-        if status_raw is None and isinstance(entry.get("passed"), bool):
-            status_str = "PASS" if entry["passed"] else "FAIL"
-        else:
-            status_str = str(status_raw).upper() if status_raw is not None else "UNKNOWN"
-
-        checked_gates[req_gate] = status_str
-        if status_str != "PASS":
-            errors.append(f"Required gate {req_gate} has status {status_str} (expected PASS).")
-
-    # Also fail if ANY additional present gate is NOT_RUN or FAIL
-    for gid, entry in gate_map.items():
-        if gid in checked_gates:
-            continue
-        status_raw = entry.get("status")
-        if status_raw is not None:
-            status_str = str(status_raw).upper()
-            checked_gates[gid] = status_str
-            if status_str in ("FAIL", "NOT_RUN", "ERROR", "ABORTED"):
-                errors.append(f"Gate {gid} has non-passing status {status_str}.")
-
-    return {
-        "status": "PASS" if len(errors) == 0 else "FAIL",
-        "report_path": str(report_path),
-        "checked_gates": checked_gates,
-        "errors": errors,
-    }
+    return verify_report_data(data, source_label=str(report_path), oracle_self_test=oracle_self_test)
 
 
 def _validate_out_path(out_path: str) -> Path:
@@ -867,7 +1631,7 @@ def _validate_out_path(out_path: str) -> Path:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Unified FORGE ARENA P0 Analytical Physics Oracle"
+        description="Unified FORGE ARENA P0 Analytical Physics Oracle & Anti-Fabrication Verifier"
     )
     parser.add_argument(
         "--self-test",
@@ -877,7 +1641,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--verify",
         metavar="REPORT_JSON",
-        help="Strictly verify a P0 report JSON (supports list-shaped and dict-shaped gate schemas).",
+        help="Strictly verify a P0 report JSON against independent Python analytical physics & Spec v1.3 tolerances.",
     )
     parser.add_argument(
         "--out",
@@ -887,11 +1651,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if not args.self_test and not args.verify:
-        # Default to self-test if no mode specified
         args.self_test = True
 
     result: Dict[str, Any] = {}
     ok = True
+    st: Optional[Dict[str, Any]] = None
 
     if args.self_test:
         st = run_self_test()
@@ -900,7 +1664,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ok = False
 
     if args.verify:
-        vr = verify_report(Path(args.verify))
+        vr = verify_report(Path(args.verify), oracle_self_test=st)
         result["verify"] = vr
         if vr["status"] != "PASS":
             ok = False

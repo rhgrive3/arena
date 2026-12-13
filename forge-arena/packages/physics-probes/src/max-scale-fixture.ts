@@ -573,6 +573,9 @@ export function buildMaxScaleFixture(options: FixtureBuildOptions = {}): Physics
       jData.limitsEnabled = true;
       jData.limits = [-0.05, 0.05];
       const joint = world.createImpulseJoint(jData, rootBody, carrier, true);
+      // U05: Rapier 0.21 ignores jointData.limits on prismatic joints; enforce via setLimits()
+      const prismJoint = joint as RAPIER.PrismaticImpulseJoint;
+      prismJoint.setLimits(-0.05, 0.05);
       joint.setContactsEnabled(false);
 
       joints.push({

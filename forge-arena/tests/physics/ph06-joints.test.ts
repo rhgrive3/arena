@@ -569,4 +569,134 @@ describe('PH06: RapierPhysicsAdapter-backed limited joints & NEG-10 unlimited co
       adapter.dispose();
     }
   });
+  it('tracks a large-angle nonlinear compound pendulum against an independent RK4 reference with bounded energy drift (240 Hz)', () => {
+    const G = 9.80665;
+    const DT = 1 / 240;
+    const L = 0.8;
+    const d = L * 0.5; // pivot-to-CoM distance = 0.4 m
+    const m = 1.0;
+    const width = 0.04;
+    const inertia = boxInertia(m, width, L, width);
+    const izCom = inertia[8];
+    const iPivot = izCom + m * d * d;
+    const kGrav = (m * G * d) / iPivot; // theta'' = -kGrav * sin(theta)
+    const omegaLinear = Math.sqrt(kGrav);
+
+    const theta0 = 1.2; // ~68.75 deg (strongly nonlinear)
+    const pivotY = 2.0;
+
+    // Independent 4th-order Runge-Kutta integrator for theta'' = -kGrav * sin(theta)
+    function rk4Step(theta: number, omega: number, h: number): [number, number] {
+      const f = (th: number) => -kGrav * Math.sin(th);
+      const k1t = omega;
+      const k1w = f(theta);
+      const k2t = omega + 0.5 * h * k1w;
+      const k2w = f(theta + 0.5 * h * k1t);
+      const k3t = omega + 0.5 * h * k2w;
+      const k3w = f(theta + 0.5 * h * k2t);
+      const k4t = omega + h * k3w;
+      const k4w = f(theta + h * k3t);
+      return [
+        theta + (h / 6) * (k1t + 2 * k2t + 2 * k3t + k4t),
+        omega + (h / 6) * (k1w + 2 * k2w + 2 * k3w + k4w),
+      ];
+    }
+
+    const adapter = new RapierPhysicsAdapter({
+      gravity: [0, -G, 0],
+      substepDt: DT,
+      numSolverIterations: 8,
+    });
+    try {
+      adapter.createBody({ id: 'pivot', type: 'fixed', translation: [0, pivotY, 0] });
+      adapter.createBody({
+        id: 'rod',
+        type: 'dynamic',
+        translation: [d * Math.sin(theta0), pivotY - d * Math.cos(theta0), 0],
+        rotation: [0, 0, Math.sin(theta0 * 0.5), Math.cos(theta0 * 0.5)],
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: m,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: [inertia[0], inertia[4], inertia[8]],
+          angularInertiaLocalFrame: [0, 0, 0, 1],
+        },
+      });
+      adapter.createCollider({
+        id: 'rod_col',
+        bodyId: 'rod',
+        shape: { kind: 'box', halfExtents: [width * 0.5, L * 0.5, width * 0.5] },
+        frictionMu: 0.35,
+        density: 0,
+      });
+      adapter.createJoint({
+        id: 'pendulum_hinge',
+        kind: 'revolute',
+        bodyA: 'pivot',
+        bodyB: 'rod',
+        anchorA: [0, 0, 0],
+        anchorB: [0, d, 0],
+        axisA: [0, 0, 1],
+        axisB: [0, 0, 1],
+        limits: null,
+        contactsEnabled: false,
+      });
+
+      const yDatum = pivotY - d; // PE = 0 at bottom dead center
+      const initialEnergyJ = m * G * d * (1 - Math.cos(theta0));
+      let rkTheta = theta0;
+      let rkOmega = 0;
+
+      let maxThetaErrRk4 = 0;
+      let maxThetaErrLinear = 0;
+      let maxAbsEnergyDriftJ = 0;
+      let maxAnchorErrM = 0;
+
+      const totalSteps = 720; // 3.0 s @ 240 Hz
+      for (let step = 1; step <= totalSteps; step++) {
+        adapter.stepSubstep();
+
+        // Advance RK4 reference with 10 sub-substeps per physics substep
+        for (let s = 0; s < 10; s++) {
+          [rkTheta, rkOmega] = rk4Step(rkTheta, rkOmega, DT / 10);
+        }
+
+        const st = adapter.getBodyState('rod');
+        const js = adapter.getJointState('pendulum_hinge');
+
+        const thetaSim = Math.atan2(st.worldCom[0], pivotY - st.worldCom[1]);
+        const v2 =
+          st.linvel[0] * st.linvel[0] +
+          st.linvel[1] * st.linvel[1] +
+          st.linvel[2] * st.linvel[2];
+        const energyJ = 0.5 * m * v2 + 0.5 * izCom * st.angvel[2] * st.angvel[2] + m * G * (st.worldCom[1] - yDatum);
+
+        expect(Number.isFinite(thetaSim)).toBe(true);
+        expect(Number.isFinite(energyJ)).toBe(true);
+        expect(Number.isFinite(js.anchorError)).toBe(true);
+
+        const errRk4 = Math.abs(thetaSim - rkTheta);
+        const thetaLin = theta0 * Math.cos(omegaLinear * step * DT);
+        const errLin = Math.abs(thetaSim - thetaLin);
+        const energyDrift = Math.abs(energyJ - initialEnergyJ);
+
+        if (errRk4 > maxThetaErrRk4) maxThetaErrRk4 = errRk4;
+        if (errLin > maxThetaErrLinear) maxThetaErrLinear = errLin;
+        if (energyDrift > maxAbsEnergyDriftJ) maxAbsEnergyDriftJ = energyDrift;
+        if (js.anchorError > maxAnchorErrM) maxAnchorErrM = js.anchorError;
+      }
+
+      const relEnergyDrift = maxAbsEnergyDriftJ / initialEnergyJ;
+
+      // Tracks nonlinear RK4 tightly while clearly distinguishing from linear small-angle approximation
+      expect(maxThetaErrRk4).toBeLessThan(0.03);
+      expect(maxThetaErrLinear).toBeGreaterThan(0.15);
+      expect(relEnergyDrift).toBeLessThan(0.02);
+      expect(maxAnchorErrM).toBeLessThanOrEqual(0.002);
+    } finally {
+      adapter.dispose();
+    }
+  });
 });

@@ -675,7 +675,8 @@ function solveLinearSystemF64(
 }
 
 interface EvalCandidate {
-  world: RAPIER.World;
+  world: RAPIER.World | null;
+  allFinite: boolean;
   zActive: number[];
   zFull: number[];
   fFull: number[];
@@ -908,8 +909,61 @@ export function solveCoupledImplicitStep(
       return a - b;
     });
 
+  const makeNonFiniteCandidate = (zActive: readonly number[]): EvalCandidate => {
+    const zFull = new Array<number>(numMotors).fill(0);
+    for (let aIdx = 0; aIdx < nActive; aIdx++) {
+      zFull[activeIndices[aIdx]!] = zActive[aIdx]!;
+    }
+    const fFull = new Array<number>(numMotors).fill(Number.NaN);
+    const rFull = new Array<number>(numMotors).fill(Number.NaN);
+    const rActive = new Array<number>(nActive).fill(Number.NaN);
+    const motorSummaries: CoupledMotorEnergySummary[] = motors.map((cfg) => ({
+      id: cfg.id,
+      currentA: 0,
+      torqueNm: 0,
+      deltaThetaRad: Number.NaN,
+      motorSpeedRadS: Number.NaN,
+      terminalVoltageV: Number.NaN,
+      Wm: 0,
+      Wj: 0,
+      Wgear: 0,
+      E_cu: 0,
+      E_bus: 0,
+      E_dump: 0,
+      isOpenCircuit: true,
+    }));
+    return {
+      world: null,
+      allFinite: false,
+      zActive: [...zActive],
+      zFull,
+      fFull,
+      rActive,
+      rFull,
+      maxResidual: Number.POSITIVE_INFINITY,
+      lambda: 1,
+      currentsFull: new Array<number>(numMotors).fill(0),
+      torquesFull: new Array<number>(numMotors).fill(0),
+      isOpenCircuitFull: new Array<boolean>(numMotors).fill(true),
+      deltaThetasFull: new Array<number>(numMotors).fill(Number.NaN),
+      accepted: false,
+      failureReason: 'NON_FINITE_STATE',
+      motorSummaries,
+      totalBusEnergyJ: 0,
+      totalBusPowerW: 0,
+      totalCopperLossJ: 0,
+      totalGearLossJ: 0,
+      totalDumpEnergyJ: 0,
+    };
+  };
+
   const evaluate = (zActive: readonly number[]): EvalCandidate => {
     evalCount++;
+
+    // Guard against non-finite candidate speed vector (U10): never throw assertFinite
+    if (!zActive.every(Number.isFinite)) {
+      return makeNonFiniteCandidate(zActive);
+    }
 
     // 1. Compute currents & torques at candidate zActive (Section 6.2.1–6.2.3)
     const activeAllocInputs: BatteryAllocationMotorInput[] = activeIndices.map((idx, aIdx) => {
@@ -1159,8 +1213,19 @@ export function solveCoupledImplicitStep(
       }
     }
 
+    const candAllFinite =
+      allFinite && Number.isFinite(totalBusEnergyJ) && Number.isFinite(totalBusPowerW);
+    if (!candAllFinite) {
+      accepted = false;
+      failureReason = 'NON_FINITE_STATE';
+    }
+    if (!accepted) {
+      trialWorld.free();
+    }
+
     return {
-      world: trialWorld,
+      world: accepted ? trialWorld : null,
+      allFinite: candAllFinite,
       zActive: [...zActive],
       zFull,
       fFull,
@@ -1210,7 +1275,9 @@ export function solveCoupledImplicitStep(
   if (current.accepted) {
     return toFinalResult(current, true);
   }
-  current.world.free();
+  if (!current.allFinite || current.failureReason === 'NON_FINITE_STATE') {
+    return toFinalResult(current, false);
+  }
 
   // Step 2: Fixed-point relaxation z <- z + d * r(z), d = 1, 1/2, 1/4, 1/8, 1/16, max 3 updates
   for (let relIter = 0; relIter < maxRelaxationUpdates && evalCount < evalCap; relIter++) {
@@ -1218,12 +1285,17 @@ export function solveCoupledImplicitStep(
     for (const d of STEP_SCALES) {
       if (evalCount >= evalCap) break;
       const zCand = current.zActive.map((zi, i) => zi + d * current.rActive[i]!);
+      if (!zCand.every(Number.isFinite)) {
+        return toFinalResult(makeNonFiniteCandidate(zCand), false);
+      }
       const cand = evaluate(zCand);
       if (cand.accepted) {
         relaxationUpdates++;
         return toFinalResult(cand, true);
       }
-      cand.world.free();
+      if (!cand.allFinite || cand.failureReason === 'NON_FINITE_STATE') {
+        return toFinalResult(cand, false);
+      }
       if (cand.maxResidual < current.maxResidual) {
         current = cand;
         relaxationUpdates++;
@@ -1244,12 +1316,17 @@ export function solveCoupledImplicitStep(
       const h = Math.max(0.01, 1e-4 * Math.abs(current.zActive[col]!));
       const zPerturbed = [...current.zActive];
       zPerturbed[col] = zPerturbed[col]! + h;
+      if (!zPerturbed.every(Number.isFinite)) {
+        return toFinalResult(makeNonFiniteCandidate(zPerturbed), false);
+      }
       const probe = evaluate(zPerturbed);
       if (probe.accepted) {
         newtonUpdates++;
         return toFinalResult(probe, true);
       }
-      probe.world.free();
+      if (!probe.allFinite || probe.failureReason === 'NON_FINITE_STATE') {
+        return toFinalResult(probe, false);
+      }
       for (let row = 0; row < nActive; row++) {
         J[row]![col] = (probe.rActive[row]! - current.rActive[row]!) / h;
       }
@@ -1259,16 +1336,21 @@ export function solveCoupledImplicitStep(
     const delta = solveLinearSystemF64(J, negR);
 
     let improved = false;
-    if (delta !== null) {
+    if (delta !== null && delta.every(Number.isFinite)) {
       for (const alpha of STEP_SCALES) {
         if (evalCount >= evalCap) break;
         const zCand = current.zActive.map((zi, i) => zi + alpha * delta[i]!);
+        if (!zCand.every(Number.isFinite)) {
+          return toFinalResult(makeNonFiniteCandidate(zCand), false);
+        }
         const cand = evaluate(zCand);
         if (cand.accepted) {
           newtonUpdates++;
           return toFinalResult(cand, true);
         }
-        cand.world.free();
+        if (!cand.allFinite || cand.failureReason === 'NON_FINITE_STATE') {
+          return toFinalResult(cand, false);
+        }
         if (cand.maxResidual < current.maxResidual) {
           current = cand;
           newtonUpdates++;
@@ -1283,12 +1365,17 @@ export function solveCoupledImplicitStep(
       for (const d of STEP_SCALES) {
         if (evalCount >= evalCap) break;
         const zCand = current.zActive.map((zi, i) => zi + d * current.rActive[i]!);
+        if (!zCand.every(Number.isFinite)) {
+          return toFinalResult(makeNonFiniteCandidate(zCand), false);
+        }
         const cand = evaluate(zCand);
         if (cand.accepted) {
           newtonUpdates++;
           return toFinalResult(cand, true);
         }
-        cand.world.free();
+        if (!cand.allFinite || cand.failureReason === 'NON_FINITE_STATE') {
+          return toFinalResult(cand, false);
+        }
         if (cand.maxResidual < current.maxResidual) {
           current = cand;
           newtonUpdates++;
@@ -1314,7 +1401,9 @@ export function solveCoupledImplicitStep(
       newtonUpdates++;
       return toFinalResult(restartCurr, true);
     }
-    restartCurr.world.free();
+    if (!restartCurr.allFinite || restartCurr.failureReason === 'NON_FINITE_STATE') {
+      return toFinalResult(restartCurr, false);
+    }
     if (restartCurr.maxResidual < current.maxResidual) {
       current = restartCurr;
     }
@@ -1331,30 +1420,40 @@ export function solveCoupledImplicitStep(
         const h = Math.max(0.01, 1e-4 * Math.abs(restartCurr.zActive[col]!));
         const zPerturbed = [...restartCurr.zActive];
         zPerturbed[col] = zPerturbed[col]! + h;
+        if (!zPerturbed.every(Number.isFinite)) {
+          return toFinalResult(makeNonFiniteCandidate(zPerturbed), false);
+        }
         const probe = evaluate(zPerturbed);
         if (probe.accepted) {
           newtonUpdates++;
           return toFinalResult(probe, true);
         }
-        probe.world.free();
+        if (!probe.allFinite || probe.failureReason === 'NON_FINITE_STATE') {
+          return toFinalResult(probe, false);
+        }
         for (let row = 0; row < nActive; row++) {
           J[row]![col] = (probe.rActive[row]! - restartCurr.rActive[row]!) / h;
         }
       }
       const negR = restartCurr.rActive.map((v) => -v);
       const delta = solveLinearSystemF64(J, negR);
-      if (delta === null) break;
+      if (delta === null || !delta.every(Number.isFinite)) break;
 
       let rImproved = false;
       for (const alpha of STEP_SCALES) {
         if (evalCount >= evalCap) break;
         const zCand = restartCurr.zActive.map((zi, i) => zi + alpha * delta[i]!);
+        if (!zCand.every(Number.isFinite)) {
+          return toFinalResult(makeNonFiniteCandidate(zCand), false);
+        }
         const cand = evaluate(zCand);
         if (cand.accepted) {
           newtonUpdates++;
           return toFinalResult(cand, true);
         }
-        cand.world.free();
+        if (!cand.allFinite || cand.failureReason === 'NON_FINITE_STATE') {
+          return toFinalResult(cand, false);
+        }
         if (cand.maxResidual < restartCurr.maxResidual) {
           restartCurr = cand;
           if (cand.maxResidual < current.maxResidual) {

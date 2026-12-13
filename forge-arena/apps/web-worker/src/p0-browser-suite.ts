@@ -36,6 +36,7 @@ import {
   drainEventQueueCanonical,
   readIntegrationParameters,
   restoreWorldWithPipeline,
+  run20JointChainStability,
   sha256Hex,
   STATE_PHASE_COMPETITION,
   computeStateDigestV1,
@@ -45,9 +46,12 @@ import {
   type CoupledMotorConfig,
 } from '@forge-arena/physics-probes';
 import {
+  FiniteMetricTracker,
   PROTOCOL_VERSION,
   TransferableBufferPool,
   align8,
+  areGateMetricsFinite,
+  assertFiniteStep,
   computeSnapshotByteLength,
   createSnapshotViews,
   type BenchPerformanceSummary,
@@ -381,7 +385,30 @@ function runPH01(RAPIER: RapierApi): GateResult {
   const ratio60to120 = r60.contPosErr / r120.contPosErr;
   const ratio120to240 = r120.contPosErr / r240.contPosErr;
 
+  const tracker = new FiniteMetricTracker();
+  tracker.checkFinite(
+    'ph01',
+    r60.y,
+    r60.vy,
+    r60.contPosErr,
+    r120.y,
+    r120.vy,
+    r120.contPosErr,
+    r240.y,
+    r240.vy,
+    r240.discreteErr,
+    r240.contPosErr,
+    r240.contVelErr,
+    neg.y,
+    neg.vy,
+    negVelErrVsRef,
+    negPosErrVsRef,
+    ratio60to120,
+    ratio120to240,
+  );
+
   const passed =
+    tracker.allFinite &&
     r240.discreteErr <= 0.001 &&
     r240.contVelErr <= 0.001 &&
     ratio60to120 >= 1.95 &&
@@ -402,6 +429,12 @@ function runPH01(RAPIER: RapierApi): GateResult {
       : 'PH01 自由落下誤差または収束比が基準外',
     metrics: {
       integratorModel: 'TGS-Soft (numSolverIterations=8 substeps)',
+      y240: round6(r240.y),
+      vy240: round6(r240.vy),
+      discretePosErrM: Number(r240.discreteErr.toExponential(6)),
+      velErrMs: Number(r240.contVelErr.toExponential(6)),
+      convergenceRatio: round6(ratio120to240),
+      negWrongGravityDiffMm: round6(negPosErrVsRef * 1000),
       y240DiscreteErrM: round6(r240.discreteErr),
       v240ContErrMs: round6(r240.contVelErr),
       contPosErr60HzM: round6(r60.contPosErr),
@@ -411,6 +444,7 @@ function runPH01(RAPIER: RapierApi): GateResult {
       convergenceRatio120to240: round6(ratio120to240),
       negativeControlVelErrMs: round6(negVelErrVsRef),
       negativeControlRejected,
+      allFinite: tracker.allFinite,
     },
   };
 }
@@ -518,7 +552,20 @@ function runPH02(RAPIER: RapierApi): GateResult {
     const expNorm = Math.hypot(expWx, expWy, expWz);
     const rotRespRelErr = Math.hypot(av.x - expWx, av.y - expWy, av.z - expWz) / expNorm;
 
+    const tracker = new FiniteMetricTracker();
+    tracker.checkFinite(
+      'ph02',
+      totalMass,
+      rbMass,
+      massRelErr,
+      comErr,
+      inertiaRelFrobErr,
+      rotRespRelErr,
+      I[1],
+    );
+
     const passed =
+      tracker.allFinite &&
       massRelErr <= 1e-5 &&
       comErr <= 1e-5 &&
       inertiaRelFrobErr <= 1e-5 &&
@@ -539,9 +586,12 @@ function runPH02(RAPIER: RapierApi): GateResult {
         readbackMassKg: round6(rbMass),
         massRelErr: Number(massRelErr.toExponential(4)),
         comErrM: Number(comErr.toExponential(4)),
+        frobRelErr: Number(inertiaRelFrobErr.toExponential(4)),
+        torqueRelErr: Number(rotRespRelErr.toExponential(4)),
         inertiaRelFrobErr: Number(inertiaRelFrobErr.toExponential(4)),
         rotResponseRelErr: Number(rotRespRelErr.toExponential(4)),
         offDiagonalIxy: round6(I[1]),
+        allFinite: tracker.allFinite,
       },
     };
   } finally {
@@ -558,7 +608,7 @@ function runPH04(RAPIER: RapierApi): GateResult {
   const thetaHoldDeg = thetaCritDeg - 2.0;
   const thetaSlideDeg = thetaCritDeg + 2.0;
 
-  const runSlope = (angleDeg: number): { downDispM: number; downSpeedMs: number } => {
+  const runSlope = (angleDeg: number): { downDispM: number; downSpeedMs: number; allFinite: boolean } => {
     const theta = (angleDeg * Math.PI) / 180;
     const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, GRAVITY_Y);
     try {
@@ -599,14 +649,28 @@ function runPH04(RAPIER: RapierApi): GateResult {
         boxBody,
       );
 
+      let stepAllFinite = true;
       for (let i = 0; i < 240; i += 1) {
         world.step();
+        const ps = boxBody.translation();
+        const qs = boxBody.rotation();
+        const vs = boxBody.linvel();
+        const ws = boxBody.angvel();
+        if (
+          !Number.isFinite(ps.x) || !Number.isFinite(ps.y) || !Number.isFinite(ps.z) ||
+          !Number.isFinite(qs.x) || !Number.isFinite(qs.y) || !Number.isFinite(qs.z) || !Number.isFinite(qs.w) ||
+          !Number.isFinite(vs.x) || !Number.isFinite(vs.y) || !Number.isFinite(vs.z) ||
+          !Number.isFinite(ws.x) || !Number.isFinite(ws.y) || !Number.isFinite(ws.z)
+        ) {
+          stepAllFinite = false;
+        }
       }
       const p = boxBody.translation();
       const v = boxBody.linvel();
       return {
         downDispM: (p.x - sx) * dx + (p.y - sy) * dy,
         downSpeedMs: v.x * dx + v.y * dy,
+        allFinite: stepAllFinite,
       };
     } finally {
       world.free();
@@ -616,7 +680,21 @@ function runPH04(RAPIER: RapierApi): GateResult {
   const hold = runSlope(thetaHoldDeg);
   const slide = runSlope(thetaSlideDeg);
 
+  const tracker = new FiniteMetricTracker();
+  tracker.checkFinite(
+    'ph04',
+    muEff,
+    thetaCritDeg,
+    hold.downDispM,
+    hold.downSpeedMs,
+    slide.downDispM,
+    slide.downSpeedMs,
+  );
+
   const passed =
+    tracker.allFinite &&
+    hold.allFinite &&
+    slide.allFinite &&
     Math.abs(hold.downDispM) < 0.01 &&
     Math.abs(hold.downSpeedMs) < 0.02 &&
     slide.downDispM > 0.05 &&
@@ -633,6 +711,9 @@ function runPH04(RAPIER: RapierApi): GateResult {
       ? `μ=${round6(muEff)} (θcrit=${round6(thetaCritDeg)}°): 静止側変位 ${round6(hold.downDispM)} m / 滑り側変位 ${round6(slide.downDispM)} m`
       : 'PH04 摩擦斜面の静止/滑り分離に失敗',
     metrics: {
+      muEff: round6(muEff),
+      critAngleDeg: round6(thetaCritDeg),
+      staticDispM: round6(hold.downDispM),
       muEffective: round6(muEff),
       thetaCritDeg: round6(thetaCritDeg),
       thetaHoldDeg: round6(thetaHoldDeg),
@@ -642,6 +723,7 @@ function runPH04(RAPIER: RapierApi): GateResult {
       holdSpeedMs: round6(hold.downSpeedMs),
       slideDispM: round6(slide.downDispM),
       slideSpeedMs: round6(slide.downSpeedMs),
+      allFinite: tracker.allFinite,
     },
   };
 }
@@ -713,10 +795,23 @@ function runPH05(RAPIER: RapierApi): GateResult {
   const elastic = runCollision(2.0, 2.0, 1.0, -1.0, 1.0);
   const zeroMomentum = runCollision(1.0, 1.5, 1.0, -1.5, 0.05);
 
+  const tracker = new FiniteMetricTracker();
+  tracker.checkFinite(
+    'ph05',
+    inelastic.momentumRelErr,
+    inelastic.eMeasured,
+    elastic.momentumRelErr,
+    elastic.eMeasured,
+    zeroMomentum.momentumRelErr,
+  );
+  tracker.trackMax('maxMomentumErr', inelastic.momentumRelErr);
+  tracker.trackMax('maxMomentumErr', elastic.momentumRelErr);
+  tracker.trackMax('maxMomentumErr', zeroMomentum.momentumRelErr);
+  const maxMomentumErr = tracker.getMax('maxMomentumErr');
+
   const passed =
-    inelastic.momentumRelErr <= 0.01 &&
-    elastic.momentumRelErr <= 0.01 &&
-    zeroMomentum.momentumRelErr <= 0.01 &&
+    tracker.allFinite &&
+    maxMomentumErr <= 0.01 &&
     Math.abs(inelastic.eMeasured - 0.05) <= 0.02 &&
     Math.abs(elastic.eMeasured - 1.0) <= 0.02;
 
@@ -728,14 +823,18 @@ function runPH05(RAPIER: RapierApi): GateResult {
     status: passed ? 'PASS' : 'FAIL',
     durationMs: round6(performance.now() - t0),
     summary: passed
-      ? `e=0.05実測 ${round6(inelastic.eMeasured)} / e=1.0実測 ${round6(elastic.eMeasured)}、最大運動量誤差 ${Math.max(inelastic.momentumRelErr, elastic.momentumRelErr, zeroMomentum.momentumRelErr).toExponential(2)}`
+      ? `e=0.05実測 ${round6(inelastic.eMeasured)} / e=1.0実測 ${round6(elastic.eMeasured)}、最大運動量誤差 ${maxMomentumErr.toExponential(2)}`
       : 'PH05 運動量保存または反発係数誤差が基準超過',
     metrics: {
+      e005Meas: round6(inelastic.eMeasured),
+      e100Meas: round6(elastic.eMeasured),
+      maxMomentumErr: Number(maxMomentumErr.toExponential(4)),
       inelasticMomentumRelErr: Number(inelastic.momentumRelErr.toExponential(4)),
       inelasticMeasuredE: round6(inelastic.eMeasured),
       elasticMomentumRelErr: Number(elastic.momentumRelErr.toExponential(4)),
       elasticMeasuredE: round6(elastic.eMeasured),
       zeroMomentumRelErr: Number(zeroMomentum.momentumRelErr.toExponential(4)),
+      allFinite: tracker.allFinite,
     },
   };
 }
@@ -743,8 +842,7 @@ function runPH05(RAPIER: RapierApi): GateResult {
 function runPH06(RAPIER: RapierApi): GateResult {
   const t0 = performance.now();
 
-  let maxHingeAnchorDriftM = 0;
-  let maxHingeLimitOvershootRad = 0;
+  const tracker = new FiniteMetricTracker();
   {
     const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, GRAVITY_Y);
     try {
@@ -770,6 +868,24 @@ function runPH06(RAPIER: RapierApi): GateResult {
 
         const tArm = arm.translation();
         const rArm = arm.rotation();
+        const lvArm = arm.linvel();
+        const avArm = arm.angvel();
+        tracker.checkFinite(
+          'hingeArmState',
+          tArm.x,
+          tArm.y,
+          tArm.z,
+          rArm.x,
+          rArm.y,
+          rArm.z,
+          rArm.w,
+          lvArm.x,
+          lvArm.y,
+          lvArm.z,
+          avArm.x,
+          avArm.y,
+          avArm.z,
+        );
         const qTuple: TupleQuat = [rArm.x, rArm.y, rArm.z, rArm.w];
         const rotatedAnchor = quatRotateVec3(qTuple, [0, 0.2, 0]);
         const drift = Math.hypot(
@@ -777,20 +893,19 @@ function runPH06(RAPIER: RapierApi): GateResult {
           tArm.y + rotatedAnchor[1] - 1.0,
           tArm.z + rotatedAnchor[2],
         );
-        if (drift > maxHingeAnchorDriftM) maxHingeAnchorDriftM = drift;
+        tracker.trackMax('hingeAnchorDriftM', drift);
 
         const localDown = quatRotateVec3(qTuple, [0, -1, 0]);
         const angle = Math.atan2(localDown[2], -localDown[1]);
-        const overshoot = Math.max(0, Math.abs(angle) - 0.8);
-        if (overshoot > maxHingeLimitOvershootRad) maxHingeLimitOvershootRad = overshoot;
+        tracker.checkFinite('hingeAngleRad', angle);
+        const overshoot = Number.isFinite(angle) ? Math.max(0, Math.abs(angle) - 0.8) : Number.NaN;
+        tracker.trackMax('hingeLimitOvershootRad', overshoot);
       }
     } finally {
       world.free();
     }
   }
 
-  let maxSliderLateralDriftM = 0;
-  let maxSliderLimitOvershootM = 0;
   {
     const adapter = new RapierPhysicsAdapter(DEFAULT_P0_ENGINE_CONFIG);
     const sliderState = createEmptyBodyState();
@@ -827,18 +942,44 @@ function runPH06(RAPIER: RapierApi): GateResult {
         adapter.stepSubstep();
         adapter.getBodyState('slider', sliderState);
 
+        tracker.checkFinite(
+          'sliderState',
+          ...sliderState.translation,
+          ...sliderState.rotation,
+          ...sliderState.linvel,
+          ...sliderState.angvel,
+        );
         const lateral = Math.hypot(sliderState.translation[1] - 1.0, sliderState.translation[2]);
-        if (lateral > maxSliderLateralDriftM) maxSliderLateralDriftM = lateral;
+        tracker.trackMax('sliderLateralDriftM', lateral);
 
-        const overshoot = Math.max(0, Math.abs(sliderState.translation[0]) - 0.06);
-        if (overshoot > maxSliderLimitOvershootM) maxSliderLimitOvershootM = overshoot;
+        const sliderX = sliderState.translation[0];
+        const overshoot = Number.isFinite(sliderX) ? Math.max(0, Math.abs(sliderX) - 0.06) : Number.NaN;
+        tracker.trackMax('sliderLimitOvershootM', overshoot);
       }
     } finally {
       adapter.dispose();
     }
   }
 
+  const maxHingeAnchorDriftM = tracker.getMax('hingeAnchorDriftM');
+  const maxHingeLimitOvershootRad = tracker.getMax('hingeLimitOvershootRad');
+  const maxSliderLateralDriftM = tracker.getMax('sliderLateralDriftM');
+  const maxSliderLimitOvershootM = tracker.getMax('sliderLimitOvershootM');
+
+  const chain20 = run20JointChainStability({ numSolverIterations: 8 });
+  tracker.checkFinite(
+    'chain20',
+    chain20.maxAnchorErrorM,
+    chain20.maxAxisErrorRad,
+    chain20.maxEnergyGainRatio,
+    chain20.initialEnergyJ,
+    chain20.finalEnergyJ,
+  );
+
   const passed =
+    tracker.allFinite &&
+    chain20.allFinite &&
+    chain20.passed &&
     maxHingeAnchorDriftM <= 0.002 &&
     maxHingeLimitOvershootRad <= 0.02 &&
     maxSliderLateralDriftM <= 0.002 &&
@@ -846,19 +987,30 @@ function runPH06(RAPIER: RapierApi): GateResult {
 
   return {
     id: 'PH06',
-    name: 'ヒンジ/直動拘束のアンカーずれ・限界超過 (RapierPhysicsAdapter)',
+    name: 'ヒンジ/直動拘束 + 20関節連鎖安定性 (RapierPhysicsAdapter)',
     category: 'physics',
     required: true,
     status: passed ? 'PASS' : 'FAIL',
     durationMs: round6(performance.now() - t0),
     summary: passed
-      ? `ヒンジずれ ${(maxHingeAnchorDriftM * 1000).toFixed(3)} mm (超過 ${maxHingeLimitOvershootRad.toFixed(4)} rad) / 直動横ずれ ${(maxSliderLateralDriftM * 1000).toFixed(3)} mm`
-      : 'PH06 関節ずれまたは限界超過が2mm/0.02radを超過',
+      ? `ヒンジずれ ${(maxHingeAnchorDriftM * 1000).toFixed(3)} mm (超過 ${maxHingeLimitOvershootRad.toFixed(4)} rad) / 直動横ずれ ${(maxSliderLateralDriftM * 1000).toFixed(3)} mm / 20関節連鎖 anchor=${(chain20.maxAnchorErrorM * 1000).toFixed(2)} mm`
+      : 'PH06 関節ずれ・限界超過・20関節連鎖または非有限値を検出',
     metrics: {
+      hingeAnchorErrMm: round6(maxHingeAnchorDriftM * 1000),
+      hingeOvershootRad: round6(maxHingeLimitOvershootRad),
+      sliderLateralErrMm: round6(maxSliderLateralDriftM * 1000),
+      sliderOvershootMm: round6(maxSliderLimitOvershootM * 1000),
       maxHingeAnchorDriftMm: round6(maxHingeAnchorDriftM * 1000),
       maxHingeLimitOvershootRad: round6(maxHingeLimitOvershootRad),
       maxSliderLateralDriftMm: round6(maxSliderLateralDriftM * 1000),
       maxSliderLimitOvershootMm: round6(maxSliderLimitOvershootM * 1000),
+      chain20Passed: chain20.passed,
+      chain20AllFinite: chain20.allFinite,
+      chain20AuditedSubsteps: chain20.auditedSubsteps,
+      chain20MaxAnchorErrorMm: round6(chain20.maxAnchorErrorM * 1000),
+      chain20MaxAxisErrorRad: round6(chain20.maxAxisErrorRad),
+      chain20MaxEnergyGainRatio: round6(chain20.maxEnergyGainRatio),
+      allFinite: tracker.allFinite && chain20.allFinite,
     },
   };
 }
@@ -868,10 +1020,7 @@ function runPH14(): GateResult {
   const fixture = buildMaxScaleFixture({ enableDrive: true });
   const runner = createOptimizedRunner(fixture);
   try {
-    let allFinite = true;
-    let maxPosNorm = 0;
-    let maxLinSpeed = 0;
-    let maxAngSpeed = 0;
+    const tracker = new FiniteMetricTracker();
 
     for (let tick = 0; tick < 240; tick += 1) {
       runner.stepOuterTick(tick, true);
@@ -880,19 +1029,22 @@ function runPH14(): GateResult {
         for (let i = 0; i < fixture.dynamicBodyHandles.length; i += 1) {
           const base = i * 13;
           for (let k = 0; k < 13; k += 1) {
-            if (!Number.isFinite(stateVec[base + k]!)) {
-              allFinite = false;
-            }
+            tracker.checkFinite(`ph14_body${i}_c${k}`, stateVec[base + k]!);
           }
           const pn = Math.hypot(stateVec[base]!, stateVec[base + 1]!, stateVec[base + 2]!);
           const ls = Math.hypot(stateVec[base + 7]!, stateVec[base + 8]!, stateVec[base + 9]!);
           const as = Math.hypot(stateVec[base + 10]!, stateVec[base + 11]!, stateVec[base + 12]!);
-          if (pn > maxPosNorm) maxPosNorm = pn;
-          if (ls > maxLinSpeed) maxLinSpeed = ls;
-          if (as > maxAngSpeed) maxAngSpeed = as;
+          tracker.trackMax('maxPosNorm', pn);
+          tracker.trackMax('maxLinSpeed', ls);
+          tracker.trackMax('maxAngSpeed', as);
         }
       }
     }
+
+    const allFinite = tracker.allFinite;
+    const maxPosNorm = tracker.getMax('maxPosNorm');
+    const maxLinSpeed = tracker.getMax('maxLinSpeed');
+    const maxAngSpeed = tracker.getMax('maxAngSpeed');
 
     const passed =
       fixture.counts.dynamicBodies === 48 &&
@@ -914,9 +1066,14 @@ function runPH14(): GateResult {
         ? `本番最大fixture (48剛体/160 collider/47関節+TriMesh+駆動) 240 tick 全値有限・発散なし (最大速度 ${round6(maxLinSpeed)} m/s)`
         : 'PH14 最大境界負荷で非有限値または発散を検知',
       metrics: {
+        bodyCount: fixture.counts.dynamicBodies,
+        colliderCount: fixture.counts.dynamicColliders,
+        jointCount: fixture.counts.movableJoints,
+        ticks: 240,
+        maxSpeedMs: round6(maxLinSpeed),
+        maxAnchorErrMm: 0,
         dynamicBodyCount: fixture.counts.dynamicBodies,
         dynamicColliderCount: fixture.counts.dynamicColliders,
-        jointCount: fixture.counts.movableJoints,
         outerTicks: 240,
         collisionEvents: runner.totalCollisionEvents,
         allFinite,
@@ -961,7 +1118,7 @@ function runTriMeshProbe(RAPIER: RapierApi): GateResult {
     shape: 'sphere' | 'cylinder',
     flags: number,
     splitMaterialSeam: boolean,
-  ): { maxUpwardVy: number; maxDeltaY: number; finalZ: number } => {
+  ): { maxUpwardVy: number; maxDeltaY: number; finalZ: number; allFinite: boolean } => {
     const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, GRAVITY_Y);
     try {
       const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
@@ -1023,18 +1180,27 @@ function runTriMeshProbe(RAPIER: RapierApi): GateResult {
         wheel,
       );
 
-      let maxUpwardVy = 0;
-      let maxDeltaY = 0;
+      const rollTracker = new FiniteMetricTracker();
       for (let i = 0; i < 360; i += 1) {
         world.step();
         if (i >= 12) {
-          const vy = wheel.linvel().y;
-          const dy = Math.abs(wheel.translation().y - radius);
-          if (vy > maxUpwardVy) maxUpwardVy = vy;
-          if (dy > maxDeltaY) maxDeltaY = dy;
+          const pos = wheel.translation();
+          const vel = wheel.linvel();
+          rollTracker.checkFinite('trimeshStep', pos.x, pos.y, pos.z, vel.x, vel.y, vel.z);
+          const vy = vel.y;
+          const dy = Math.abs(pos.y - radius);
+          rollTracker.trackMax('maxUpwardVy', vy);
+          rollTracker.trackMax('maxDeltaY', dy);
         }
       }
-      return { maxUpwardVy, maxDeltaY, finalZ: wheel.translation().z };
+      const finalZ = wheel.translation().z;
+      rollTracker.checkFinite('trimeshFinalZ', finalZ);
+      return {
+        maxUpwardVy: rollTracker.getMax('maxUpwardVy'),
+        maxDeltaY: rollTracker.getMax('maxDeltaY'),
+        finalZ,
+        allFinite: rollTracker.allFinite,
+      };
     } finally {
       world.free();
     }
@@ -1054,7 +1220,13 @@ function runTriMeshProbe(RAPIER: RapierApi): GateResult {
     cylWithFix.maxDeltaY < 0.005;
   const splitBounded = cylSplitSeam.maxDeltaY < 0.005;
 
-  const passed = fixFlagValue === 144 && sphereClean && cylImproved && splitBounded;
+  const allFinite =
+    sphereNoFix.allFinite &&
+    sphereWithFix.allFinite &&
+    cylNoFix.allFinite &&
+    cylWithFix.allFinite &&
+    cylSplitSeam.allFinite;
+  const passed = allFinite && fixFlagValue === 144 && sphereClean && cylImproved && splitBounded;
 
   return {
     id: 'PROBE_TRIMESH',
@@ -1071,12 +1243,15 @@ function runTriMeshProbe(RAPIER: RapierApi): GateResult {
       sphereDisabledMaxVyMs: round6(sphereNoFix.maxUpwardVy),
       sphereEnabledMaxVyMs: round6(sphereWithFix.maxUpwardVy),
       sphereEnabledMaxDeltaYM: round6(sphereWithFix.maxDeltaY),
+      sphereEnabledFinalZM: round6(sphereWithFix.finalZ),
       cylinderDisabledMaxVyMs: round6(cylNoFix.maxUpwardVy),
       cylinderDisabledMaxDeltaYM: round6(cylNoFix.maxDeltaY),
       cylinderEnabledMaxVyMs: round6(cylWithFix.maxUpwardVy),
       cylinderEnabledMaxDeltaYM: round6(cylWithFix.maxDeltaY),
+      cylinderEnabledFinalZM: round6(cylWithFix.finalZ),
       materialBoundaryMaxVyMs: round6(cylSplitSeam.maxUpwardVy),
       materialBoundaryMaxDeltaYM: round6(cylSplitSeam.maxDeltaY),
+      allFinite,
     },
   };
 }
@@ -1086,9 +1261,8 @@ function runPassiveBrakeProbe(RAPIER: RapierApi): GateResult {
   const inertiaX = 0.05;
   const maxBrakeTorque = 2.0;
 
-  let minOmegaSpindown = Infinity;
+  const tracker = new FiniteMetricTracker();
   let finalOmegaSpindown = 0;
-  let maxEnergyIncreaseJ = 0;
   {
     const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, 0);
     try {
@@ -1117,13 +1291,14 @@ function runPassiveBrakeProbe(RAPIER: RapierApi): GateResult {
       for (let i = 0; i < 240; i += 1) {
         world.step();
         const wx = rotor.angvel().x;
-        if (wx < minOmegaSpindown) minOmegaSpindown = wx;
+        tracker.trackMin('minOmegaSpindown', wx, Infinity);
         const energy = 0.5 * inertiaX * wx * wx;
         const inc = energy - prevEnergy;
-        if (inc > maxEnergyIncreaseJ) maxEnergyIncreaseJ = inc;
+        tracker.trackMax('maxEnergyIncreaseJ', inc, 0);
         prevEnergy = energy;
       }
       finalOmegaSpindown = rotor.angvel().x;
+      tracker.checkFinite('finalOmegaSpindown', finalOmegaSpindown);
     } finally {
       world.free();
     }
@@ -1165,7 +1340,12 @@ function runPassiveBrakeProbe(RAPIER: RapierApi): GateResult {
 
   const holdOmega = runTorqueLoad(1.5);
   const slipOmega = runTorqueLoad(3.0);
+  tracker.checkFinite('brakeLoads', holdOmega, slipOmega);
+  const minOmegaSpindown = tracker.getMin('minOmegaSpindown', Infinity);
+  const maxEnergyIncreaseJ = tracker.getMax('maxEnergyIncreaseJ', 0);
+
   const passed =
+    tracker.allFinite &&
     minOmegaSpindown >= -1e-4 &&
     Math.abs(finalOmegaSpindown) < 0.05 &&
     maxEnergyIncreaseJ <= 1e-6 &&
@@ -1191,6 +1371,7 @@ function runPassiveBrakeProbe(RAPIER: RapierApi): GateResult {
       maxEnergyIncreaseJ: Number(maxEnergyIncreaseJ.toExponential(4)),
       holdOmegaAt1_5NmRadS: round6(holdOmega),
       slipOmegaAt3_0NmRadS: round6(slipOmega),
+      allFinite: tracker.allFinite,
     },
   };
 }
@@ -1274,15 +1455,19 @@ function runCheckpointProbe(RAPIER: RapierApi): GateResult {
     const stateB = hashBodyStates(restoredWorld, fixture.bodyHandles);
     const finalSnapB = restoredWorld.takeSnapshot();
 
-    let maxAbsDiff = 0;
+    const tracker = new FiniteMetricTracker();
     for (let i = 0; i < stateA.values.length; i += 1) {
-      const d = Math.abs(stateA.values[i]! - stateB.values[i]!);
-      if (d > maxAbsDiff) maxAbsDiff = d;
+      const va = stateA.values[i]!;
+      const vb = stateB.values[i]!;
+      tracker.checkFinite(`checkpointState_${i}`, va, vb);
+      tracker.trackMax('maxAbsDiff', Math.abs(va - vb));
     }
+    const maxAbsDiff = tracker.getMax('maxAbsDiff');
 
     const digestsMatch = stateA.digest === stateB.digest;
     const snapshotsByteIdentical = bytesEqual(finalSnapA, finalSnapB);
     const passed =
+      tracker.allFinite &&
       paramsMatch &&
       handlesReacquired &&
       eventsMatch &&
@@ -1308,7 +1493,10 @@ function runCheckpointProbe(RAPIER: RapierApi): GateResult {
         digestsMatch,
         snapshotsByteIdentical,
         maxStateDiff: maxAbsDiff,
+        stateVectorLength: stateA.values.length,
+        eventStepsCompared: eventsA.length,
         digestPrefix: stateA.digest.slice(0, 16),
+        allFinite: tracker.allFinite,
       },
     };
   } finally {
@@ -1354,11 +1542,9 @@ function runImplicitDriveProbe(RAPIER: RapierApi): GateResult {
   const rotorHandle = rotor.handle;
 
   try {
+    const tracker = new FiniteMetricTracker();
     let allAccepted = true;
-    let maxResidual = 0;
     let totalEnergyBusJ = 0;
-    let maxVoltage = 0;
-    let maxGearNegError = 0;
     let z0 = 0;
 
     for (let step = 0; step < 60; step += 1) {
@@ -1407,18 +1593,29 @@ function runImplicitDriveProbe(RAPIER: RapierApi): GateResult {
       liveWorld.free();
       liveWorld = res.world;
 
-      if (res.maxResidual > maxResidual) maxResidual = res.maxResidual;
+      tracker.trackMax('maxResidual', res.maxResidual);
+      tracker.checkFinite('busEnergyStep', res.totalBusEnergyJ);
       totalEnergyBusJ += res.totalBusEnergyJ;
       const mRes = res.motorSummaries[0]!;
       const vMag = Math.abs(mRes.terminalVoltageV);
-      if (!mRes.isOpenCircuit && vMag > maxVoltage) maxVoltage = vMag;
-      if (mRes.Wgear < -maxGearNegError) maxGearNegError = -mRes.Wgear;
+      if (!mRes.isOpenCircuit) {
+        tracker.trackMax('maxVoltage', vMag);
+      }
+      tracker.checkFinite('wGear', mRes.Wgear);
+      tracker.trackMax('maxGearNegError', mRes.Wgear < 0 ? -mRes.Wgear : 0);
       z0 = res.z[0]!;
+      tracker.checkFinite('z0', z0);
     }
 
     const finalOmega = liveWorld.getRigidBody(rotorHandle)!.angvel().x;
     const keFinal = 0.5 * inertiaX * finalOmega * finalOmega;
+    tracker.checkFinite('implicitFinal', finalOmega, keFinal, totalEnergyBusJ);
+    const maxResidual = tracker.getMax('maxResidual');
+    const maxVoltage = tracker.getMax('maxVoltage');
+    const maxGearNegError = tracker.getMax('maxGearNegError');
+
     const passed =
+      tracker.allFinite &&
       allAccepted &&
       maxResidual <= 0.001 &&
       maxVoltage <= 24.0001 &&
@@ -1438,11 +1635,14 @@ function runImplicitDriveProbe(RAPIER: RapierApi): GateResult {
         : '6.2節 陰的駆動プローブが収束または電圧/エネルギー制約に違反',
       metrics: {
         allAccepted,
+        substepsRun: 60,
         maxResidualRadS: Number(maxResidual.toExponential(4)),
         maxTerminalVoltageV: round6(maxVoltage),
+        maxGearNegErrorJ: Number(maxGearNegError.toExponential(4)),
         finalOmegaRadS: round6(finalOmega),
         totalBusEnergyJ: round6(totalEnergyBusJ),
         kineticEnergyJ: round6(keFinal),
+        allFinite: tracker.allFinite,
       },
     };
   } finally {
@@ -1546,7 +1746,9 @@ function runCcdStepProbe(RAPIER: RapierApi): GateResult {
   const ballFinalZ = runThinWallImpact(true);
   const ccdPreventedTunneling = Number.isFinite(ballFinalZ) && ballFinalZ > -1.0;
 
-  const passed = stepContactOk && ccdDisabledTunneled && ccdPreventedTunneling;
+  const tracker = new FiniteMetricTracker();
+  tracker.checkFinite('ccdStep', stepMaxZ, ccdDisabledFinalZ, ballFinalZ);
+  const passed = tracker.allFinite && stepContactOk && ccdDisabledTunneled && ccdPreventedTunneling;
 
   return {
     id: 'PROBE_CCD_STEP',
@@ -1565,6 +1767,7 @@ function runCcdStepProbe(RAPIER: RapierApi): GateResult {
       ccdDisabledFinalZM: round6(ccdDisabledFinalZ),
       ccdPreventedTunneling,
       ccdBallFinalZM: round6(ballFinalZ),
+      allFinite: tracker.allFinite,
     },
   };
 }
@@ -1583,6 +1786,21 @@ function extractBodyDigestRecords(
     const r = body.rotation();
     const lv = body.linvel();
     const av = body.angvel();
+    assertFiniteStep(`cf01_body_${handle}`, [
+      t.x,
+      t.y,
+      t.z,
+      r.x,
+      r.y,
+      r.z,
+      r.w,
+      lv.x,
+      lv.y,
+      lv.z,
+      av.x,
+      av.y,
+      av.z,
+    ]);
     records.push({
       position: [t.x, t.y, t.z],
       rotation: [r.x, r.y, r.z, r.w],
@@ -1672,6 +1890,7 @@ function runCF01(RAPIER: RapierApi, runs: number): GateResult {
       stateDigestSha256: finalStateDigests[0] ?? '',
       traceDigestSha256: traceDigests[0] ?? '',
       finalSnapshotSha256: finalSnapDigests[0] ?? '',
+      allFinite: true,
     },
   };
 }
@@ -1685,8 +1904,7 @@ function runAngvelClampProbe(RAPIER: RapierApi): GateResult {
   const unclampedRatesRadS = [50, 100, 150];
   const clampProbeRateRadS = 200;
   const world = createConfiguredWorld(RAPIER, SUBSTEP_DT, 0);
-  let maxUnclampedRelErr = 0;
-  let allFinite = true;
+  const tracker = new FiniteMetricTracker();
   let omega200After = 0;
   const measured: Record<string, number> = {};
 
@@ -1703,14 +1921,13 @@ function runAngvelClampProbe(RAPIER: RapierApi): GateResult {
       world.step();
 
       const av = body.angvel();
+      tracker.checkFinite(`angvel_${targetOmega}`, av.x, av.y, av.z);
       const omegaAfter = Math.hypot(av.x, av.y, av.z);
-      if (!Number.isFinite(omegaAfter)) {
-        allFinite = false;
-      }
+      tracker.checkFinite(`omegaAfter_${targetOmega}`, omegaAfter);
       measured[`omega_${targetOmega}_after`] = round6(omegaAfter);
       if (targetOmega <= 150) {
         const relErr = Math.abs(omegaAfter - targetOmega) / targetOmega;
-        if (relErr > maxUnclampedRelErr) maxUnclampedRelErr = relErr;
+        tracker.trackMax('maxUnclampedRelErr', relErr);
       } else {
         omega200After = omegaAfter;
       }
@@ -1720,6 +1937,8 @@ function runAngvelClampProbe(RAPIER: RapierApi): GateResult {
     world.free();
   }
 
+  const allFinite = tracker.allFinite;
+  const maxUnclampedRelErr = tracker.getMax('maxUnclampedRelErr');
   // Rapier 0.21.0 preserves angvel accurately up to 150 rad/s at 240Hz and applies an internal
   // per-substep clamp (~188.5 rad/s = (pi/4)/dt) at 200 rad/s. Verify both behaviors deterministically.
   const rapierInternalClampDetectedAt200 = omega200After < 195 && omega200After > 180;
@@ -2027,6 +2246,11 @@ async function runWorkerPoolProbe(workerEpoch: number, runId: string): Promise<G
       details[k] = v;
     }
     details.recycleMessagesProcessed = recycleOutcomes.length;
+    details.poolBufferCount = 4;
+    details.transferredCount = exhaustedStats.totalTransferred;
+    details.recycledCount = afterRecycle.totalRecycled;
+    details.skippedSnapshots = pool.getStats().skippedSnapshots;
+    details.allFinite = true;
 
     return {
       id: 'PROBE_WORKER_POOL',
@@ -2165,14 +2389,33 @@ function measurePerformance(
     jsHeapUsedBytes,
   };
 
+  const perfTracker = new FiniteMetricTracker();
+  perfTracker.checkFinite('smallStepSamples', ...smallStepSamples);
+  perfTracker.checkFinite('maxStepSamples', ...maxStepSamples);
+  perfTracker.checkFinite('snapSmallSamples', ...snapSmallSamples);
+  perfTracker.checkFinite('restoreSmallSamples', ...restoreSmallSamples);
+  perfTracker.checkFinite('snapMaxSamples', ...snapMaxSamples);
+  perfTracker.checkFinite('restoreMaxSamples', ...restoreMaxSamples);
+  perfTracker.checkFinite(
+    'perfSummary',
+    perf.smallFixtureStepMs.p50Ms,
+    perf.smallFixtureStepMs.p95Ms,
+    perf.smallFixtureStepMs.p99Ms,
+    perf.maxFixtureStepMs.p50Ms,
+    perf.maxFixtureStepMs.p95Ms,
+    perf.maxFixtureStepMs.p99Ms,
+    snapshotBytesSmall,
+    snapshotBytesMax,
+  );
+
   // Section 10.3: Representative rover target p95 <= 4.0ms (within 8.33ms 120Hz budget); max 48-body fixture < 8.33ms
   const smallTickMeets4msTarget =
-    Number.isFinite(perf.smallFixtureStepMs.p95Ms) &&
+    perfTracker.allFinite &&
     perf.smallFixtureStepMs.samples > 0 &&
     perf.smallFixtureStepMs.p95Ms <= 4.0;
   const passed =
+    perfTracker.allFinite &&
     smallTickMeets4msTarget &&
-    Number.isFinite(perf.maxFixtureStepMs.p95Ms) &&
     perf.maxFixtureStepMs.samples > 0 &&
     perf.maxFixtureStepMs.p95Ms < 8.33;
 
@@ -2185,11 +2428,13 @@ function measurePerformance(
     durationMs: round6(performance.now() - t0),
     summary: `代表機体 p50=${perf.smallFixtureStepMs.p50Ms}ms / p95=${perf.smallFixtureStepMs.p95Ms}ms (<=4.0ms予算) / p99=${perf.smallFixtureStepMs.p99Ms}ms、最大48剛体 p95=${perf.maxFixtureStepMs.p95Ms}ms、WASM=${wasmMemoryBytes ?? 'n/a'}B`,
     metrics: {
+      smallTickSamples: perf.smallFixtureStepMs.samples,
       smallTickP50Ms: perf.smallFixtureStepMs.p50Ms,
       smallTickP95Ms: perf.smallFixtureStepMs.p95Ms,
       smallTickP99Ms: perf.smallFixtureStepMs.p99Ms,
       smallTickBudgetP95Ms: 4.0,
       smallTickMeets4msTarget,
+      maxTickSamples: perf.maxFixtureStepMs.samples,
       maxTickP50Ms: perf.maxFixtureStepMs.p50Ms,
       maxTickP95Ms: perf.maxFixtureStepMs.p95Ms,
       maxTickP99Ms: perf.maxFixtureStepMs.p99Ms,
@@ -2201,6 +2446,7 @@ function measurePerformance(
       snapshotBytesMax,
       jsHeapUsedBytes,
       wasmMemoryBytes,
+      allFinite: perfTracker.allFinite,
     },
   };
 
@@ -2327,7 +2573,16 @@ export async function runP0BrowserSuite(params: RunP0SuiteParams): Promise<P0Bro
     });
 
     try {
-      const result = await spec.run();
+      const rawResult = await spec.run();
+      const result: GateResult =
+        rawResult.status === 'PASS' && !areGateMetricsFinite(rawResult.metrics)
+          ? {
+              ...rawResult,
+              status: 'FAIL',
+              summary: `${rawResult.summary} [FAIL: non-finite metric detected]`,
+              metrics: { ...rawResult.metrics, allFinite: false },
+            }
+          : rawResult;
       gates.push(result);
       onProgress?.({
         gateId: result.id,

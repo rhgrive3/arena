@@ -567,3 +567,126 @@ export class TransferableBufferPool {
 export function isValidProtocolVersion(version: unknown): version is ProtocolVersion {
   return version === PROTOCOL_VERSION;
 }
+
+// ============================================================================
+// NaN/Infinity-Safe Metric Tracking (PR #8 U06)
+// ============================================================================
+
+/**
+ * Stateless NaN-safe max helper: returns NaN if either `currentMax` or `candidate`
+ * is non-finite (never silently drops NaN via `NaN > currentMax === false`).
+ */
+export function trackMaxFinite(currentMax: number, candidate: number): number {
+  if (!Number.isFinite(currentMax) || !Number.isFinite(candidate)) {
+    return Number.NaN;
+  }
+  return candidate > currentMax ? candidate : currentMax;
+}
+
+/**
+ * Stateless NaN-safe min helper: returns NaN if `candidate` is non-finite or `currentMin` is NaN.
+ * Allows `currentMin === Infinity` as an uninitialized sentinel.
+ */
+export function trackMinFinite(currentMin: number, candidate: number): number {
+  if (Number.isNaN(currentMin) || !Number.isFinite(candidate)) {
+    return Number.NaN;
+  }
+  return candidate < currentMin ? candidate : currentMin;
+}
+
+/**
+ * Asserts every numeric value in `values` is finite; throws a descriptive Error
+ * if any value is NaN or ±Infinity.
+ */
+export function assertFiniteStep(label: string, values: readonly number[]): void {
+  for (let i = 0; i < values.length; i += 1) {
+    const v = values[i]!;
+    if (!Number.isFinite(v)) {
+      throw new Error(`Non-finite value detected in ${label}[${i}]: ${String(v)}`);
+    }
+  }
+}
+
+/**
+ * Returns true iff every numeric entry in a gate metrics record is finite (not NaN or ±Infinity).
+ */
+export function areGateMetricsFinite(
+  metrics: Readonly<Record<string, number | string | boolean | null>>,
+): boolean {
+  for (const val of Object.values(metrics)) {
+    if (typeof val === 'number' && !Number.isFinite(val)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Latched NaN/Infinity-safe accumulator for multi-step physics gates.
+ * Any non-finite observation latches `allFinite = false` and records `firstViolation`,
+ * preventing `NaN > max` or `NaN < min` from silently passing a corrupted step.
+ */
+export class FiniteMetricTracker {
+  private _allFinite = true;
+  private _firstViolation: string | null = null;
+  private readonly _maxValues = new Map<string, number>();
+  private readonly _minValues = new Map<string, number>();
+
+  public get allFinite(): boolean {
+    return this._allFinite;
+  }
+
+  public get firstViolation(): string | null {
+    return this._firstViolation;
+  }
+
+  private recordViolation(label: string, value: number): void {
+    if (this._allFinite) {
+      this._allFinite = false;
+      this._firstViolation = `${label}=${String(value)}`;
+    }
+  }
+
+  public checkFinite(label: string, ...values: readonly number[]): boolean {
+    for (let i = 0; i < values.length; i += 1) {
+      const v = values[i]!;
+      if (!Number.isFinite(v)) {
+        this.recordViolation(values.length === 1 ? label : `${label}[${i}]`, v);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  public trackMax(label: string, value: number, initial = 0): number {
+    if (!Number.isFinite(value)) {
+      this.recordViolation(label, value);
+      this._maxValues.set(label, Number.NaN);
+      return Number.NaN;
+    }
+    const prev = this._maxValues.has(label) ? this._maxValues.get(label)! : initial;
+    const next = trackMaxFinite(prev, value);
+    this._maxValues.set(label, next);
+    return next;
+  }
+
+  public trackMin(label: string, value: number, initial = Infinity): number {
+    if (!Number.isFinite(value)) {
+      this.recordViolation(label, value);
+      this._minValues.set(label, Number.NaN);
+      return Number.NaN;
+    }
+    const prev = this._minValues.has(label) ? this._minValues.get(label)! : initial;
+    const next = trackMinFinite(prev, value);
+    this._minValues.set(label, next);
+    return next;
+  }
+
+  public getMax(label: string, fallback = 0): number {
+    return this._maxValues.has(label) ? this._maxValues.get(label)! : fallback;
+  }
+
+  public getMin(label: string, fallback = 0): number {
+    return this._minValues.has(label) ? this._minValues.get(label)! : fallback;
+  }
+}

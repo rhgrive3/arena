@@ -516,4 +516,125 @@ describe('PH02: RapierPhysicsAdapter-backed W140 rotated cylinderX & vector L co
       adapter.dispose();
     }
   });
+
+  it('conserves world-frame angular momentum vector L (component-wise & vector norm) and rotational KE T for asymmetric torque-free body (I1 < I2 < I3, non-axis-aligned omega) across 240Hz steps', () => {
+    const adapter = new RapierPhysicsAdapter({ gravity: [0, 0, 0] });
+    try {
+      // Physically realizable asymmetric box (3.0 kg, 0.50 x 0.30 x 0.16 m):
+      // I1 = 0.0289 < I2 = 0.0689 < I3 = 0.0850 (I1 + I2 = 0.0978 > I3)
+      const I: Vec3 = [0.0289, 0.0689, 0.085];
+      const qFrame = canonicalizeQuat(quatNormalize([0.2, -0.3, 0.15, 0.92]));
+      const qInit = canonicalizeQuat(quatNormalize([-0.15, 0.25, -0.35, 0.89]));
+      const omega0: Vec3 = [2.4, 3.1, -1.7];
+
+      adapter.createBody({
+        id: 'asym_gyro',
+        type: 'dynamic',
+        translation: [0, 2, 0],
+        rotation: qInit,
+        angvel: omega0,
+        linearDamping: 0,
+        angularDamping: 0,
+        canSleep: false,
+        explicitMassProperties: {
+          mass: 3.0,
+          centerOfMass: [0, 0, 0],
+          principalAngularInertia: I,
+          angularInertiaLocalFrame: qFrame,
+        },
+      });
+      adapter.createCollider({
+        id: 'asym_gyro_col',
+        bodyId: 'asym_gyro',
+        shape: { kind: 'box', halfExtents: [0.25, 0.15, 0.08] },
+        frictionMu: 0.5,
+        density: 0,
+      });
+
+      const RFrame = quatToMat3(qFrame);
+      const computeWorldLandT = (
+        qBody: readonly [number, number, number, number],
+        wWorld: readonly [number, number, number],
+      ): { L: Vec3; T: number } => {
+        const RBody = quatToMat3(qBody);
+        const RTotal = mat3Mul(RBody, RFrame);
+        // wPrincipal = RTotal^T * wWorld
+        const wp0 = RTotal[0] * wWorld[0] + RTotal[3] * wWorld[1] + RTotal[6] * wWorld[2];
+        const wp1 = RTotal[1] * wWorld[0] + RTotal[4] * wWorld[1] + RTotal[7] * wWorld[2];
+        const wp2 = RTotal[2] * wWorld[0] + RTotal[5] * wWorld[1] + RTotal[8] * wWorld[2];
+        // LPrincipal = diag(I1, I2, I3) * wPrincipal
+        const lp0 = I[0] * wp0;
+        const lp1 = I[1] * wp1;
+        const lp2 = I[2] * wp2;
+        // LWorld = RTotal * LPrincipal
+        const L: Vec3 = [
+          RTotal[0] * lp0 + RTotal[1] * lp1 + RTotal[2] * lp2,
+          RTotal[3] * lp0 + RTotal[4] * lp1 + RTotal[5] * lp2,
+          RTotal[6] * lp0 + RTotal[7] * lp1 + RTotal[8] * lp2,
+        ];
+        const T = 0.5 * (wWorld[0] * L[0] + wWorld[1] * L[1] + wWorld[2] * L[2]);
+        return { L, T };
+      };
+
+      const st0 = adapter.getBodyState('asym_gyro');
+      const { L: L0, T: T0 } = computeWorldLandT(st0.rotation, st0.angvel);
+      const L0Norm = Math.hypot(L0[0], L0[1], L0[2]);
+      expect(L0Norm).toBeGreaterThan(0.1);
+      expect(T0).toBeGreaterThan(0.1);
+
+      let maxLVecRelErr = 0;
+      const maxLCompRelErr: [number, number, number] = [0, 0, 0];
+      let maxTDriftRel = 0;
+      let maxOmegaChange = 0;
+
+      // 240 substeps = 1.0 s at 240 Hz
+      for (let step = 0; step < 240; step++) {
+        adapter.stepSubstep();
+        const st = adapter.getBodyState('asym_gyro');
+        for (let k = 0; k < 3; k++) {
+          expect(Number.isFinite(st.angvel[k]!)).toBe(true);
+        }
+        for (let k = 0; k < 4; k++) {
+          expect(Number.isFinite(st.rotation[k]!)).toBe(true);
+        }
+
+        const { L, T } = computeWorldLandT(st.rotation, st.angvel);
+        const lVecErr = Math.hypot(L[0] - L0[0], L[1] - L0[1], L[2] - L0[2]) / L0Norm;
+        maxLVecRelErr = Math.max(maxLVecRelErr, lVecErr);
+        for (let k = 0; k < 3; k++) {
+          const compErr = Math.abs(L[k]! - L0[k]!) / L0Norm;
+          if (compErr > maxLCompRelErr[k]!) {
+            maxLCompRelErr[k] = compErr;
+          }
+        }
+        const tErr = Math.abs(T - T0) / T0;
+        maxTDriftRel = Math.max(maxTDriftRel, tErr);
+
+        const wChange = Math.hypot(
+          st.angvel[0] - omega0[0],
+          st.angvel[1] - omega0[1],
+          st.angvel[2] - omega0[2],
+        );
+        maxOmegaChange = Math.max(maxOmegaChange, wChange);
+      }
+
+      console.info(
+        `[PH02 Asymmetric Torque-Free 240Hz] maxLVecRelErr=${maxLVecRelErr.toExponential(3)}, ` +
+          `maxLCompRelErr=[${maxLCompRelErr.map((v) => v.toExponential(3)).join(', ')}], ` +
+          `maxTDriftRel=${maxTDriftRel.toExponential(3)}, maxOmegaChange=${maxOmegaChange.toFixed(4)}rad/s`,
+      );
+
+      // Genuine 3D asymmetric precession occurred
+      expect(maxOmegaChange).toBeGreaterThan(0.5);
+      // World-frame vector L conservation (both vector norm and every component)
+      expect(maxLVecRelErr).toBeLessThan(0.02);
+      expect(maxLCompRelErr[0]).toBeLessThan(0.02);
+      expect(maxLCompRelErr[1]).toBeLessThan(0.02);
+      expect(maxLCompRelErr[2]).toBeLessThan(0.02);
+      // Rotational kinetic energy T conservation
+      expect(maxTDriftRel).toBeLessThan(0.02);
+    } finally {
+      adapter.dispose();
+    }
+  });
 });

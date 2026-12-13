@@ -89,23 +89,69 @@ export function canonicalizeQuaternionSign(q: QuaternionTuple): [number, number,
 }
 
 /**
+ * Maximum byte capacity permitted for a single BinaryStateWriter instance (256 MiB).
+ */
+export const BINARY_STATE_WRITER_MAX_CAPACITY = 256 * 1024 * 1024;
+const BINARY_STATE_WRITER_MIN_GROWTH = 64;
+
+/**
  * Growable little-endian binary writer for Section 9.1 stateDigest v1.
  */
 export class BinaryStateWriter {
   private buf: Uint8Array;
   private view: DataView;
   private offset = 0;
+  private readonly maxCapacity: number;
 
-  constructor(initialCapacity = 1024) {
+  constructor(initialCapacity = 1024, maxCapacity = BINARY_STATE_WRITER_MAX_CAPACITY) {
+    if (
+      typeof maxCapacity !== 'number' ||
+      !Number.isInteger(maxCapacity) ||
+      maxCapacity <= 0 ||
+      maxCapacity > BINARY_STATE_WRITER_MAX_CAPACITY
+    ) {
+      throw new RangeError(
+        `Invalid BinaryStateWriter maxCapacity: ${String(maxCapacity)} (expected integer in [1, ${BINARY_STATE_WRITER_MAX_CAPACITY}])`,
+      );
+    }
+    if (
+      typeof initialCapacity !== 'number' ||
+      !Number.isInteger(initialCapacity) ||
+      initialCapacity < 0 ||
+      initialCapacity > maxCapacity
+    ) {
+      throw new RangeError(
+        `Invalid BinaryStateWriter initialCapacity: ${String(initialCapacity)} (expected integer in [0, ${maxCapacity}])`,
+      );
+    }
+    this.maxCapacity = maxCapacity;
     this.buf = new Uint8Array(initialCapacity);
     this.view = new DataView(this.buf.buffer);
   }
 
   private ensure(extra: number): void {
+    if (!Number.isInteger(extra) || extra < 0) {
+      throw new RangeError(`Invalid BinaryStateWriter write size: ${String(extra)}`);
+    }
     const needed = this.offset + extra;
+    if (!Number.isSafeInteger(needed) || needed > this.maxCapacity) {
+      throw new RangeError(
+        `BinaryStateWriter capacity overflow: needed ${needed} bytes exceeds maxCapacity ${this.maxCapacity}`,
+      );
+    }
     if (needed <= this.buf.byteLength) return;
-    let nextCap = this.buf.byteLength * 2;
-    while (nextCap < needed) nextCap *= 2;
+    let nextCap = Math.min(
+      this.maxCapacity,
+      Math.max(BINARY_STATE_WRITER_MIN_GROWTH, this.buf.byteLength * 2),
+    );
+    while (nextCap < needed && nextCap < this.maxCapacity) {
+      nextCap = Math.min(this.maxCapacity, nextCap * 2);
+    }
+    if (nextCap < needed) {
+      throw new RangeError(
+        `BinaryStateWriter capacity overflow: needed ${needed} bytes exceeds maxCapacity ${this.maxCapacity}`,
+      );
+    }
     const next = new Uint8Array(nextCap);
     next.set(this.buf.subarray(0, this.offset));
     this.buf = next;
@@ -926,6 +972,10 @@ function quatConj(q: QuaternionTuple): QuaternionTuple {
 
 const TWO_PI = 2 * Math.PI;
 const WRAPPED_ANGLE_PI_EPSILON = 1e-12;
+/**
+ * Spec 6.2.4 unwrap alias-risk boundary: |deltaTheta| >= 0.9 * pi (or |omega_rel| * dt >= 0.9 * pi).
+ */
+export const UNWRAP_ALIAS_THRESHOLD_RAD = 0.9 * Math.PI;
 
 /**
  * Normalizes a finite revolute angle (rad) into the half-open interval [-pi, pi).
@@ -970,6 +1020,286 @@ export function updateUnwrappedRevoluteAngles(
     }
   }
   return next;
+}
+
+export interface UnwrappedAngleEntry {
+  readonly unwrappedAngle: number;
+  readonly lastWrappedAngle: number;
+  readonly aliasRisk: boolean;
+  readonly maxObservedAbsDelta: number;
+}
+
+export interface UnwrappedAngleTrackerSnapshot {
+  readonly entries: readonly (readonly [string, UnwrappedAngleEntry])[];
+}
+
+function computeRevoluteWrappedAndVel(
+  bodyA: RAPIER.RigidBody,
+  bodyB: RAPIER.RigidBody,
+  j: TrackedJointHandle,
+): { wrappedAngle: number; relAngVel: number } {
+  const rA = bodyA.rotation();
+  const rB = bodyB.rotation();
+  const qA: QuaternionTuple = [rA.x, rA.y, rA.z, rA.w];
+  const qB: QuaternionTuple = [rB.x, rB.y, rB.z, rB.w];
+  const axisWorld = rotateVecByQuat(j.axisLocalA, qA);
+
+  const qRelCurr = quatMul(quatConj(qA), qB);
+  const qBind = j.initialRelativeQuat
+    ? quatMul(qRelCurr, quatConj(j.initialRelativeQuat))
+    : qRelCurr;
+  // Canonicalize sign using full Spec 9.1 first-nonzero-component (w, x, y, z) rule
+  // so exact 180-degree poses (w === 0) map q and -q identically without +pi/-pi flip
+  const qSigned = canonicalizeQuaternionSign(qBind);
+  const proj =
+    qSigned[0] * j.axisLocalA[0] +
+    qSigned[1] * j.axisLocalA[1] +
+    qSigned[2] * j.axisLocalA[2];
+  const wrappedAngle = normalizeWrappedAngleRad(
+    2 * Math.atan2(proj, qSigned[3]),
+    `joint(${j.id}).angle`,
+  );
+  const avA = bodyA.angvel();
+  const avB = bodyB.angvel();
+  const relAngVel = normalizeFiniteF64(
+    (avB.x - avA.x) * axisWorld[0] +
+      (avB.y - avA.y) * axisWorld[1] +
+      (avB.z - avA.z) * axisWorld[2],
+    `joint(${j.id}).relAngVel`,
+  );
+  return { wrappedAngle, relAngVel };
+}
+
+/**
+ * Extracts wrapped revolute angles in [-pi, pi) for all revolute joints in `registry`.
+ */
+export function extractRapierRevoluteWrappedAngles(
+  world: RAPIER.World,
+  registry: HandleRegistry,
+): Map<string, number> {
+  const bodyHandleById = new Map<string, number>();
+  for (const b of registry.bodies) {
+    bodyHandleById.set(b.id, b.handle);
+  }
+  const out = new Map<string, number>();
+  for (const j of registry.joints) {
+    if (j.kind !== 'revolute') continue;
+    const handleA = bodyHandleById.get(j.bodyAId);
+    const handleB = bodyHandleById.get(j.bodyBId);
+    if (handleA === undefined || handleB === undefined) {
+      throw new Error(`Joint '${j.id}' references unknown body ('${j.bodyAId}' or '${j.bodyBId}')`);
+    }
+    const bodyA = world.getRigidBody(handleA);
+    const bodyB = world.getRigidBody(handleB);
+    if (!bodyA || !bodyB) {
+      throw new Error(`Joint '${j.id}' bodies missing in world`);
+    }
+    out.set(j.id, computeRevoluteWrappedAndVel(bodyA, bodyB, j).wrappedAngle);
+  }
+  return out;
+}
+
+/**
+ * Stateful cumulative unwrapped angle tracker for revolute joints (PR #8 U02/U04/U09).
+ *
+ * - Initialize at t=0 via `UnwrappedAngleTracker.fromWorld(world, registry)` or `initJoint(...)`.
+ * - Update on every internal substep via `updateFromWorld(world, registry, substepDtSec)` or `update(...)`.
+ * - Clone via `clone()` for rejected-trial rollback.
+ * - Serialize/restore atomically with checkpoints via `snapshot()` / `restore()` / `fromSnapshot()`.
+ */
+export class UnwrappedAngleTracker {
+  private entries = new Map<string, UnwrappedAngleEntry>();
+
+  constructor(initial?: UnwrappedAngleTrackerSnapshot | ReadonlyMap<string, number>) {
+    if (initial !== undefined) {
+      if (initial instanceof Map || typeof (initial as ReadonlyMap<string, number>).entries === 'function') {
+        for (const [jointId, angle] of (initial as ReadonlyMap<string, number>).entries()) {
+          const finiteAngle = normalizeFiniteF64(angle, `joint(${jointId}).unwrappedAngle`);
+          this.entries.set(jointId, {
+            unwrappedAngle: finiteAngle,
+            lastWrappedAngle: normalizeWrappedAngleRad(finiteAngle, `joint(${jointId}).lastWrappedAngle`),
+            aliasRisk: false,
+            maxObservedAbsDelta: 0,
+          });
+        }
+      } else {
+        this.restore(initial as UnwrappedAngleTrackerSnapshot);
+      }
+    }
+  }
+
+  static fromWorld(world: RAPIER.World, registry: HandleRegistry): UnwrappedAngleTracker {
+    return new UnwrappedAngleTracker().initFromWorld(world, registry);
+  }
+
+  static fromSnapshot(snapshot: UnwrappedAngleTrackerSnapshot): UnwrappedAngleTracker {
+    const tracker = new UnwrappedAngleTracker();
+    tracker.restore(snapshot);
+    return tracker;
+  }
+
+  initJoint(jointId: string, initialWrappedAngle: number): this {
+    const wrapped = normalizeWrappedAngleRad(initialWrappedAngle, `joint(${jointId}).initialWrappedAngle`);
+    this.entries.set(jointId, {
+      unwrappedAngle: wrapped,
+      lastWrappedAngle: wrapped,
+      aliasRisk: false,
+      maxObservedAbsDelta: 0,
+    });
+    return this;
+  }
+
+  initFromWorld(world: RAPIER.World, registry: HandleRegistry): this {
+    const wrappedAngles = extractRapierRevoluteWrappedAngles(world, registry);
+    this.entries.clear();
+    for (const [jointId, wrapped] of wrappedAngles.entries()) {
+      this.initJoint(jointId, wrapped);
+    }
+    return this;
+  }
+
+  update(
+    wrappedAngles: ReadonlyMap<string, number>,
+    relAngVelByJoint?: ReadonlyMap<string, number>,
+    substepDtSec?: number,
+  ): void {
+    if (substepDtSec !== undefined) {
+      const dt = normalizeFiniteF64(substepDtSec, 'substepDtSec');
+      if (dt < 0) {
+        throw new RangeError(`Expected non-negative substepDtSec, got ${substepDtSec}`);
+      }
+    }
+    for (const [jointId, rawWrapped] of wrappedAngles.entries()) {
+      const currWrapped = normalizeWrappedAngleRad(rawWrapped, `joint(${jointId}).wrappedAngle`);
+      const prev = this.entries.get(jointId);
+      if (!prev) {
+        throw new Error(
+          `UnwrappedAngleTracker.update called for uninitialized revolute joint '${jointId}'. ` +
+            `Initialize at t=0 via initFromWorld() or initJoint() first.`,
+        );
+      }
+      const delta = normalizeWrappedAngleRad(
+        currWrapped - prev.lastWrappedAngle,
+        `joint(${jointId}).unwrappedDelta`,
+      );
+      const absDelta = Math.abs(delta);
+      let aliasRisk = absDelta >= UNWRAP_ALIAS_THRESHOLD_RAD;
+      if (!aliasRisk && relAngVelByJoint !== undefined && substepDtSec !== undefined) {
+        const omega = relAngVelByJoint.get(jointId);
+        if (omega !== undefined) {
+          const omegaFinite = normalizeFiniteF64(omega, `joint(${jointId}).relAngVel`);
+          if (Math.abs(omegaFinite * substepDtSec) >= UNWRAP_ALIAS_THRESHOLD_RAD) {
+            aliasRisk = true;
+          }
+        }
+      }
+      this.entries.set(jointId, {
+        unwrappedAngle: normalizeFiniteF64(
+          prev.unwrappedAngle + delta,
+          `joint(${jointId}).unwrappedAngle`,
+        ),
+        lastWrappedAngle: currWrapped,
+        aliasRisk,
+        maxObservedAbsDelta: Math.max(prev.maxObservedAbsDelta, absDelta),
+      });
+    }
+  }
+
+  updateFromWorld(world: RAPIER.World, registry: HandleRegistry, substepDtSec?: number): void {
+    const bodyHandleById = new Map<string, number>();
+    for (const b of registry.bodies) {
+      bodyHandleById.set(b.id, b.handle);
+    }
+    const wrappedAngles = new Map<string, number>();
+    const relAngVelByJoint = new Map<string, number>();
+    for (const j of registry.joints) {
+      if (j.kind !== 'revolute') continue;
+      const handleA = bodyHandleById.get(j.bodyAId);
+      const handleB = bodyHandleById.get(j.bodyBId);
+      if (handleA === undefined || handleB === undefined) {
+        throw new Error(`Joint '${j.id}' references unknown body ('${j.bodyAId}' or '${j.bodyBId}')`);
+      }
+      const bodyA = world.getRigidBody(handleA);
+      const bodyB = world.getRigidBody(handleB);
+      if (!bodyA || !bodyB) {
+        throw new Error(`Joint '${j.id}' bodies missing in world`);
+      }
+      const { wrappedAngle, relAngVel } = computeRevoluteWrappedAndVel(bodyA, bodyB, j);
+      wrappedAngles.set(j.id, wrappedAngle);
+      relAngVelByJoint.set(j.id, relAngVel);
+    }
+    this.update(wrappedAngles, relAngVelByJoint, substepDtSec);
+  }
+
+  get(jointId: string): number | undefined {
+    return this.entries.get(jointId)?.unwrappedAngle;
+  }
+
+  getEntry(jointId: string): UnwrappedAngleEntry | undefined {
+    const entry = this.entries.get(jointId);
+    return entry ? { ...entry } : undefined;
+  }
+
+  has(jointId: string): boolean {
+    return this.entries.has(jointId);
+  }
+
+  hasAliasRisk(jointId?: string): boolean {
+    if (jointId !== undefined) {
+      return this.entries.get(jointId)?.aliasRisk ?? false;
+    }
+    for (const entry of this.entries.values()) {
+      if (entry.aliasRisk) return true;
+    }
+    return false;
+  }
+
+  toMap(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const [id, entry] of this.entries.entries()) {
+      out.set(id, entry.unwrappedAngle);
+    }
+    return out;
+  }
+
+  clone(): UnwrappedAngleTracker {
+    return UnwrappedAngleTracker.fromSnapshot(this.snapshot());
+  }
+
+  snapshot(): UnwrappedAngleTrackerSnapshot {
+    const entries: [string, UnwrappedAngleEntry][] = [];
+    for (const [id, entry] of this.entries.entries()) {
+      entries.push([id, { ...entry }]);
+    }
+    return { entries };
+  }
+
+  restore(snapshot: UnwrappedAngleTrackerSnapshot): void {
+    if (!snapshot || !Array.isArray(snapshot.entries)) {
+      throw new Error('Invalid UnwrappedAngleTrackerSnapshot: missing entries array');
+    }
+    // Validate completely before mutating live state (atomic restore)
+    const next = new Map<string, UnwrappedAngleEntry>();
+    for (const pair of snapshot.entries) {
+      if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || !pair[1]) {
+        throw new Error('Invalid UnwrappedAngleTrackerSnapshot entry');
+      }
+      const [id, raw] = pair;
+      next.set(id, {
+        unwrappedAngle: normalizeFiniteF64(raw.unwrappedAngle, `snapshot(${id}).unwrappedAngle`),
+        lastWrappedAngle: normalizeWrappedAngleRad(
+          raw.lastWrappedAngle,
+          `snapshot(${id}).lastWrappedAngle`,
+        ),
+        aliasRisk: Boolean(raw.aliasRisk),
+        maxObservedAbsDelta: normalizeFiniteF64(
+          raw.maxObservedAbsDelta,
+          `snapshot(${id}).maxObservedAbsDelta`,
+        ),
+      });
+    }
+    this.entries = next;
+  }
 }
 
 function quatMul(a: QuaternionTuple, b: QuaternionTuple): QuaternionTuple {
@@ -1017,7 +1347,7 @@ export function extractRapierBodiesState(
 export function extractRapierJointsState(
   world: RAPIER.World,
   registry: HandleRegistry,
-  unwrappedAngles?: ReadonlyMap<string, number>,
+  unwrappedAngles?: ReadonlyMap<string, number> | UnwrappedAngleTracker,
 ): JointDigestRecord[] {
   const bodyHandleById = new Map<string, number>();
   for (const b of registry.bodies) {
@@ -1044,31 +1374,22 @@ export function extractRapierJointsState(
     const axisWorld = rotateVecByQuat(j.axisLocalA, qA);
 
     if (j.kind === 'revolute') {
-      // Twist angle around local axis in bodyA frame (relative to initial bind frame if provided)
-      const qRelCurr = quatMul(quatConj(qA), qB);
-      const qBind = j.initialRelativeQuat
-        ? quatMul(qRelCurr, quatConj(j.initialRelativeQuat))
-        : qRelCurr;
-      // Canonicalize sign using full Spec 9.1 first-nonzero-component (w, x, y, z) rule
-      // so exact 180-degree poses (w === 0) map q and -q identically without +pi/-pi flip
-      const qSigned = canonicalizeQuaternionSign(qBind);
-      const proj =
-        qSigned[0] * j.axisLocalA[0] +
-        qSigned[1] * j.axisLocalA[1] +
-        qSigned[2] * j.axisLocalA[2];
-      const angle = normalizeWrappedAngleRad(2 * Math.atan2(proj, qSigned[3]), `joint(${j.id}).angle`);
-      const avA = bodyA.angvel();
-      const avB = bodyB.angvel();
-      const relAngVel = normalizeFiniteF64(
-        (avB.x - avA.x) * axisWorld[0] +
-          (avB.y - avA.y) * axisWorld[1] +
-          (avB.z - avA.z) * axisWorld[2],
-        `joint(${j.id}).relAngVel`,
-      );
+      const { wrappedAngle: angle, relAngVel } = computeRevoluteWrappedAndVel(bodyA, bodyB, j);
+      const rawUnwrapped =
+        unwrappedAngles instanceof UnwrappedAngleTracker
+          ? unwrappedAngles.get(j.id)
+          : unwrappedAngles?.get(j.id);
+      if (rawUnwrapped === undefined) {
+        throw new Error(
+          `Missing cumulative unwrapped angle for revolute joint '${j.id}'. ` +
+            `Pass an initialized UnwrappedAngleTracker (updated every substep) or explicit unwrappedAngles map to extractRapierJointsState().`,
+        );
+      }
+      const unwrappedAngle = normalizeFiniteF64(rawUnwrapped, `joint(${j.id}).unwrappedAngle`);
       out.push({
         positionOrAngle: angle,
         velocity: relAngVel,
-        unwrappedAngle: unwrappedAngles?.get(j.id) ?? angle,
+        unwrappedAngle,
       });
     } else if (j.kind === 'prismatic') {
       const pA = bodyA.translation();
