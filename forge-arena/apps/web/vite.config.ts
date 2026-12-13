@@ -9,16 +9,52 @@ const repoRoot = path.resolve(__dirname, '../..');
 export default defineConfig({
   plugins: [wasm()],
   resolve: {
-    alias: {
-      '@forge-arena/web-worker': path.resolve(repoRoot, 'apps/web-worker/src/index.ts'),
-      '@forge-arena/math': path.resolve(repoRoot, 'packages/math/src/index.ts'),
-      '@forge-arena/protocol': path.resolve(repoRoot, 'packages/protocol/src/index.ts'),
-      '@forge-arena/catalog': path.resolve(repoRoot, 'packages/catalog/src/index.ts'),
-      '@forge-arena/assembly': path.resolve(repoRoot, 'packages/assembly/src/index.ts'),
-      '@forge-arena/controller-vm': path.resolve(repoRoot, 'packages/controller-vm/src/index.ts'),
-      '@forge-arena/physics-rapier': path.resolve(repoRoot, 'packages/physics-rapier/src/index.ts'),
-      '@forge-arena/physics-probes': path.resolve(repoRoot, 'packages/physics-probes/src/index.ts'),
-    },
+    alias: [
+      {
+        find: '@forge-arena/web-worker',
+        replacement: path.resolve(repoRoot, 'apps/web-worker/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/math',
+        replacement: path.resolve(repoRoot, 'packages/math/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/protocol',
+        replacement: path.resolve(repoRoot, 'packages/protocol/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/catalog',
+        replacement: path.resolve(repoRoot, 'packages/catalog/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/assembly',
+        replacement: path.resolve(repoRoot, 'packages/assembly/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/controller-vm',
+        replacement: path.resolve(repoRoot, 'packages/controller-vm/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/physics-rapier',
+        replacement: path.resolve(repoRoot, 'packages/physics-rapier/src/index.ts'),
+      },
+      {
+        find: '@forge-arena/physics-probes',
+        replacement: path.resolve(repoRoot, 'packages/physics-probes/src/index.ts'),
+      },
+      {
+        find: /^@forge-arena\/render\/interpolation$/,
+        replacement: path.resolve(repoRoot, 'packages/render/src/interpolation/index.ts'),
+      },
+      {
+        find: /^@forge-arena\/render\/course-data$/,
+        replacement: path.resolve(repoRoot, 'packages/render/src/course/course-data.ts'),
+      },
+      {
+        find: /^@forge-arena\/render$/,
+        replacement: path.resolve(repoRoot, 'packages/render/src/index.ts'),
+      },
+    ],
   },
   worker: {
     format: 'es',
@@ -30,6 +66,16 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) {
+            return 'three-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     host: '127.0.0.1',

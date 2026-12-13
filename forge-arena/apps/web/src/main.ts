@@ -1,3 +1,4 @@
+import { adaptWorkerValidationOutcome, initP4P5App } from './p4p5-bootstrap';
 /**
  * FORGE ARENA — P0 Browser Verification Console (Main Thread)
  * Strictly WebGL-independent: orchestrates @dimforge/rapier3d-deterministic
@@ -549,3 +550,29 @@ elBtnDownload.addEventListener('click', downloadLatestReport);
 elBtnRestart.addEventListener('click', spawnWorker);
 
 spawnWorker();
+
+let p4p5ValidateSeq = 0;
+initP4P5App({
+  async validateViaWorker(rawJson: string) {
+    const api = window.__FORGE_P1_API__;
+    if (!api) {
+      return {
+        status: 'HOST_ABORT',
+        valid: false,
+        catalogHash: DEFAULT_CATALOG_HASH,
+        hashes: null,
+        summary: null,
+        diagnostics: [{ code: 'PROTOCOL_VERSION_MISMATCH', path: '', message: 'Worker API is not initialized.' }],
+      };
+    }
+    p4p5ValidateSeq += 1;
+    const outcome = await api.validate({
+      runId: `garage-validate-${p4p5ValidateSeq}`,
+      machineJson: rawJson,
+      rulesetId: 'terrain-open-1',
+      expectedCatalogHash: DEFAULT_CATALOG_HASH,
+      probeVmTicks: 4,
+    });
+    return adaptWorkerValidationOutcome(outcome);
+  },
+});

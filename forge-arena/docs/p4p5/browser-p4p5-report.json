@@ -1,0 +1,949 @@
+{
+  "reportVersion": "1.0-p4p5",
+  "generatedAt": "2026-12-13T07:33:27.564Z",
+  "overallStatus": "PASS_WITH_NOT_RUN_GATES",
+  "allAutomatedPassed": true,
+  "failedAutomatedGates": [],
+  "environment": {
+    "platform": "linux",
+    "arch": "x64",
+    "nodeVersion": "v18.20.4",
+    "chromiumPath": "/usr/bin/chromium",
+    "socketProbeBytes": 35,
+    "swiftShaderWebGL2": true,
+    "gpuTimerMode": "SWIFTSHADER_SOFTWARE_EMULATED",
+    "hardwareGpuTimeMs": null,
+    "isSecureContext": true,
+    "webgl2Available": true,
+    "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "webglVendor": "Google Inc. (Google)",
+    "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "hasGpuTimerQuery": true,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "devicePixelRatio": 1,
+    "hardwareConcurrency": 2
+  },
+  "gates": {
+    "distIndexNo3dPreload": "PASS",
+    "initialHomeZeroCanvas": "PASS",
+    "initialZero3dChunks": "PASS",
+    "initialTransferBudget250KiB": "PASS",
+    "runtimeStatusHonestNotRun": "PASS",
+    "viewportLayout7x5Matrix": "PASS",
+    "garageJourneyAndWebGL2": "PASS",
+    "webglContextLossRecovery": "PASS",
+    "arenaJourneyWebGL2AndReplayFrgrpl2": "PASS",
+    "labModesAndManualSafety": "PASS",
+    "analysisChartsEventJumpAndExport": "PASS",
+    "rankingFilterAndUntrustedImport": "PASS",
+    "specZipAndManifestSha256": "PASS",
+    "headerWebglPillToggle": "PASS",
+    "routeMountUnmount20xGarageArenaLabZeroLeak": "PASS",
+    "totalTransferBudget3MiB": "PASS",
+    "zeroConsoleAndPageErrors": "PASS",
+    "p2p3LiveIntegration": "NOT_RUN",
+    "realDeviceIos": "NOT_RUN",
+    "realDeviceAndroid": "NOT_RUN",
+    "crossBrowserFirefox": "NOT_RUN",
+    "crossBrowserWebKit": "NOT_RUN"
+  },
+  "notRunReasons": {
+    "p2p3LiveIntegration": "P2/P3 closed-loop live physics kernel is not merged in this P4/P5 worktree; live physics integration is NOT_RUN.",
+    "realDeviceIos": "No physical iOS/iPadOS device is available in this headless Linux sandbox.",
+    "realDeviceAndroid": "No physical Android device is available in this headless Linux sandbox.",
+    "crossBrowserFirefox": "Firefox browser engine is not executed in this Chromium-only sandbox.",
+    "crossBrowserWebKit": "WebKit/Safari browser engine is not executed in this Chromium-only sandbox."
+  },
+  "audits": {
+    "viewportAudit": {
+      "passed": true,
+      "totalCombinations": 35,
+      "totalIssues": 0,
+      "perScreenSummary": {
+        "home": {
+          "passed": true,
+          "checkedViewports": 5
+        },
+        "garage": {
+          "passed": true,
+          "checkedViewports": 5
+        },
+        "lab": {
+          "passed": true,
+          "checkedViewports": 5
+        },
+        "arena": {
+          "passed": true,
+          "checkedViewports": 5
+        },
+        "analysis": {
+          "passed": true,
+          "checkedViewports": 5
+        },
+        "ranking": {
+          "passed": true,
+          "checkedViewports": 5
+        },
+        "spec": {
+          "passed": true,
+          "checkedViewports": 5
+        }
+      },
+      "matrix": [
+        {
+          "screen": "home",
+          "viewport": {
+            "name": "mobile-small",
+            "width": 360,
+            "height": 640
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 15,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "home",
+          "viewport": {
+            "name": "mobile-standard",
+            "width": 390,
+            "height": 844
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 15,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "home",
+          "viewport": {
+            "name": "tablet-portrait",
+            "width": 768,
+            "height": 1024
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 15,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "home",
+          "viewport": {
+            "name": "tablet-landscape",
+            "width": 1024,
+            "height": 768
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 15,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "home",
+          "viewport": {
+            "name": "desktop-wide",
+            "width": 1280,
+            "height": 800
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 15,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "garage",
+          "viewport": {
+            "name": "mobile-small",
+            "width": 360,
+            "height": 640
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 36,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "garage",
+          "viewport": {
+            "name": "mobile-standard",
+            "width": 390,
+            "height": 844
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 36,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "garage",
+          "viewport": {
+            "name": "tablet-portrait",
+            "width": 768,
+            "height": 1024
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 34,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "garage",
+          "viewport": {
+            "name": "tablet-landscape",
+            "width": 1024,
+            "height": 768
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 34,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "garage",
+          "viewport": {
+            "name": "desktop-wide",
+            "width": 1280,
+            "height": 800
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 34,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "lab",
+          "viewport": {
+            "name": "mobile-small",
+            "width": 360,
+            "height": 640
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 20,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "lab",
+          "viewport": {
+            "name": "mobile-standard",
+            "width": 390,
+            "height": 844
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 20,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "lab",
+          "viewport": {
+            "name": "tablet-portrait",
+            "width": 768,
+            "height": 1024
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 20,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "lab",
+          "viewport": {
+            "name": "tablet-landscape",
+            "width": 1024,
+            "height": 768
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 20,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "lab",
+          "viewport": {
+            "name": "desktop-wide",
+            "width": 1280,
+            "height": 800
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 20,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "arena",
+          "viewport": {
+            "name": "mobile-small",
+            "width": 360,
+            "height": 640
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 30,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "arena",
+          "viewport": {
+            "name": "mobile-standard",
+            "width": 390,
+            "height": 844
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 30,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "arena",
+          "viewport": {
+            "name": "tablet-portrait",
+            "width": 768,
+            "height": 1024
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 28,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "arena",
+          "viewport": {
+            "name": "tablet-landscape",
+            "width": 1024,
+            "height": 768
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 28,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "arena",
+          "viewport": {
+            "name": "desktop-wide",
+            "width": 1280,
+            "height": 800
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 28,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "analysis",
+          "viewport": {
+            "name": "mobile-small",
+            "width": 360,
+            "height": 640
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "analysis",
+          "viewport": {
+            "name": "mobile-standard",
+            "width": 390,
+            "height": 844
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "analysis",
+          "viewport": {
+            "name": "tablet-portrait",
+            "width": 768,
+            "height": 1024
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "analysis",
+          "viewport": {
+            "name": "tablet-landscape",
+            "width": 1024,
+            "height": 768
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "analysis",
+          "viewport": {
+            "name": "desktop-wide",
+            "width": 1280,
+            "height": 800
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "ranking",
+          "viewport": {
+            "name": "mobile-small",
+            "width": 360,
+            "height": 640
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 9,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "ranking",
+          "viewport": {
+            "name": "mobile-standard",
+            "width": 390,
+            "height": 844
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 9,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "ranking",
+          "viewport": {
+            "name": "tablet-portrait",
+            "width": 768,
+            "height": 1024
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 9,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "ranking",
+          "viewport": {
+            "name": "tablet-landscape",
+            "width": 1024,
+            "height": 768
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 9,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "ranking",
+          "viewport": {
+            "name": "desktop-wide",
+            "width": 1280,
+            "height": 800
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 9,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "spec",
+          "viewport": {
+            "name": "mobile-small",
+            "width": 360,
+            "height": 640
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "spec",
+          "viewport": {
+            "name": "mobile-standard",
+            "width": 390,
+            "height": 844
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "spec",
+          "viewport": {
+            "name": "tablet-portrait",
+            "width": 768,
+            "height": 1024
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "spec",
+          "viewport": {
+            "name": "tablet-landscape",
+            "width": 1024,
+            "height": 768
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        },
+        {
+          "screen": "spec",
+          "viewport": {
+            "name": "desktop-wide",
+            "width": 1280,
+            "height": 800
+          },
+          "passed": true,
+          "horizontalOverflowPx": 0,
+          "totalVisibleButtons": 8,
+          "undersizedButtonCount": 0,
+          "clippedButtonCount": 0,
+          "issues": []
+        }
+      ]
+    },
+    "canvasSampling": {
+      "passed": true,
+      "garage": {
+        "passed": true,
+        "selector": "canvas",
+        "cssWidth": 609,
+        "cssHeight": 350,
+        "backingWidth": 609,
+        "backingHeight": 350,
+        "screenshotWidth": 610,
+        "screenshotHeight": 350,
+        "sampledPixels": 2304,
+        "nonTransparentPixels": 2304,
+        "nonBlackPixels": 2289,
+        "nonTransparentRatio": 1,
+        "nonBlackRatio": 0.9935,
+        "uniqueColorBuckets": 25,
+        "lumaMean": 22.74,
+        "lumaStdDev": 9.07,
+        "dominantColorRatio": 0.9201,
+        "issues": []
+      },
+      "garageAfterContextRestore": {
+        "passed": true,
+        "selector": "canvas",
+        "cssWidth": 609,
+        "cssHeight": 350,
+        "backingWidth": 609,
+        "backingHeight": 350,
+        "screenshotWidth": 610,
+        "screenshotHeight": 350,
+        "sampledPixels": 2304,
+        "nonTransparentPixels": 2304,
+        "nonBlackPixels": 2287,
+        "nonTransparentRatio": 1,
+        "nonBlackRatio": 0.9926,
+        "uniqueColorBuckets": 52,
+        "lumaMean": 30.77,
+        "lumaStdDev": 34.04,
+        "dominantColorRatio": 0.8624,
+        "issues": []
+      },
+      "arena": {
+        "passed": true,
+        "selector": "canvas",
+        "cssWidth": 1152,
+        "cssHeight": 320,
+        "backingWidth": 1152,
+        "backingHeight": 320,
+        "screenshotWidth": 1152,
+        "screenshotHeight": 321,
+        "sampledPixels": 2304,
+        "nonTransparentPixels": 2304,
+        "nonBlackPixels": 2302,
+        "nonTransparentRatio": 1,
+        "nonBlackRatio": 0.9991,
+        "uniqueColorBuckets": 28,
+        "lumaMean": 25.32,
+        "lumaStdDev": 14.84,
+        "dominantColorRatio": 0.8997,
+        "issues": []
+      }
+    },
+    "networkTransfer": {
+      "passed": true,
+      "budgets": {
+        "initialUiMaxBytes": 256000,
+        "totalMaxBytes": 3145728
+      },
+      "initialUiBytes": 212255,
+      "initialUiKiB": 207.28,
+      "initialAllRequestsBytes": 1485559,
+      "initialAllRequestsKiB": 1450.74,
+      "initial3dChunkCount": 0,
+      "initial3dChunks": [],
+      "initialPhysicsChunkCount": 4,
+      "initialPhysicsChunks": [
+        {
+          "pathname": "/assets/rapier_wasm3d_bg-DZsYp9WG.wasm",
+          "compressedBytes": 1175701
+        },
+        {
+          "pathname": "/assets/worker-Bquve7Aw.js",
+          "compressedBytes": 65780
+        },
+        {
+          "pathname": "/assets/rapier-Chmc2ILb.js",
+          "compressedBytes": 1411
+        },
+        {
+          "pathname": "/assets/rapier_wasm3d_bg-CmuWw6UZ.js",
+          "compressedBytes": 30412
+        }
+      ],
+      "totalBytes": 1632338,
+      "totalMiB": 1.557,
+      "zeroInitial3dChunks": true,
+      "initialUiWithinBudget": true,
+      "totalWithinBudget": true,
+      "requestCount": 11,
+      "rawRequestCount": 12,
+      "duplicateRequestCount": 1,
+      "records": [
+        {
+          "url": "http://forge-arena.local:46765/",
+          "pathname": "/",
+          "phase": "initial",
+          "status": 200,
+          "compressedBytes": 2557,
+          "measurementMethod": "gzip-level-6-from-body(gzip)",
+          "isLazy3dOrPhysics": false,
+          "fetchCount": 1
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/index-DzW5gWab.css",
+          "pathname": "/assets/index-DzW5gWab.css",
+          "phase": "initial",
+          "status": 200,
+          "compressedBytes": 5371,
+          "measurementMethod": "gzip-level-6-from-body(gzip)",
+          "isLazy3dOrPhysics": false,
+          "fetchCount": 1
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/replay-v2-DZD9QcpQ.js",
+          "pathname": "/assets/replay-v2-DZD9QcpQ.js",
+          "phase": "initial",
+          "status": 200,
+          "compressedBytes": 36752,
+          "measurementMethod": "gzip-level-6-from-body(gzip)",
+          "isLazy3dOrPhysics": false,
+          "fetchCount": 1
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/index-B6j_rJCL.js",
+          "pathname": "/assets/index-B6j_rJCL.js",
+          "phase": "initial",
+          "status": 200,
+          "compressedBytes": 145640,
+          "measurementMethod": "gzip-level-6-from-body(gzip)",
+          "isLazy3dOrPhysics": false,
+          "fetchCount": 1
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/rapier_wasm3d_bg-DZsYp9WG.wasm",
+          "pathname": "/assets/rapier_wasm3d_bg-DZsYp9WG.wasm",
+          "phase": "initial",
+          "status": 200,
+          "compressedBytes": 1175701,
+          "measurementMethod": "gzip-level-6-over-local-preview",
+          "isLazy3dOrPhysics": true,
+          "fetchCount": 2
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/worker-Bquve7Aw.js",
+          "pathname": "/assets/worker-Bquve7Aw.js",
+          "phase": "initial",
+          "status": 200,
+          "compressedBytes": 65780,
+          "measurementMethod": "dist-gzip-level-6-fallback",
+          "isLazy3dOrPhysics": true,
+          "fetchCount": 1
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/rapier-Chmc2ILb.js",
+          "pathname": "/assets/rapier-Chmc2ILb.js",
+          "phase": "initial",
+          "status": 200,
+          "compressedBytes": 1411,
+          "measurementMethod": "gzip-level-6-from-body(gzip)",
+          "isLazy3dOrPhysics": true,
+          "fetchCount": 1
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/exports-BBcyFPbB.js",
+          "pathname": "/assets/exports-BBcyFPbB.js",
+          "phase": "initial",
+          "status": 200,
+          "compressedBytes": 21935,
+          "measurementMethod": "gzip-level-6-from-body(gzip)",
+          "isLazy3dOrPhysics": false,
+          "fetchCount": 1
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/rapier_wasm3d_bg-CmuWw6UZ.js",
+          "pathname": "/assets/rapier_wasm3d_bg-CmuWw6UZ.js",
+          "phase": "initial",
+          "status": 200,
+          "compressedBytes": 30412,
+          "measurementMethod": "gzip-level-6-from-body(gzip)",
+          "isLazy3dOrPhysics": true,
+          "fetchCount": 1
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/src-DZuwGiU0.js",
+          "pathname": "/assets/src-DZuwGiU0.js",
+          "phase": "interactive",
+          "status": 200,
+          "compressedBytes": 26930,
+          "measurementMethod": "gzip-level-6-from-body(gzip)",
+          "isLazy3dOrPhysics": false,
+          "fetchCount": 1
+        },
+        {
+          "url": "http://forge-arena.local:46765/assets/three-vendor-CXtUKEjb.js",
+          "pathname": "/assets/three-vendor-CXtUKEjb.js",
+          "phase": "interactive",
+          "status": 200,
+          "compressedBytes": 119849,
+          "measurementMethod": "gzip-level-6-from-body(gzip)",
+          "isLazy3dOrPhysics": true,
+          "fetchCount": 1
+        }
+      ],
+      "issues": [],
+      "distIndexPreloadAudit": {
+        "passed": true,
+        "preloadLinks": [
+          "/assets/replay-v2-DZD9QcpQ.js"
+        ],
+        "forbidden3dPreloads": []
+      },
+      "distAssetAudit": {
+        "assets": [
+          {
+            "name": "exports-BBcyFPbB.js",
+            "rawBytes": 102629,
+            "gzipBytes": 21935,
+            "isLazy3dOrPhysics": false
+          },
+          {
+            "name": "index-B6j_rJCL.js",
+            "rawBytes": 595207,
+            "gzipBytes": 145640,
+            "isLazy3dOrPhysics": false
+          },
+          {
+            "name": "index-DzW5gWab.css",
+            "rawBytes": 25677,
+            "gzipBytes": 5371,
+            "isLazy3dOrPhysics": false
+          },
+          {
+            "name": "index-cqvpvJIj.js",
+            "rawBytes": 49990,
+            "gzipBytes": 14220,
+            "isLazy3dOrPhysics": false
+          },
+          {
+            "name": "p0-browser-suite-bldxTBVR.js",
+            "rawBytes": 97088,
+            "gzipBytes": 32495,
+            "isLazy3dOrPhysics": true
+          },
+          {
+            "name": "rapier-Chmc2ILb.js",
+            "rawBytes": 3257,
+            "gzipBytes": 1411,
+            "isLazy3dOrPhysics": true
+          },
+          {
+            "name": "rapier_wasm3d_bg-CmuWw6UZ.js",
+            "rawBytes": 191589,
+            "gzipBytes": 30412,
+            "isLazy3dOrPhysics": true
+          },
+          {
+            "name": "rapier_wasm3d_bg-DZsYp9WG.wasm",
+            "rawBytes": 3105893,
+            "gzipBytes": 1175701,
+            "isLazy3dOrPhysics": true
+          },
+          {
+            "name": "replay-v2-DZD9QcpQ.js",
+            "rawBytes": 108597,
+            "gzipBytes": 36752,
+            "isLazy3dOrPhysics": false
+          },
+          {
+            "name": "src-DZuwGiU0.js",
+            "rawBytes": 95475,
+            "gzipBytes": 26930,
+            "isLazy3dOrPhysics": false
+          },
+          {
+            "name": "three-vendor-CXtUKEjb.js",
+            "rawBytes": 477518,
+            "gzipBytes": 119849,
+            "isLazy3dOrPhysics": true
+          },
+          {
+            "name": "worker-Bquve7Aw.js",
+            "rawBytes": 205971,
+            "gzipBytes": 65780,
+            "isLazy3dOrPhysics": true
+          }
+        ],
+        "initialUiGzipBytes": 250848,
+        "initialUiGzipKiB": 244.97,
+        "totalGzipBytes": 1676496,
+        "totalGzipMiB": 1.599
+      }
+    }
+  },
+  "diagnostics": {
+    "consoleErrorCount": 0,
+    "pageErrorCount": 0,
+    "consoleErrors": [],
+    "pageErrors": []
+  },
+  "runtimeStatus": {
+    "runtimeMode": "TYPED_FIXTURE_ISOLATED",
+    "p2p3IntegrationGate": "NOT_RUN",
+    "realDeviceIosGate": "NOT_RUN",
+    "realDeviceAndroidGate": "NOT_RUN"
+  },
+  "webglContextLossTest": {
+    "beforeLost": 0,
+    "duringLost": 1,
+    "afterRestored": 1,
+    "overlayVisibleDuringLoss": true,
+    "overlayPositionDuringLoss": "absolute",
+    "overlayPreservesSpectatorMessage": true,
+    "overlayHiddenAfterRestore": true
+  },
+  "leakTest20x": {
+    "mountCount": 24,
+    "disposeCount": 24,
+    "activeViewports": 0,
+    "lastDisposeMemory": {
+      "geometries": 0,
+      "textures": 0,
+      "programs": 4
+    },
+    "lastPerfSnapshot": {
+      "estimatedFps": 5.555543209903976,
+      "frameIntervalP95Ms": 443.28039999999885,
+      "cpuRenderP95Ms": 423.4000000001397,
+      "drawCalls": 110,
+      "triangles": 9220,
+      "gpuTimerAvailable": true,
+      "gpuTimeMs": 56.966556,
+      "jsHeapUsedBytes": 41848313,
+      "geometries": 37,
+      "textures": 23,
+      "gpuTimerMode": "SWIFTSHADER_SOFTWARE_EMULATED",
+      "hardwareGpuTimeMs": null
+    },
+    "contextLostCount": 1,
+    "contextRestoredCount": 1,
+    "loopWebglDisposals": 20,
+    "loopLabCycles": 10
+  },
+  "downloadsVerified": {
+    "arenaResultFilename": "forge-result-arena-practice-01-mxlj104x-5864.json",
+    "arenaResultBytes": 1149,
+    "arenaReplayFilename": "forge-replay-v2-arena-practice-01-mxlj104x-5864.forgerp2",
+    "arenaReplayBytes": 54718,
+    "arenaReplayMagic": "FRGRPL2\\0",
+    "analysisJsonlFilename": "forge-telemetry-arena-practice-01-mxlj104x-5864.jsonl",
+    "analysisJsonlLines": 283,
+    "specZipFilename": "forge-arena-ai-kit-terrain-open-1-ground-1.1.zip",
+    "specZipBytes": 403730
+  }
+}

@@ -13,6 +13,7 @@ const WORKSPACE_DIRS = [
   'packages/controller-vm',
   'packages/physics-rapier',
   'packages/physics-probes',
+  'packages/render',
   'apps/web-worker',
   'apps/web',
 ] as const;
@@ -46,7 +47,20 @@ const ALLOWED_WORKSPACE_DEPS: Record<string, ReadonlySet<string>> = {
     '@forge-arena/physics-rapier',
     '@forge-arena/physics-probes',
   ]),
-  '@forge-arena/web': new Set(['@forge-arena/web-worker']),
+  '@forge-arena/render': new Set([
+    '@forge-arena/math',
+    '@forge-arena/protocol',
+    '@forge-arena/catalog',
+    '@forge-arena/assembly',
+  ]),
+  '@forge-arena/web': new Set([
+    '@forge-arena/math',
+    '@forge-arena/protocol',
+    '@forge-arena/catalog',
+    '@forge-arena/assembly',
+    '@forge-arena/render',
+    '@forge-arena/web-worker',
+  ]),
 };
 
 const EXACT_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -245,7 +259,7 @@ describe('P0 Architecture & Dependency Integrity', () => {
               ).toBe(true);
             }
           }
-          if (ws.name === '@forge-arena/web') {
+          if (ws.name === '@forge-arena/web' || ws.name === '@forge-arena/render') {
             expect(
               spec.startsWith('@dimforge/rapier'),
               `apps/web must not import Rapier directly: ${path.relative(REPO_ROOT, file)} -> ${spec}`,
