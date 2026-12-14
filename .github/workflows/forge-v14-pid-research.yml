@@ -1,0 +1,39 @@
+name: v1.4 native PID correction research
+on:
+  push:
+    branches: [research/v14-pid-native-fix]
+    paths: ['.github/workflows/forge-v14-pid-research.yml','forge-arena/scripts/build-v14-pid-research.sh','forge-arena/tests/p2/p2-v14-native-pid.test.ts']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [scalar, simd]
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: bash scripts/build-v14-pid-research.sh vendor/rapier-v14-simd/Cargo.lock ${{ matrix.mode }}
+      - name: Exercise actual candidate package
+        run: |
+          mv node_modules/@dimforge/rapier3d-deterministic /tmp/legacy-rapier
+          ln -s "$(pwd)/vendor/rapier-v14-pid-${{ matrix.mode }}/pkg" node_modules/@dimforge/rapier3d-deterministic
+          printf '%s\n' "import {defineConfig} from 'vitest/config';" "export default defineConfig({test:{server:{deps:{inline:['@dimforge/rapier3d-deterministic']}},maxWorkers:1,minWorkers:1}});" > vitest.pid-research.config.ts
+          npx --no-install vitest run tests/p2/p2-v14-native-pid.test.ts --config vitest.pid-research.config.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: corrected-pid-${{ matrix.mode }}
+          path: forge-arena/vendor/rapier-v14-pid-${{ matrix.mode }}/
+          if-no-files-found: error
