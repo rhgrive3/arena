@@ -2,6 +2,8 @@
 // experimental wasm module loader and extensionless-import resolution supplied by Vite.
 import { it, expect } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import {forgeEngineWasmSha256} from '@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.js';
+import {V14_SCALAR_ENGINE,V14_SIMD_ENGINE} from '../../apps/web-worker/src/v14-contract';
 
 // Signed zero on disabled axes has no physical meaning. Compare every finite
 // component exactly, including the enabled axis, without numeric tolerance.
@@ -11,6 +13,7 @@ function components(v:{x:number;y:number;z:number}){
   return a.map(x=>x===0?0:x);
 }
 it.skipIf(process.env.FORGE_NATIVE_PID_TEST!=='1')('sets every PID gain independently on each native axis',()=>{
+  expect(forgeEngineWasmSha256).toBe((process.env.FORGE_V14_ENGINE_TEST==='simd'?V14_SIMD_ENGINE:V14_SCALAR_ENGINE).engineWasmSha256);
   const world=new RAPIER.World({x:0,y:0,z:0});
   const body=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setLinvel(1,2,3).setAngvel({x:1,y:2,z:3}));
   const masks=[RAPIER.PidAxesMask.LinX,RAPIER.PidAxesMask.LinY,RAPIER.PidAxesMask.LinZ,RAPIER.PidAxesMask.AngX,RAPIER.PidAxesMask.AngY,RAPIER.PidAxesMask.AngZ];

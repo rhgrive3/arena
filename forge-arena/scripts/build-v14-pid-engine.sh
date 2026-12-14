@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build research-only corrected native PID packages. Never replaces the pinned production engine.
+# Reproduce both independently pinned v1.4 engines; v1.3 remains unchanged.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-LOCK=$(realpath "${1:-$ROOT/vendor/rapier-v14-simd/Cargo.lock}")
+LOCK=$(realpath "${1:-$ROOT/vendor/rapier-v14-pid-simd/Cargo.lock}")
 UPSTREAM=b716d375efc0201003f0cd9ef7168eee0b62c177
 MODE="${2:?scalar or simd required}"
 case "$MODE" in scalar|simd) ;; *) exit 2;; esac
@@ -80,7 +80,11 @@ PY
 npm run build:ts
 test -f pkg/rapier.js
 test -f pkg/rapier_wasm3d_bg.js
-EXPECTED=$(sha256sum pkg/rapier_wasm3d_bg.wasm | cut -d" " -f1)
+case "$MODE" in
+  scalar) EXPECTED=7d1fcf99fc8d3196b8009382c7129357b14b371e8e9528e8c8cf933c87622b59 ;;
+  simd) EXPECTED=b6d421ecddb31ab002d3295208a3133037e195e2db0a10a8b5f2245d9ca5ed66 ;;
+esac
+echo "$EXPECTED  pkg/rapier_wasm3d_bg.wasm" | sha256sum --check
 echo "RESEARCH_WASM_SHA256=$EXPECTED"
 # Only the candidate's immutable generated package is replaced; no npm
 # installation and no existing v1.3 runtime is mutated by this script.
