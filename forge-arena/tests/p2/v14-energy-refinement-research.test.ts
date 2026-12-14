@@ -154,3 +154,25 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('deferred ga
     expect(run(true)).toEqual(run(false));
   },180000);
 });
+
+describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('small-machine batch acceleration',()=>{
+  it.each([{course:'practice-01'},{course:'mixed'},{course:'offset',seed:4294967295},{course:'lab-flat'}])('preserves full trajectory through $course',({course,seed})=>{
+    const run=(acceleration:'auto'|'auto-batched')=>{
+      const r=new V14CourseRun(raw,course,seed,{...profile,acceleration});
+      const h=createHash('sha256'),poses=new ArrayBuffer(r.bodyCount*28);
+      const times:number[]=[];
+      try{
+        for(let i=0;i<14760&&!r.done;i++){
+          const competing=r.phase==='COMPETITION',start=performance.now();
+          r.step();if(competing)times.push(performance.now()-start);
+          r.writePoses(poses);h.update(new Uint8Array(poses));h.update(JSON.stringify(r.telemetry()));
+        }
+        expect(r.done).toBe(true);
+        const sorted=times.slice().sort((a,b)=>a-b);
+        console.log('ENERGY_BATCH_AB',JSON.stringify({course,seed,acceleration,meanMs:times.reduce((a,b)=>a+b,0)/times.length,p95Ms:sorted[Math.ceil(sorted.length*.95)-1]}));
+        return {hash:h.digest('hex'),result:r.result(),refinement:r.refinementStats()};
+      }finally{r.dispose();}
+    };
+    expect(run('auto-batched')).toEqual(run('auto'));
+  },180000);
+});

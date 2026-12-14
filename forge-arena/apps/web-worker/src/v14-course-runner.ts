@@ -1,7 +1,7 @@
 import {forgeEngineWasmSha256} from '@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.js';
 /** Real v1.4 local candidate run. No v1.3 state digest, replay codec, or commit manifest. */
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
-import {V14PhysicsSimulation} from '@forge-arena/sim-core';
+import {V14PhysicsSimulation,type V14AccelerationMode} from '@forge-arena/sim-core';
 import {CourseRulesEvaluator,computeCompetitionScore,PROVISIONAL_SCORING_CONFIG_V1,
   type EvaluatorColliderSpec,type SubstepOutcome} from '@forge-arena/telemetry';
 import {createP2CourseEnvironment,resolveCourseForRun} from './p2p3-course-environment';
@@ -27,7 +27,7 @@ export class V14CourseRun {
   private tick=0;
   private readonly rootIndex:number;
 
-  constructor(machineJson:string,courseId:string,seed?:number,calibration?:{readonly solverIterations:number;readonly physicsStepsPerTick?:1|2|4|8|16;readonly adaptiveRefine?:boolean;readonly internalPgsIterations?:number;readonly contactNaturalFrequency?:number;readonly contactSpeedUncertaintyRadS?:number;readonly compactTerrain?:boolean;readonly maxCcdSubsteps?:number;readonly externalContactsOnly?:boolean},private readonly engine:V14EngineIdentity=loadedEngineIdentity()){
+  constructor(machineJson:string,courseId:string,seed?:number,calibration?:{readonly solverIterations:number;readonly physicsStepsPerTick?:1|2|4|8|16;readonly adaptiveRefine?:boolean;readonly acceleration?:V14AccelerationMode;readonly internalPgsIterations?:number;readonly contactNaturalFrequency?:number;readonly contactSpeedUncertaintyRadS?:number;readonly compactTerrain?:boolean;readonly maxCcdSubsteps?:number;readonly externalContactsOnly?:boolean},private readonly engine:V14EngineIdentity=loadedEngineIdentity()){
     if(engine.engineWasmSha256!==forgeEngineWasmSha256||engine.engineVariant!==loadedEngineIdentity().engineVariant)throw Error('v1.4 engine identity mismatch');
     const assembled=validateAndAssembleMachineV14(machineJson);
     if(!assembled.ok)throw new Error(assembled.errors.map(e=>e.code+' '+e.path+': '+e.message).join('\n'));
@@ -54,7 +54,7 @@ export class V14CourseRun {
     this.rootIndex=assembled.ir.bodies.findIndex(b=>b.bodyId===assembled.ir.rootBodyId);
     if(this.rootIndex<0)throw new Error('Missing root body');
     this.evaluator=new CourseRulesEvaluator(course,colliders);
-    this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks,solverIterations:calibration?.solverIterations,physicsStepsPerTick:calibration?.physicsStepsPerTick,adaptiveRefine:calibration?.adaptiveRefine,internalPgsIterations:calibration?.internalPgsIterations,contactNaturalFrequency:calibration?.contactNaturalFrequency,contactSpeedUncertaintyRadS:calibration?.contactSpeedUncertaintyRadS,maxCcdSubsteps:calibration?.maxCcdSubsteps,externalContactsOnly:calibration?.externalContactsOnly??(assembled.ir.metrics.colliderCount>=32)});
+    this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks,solverIterations:calibration?.solverIterations,physicsStepsPerTick:calibration?.physicsStepsPerTick,adaptiveRefine:calibration?.adaptiveRefine,acceleration:calibration?.acceleration,internalPgsIterations:calibration?.internalPgsIterations,contactNaturalFrequency:calibration?.contactNaturalFrequency,contactSpeedUncertaintyRadS:calibration?.contactSpeedUncertaintyRadS,maxCcdSubsteps:calibration?.maxCcdSubsteps,externalContactsOnly:calibration?.externalContactsOnly??(assembled.ir.metrics.colliderCount>=32)});
   }
   refinementStats(){return this.sim.refinementStats();}
   get done():boolean{return this.reason!==null;}

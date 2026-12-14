@@ -19,7 +19,7 @@ export type MutableQuat = [number, number, number, number];
 
 export type RigidBodyKind = 'dynamic' | 'fixed' | 'kinematic';
 
-export type ContactReadbackMode = 'reference' | 'numeric' | 'wasm' | 'auto';
+export type ContactReadbackMode = 'reference' | 'numeric' | 'wasm' | 'auto' | 'auto-batched';
 /** Optional readback projection only; does not alter collision or solver eligibility. */
 export interface ExternalContactSelection {
   readonly machine: ReadonlySet<string>;

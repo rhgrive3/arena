@@ -2366,7 +2366,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     // Small contact sets have no demonstrated end-to-end gain; keep the
     // reference path. Selection is based on topology, never device speed.
     if (mode === 'auto' && this.colliderOrder.length < 32) mode = 'reference';
-    if (mode === 'wasm' || mode === 'auto') {
+    if (mode === 'wasm' || mode === 'auto' || mode === 'auto-batched') {
       const result=this.getBatchedContacts(selection,environmentFirst);
       if(result!==null)return result;
       if(mode==='wasm')throw new Error('Pinned Rapier contact WASM batch unavailable');

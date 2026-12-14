@@ -19,7 +19,7 @@ import type { BatteryLedgerState, MappedMachine, MotorElectricalParams } from '.
 import { TickReadback, readBody, readJoint, type PhysicsStateReader } from './tick-readback';
 import { computeEnergyBatch } from './energy-batch';
 
-export type V14AccelerationMode = 'reference' | 'numeric' | 'wasm' | 'auto';
+export type V14AccelerationMode = 'reference' | 'numeric' | 'wasm' | 'auto' | 'auto-batched';
 
 function computeEnergy(reader:PhysicsStateReader,mapped:MappedMachine,mode:V14AccelerationMode) {
   const calculate=()=>(mode==='reference'||mode==='numeric'?computeMechanicalAndSpringEnergy(reader,mapped):computeEnergyBatch(reader,mapped,undefined,mode==='wasm')).totalMechanicalEnergyJ;

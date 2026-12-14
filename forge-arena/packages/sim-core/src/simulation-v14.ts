@@ -161,7 +161,9 @@ export class V14PhysicsSimulation {
     this.settlingTicks=options.settlingTicks ?? SIM_SETTLING_TICKS;
     this.maxTicks=options.maxCompetitionTicks ?? SIM_DEFAULT_MAX_TICKS;
     this.manual=options.manualControlMode ?? false;
-    this.acceleration=options.acceleration??'auto';
+    // The retry profile benefits from batching even the smallest body graphs.
+    // Unlike forced WASM, auto-batched retains the capacity/ABI fallback.
+    this.acceleration=options.acceleration??(this.adaptiveRefine?'auto-batched':'auto');
     this.externalContactsOnly=options.externalContactsOnly===true;
     // Keep the previously validated default until full-course calibration selects a better profile.
     this.contactSpeedUncertaintyRadS=options.contactSpeedUncertaintyRadS??0;
@@ -186,7 +188,7 @@ export class V14PhysicsSimulation {
       // path is retained, and disabling the readback cache disables this too.
       const ids=this.mapped.bodies.map(b=>b.bodyId);
       if(options.cacheReadback!==false&&this.acceleration!=='reference'&&
-        (this.acceleration==='wasm'||(this.acceleration==='auto'&&ids.length>=16))&&this.adapter.configureV14Readback(ids,this.mapped.joints.map(j=>j.jointId))){
+        (this.acceleration==='wasm'||this.acceleration==='auto-batched'||(this.acceleration==='auto'&&ids.length>=16))&&this.adapter.configureV14Readback(ids,this.mapped.joints.map(j=>j.jointId))){
         this.reader.configure(this.adapter,ids,this.mapped.joints.map(j=>j.jointId));
       }
 
