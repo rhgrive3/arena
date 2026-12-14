@@ -6,6 +6,7 @@ import type { Plugin } from 'vite';
 const SCALAR_WASM='4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551';
 const SCALAR_GLUE='62bd436077d116fe65dcf4710d3d993b64d19d0879b3ae23b58930347d1b1fff';
 export const V14_SIMD_WASM='b547d15ce13c5ee027557361f2850b58027d127075e86ae6643f3949b970eb94';
+const V14_SIMD_GLUE='649e714e295ad975803a7b3a08dd2c95abfdd414b06fd92901d7503c389dfe28';
 const SOURCE_COMMIT='b716d375efc0201003f0cd9ef7168eee0b62c177';
 const sha=(data:Buffer|string)=>createHash('sha256').update(data).digest('hex');
 export interface V14SimdPackage {readonly dir:string;readonly glueSha256:string}
@@ -23,8 +24,8 @@ export function readV14SimdPackage(repoRoot:string):V14SimdPackage|null {
   walk(dir);
   if(JSON.stringify(actual.sort())!==JSON.stringify(Object.keys(manifest.files).sort()))throw Error('SIMD package file set differs');
   for(const p of actual)if(sha(readFileSync(join(dir,p)))!==manifest.files[p])throw Error('SIMD package digest differs: '+p);
-  if(manifest.files['pkg/rapier_wasm3d_bg.wasm']!==V14_SIMD_WASM||!manifest.files['pkg/rapier_wasm3d_bg.js']||!manifest.files['pkg/rapier.js'])throw Error('SIMD package missing verified runtime');
-  return {dir:join(dir,'pkg'),glueSha256:manifest.files['pkg/rapier_wasm3d_bg.js']};
+  if(manifest.files['pkg/rapier_wasm3d_bg.wasm']!==V14_SIMD_WASM||manifest.files['pkg/rapier_wasm3d_bg.js']!==V14_SIMD_GLUE||!manifest.files['pkg/rapier.js'])throw Error('SIMD package missing verified runtime');
+  return {dir:join(dir,'pkg'),glueSha256:V14_SIMD_GLUE};
 }
 
 /** Keep the v1.3 pinned package and its engine identity untouched. Only the
@@ -51,7 +52,7 @@ export function forgeRapierGlue(simd:V14SimdPackage|null=null,forceSimd=false):P
       const isScalar=normalized.endsWith('/@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.js');
       const isSimd=simd!==null&&resolve(file)===resolve(simd.dir,'rapier_wasm3d_bg.js');
       if(!isScalar&&!isSimd)return;
-      if(sha(code)!==(isSimd?simd!.glueSha256:SCALAR_GLUE))this.error('Unexpected Rapier glue');
+      if(sha(code)!==(isSimd?V14_SIMD_GLUE:SCALAR_GLUE))this.error('Unexpected Rapier glue');
       if(sha(readFileSync(join(dirname(file),'rapier_wasm3d_bg.wasm')))!==(isSimd?V14_SIMD_WASM:SCALAR_WASM))this.error('Unexpected Rapier WASM binary');
       if(isSimd){
         // wasm-bindgen 0.2.130 uses direct externref instead of the legacy borrowed heap.

@@ -5,12 +5,11 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LOCK=$(realpath "${1:-$ROOT/vendor/rapier-v14-simd/Cargo.lock}")
 UPSTREAM=b716d375efc0201003f0cd9ef7168eee0b62c177
 EXPECTED=b547d15ce13c5ee027557361f2850b58027d127075e86ae6643f3949b970eb94
-WORK=/tmp/rapier-src
 test -f "$LOCK"
-test ! -e "$WORK" || { echo "$WORK already exists; use a clean build runner"; exit 1; }
-LOCKCOPY=$(mktemp)
+WORK=$(mktemp -d)
+LOCKCOPY="$WORK/.forge-Cargo.lock"
+trap 'rm -rf "$WORK"' EXIT
 cp "$LOCK" "$LOCKCOPY"
-trap 'rm -rf "$WORK"; rm -f "$LOCKCOPY"' EXIT
 git init "$WORK"
 git -C "$WORK" remote add origin https://github.com/dimforge/rapier.git
 git -C "$WORK" fetch --depth=1 origin "$UPSTREAM"
@@ -35,12 +34,24 @@ a="'--enable-bulk-memory',"
 assert s.count(a)==1
 p.write_text(s.replace(a,a+"\n    '--enable-simd',"))
 PY
-export RUSTFLAGS='-C target-feature=+simd128'
+export RUSTFLAGS="-C target-feature=+simd128 --remap-path-prefix=$WORK=/tmp/rapier-src"
 npx --no-install wasm-pack build --release
 cmp ../../Cargo.lock "$LOCKCOPY"
 sed -i 's#dimforge_rapier#@dimforge/rapier#g;s/"rapier_wasm3d_bg.wasm"/"*"/g' pkg/package.json
 (cd pkg && npm pkg delete sideEffects && npm pkg set 'sideEffects[0]'="./*.js")
 rm -f pkg/.gitignore
+# Patch the pinned upstream TypeScript wrapper before compiling it. The Rust
+# binary and its identity are unchanged; the manifest covers the JS fix.
+python3 - <<'PY'
+from pathlib import Path
+p=Path('pkg/src/control/pid_controller.ts')
+s=p.read_text()
+for gain in ('ki','kd'):
+    old=f'this.raw.set_kp({gain}, axes);'
+    assert s.count(old)==1,old
+    s=s.replace(old,f'this.raw.set_{gain}({gain}, axes);')
+p.write_text(s)
+PY
 npm run build:ts
 test -f pkg/rapier.js
 test -f pkg/rapier_wasm3d_bg.js

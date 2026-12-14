@@ -54,10 +54,10 @@ export class PidController {
         this.raw.set_kp(kp, axes);
     }
     setKi(ki, axes) {
-        this.raw.set_kp(ki, axes);
+        this.raw.set_ki(ki, axes);
     }
     setKd(kd, axes) {
-        this.raw.set_kp(kd, axes);
+        this.raw.set_kd(kd, axes);
     }
     setAxes(axes) {
         this.raw.set_axes_mask(axes);
