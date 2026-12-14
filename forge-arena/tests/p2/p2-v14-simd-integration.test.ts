@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {it,expect} from 'vitest';
-import {forgeScratchAbi} from '@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.js';
+import {forgeScratchAbi,forgeEngineWasmSha256} from '@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.js';
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
 import {isBodyBatchAvailable,isContactBatchAvailable} from '@forge-arena/physics-rapier';
 import {V14PhysicsSimulation,createFlatAsphaltEnvironment} from '@forge-arena/sim-core';
@@ -12,8 +12,9 @@ const output=process.env.FORGE_V14_BENCHMARK_OUTPUT;
 it.skipIf(!output)('measures the fully integrated path and verifies real WASM kernels',()=>{
   expect(isBodyBatchAvailable()).toBe(true);expect(isContactBatchAvailable()).toBe(true);
   const simd=process.env.FORGE_V14_ENGINE_TEST==='simd';
-  expect(forgeScratchAbi).toBe(simd?'externref':'heap-index');
-  const binary=simd?'vendor/rapier-v14-simd/pkg/rapier_wasm3d_bg.wasm':'node_modules/@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.wasm';
+  expect(forgeScratchAbi).toBe('externref');
+  const binary='vendor/rapier-v14-pid-'+(simd?'simd':'scalar')+'/pkg/rapier_wasm3d_bg.wasm';
+  expect(forgeEngineWasmSha256).toBe((simd?V14_SIMD_ENGINE:V14_SCALAR_ENGINE).engineWasmSha256);
   expect(createHash('sha256').update(fs.readFileSync(binary)).digest('hex')).toBe((simd?V14_SIMD_ENGINE:V14_SCALAR_ENGINE).engineWasmSha256);
   const results=[];
   const roverTrace:string[]=[];

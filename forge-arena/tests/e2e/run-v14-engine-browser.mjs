@@ -19,8 +19,8 @@ const server=http.createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const url='http://127.0.0.1:'+server.address().port+'/v14-engine-probe.html';
 const machine=await fs.readFile('fixtures/machines/reference-rover-v14.json','utf8');
-const scalarHash='4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551';
-const simdHash='b547d15ce13c5ee027557361f2850b58027d127075e86ae6643f3949b970eb94';
+const scalarHash='7d1fcf99fc8d3196b8009382c7129357b14b371e8e9528e8c8cf933c87622b59';
+const simdHash='b6d421ecddb31ab002d3295208a3133037e195e2db0a10a8b5f2245d9ca5ed66';
 const reports=[];
 try{
   for(const [name,type] of Object.entries({chromium,firefox,webkit})){

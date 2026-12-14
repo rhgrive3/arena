@@ -24,12 +24,13 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm ci
-      - name: Reproduce tested SIMD engine from exact source and Cargo lock
-        run: bash scripts/build-v14-simd-engine.sh vendor/rapier-v14-simd/Cargo.lock
+      - name: Reproduce both corrected engines from exact source and Cargo lock
+        run: |
+          for mode in scalar simd; do bash scripts/build-v14-pid-engine.sh vendor/rapier-v14-pid-simd/Cargo.lock "$mode"; done
       - name: Confirm reproduced package is tracked and unchanged
         run: |
-          git diff --exit-code -- vendor/rapier-v14-simd
-          test -z "$(git ls-files --others --exclude-standard vendor/rapier-v14-simd)"
+          git diff --exit-code -- vendor/rapier-v14-pid-scalar vendor/rapier-v14-pid-simd
+          test -z "$(git ls-files --others --exclude-standard vendor/rapier-v14-pid-scalar vendor/rapier-v14-pid-simd)"
       - name: Typecheck and production build
         run: |
           npm run typecheck
@@ -41,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           for mode in scalar simd; do
-            FORGE_V14_ENGINE_TEST="$mode" npx --no-install vitest run tests/p2/p2-v14-{wasm-kernels,batched-readback,external-contact-readback,rigid-only-step,course-runner,diagnostics-identity,rapier-bridge,selective-ccd,simulation,single-drive-tick}.test.ts --maxWorkers=2 --minWorkers=1
+            FORGE_NATIVE_PID_TEST=1 FORGE_V14_ENGINE_TEST="$mode" npx --no-install vitest run tests/p2/p2-v14-{native-pid,wasm-kernels,batched-readback,external-contact-readback,rigid-only-step,course-runner,diagnostics-identity,rapier-bridge,selective-ccd,simulation,single-drive-tick}.test.ts --maxWorkers=2 --minWorkers=1
           done
       - name: Integrated performance and complete tick state parity
         shell: bash

@@ -1,15 +1,15 @@
 import { defineConfig } from 'vite';
 import wasm from 'vite-plugin-wasm';
-import { forgeRapierGlue,readV14SimdPackage } from '../../scripts/forge-rapier-glue';
+import { forgeRapierGlue,readV14EnginePackage } from '../../scripts/forge-rapier-glue';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
 
-const simdPackage=readV14SimdPackage(repoRoot);
+const packages=[readV14EnginePackage(repoRoot,'scalar'),readV14EnginePackage(repoRoot,'simd')];
 export default defineConfig(({command})=>({
-  define:{__FORGE_V14_SIMD_AVAILABLE__:JSON.stringify(command==='build'&&simdPackage!==null)},
+  define:{__FORGE_V14_SIMD_AVAILABLE__:JSON.stringify(command==='build'),__FORGE_V14_SCALAR_CORRECTED__:JSON.stringify(command==='build')},
   plugins: [forgeRapierGlue(), wasm()],
   resolve: {
     alias: [
@@ -77,7 +77,7 @@ export default defineConfig(({command})=>({
   },
   worker: {
     format: 'es',
-    plugins: () => [forgeRapierGlue(simdPackage), wasm()],
+    plugins: () => [forgeRapierGlue(packages), wasm()],
   },
   optimizeDeps: {
     exclude: ['@dimforge/rapier3d-deterministic'],
