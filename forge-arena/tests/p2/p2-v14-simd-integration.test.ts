@@ -11,6 +11,7 @@ const output=process.env.FORGE_V14_BENCHMARK_OUTPUT;
 it.skipIf(!output)('measures the fully integrated path and verifies real WASM kernels',()=>{
   expect(isBodyBatchAvailable()).toBe(true);expect(isContactBatchAvailable()).toBe(true);
   const results=[];
+  const roverTrace:unknown[]=[];
   for(const fixture of ['passive','powered','rover']){
     const raw=JSON.parse(fs.readFileSync('fixtures/machines/'+(fixture==='rover'?'reference-rover-v14':'max-scale-128-v14')+'.json','utf8'));
     if(fixture==='powered')raw.controller={version:'expr-1.0',state:{},statements:[],outputs:{[raw.actuators[0].id]:{mode:'drive',expr:'0.15'}}};
@@ -23,7 +24,9 @@ it.skipIf(!output)('measures the fully integrated path and verifies real WASM ke
           const t=performance.now(),x=sim.stepOuterTick(),ms=performance.now()-t;
           expect(x.committed,JSON.stringify({i,x})).toBe(true);
           if(x.phase==='COMPETITION')times.push(ms);
-          h.update(JSON.stringify({x,battery:sim.getBattery(),audit:sim.getEnergyAudit(),telemetry:sim.getPhysicalTelemetry(),contact:sim.getContactState()}));
+          const state={x,battery:sim.getBattery(),audit:sim.getEnergyAudit(),telemetry:sim.getPhysicalTelemetry(),contact:sim.getContactState()};
+          h.update(JSON.stringify(state));
+          if(fixture==='rover'&&rep===0)roverTrace.push(state);
         }
         expect(times.length).toBe(240);
         const row={fixture,rep,ticks:times.length,mean:times.reduce((a,b)=>a+b,0)/times.length,p95:[...times].sort((a,b)=>a-b)[Math.ceil(times.length*.95)-1],hash:h.digest('hex')};
@@ -40,5 +43,5 @@ it.skipIf(!output)('measures the fully integrated path and verifies real WASM ke
     course=run.result();
   }finally{run.dispose();}
   expect(course.engineWasmSha256).toBe(engine.engineWasmSha256);
-  fs.writeFileSync(output!,JSON.stringify({engine,results,course},null,2));
+  fs.writeFileSync(output!,JSON.stringify({engine,results,course,roverTrace},null,2));
 },180000);
