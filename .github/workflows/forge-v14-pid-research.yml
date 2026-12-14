@@ -3,6 +3,9 @@ on:
   push:
     branches: [research/v14-pid-native-fix]
     paths: ['.github/workflows/forge-v14-pid-research.yml','forge-arena/scripts/build-v14-pid-research.sh','forge-arena/tests/p2/p2-v14-native-pid.test.ts']
+concurrency:
+  group: forge-v14-pid-native-research
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -30,7 +33,7 @@ jobs:
           mv node_modules/@dimforge/rapier3d-deterministic /tmp/legacy-rapier
           ln -s "$(pwd)/vendor/rapier-v14-pid-${{ matrix.mode }}/pkg" node_modules/@dimforge/rapier3d-deterministic
           printf '%s\n' "import {defineConfig} from 'vitest/config'; import wasm from 'vite-plugin-wasm'; import {resolve} from 'node:path';" "export default defineConfig({plugins:[wasm()],resolve:{alias:[{find:/^@dimforge\\/rapier3d-deterministic$/,replacement:resolve('node_modules/@dimforge/rapier3d-deterministic/rapier.js')}]},test:{server:{deps:{inline:[/@dimforge\\/rapier3d-deterministic/]}},maxWorkers:1,minWorkers:1}});" > vitest.pid-research.config.ts
-          npx --no-install vitest run tests/p2/p2-v14-native-pid.test.ts --config vitest.pid-research.config.ts
+          FORGE_NATIVE_PID_TEST=1 npx --no-install vitest run tests/p2/p2-v14-native-pid.test.ts --config vitest.pid-research.config.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:

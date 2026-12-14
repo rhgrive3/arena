@@ -65,8 +65,8 @@ cmp ../../Cargo.lock "$LOCKCOPY"
 sed -i 's#dimforge_rapier#@dimforge/rapier#g;s/"rapier_wasm3d_bg.wasm"/"*"/g' pkg/package.json
 (cd pkg && npm pkg delete sideEffects && npm pkg set 'sideEffects[0]'="./*.js")
 rm -f pkg/.gitignore
-# Patch the pinned upstream TypeScript wrapper before compiling it. The Rust
-# binary and its identity are unchanged; the manifest covers the JS fix.
+# Patch the pinned upstream TypeScript wrapper before compiling it. Both
+# the corrected Rust binary and the generated JavaScript receive new digests.
 python3 - <<'PY'
 from pathlib import Path
 p=Path('../../src.ts/control/pid_controller.ts')
