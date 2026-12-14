@@ -64,7 +64,7 @@ export class ContactAndAirtimeTracker {
   private wasAirborne = false;
   private readonly prevBodyLinvels = new Map<string, Vec3>();
 
-  constructor(mapped: MappedMachine) {
+  constructor(mapped: MappedMachine, private readonly variableDt = false) {
     this.mapped = mapped;
     const colliderCount = mapped.colliders.length;
     this.latchedContact = new Array<boolean>(colliderCount).fill(false);
@@ -139,7 +139,7 @@ export class ContactAndAirtimeTracker {
 
     if (!hasExternalContact) {
       this.currentAirtimeSubsteps += 1;
-      const airtimeS = normalizeZero(this.currentAirtimeSubsteps * substepDt);
+      const airtimeS = normalizeZero(this.variableDt ? this.currentAirtimeS + substepDt : this.currentAirtimeSubsteps * substepDt);
       this.currentAirtimeS = airtimeS;
       if (airtimeS > this.maxAirtimeS) {
         this.maxAirtimeS = airtimeS;

@@ -689,6 +689,7 @@ class KinematicSnapshot implements KinematicBody {
 
 export class RapierPhysicsAdapter implements PhysicsAdapter {
   private readonly config: EngineConfig;
+  private effectiveSubstepDt:number;
   private readonly expectedContactErp: number;
   private world: RAPIER.World;
   private eventQueue: RAPIER.EventQueue;
@@ -798,6 +799,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   constructor(config?: Partial<EngineConfig>, private readonly deterministicAngles = false) {
     this.config = validateAndMergeConfig(config);
+    this.effectiveSubstepDt=this.config.substepDt;
     this.world = new RAPIER.World({
       x: this.config.gravity[0],
       y: this.config.gravity[1],
@@ -1686,7 +1688,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       const delta = normalizeWrappedAngle(wrappedAngle - record.prevWrappedAngleRad);
       record.unwrapAngleRad = normZero(record.unwrapAngleRad + delta);
       record.prevWrappedAngleRad = wrappedAngle;
-      record.unwrapAliasRisk = Math.abs(omegaRel) * this.config.substepDt >= UNWRAP_ALIAS_THRESHOLD_RAD;
+      record.unwrapAliasRisk = Math.abs(omegaRel) * this.effectiveSubstepDt >= UNWRAP_ALIAS_THRESHOLD_RAD;
     }
   }
 
@@ -2199,6 +2201,12 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     return this.rigidOnlyStep;
   }
 
+  /** Experimental v1.4 deterministic refinement; use base dt at checkpoint boundaries. */
+  setV14RefinementDt(dt:number):void {
+    this.assertNotDisposed();
+    if(!this.deterministicAngles||![1,2,4,8].some(n=>dt===this.config.substepDt/n))throw Error('Invalid v1.4 refinement dt');
+    if(dt!==this.effectiveSubstepDt){this.world.timestep=dt;this.effectiveSubstepDt=dt;}
+  }
   stepSubstep(): void {
     this.assertNotDisposed();
     const hooks = this.excludedColliderPairs.size > 0 ? this.physicsHooks : undefined;
@@ -2883,7 +2891,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     return {
       engineName: ENGINE_NAME,
       engineVersion: RAPIER.version(),
-      config: this.config,
+      config: this.effectiveSubstepDt===this.config.substepDt?this.config:{...this.config,substepDt:this.effectiveSubstepDt},
       integrationParameters: {
         dt: ip.dt,
         numSolverIterations: ip.numSolverIterations,

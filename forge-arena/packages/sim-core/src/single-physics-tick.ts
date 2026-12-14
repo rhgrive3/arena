@@ -45,6 +45,7 @@ export interface LocalPrediction {
 }
 export interface SinglePhysicsTickParams {
   readonly adapter: PhysicsAdapter;
+  readonly dt?:number;
   readonly mapped: MappedMachine;
   readonly commands: ReadonlyMap<string, PassiveBrakeCommandLike>;
   readonly battery: BatteryLedgerState;
@@ -95,13 +96,13 @@ export function predictFromStartSpeed(ratio: number, speed: number, drive: numbe
  * change; actual displacement and power remain independently audited.
  */
 export function predictWithLocalInertia(motor: MotorElectricalParams, jointSpeed: number,
-  command: number, inverseEffectiveInertia: number): LocalPrediction {
+  command: number, inverseEffectiveInertia: number, dt=DRIVE_TICK_DT): LocalPrediction {
   if (!Number.isFinite(inverseEffectiveInertia) || inverseEffectiveInertia < 0)
     throw new RangeError('Invalid local inverse inertia');
   const base = predictFromStartSpeed(motor.ratio, jointSpeed, command);
   if (command === 0) return {...base,maxCurrentA:0};
   const s = Math.sign(command), w = base.motorSpeedRadS;
-  const b = motor.ratio ** 2 * motor.ktNmPerA * DRIVE_TICK_DT * inverseEffectiveInertia / motor.efficiency;
+  const b = motor.ratio ** 2 * motor.ktNmPerA * dt * inverseEffectiveInertia / motor.efficiency;
   // Candidate headroom, fixed across machines; final values require calibration.
   const v = Math.max(0,motor.vNominalV-0.25), p = Math.max(0,motor.pRatedW-5);
   const upperV = (v - s*motor.keVsPerRad*w)/(motor.resistanceOhm+motor.keVsPerRad*b);
@@ -132,11 +133,13 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
   });
   const reader=p.readback??new TickReadback(p.adapter);
   const acceleration=p.acceleration??'auto';
+  const dt=p.dt??DRIVE_TICK_DT;
+  if(![1,2,4,8,16].some(n=>dt===DRIVE_TICK_DT/n))return result('SIM_NUMERICAL_FAILURE');
   try {
     const meta = p.adapter.getEngineMetadata();
     // Never simulate one 1/240s step and label it as one 1/120s tick.
-    if (meta.config.internalSubsteps !== 1 || Math.abs(meta.config.substepDt - DRIVE_TICK_DT) > 1e-12 ||
-        Math.abs(meta.integrationParameters.dt - DRIVE_TICK_DT) > 1e-9) return result('SIM_NUMERICAL_FAILURE');
+    if (meta.config.internalSubsteps !== 1 || Math.abs(meta.config.substepDt - dt) > 1e-12 ||
+        Math.abs(meta.integrationParameters.dt - dt) > 1e-9) return result('SIM_NUMERICAL_FAILURE');
     if (!finite([p.worldAudit.initialMechanicalJ, p.worldAudit.cumulativeOutputWorkJ,
       p.worldAudit.maxPositiveTickResidualJ, p.limits.maxPositiveTickResidualJ,
       p.limits.maxPositiveRunResidualJ, p.limits.maxBodyAngularSpeedRadS, p.limits.maxAnchorErrorM]) ||
@@ -172,7 +175,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
       const drive = command?.mode === 'drive' ? command.drive ?? 0 : 0;
       const motor = buildMotorElectricalParams(actuator);
       const prediction = p.predict ? p.predict(actuator.ratio,joint.velocity,drive) : predictWithLocalInertia(motor,joint.velocity,drive,
-        inverseInertiaAlongAxis(bodyState(actuator.bodyA),joint.worldAxis)+inverseInertiaAlongAxis(bodyState(actuator.bodyB),joint.worldAxis));
+        inverseInertiaAlongAxis(bodyState(actuator.bodyA),joint.worldAxis)+inverseInertiaAlongAxis(bodyState(actuator.bodyB),joint.worldAxis),dt);
       requests.push({
         motor, command: drive,
         startMotorSpeedRadS: actuator.ratio*joint.velocity,
@@ -182,7 +185,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
         uncertainWorkSign: prediction.uncertainWorkSign,
       });
     }
-    const plan = planSingleDriveTick(p.battery, requests, p.predict ? 0 : 0.05);
+    const plan = planSingleDriveTick(p.battery, requests, p.predict ? 0 : 0.05,dt);
     p.adapter.clearForcesAndTorques();
     applyPassiveBrakesAndBearingResistance(p.adapter, p.mapped, p.commands,
       plan.controlPowered, p.bearingResistanceNm, p.passiveBrakeCache);

@@ -614,6 +614,7 @@ export function evaluateSweptInterval(
   colliders: readonly EvaluatorColliderSpec[],
   limits: CourseLimits,
   mode: 'legacy' | 'v14-candidate' = 'legacy',
+  dt = 1 / 120,
 ): SweptIntervalEvaluation {
   const comStart = computeMachineCom(bodiesStart);
   const comEnd = computeMachineCom(bodiesEnd);
@@ -646,7 +647,6 @@ export function evaluateSweptInterval(
       : null;
   const maxAllowedRadius = limits.maxDynamicRadiusM + limits.dynamicRadiusToleranceM;
   const maxDepth = Math.max(0, Math.min(mode === 'v14-candidate' ? 4 : Infinity, Math.floor(limits.sweepBisectionDepth)));
-  const dt = 1 / 120;
   // These are observed-motion bounds, not proof of an unobserved contact/CCD trajectory.
   // Extra slack is retained through subdivision; an unresolved near-boundary interval fails closed.
   const excessTranslation = (a: BodyKinematicState, b: BodyKinematicState): number => {
