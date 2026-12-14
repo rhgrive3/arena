@@ -3,6 +3,13 @@
 import { it, expect } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-deterministic';
 
+// Signed zero on disabled axes has no physical meaning. Compare every finite
+// component exactly, including the enabled axis, without numeric tolerance.
+function components(v:{x:number;y:number;z:number}){
+  const a=[v.x,v.y,v.z];
+  expect(a.every(Number.isFinite)).toBe(true);
+  return a.map(x=>x===0?0:x);
+}
 it.skipIf(process.env.FORGE_NATIVE_PID_TEST!=='1')('sets every PID gain independently on each native axis',()=>{
   const world=new RAPIER.World({x:0,y:0,z:0});
   const body=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setLinvel(1,2,3).setAngvel({x:1,y:2,z:3}));
@@ -19,8 +26,8 @@ it.skipIf(process.env.FORGE_NATIVE_PID_TEST!=='1')('sets every PID gain independ
       try{
         a[`set${gain}`](expected[k]!,mask);
         for(let i=0;i<3;i++){
-          expect(a.linearCorrection(body,target,vel)).toEqual(b.linearCorrection(body,target,vel));
-          expect(a.angularCorrection(body,q,vel)).toEqual(b.angularCorrection(body,q,vel));
+          expect(components(a.linearCorrection(body,target,vel)),String(mask)+' '+gain+' linear').toEqual(components(b.linearCorrection(body,target,vel)));
+          expect(components(a.angularCorrection(body,q,vel)),String(mask)+' '+gain+' angular').toEqual(components(b.angularCorrection(body,q,vel)));
         }
       }finally{world.removePidController(a);world.removePidController(b);}
     }
