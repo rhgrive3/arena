@@ -1,4 +1,4 @@
-name: Rapier engine research (isolated)
+name: Rapier exact-order compiler optimization
 on:
   push:
     branches: [research/rapier-engine-bench-20261214]
@@ -18,21 +18,35 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm ci
-      - name: Prepare official pinned builds
+      - name: Prepare deterministic compiler variants and source provenance
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/rapier-variants/{deterministic,scalar,simd}
+          mkdir -p /tmp/rapier-variants/{deterministic,opt3,opt4,simd128} /tmp/rapier-results
           cp -a node_modules/@dimforge/rapier3d-deterministic/. /tmp/rapier-variants/deterministic/
-          for variant in scalar simd; do
-            pkg=@dimforge/rapier3d
-            if [ "$variant" = simd ]; then pkg=@dimforge/rapier3d-simd; fi
-            archive=$(npm pack "$pkg@0.21.0" --pack-destination /tmp --silent)
-            tar -xzf "/tmp/$archive" -C "/tmp/rapier-variants/$variant" --strip-components=1
+          npm view @dimforge/rapier3d-deterministic@0.21.0 --json > /tmp/rapier-results/upstream-npm-metadata.txt
+          git ls-remote --tags https://github.com/dimforge/rapier.js.git > /tmp/rapier-results/upstream-tags.txt
+          npm install --prefix /tmp/rapier-binaryen --no-audit --no-fund binaryen@123.0.0
+          OPT=/tmp/rapier-binaryen/node_modules/binaryen/bin/wasm-opt
+          "$OPT" --version
+          input=/tmp/rapier-variants/deterministic/rapier_wasm3d_bg.wasm
+          for variant in opt3 opt4 simd128; do
+            cp -a /tmp/rapier-variants/deterministic/. /tmp/rapier-variants/"$variant"/
+            flags=(-O4 --enable-bulk-memory --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue)
+            if [ "$variant" = opt3 ]; then flags[0]=-O3; fi
+            if [ "$variant" = simd128 ]; then flags+=(--enable-simd); fi
+            "$OPT" "$input" "${flags[@]}" -o /tmp/rapier-variants/"$variant"/rapier_wasm3d_bg.wasm
           done
-          for v in deterministic scalar simd; do
+          for v in deterministic opt3 opt4 simd128; do
             sha256sum /tmp/rapier-variants/"$v"/*.wasm
-          done
+            wc -c /tmp/rapier-variants/"$v"/*.wasm
+          done | tee /tmp/rapier-results/binaries.txt
+          node --input-type=module <<'EOF'
+          import fs from 'node:fs';
+          const signature=p=>{const m=new WebAssembly.Module(fs.readFileSync(p));return JSON.stringify([WebAssembly.Module.imports(m).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))),WebAssembly.Module.exports(m).sort((a,b)=>a.name.localeCompare(b.name))]);};
+          const p=v=>'/tmp/rapier-variants/'+v+'/rapier_wasm3d_bg.wasm';
+          for(const v of ['opt3','opt4','simd128'])if(signature(p(v))!==signature(p('deterministic')))throw Error('WASM interface mismatch: '+v);
+          EOF
       - name: Compare actual v1.4 physics and course outcomes
         shell: bash
         run: |
@@ -90,7 +104,7 @@ jobs:
           EOF
           # Run every variant in a fresh Vitest process. Reverse order to reduce runner drift.
           round=0
-          for order in 'deterministic scalar simd' 'simd scalar deterministic' 'scalar deterministic simd' 'simd deterministic scalar'; do
+          for order in 'deterministic opt3 opt4 simd128' 'simd128 opt4 opt3 deterministic' 'opt3 simd128 deterministic opt4' 'opt4 deterministic simd128 opt3'; do
             round=$((round+1))
             for variant in $order; do
               rm -rf node_modules/@dimforge/rapier3d-deterministic node_modules/.vite
@@ -104,20 +118,27 @@ jobs:
         run: |
           python3 - <<'PY'
           import glob,json,statistics
-          rows=[json.load(open(p)) for p in sorted(glob.glob('/tmp/rapier-results/*.json'))]
-          for mode in ('deterministic','scalar','simd'):
+          rows=[json.load(open(p)) for p in sorted(glob.glob('/tmp/rapier-results/*-[1-4].json'))]
+          for mode in ('deterministic','opt3','opt4','simd128'):
             for fixture in ('passive','powered','rover'):
               r=[x for y in rows if y['mode']==mode for x in y['fixtures'] if x['fixture']==fixture and not x['profile']]
               base=[x for y in rows if y['mode']=='deterministic' for x in y['fixtures'] if x['fixture']==fixture and not x['profile']]
               if r:
                 print('SUMMARY',mode,fixture,'n=',len(r),'ticks=',[x['ticks'] for x in r],'mean=',statistics.median(x['mean'] for x in r if x['mean'] is not None) if any(x['mean'] is not None for x in r) else None,'p95=',statistics.median(x['p95'] for x in r if x['p95'] is not None) if any(x['p95'] is not None for x in r) else None,'hashes=',list(set(x['hash'] for x in r)),'matches_baseline=',bool(base) and all(x['hash']==base[0]['hash'] for x in r))
             print('COURSE',mode,[(y['course']['reason'],y['course']['ticks']) for y in rows if y['mode']==mode])
-          print('Completed runs',len(rows),'of 12. Research only; no production engine replacement.')
+          print('Completed runs',len(rows),'of 16. Research only; no production engine replacement.')
+          assert len(rows)==16, 'Incomplete measurements'
+          for mode in ('opt3','opt4','simd128'):
+            for fixture in ('passive','powered','rover'):
+              base={x['hash'] for y in rows if y['mode']=='deterministic' for x in y['fixtures'] if x['fixture']==fixture}
+              candidate={x['hash'] for y in rows if y['mode']==mode for x in y['fixtures'] if x['fixture']==fixture}
+              assert len(base)==1 and candidate==base, f'Numerical mismatch: {mode} {fixture}'
+            assert all(y['course']==next(z['course'] for z in rows if z['mode']=='deterministic') for y in rows if y['mode']==mode), f'Course outcome mismatch: {mode}'
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rapier-engine-research
+          name: rapier-exact-order-compiler-research
           path: /tmp/rapier-results/
           if-no-files-found: warn
           retention-days: 7
