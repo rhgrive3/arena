@@ -345,6 +345,7 @@ function computePartKinematics(
   part: MappedPartInfo,
   bodyState: BodyState,
   sensorId: string,
+  fixedPoint: boolean,
 ): ComputedPartKinematics {
   assertFiniteTuple(bodyState.rotation, sensorId, 'body.rotation');
   assertFiniteTuple(bodyState.worldCom, sensorId, 'body.worldCom');
@@ -374,7 +375,7 @@ function computePartKinematics(
     headingError = 0;
   } else {
     headingValid = 1;
-    headingError = controllerMath.atan2(fwdWorld[0], -fwdWorld[2]);
+    headingError = (fixedPoint ? Math.atan2 : controllerMath.atan2)(fwdWorld[0], -fwdWorld[2]);
   }
 
   return {
@@ -440,7 +441,7 @@ function sampleSensors(params: SampleSensorsParams, fixedPoint: boolean): Sample
         );
       }
       const bodyState = getBodyStateCached(part.bodyId);
-      kin = computePartKinematics(part, bodyState, sensorId);
+      kin = computePartKinematics(part, bodyState, sensorId, fixedPoint);
       partKinematicsCache.set(partId, kin);
     }
     return kin;

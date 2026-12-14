@@ -161,7 +161,7 @@ export class V14PhysicsSimulation {
     const internalPgsIterations=options.internalPgsIterations??1;
     const contactNaturalFrequency=options.contactNaturalFrequency??30;
     if(!Number.isSafeInteger(internalPgsIterations)||internalPgsIterations<1||internalPgsIterations>4||!Number.isFinite(contactNaturalFrequency)||contactNaturalFrequency<10||contactNaturalFrequency>60)throw new RangeError('Invalid calibration configuration');
-    this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations,numInternalPgsIterations:internalPgsIterations,contactNaturalFrequency,maxCcdSubsteps:options.maxCcdSubsteps??DEFAULT_P0_ENGINE_CONFIG.maxCcdSubsteps});
+    this.adapter=new RapierPhysicsAdapter({...DEFAULT_P0_ENGINE_CONFIG, substepDt:DRIVE_TICK_DT,internalSubsteps:1,numSolverIterations:solverIterations,numInternalPgsIterations:internalPgsIterations,contactNaturalFrequency,maxCcdSubsteps:options.maxCcdSubsteps??DEFAULT_P0_ENGINE_CONFIG.maxCcdSubsteps},true);
     this.reader=new TickReadback(this.adapter,options.cacheReadback!==false);
     try {
       // Contact manifold queries do not require event delivery.
