@@ -2,19 +2,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import wasm from 'vite-plugin-wasm';
-import { forgeRapierGlue } from './scripts/forge-rapier-glue';
+import { forgeRapierGlue,readV14SimdPackage } from './scripts/forge-rapier-glue';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+const testSimd=process.env.FORGE_V14_ENGINE_TEST==='simd';
+const simdPackage=testSimd?readV14SimdPackage(__dirname):null;
+if(testSimd&&!simdPackage)throw Error('Missing verified SIMD test package');
 export default defineConfig({
-  plugins: [forgeRapierGlue(), wasm()],
+  plugins: [forgeRapierGlue(simdPackage,testSimd), wasm()],
   resolve: {
     alias: [
       {
         find: /^@dimforge\/rapier3d-deterministic$/,
         replacement: path.resolve(
           __dirname,
-          'node_modules/@dimforge/rapier3d-deterministic/rapier.js',
+          simdPackage?path.join(simdPackage.dir,'rapier.js'):'node_modules/@dimforge/rapier3d-deterministic/rapier.js',
         ),
       },
       {
