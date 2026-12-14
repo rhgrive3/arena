@@ -395,12 +395,12 @@ export class V14PhysicsSimulation {
       if(!this.worldAudit)return fail('SIM_NUMERICAL_FAILURE');
       const oldEnergy=this.battery.cumulativeEnergyJ;
       const baseDt=this.dt;
-      const cp=this.adaptiveRefine?this.adapter.takeCheckpoint():null;
+      const cp=this.adaptiveRefine?this.adapter.captureV14Refinement():null;
       const saved=cp?{battery:this.battery,electrical:this.electricalAudit,world:this.worldAudit,maxBattery:this.maxBatteryExcess,maxGear:this.maxGearExcess,maxRun:this.maxRunResidual,maxAngular:this.maxAngularSpeed,actual:this.actual,currents:this.currents,contacts:this.tracker.takeCheckpoint(),ccd:[...this.ccdEnabled],brakes:[...this.brakeCache],external:this.activeExternalContactCount}:null;
       const restore=()=>{
         if(!cp||!saved)throw Error('missing checkpoint');
         this.adapter.setV14RefinementDt(baseDt);this.dt=baseDt;
-        this.adapter.restoreCheckpoint(cp);this.reader.invalidate();
+        cp();this.reader.invalidate();
         this.battery=saved.battery;this.electricalAudit=saved.electrical;this.worldAudit=saved.world;
         this.maxBatteryExcess=saved.maxBattery;this.maxGearExcess=saved.maxGear;this.maxRunResidual=saved.maxRun;this.maxAngularSpeed=saved.maxAngular;this.actual=saved.actual;this.currents=saved.currents;
         this.tracker.restoreCheckpoint(saved.contacts);this.tracker.beginOuterTick();
@@ -420,7 +420,7 @@ export class V14PhysicsSimulation {
         lastFailure=null;
         for(let sub=0;sub<n;sub++){
           this.updateCcd();
-          const out=stepV14PhysicsTick({adapter:this.adapter,dt:this.dt,futureComputerReserveJ:reservation.powerAvailable?COMPUTER_POWER_W*this.dt*(n-sub-1):0,readback:this.reader,acceleration:this.acceleration,externalContactsOnly:this.externalContactsOnly,mapped:this.mapped,commands:this.commands,battery:this.battery,
+          const out=stepV14PhysicsTick({adapter:this.adapter,deferRejectedContacts:this.adaptiveRefine,dt:this.dt,futureComputerReserveJ:reservation.powerAvailable?COMPUTER_POWER_W*this.dt*(n-sub-1):0,readback:this.reader,acceleration:this.acceleration,externalContactsOnly:this.externalContactsOnly,mapped:this.mapped,commands:this.commands,battery:this.battery,
             electricalAudit:this.electricalAudit,worldAudit:this.worldAudit!,limits:this.limits,
             bearingResistanceNm:BEARING_RESISTANCE_MAX_NM,passiveBrakeCache:this.brakeCache,contactSpeedUncertaintyRadS:this.contactSpeedUncertaintyRadS});
           steps+=out.steps;

@@ -2526,6 +2526,17 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   }
 
   takeCheckpoint(): PhysicsCheckpoint {
+    return this.captureCheckpoint(true);
+  }
+
+  /** Private snapshot bytes stay inside the restore closure. Public checkpoints retain defensive-copy semantics. */
+  captureV14Refinement():()=>void {
+    if(!this.deterministicAngles)throw Error('Not a v1.4 world');
+    const checkpoint=this.captureCheckpoint(false);
+    return ()=>this.restoreCheckpoint(checkpoint);
+  }
+
+  private captureCheckpoint(exposeBytes:boolean): PhysicsCheckpoint {
     this.assertNotDisposed();
     // Reuse this.serializationPipeline instead of world.takeSnapshot() to avoid per-call pipeline allocation
     const worldBytes = this.serializationPipeline.serializeAll(
@@ -2541,7 +2552,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       this.world.multibodyJoints,
     );
     // Defensive internal copy protects restoreCheckpoint() from caller mutation of checkpoint.worldBytes (RL-056)
-    const internalWorldBytes = new Uint8Array(worldBytes);
+    const internalWorldBytes = exposeBytes ? new Uint8Array(worldBytes) : worldBytes;
 
     const excludedPairs: Array<readonly [string, string]> = [];
     for (const [h1, h2] of this.excludedColliderPairs.entries()) {
@@ -2612,7 +2623,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
     const checkpoint: PhysicsCheckpoint = Object.freeze({
       engineName: ENGINE_NAME,
-      worldBytes,
+      worldBytes: exposeBytes ? worldBytes : new Uint8Array(0),
       substepCount: this.substepCount,
       metadata,
     });

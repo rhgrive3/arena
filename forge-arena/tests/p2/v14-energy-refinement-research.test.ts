@@ -94,6 +94,25 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('refinement 
       expect(b.getReadbackStats().bodyReads).toBeLessThan(a.getReadbackStats().bodyReads);
     }finally{a.dispose();b.dispose();}
   },180000);
+  it('matches the public defensive-copy checkpoint through the entire real practice run',()=>{
+    const make=()=>new V14CourseRun(raw,'practice-01',undefined,profile);
+    const trace=(r:V14CourseRun)=>{
+      const h=createHash('sha256'),poses=new ArrayBuffer(r.bodyCount*28);
+      try{
+        for(let i=0;i<14760&&!r.done;i++){
+          r.step();r.writePoses(poses);h.update(new Uint8Array(poses));h.update(JSON.stringify(r.telemetry()));
+        }
+        expect(r.done).toBe(true);
+        return {hash:h.digest('hex'),result:r.result(),refinement:r.refinementStats()};
+      }finally{r.dispose();}
+    };
+    const actual=trace(make());
+    const spy=vi.spyOn(RapierPhysicsAdapter.prototype,'captureV14Refinement').mockImplementation(function(this:RapierPhysicsAdapter){
+      const cp=this.takeCheckpoint();return ()=>this.restoreCheckpoint(cp);
+    });
+    try{expect(trace(make())).toEqual(actual);expect(actual.refinement.accepted).toBeGreaterThan(0);}
+    finally{spy.mockRestore();}
+  },180000);
   it('measures fixed vs adaptive outer tick cost on the legal 128-part fixture',()=>{
     const raw=fs.readFileSync('fixtures/machines/max-scale-128-v14.json','utf8');
     for(const mode of ['fixed','adaptive'] as const){

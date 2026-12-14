@@ -47,6 +47,8 @@ export interface LocalPrediction {
 export interface SinglePhysicsTickParams {
   readonly adapter: PhysicsAdapter;
   readonly dt?:number;
+  /** Internal retry path never publishes contacts from rejected attempts. */
+  readonly deferRejectedContacts?:boolean;
   readonly futureComputerReserveJ?:number;
   readonly mapped: MappedMachine;
   readonly commands: ReadonlyMap<string, PassiveBrakeCommandLike>;
@@ -216,7 +218,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
     const afterMeta = clock();
     if (afterMeta.substepCount !== meta.substepCount + 1) return result('SIM_NUMERICAL_FAILURE');
     if (!validateWorld()) return result('SIM_NUMERICAL_FAILURE');
-    contacts = p.adapter.getActiveContacts(acceleration,p.externalContactsOnly?{machine:p.mapped.machineColliderIdSet,environment:p.mapped.environmentColliderIdSet}:undefined);
+    if(!p.deferRejectedContacts)contacts = p.adapter.getActiveContacts(acceleration,p.externalContactsOnly?{machine:p.mapped.machineColliderIdSet,environment:p.mapped.environmentColliderIdSet}:undefined);
     const delta = new Map<string, number>();
     for (const a of p.mapped.actuators) {
       const joint = readJoint(reader,a);
@@ -244,6 +246,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
       settlement = { ...settlement, reason: 'SIM_ENERGY_ANOMALY', ledger: null };
       return result('SIM_ENERGY_ANOMALY');
     }
+    if(p.deferRejectedContacts)contacts = p.adapter.getActiveContacts(acceleration,p.externalContactsOnly?{machine:p.mapped.machineColliderIdSet,environment:p.mapped.environmentColliderIdSet}:undefined);
     return result('OK');
   } catch {
     if (settlement?.ledger) settlement = { ...settlement, reason: 'SIM_NUMERICAL_FAILURE', ledger: null };
