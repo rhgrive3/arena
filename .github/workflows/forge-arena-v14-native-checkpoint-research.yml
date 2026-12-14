@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: forge-v14-native-checkpoint-research
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   compare:
     runs-on: ubuntu-24.04
@@ -121,7 +121,7 @@ jobs:
           original=original.replace(anchor,patch+anchor)
           old='echo "$EXPECTED  pkg/rapier_wasm3d_bg.wasm" | sha256sum --check'
           assert original.count(old)==1
-          original=original.replace(old,'EXPECTED=$(sha256sum pkg/rapier_wasm3d_bg.wasm | cut -d" " -f1)\\n'+old)
+          original=original.replace(old,'EXPECTED=$(sha256sum pkg/rapier_wasm3d_bg.wasm | cut -d" " -f1)'+chr(10)+old)
           old='DEST="$ROOT/vendor/rapier-v14-pid-$MODE"'
           assert original.count(old)==1
           original=original.replace(old,'DEST="$ROOT/vendor/rapier-v14-checkpoint-$MODE"')
