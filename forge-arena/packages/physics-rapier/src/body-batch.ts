@@ -4,13 +4,14 @@ const forgeWithScratch=rapierGlue.forgeWithScratch;
 import RAPIER, { type RigidBodySet } from '@dimforge/rapier3d-deterministic';
 import type {BodyState} from './types';
 import {BODY_BATCH_BASE64} from './body-batch-bytes';
-interface Kernel extends WebAssembly.Exports {memory:WebAssembly.Memory;input_ptr():number;output_ptr():number;scratch_ptr():number;capacity():number;read_bodies(set:number,count:number,slot:number,readStatic:number):number;}
+import {BODY_EXTERNREF_BATCH_BASE64} from './body-batch-externref-bytes';
+interface Kernel extends WebAssembly.Exports {memory:WebAssembly.Memory;input_ptr():number;output_ptr():number;scratch_ptr():number;capacity():number;read_bodies(set:number,count:number,slot:number|Float32Array,readStatic:number):number;}
 let instance:Kernel|null|undefined;
 function kernel():Kernel|null{
  if(instance!==undefined)return instance;
  try{
    if(RAPIER.version()!=='0.21.0'||typeof forgeWithScratch!=='function')return instance=null;
-   instance=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(BODY_BATCH_BASE64),c=>c.charCodeAt(0))),{rapier:rapierExports}).exports as Kernel;
+   instance=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(rapierGlue.forgeScratchAbi==='externref'?BODY_EXTERNREF_BATCH_BASE64:BODY_BATCH_BASE64),c=>c.charCodeAt(0))),{rapier:rapierExports}).exports as Kernel;
  }catch{instance=null;}return instance;
 }
 export function isBodyBatchAvailable():boolean{return kernel()!==null;}

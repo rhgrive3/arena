@@ -2,6 +2,7 @@ import {validateAndAssembleMachineV14,type MachineIR} from '@forge-arena/assembl
 import type {V14WorkerRequest,V14WorkerResponse,V14Result,V14Timing} from '@forge-arena/web-worker';
 import { REFERENCE_ROVER_V14_UTF8 as reference } from './reference-assets.generated';
 import type {ArenaBodyPose} from './arena-view';
+import {createV14RunWorker} from './v14-worker-factory';
 
 interface Context {
   readonly canStart:()=>boolean;
@@ -73,7 +74,7 @@ export function mountV14RunPanel(container:HTMLElement,ctx:Context){
     const course=ctx.course();activeId='v14-'+(++sequence);
     lastResult=null;download.disabled=true;resetGraph();status.textContent='v1.4 整定中（3秒、電源OFF）';
     try{
-      worker=new Worker(new URL('../../../web-worker/src/v14-worker.ts',import.meta.url),{type:'module'});
+      worker=createV14RunWorker();
       const current=worker,runId=activeId;
       setBusy(true);ctx.onStart(course.id,course.seed);
       current.addEventListener('error',e=>{if(worker===current)fail(e.message||'Worker error');});

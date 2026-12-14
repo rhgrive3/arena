@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import { deterministicAtan2 } from '@forge-arena/math';
 import { batchContacts } from './contact-batch';
 import { batchBodyStates, isBodyBatchAvailable, type BodyBatchRead, type StaticBodyFields } from './body-batch';
 import p0PhysicsConfigJson from '../../../rulesets/p0-physics-config.json';
@@ -795,7 +796,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   private readonly scratchRotA: MutableQuat = [0, 0, 0, 1];
   private readonly scratchRotB: MutableQuat = [0, 0, 0, 1];
 
-  constructor(config?: Partial<EngineConfig>) {
+  constructor(config?: Partial<EngineConfig>, private readonly deterministicAngles = false) {
     this.config = validateAndMergeConfig(config);
     this.world = new RAPIER.World({
       x: this.config.gravity[0],
@@ -1656,7 +1657,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     const cz = this.scratchVecC[0] * bpy - this.scratchVecC[1] * bpx;
     const sinTheta = cx * ax + cy * ay + cz * az;
 
-    const wrappedAngle = normalizeWrappedAngle(Math.atan2(sinTheta, cosTheta));
+    const wrappedAngle = normalizeWrappedAngle((this.deterministicAngles ? deterministicAtan2 : Math.atan2)(sinTheta, cosTheta));
 
     bodyA.angvel(sv);
     const wAx = sv.x;
@@ -1893,7 +1894,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       const cz = this.scratchVecC[0] * bpy - this.scratchVecC[1] * bpx;
       const sinTheta = cx * ax + cy * ay + cz * az;
 
-      dst.position = normalizeWrappedAngle(Math.atan2(sinTheta, cosTheta));
+      dst.position = normalizeWrappedAngle((this.deterministicAngles ? deterministicAtan2 : Math.atan2)(sinTheta, cosTheta));
 
       bodyA.angvel(sv);
       const wAx = sv.x;

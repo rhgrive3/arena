@@ -1,13 +1,15 @@
 import { defineConfig } from 'vite';
 import wasm from 'vite-plugin-wasm';
-import { forgeRapierGlue } from '../../scripts/forge-rapier-glue';
+import { forgeRapierGlue,readV14SimdPackage } from '../../scripts/forge-rapier-glue';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
 
-export default defineConfig({
+const simdPackage=readV14SimdPackage(repoRoot);
+export default defineConfig(({command})=>({
+  define:{__FORGE_V14_SIMD_AVAILABLE__:JSON.stringify(command==='build'&&simdPackage!==null)},
   plugins: [forgeRapierGlue(), wasm()],
   resolve: {
     alias: [
@@ -75,7 +77,7 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    plugins: () => [forgeRapierGlue(), wasm()],
+    plugins: () => [forgeRapierGlue(simdPackage), wasm()],
   },
   optimizeDeps: {
     exclude: ['@dimforge/rapier3d-deterministic'],
@@ -84,6 +86,7 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     rollupOptions: {
+      ...(process.env.FORGE_V14_BROWSER_TEST==='1'?{input:{main:path.resolve(__dirname,'index.html'),probe:path.resolve(__dirname,'v14-engine-probe.html')}}:{}),
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) {
@@ -107,4 +110,4 @@ export default defineConfig({
     strictPort: true,
     allowedHosts: ['127.0.0.1', 'localhost', 'forge-arena.local'],
   },
-});
+}));

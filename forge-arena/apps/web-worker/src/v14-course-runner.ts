@@ -4,7 +4,7 @@ import {V14PhysicsSimulation} from '@forge-arena/sim-core';
 import {CourseRulesEvaluator,computeCompetitionScore,PROVISIONAL_SCORING_CONFIG_V1,
   type EvaluatorColliderSpec,type SubstepOutcome} from '@forge-arena/telemetry';
 import {createP2CourseEnvironment,resolveCourseForRun} from './p2p3-course-environment';
-import type {V14Result,V14ResultReason,V14Telemetry} from './v14-contract';
+import {V14_SCALAR_ENGINE,type V14EngineIdentity,type V14Result,type V14ResultReason,type V14Telemetry} from './v14-contract';
 
 export class V14CourseRun {
   private readonly sim:V14PhysicsSimulation;
@@ -20,7 +20,7 @@ export class V14CourseRun {
   private tick=0;
   private readonly rootIndex:number;
 
-  constructor(machineJson:string,courseId:string,seed?:number,calibration?:{readonly solverIterations:number;readonly internalPgsIterations?:number;readonly contactNaturalFrequency?:number;readonly contactSpeedUncertaintyRadS?:number;readonly compactTerrain?:boolean;readonly maxCcdSubsteps?:number;readonly externalContactsOnly?:boolean}){
+  constructor(machineJson:string,courseId:string,seed?:number,calibration?:{readonly solverIterations:number;readonly internalPgsIterations?:number;readonly contactNaturalFrequency?:number;readonly contactSpeedUncertaintyRadS?:number;readonly compactTerrain?:boolean;readonly maxCcdSubsteps?:number;readonly externalContactsOnly?:boolean},private readonly engine:V14EngineIdentity=V14_SCALAR_ENGINE){
     const assembled=validateAndAssembleMachineV14(machineJson);
     if(!assembled.ok)throw new Error(assembled.errors.map(e=>e.code+' '+e.path+': '+e.message).join('\n'));
     const bundle=resolveCourseForRun(courseId,seed);
@@ -105,7 +105,7 @@ export class V14CourseRun {
       computeCompetitionScore({reason:this.reason,progress:this.progress,ticks:this.tick,
         energyJ:battery.cumulativeEnergyJ,costCr:metrics.totalCostCr,isLab:this.lab},PROVISIONAL_SCORING_CONFIG_V1)?.score??null;
     return {resultVersion:'1.4-candidate',provenance:'local',calibrated:false,
-      rulesetVersion:'terrain-open-1-v14-candidate',catalogVersion:'ground-1.2',engineVersion:'0.21.0',
+      rulesetVersion:'terrain-open-1-v14-candidate',catalogVersion:'ground-1.2',engineVersion:'0.21.0',...this.engine,
       courseId:this.courseId,machineHash:this.sim.machine.machineHash,courseHash:this.courseHash,
       ticks:this.tick,timeS:this.tick/120,progress:this.progress,energyJ:battery.cumulativeEnergyJ,
       energyAudit:this.sim.getEnergyAudit(),controllerDiagnostics:this.sim.getControllerDiagnostics(),massKg:metrics.totalMassKg,costCr:metrics.totalCostCr,

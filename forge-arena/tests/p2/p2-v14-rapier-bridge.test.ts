@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { validateAndAssembleMachine } from '@forge-arena/assembly';
 import { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
+import { deterministicAtan2 } from '@forge-arena/math';
 import {
   createFlatAsphaltEnvironment, loadEnvironmentIntoAdapter, mapMachineIrToAdapter,
   createInitialBatteryLedger,
@@ -48,4 +49,28 @@ describe('v1.4 single-step Rapier bridge',()=>{
       }finally{adapter.dispose();}
     });
   }
+});
+
+// Test all IEEE special cases and a deterministic wide-range sample. Do not
+// round the simulation results: the angle itself uses the portable algorithm.
+describe('portable v1.4 angle arithmetic',()=>{
+  it('preserves atan2 quadrants, signed zeros and infinities',()=>{
+    const values=[-Infinity,-1,-Number.MIN_VALUE,-0,0,Number.MIN_VALUE,1,Infinity];
+    for(const y of values)for(const x of values){
+      const expected=Math.atan2(y,x),actual=deterministicAtan2(y,x);
+      if(expected===0)expect(Object.is(actual,expected)).toBe(true);
+      else expect(Math.abs(actual-expected)).toBeLessThanOrEqual(1e-15);
+    }
+    expect(deterministicAtan2(NaN,1)).toBeNaN();
+    expect(deterministicAtan2(1,NaN)).toBeNaN();
+  });
+  it('matches native atan2 within 1e-15 rad over a wide finite range',()=>{
+    let seed=0x12345678;
+    const next=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/0x100000000;};
+    for(let i=0;i<20000;i++){
+      const y=(2*next()-1)*2**Math.floor(2000*next()-1000);
+      const x=(2*next()-1)*2**Math.floor(2000*next()-1000);
+      expect(Math.abs(deterministicAtan2(y,x)-Math.atan2(y,x))).toBeLessThanOrEqual(1e-15);
+    }
+  });
 });
