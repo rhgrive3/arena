@@ -44,7 +44,7 @@ rm -f pkg/.gitignore
 # binary and its identity are unchanged; the manifest covers the JS fix.
 python3 - <<'PY'
 from pathlib import Path
-p=Path('pkg/src/control/pid_controller.ts')
+p=Path('../../src.ts/control/pid_controller.ts')
 s=p.read_text()
 for gain in ('ki','kd'):
     old=f'this.raw.set_kp({gain}, axes);'
