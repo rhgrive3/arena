@@ -3,10 +3,11 @@ import * as rapierGlue from '@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.j
 const forgeWithScratch=rapierGlue.forgeWithScratch;
 import RAPIER, { type NarrowPhase } from '@dimforge/rapier3d-deterministic';
 import { CONTACT_BATCH_BASE64 } from './contact-batch-bytes';
+import { CONTACT_EXTERNREF_BATCH_BASE64 } from './contact-batch-externref-bytes';
 interface Kernel extends WebAssembly.Exports {
   memory:WebAssembly.Memory;input_ptr():number;output_ptr():number;scratch_ptr():number;capacity():number;
   prepare(n:number,external:number):number;begin(i:number):void;collect(handle:number):void;candidate_count():number;
-  summarize(narrow:number,offset:number,count:number,scratch:number,tolerance:number):number;
+  summarize(narrow:number,offset:number,count:number,scratch:number|Float32Array,tolerance:number):number;
 }
 export interface ContactBatchCollider {readonly handle:number;readonly isTriMesh:boolean;}
 export interface ContactBatchResult {readonly a:number;readonly b:number;readonly count:number;readonly friction:number;readonly restitution:number;readonly penetration:number;readonly impulse:number;readonly normal:readonly [number,number,number];}
@@ -15,7 +16,7 @@ function kernel():Kernel|null {
   if(instance!==undefined)return instance;
   try{
     if(RAPIER.version()!=='0.21.0'||typeof forgeWithScratch!=='function')return instance=null;
-    instance=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(CONTACT_BATCH_BASE64),c=>c.charCodeAt(0))),{rapier:rapierExports}).exports as Kernel;
+    instance=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(rapierGlue.forgeScratchAbi==='externref'?CONTACT_EXTERNREF_BATCH_BASE64:CONTACT_BATCH_BASE64),c=>c.charCodeAt(0))),{rapier:rapierExports}).exports as Kernel;
   }catch{instance=null;}return instance;
 }
 export function isContactBatchAvailable():boolean{return kernel()!==null;}

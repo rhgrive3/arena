@@ -53,8 +53,15 @@ export function forgeRapierGlue(simd:V14SimdPackage|null=null,forceSimd=false):P
       if(!isScalar&&!isSimd)return;
       if(sha(code)!==(isSimd?simd!.glueSha256:SCALAR_GLUE))this.error('Unexpected Rapier glue');
       if(sha(readFileSync(join(dirname(file),'rapier_wasm3d_bg.wasm')))!==(isSimd?V14_SIMD_WASM:SCALAR_WASM))this.error('Unexpected Rapier WASM binary');
+      if(isSimd){
+        // wasm-bindgen 0.2.130 uses direct externref instead of the legacy borrowed heap.
+        // Both raw vector operations must forward the typed array directly; the native
+        // sidecar then validates every import's exact Wasm function type when linking.
+        if(!/wasm\.rawrigidbodyset_rbTranslation\(this\.__wbg_ptr,\s*handle,\s*scratch_buffer\)/.test(code)||!/wasm\.rawcontactmanifold_normal\(this\.__wbg_ptr,\s*scratch_buffer\)/.test(code))this.error('Unexpected SIMD externref scratch ABI');
+        return {code:code+`\nexport const forgeScratchAbi='externref';\nexport function forgeWithScratch(buffer,fn){return fn(buffer);}\n`,map:null};
+      }
       if(!code.includes('function addBorrowedObject(')||!code.includes('heap[stack_pointer++] = undefined'))this.error('Rapier scratch ABI changed');
-      return {code:code+`\nexport function forgeWithScratch(buffer, fn) {\n  const index = addBorrowedObject(buffer);\n  try { return fn(index); } finally { heap[stack_pointer++] = undefined; }\n}\n`,map:null};
+      return {code:code+`\nexport const forgeScratchAbi='heap-index';\nexport function forgeWithScratch(buffer, fn) {\n  const index = addBorrowedObject(buffer);\n  try { return fn(index); } finally { heap[stack_pointer++] = undefined; }\n}\n`,map:null};
     }
   };
 }

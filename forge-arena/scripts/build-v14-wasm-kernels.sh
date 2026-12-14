@@ -23,7 +23,17 @@ for name in contact body energy; do
   "$cc" --target=wasm32 -O3 -fno-fast-math -ffp-contract=off -fno-builtin -nostdlib \
     -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all "${extra[@]}" \
     -o "$tmp/$name.wasm" "$dir/wasm/$name-batch.c"
-  python3 - "$tmp/$name.wasm" "$dir/src/$name-batch-bytes.ts" "$name" "${1:-}" <<'PY'
+  for abi in legacy externref; do
+    if [[ "$abi" = externref ]]; then
+      [[ "$name" != energy ]] || continue
+      "$cc" --target=wasm32 -O3 -mreference-types -DFORGE_EXTERNREF -fno-fast-math -ffp-contract=off -fno-builtin -nostdlib \
+        -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all "${extra[@]}" \
+        -o "$tmp/$name-externref.wasm" "$dir/wasm/$name-batch.c"
+      source="$tmp/$name-externref.wasm"; target="$dir/src/$name-batch-externref-bytes.ts"; symbol="${name}_externref"
+    else
+      source="$tmp/$name.wasm"; target="$dir/src/$name-batch-bytes.ts"; symbol="$name"
+    fi
+    python3 - "$source" "$target" "$symbol" "${1:-}" <<'PY'
 import base64, hashlib, pathlib, sys
 source,target,name,mode=sys.argv[1:]
 raw=pathlib.Path(source).read_bytes()
@@ -34,4 +44,5 @@ if mode=='--check':
 else: p.write_text(text)
 print(name,len(raw),hashlib.sha256(raw).hexdigest())
 PY
+  done
 done

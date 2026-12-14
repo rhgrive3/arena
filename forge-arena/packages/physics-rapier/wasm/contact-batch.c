@@ -4,6 +4,11 @@
  * pair query, manifold statistics and normal collection all happen in WASM.
  */
 #include <stdint.h>
+#ifdef FORGE_EXTERNREF
+typedef __externref_t scratch_ref_t;
+#else
+typedef uint32_t scratch_ref_t;
+#endif
 #define IMPORT(name) __attribute__((import_module("rapier"), import_name(#name)))
 IMPORT(rawnarrowphase_contact_pair) uint32_t pair(uint32_t,double,double);
 IMPORT(rawcontactpair_collider1) double collider1(uint32_t);
@@ -18,7 +23,7 @@ IMPORT(rawcontactmanifold_restitution) float restitution(uint32_t);
 IMPORT(rawcontactmanifold_solver_contact_dist) float solver_dist(uint32_t,uint32_t);
 IMPORT(rawcontactmanifold_contact_dist) float contact_dist(uint32_t,uint32_t);
 IMPORT(rawcontactmanifold_contact_impulse) float impulse(uint32_t,uint32_t);
-IMPORT(rawcontactmanifold_normal) void normal(uint32_t,uint32_t);
+IMPORT(rawcontactmanifold_normal) void normal(uint32_t,scratch_ref_t);
 #define LIMIT 512u
 #define CHUNK 512u
 #define SLOTS 1024u
@@ -52,7 +57,7 @@ __attribute__((export_name("collect"))) void collect(double handle){
  if(count<sizeof(candidates)/sizeof(candidates[0]))candidates[count++]=(current<<16)|j;
 }
 __attribute__((export_name("candidate_count"))) uint32_t candidate_count(void){return count;}
-__attribute__((export_name("summarize"))) uint32_t summarize(uint32_t narrow,uint32_t off,uint32_t n,uint32_t scratch_idx,double tolerance){
+__attribute__((export_name("summarize"))) uint32_t summarize(uint32_t narrow,uint32_t off,uint32_t n,scratch_ref_t scratch_idx,double tolerance){
  if(!narrow||off>count||n>CHUNK||n>count-off)return UINT32_MAX;
  uint32_t written=0;
  for(uint32_t i=off;i<off+n;i++){
