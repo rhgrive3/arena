@@ -1,0 +1,217 @@
+name: Research v1.4 lazy native checkpoint
+on:
+  push:
+    branches: [research/v14-native-checkpoint-lazy]
+    paths: ['.github/workflows/forge-arena-v14-native-checkpoint-lazy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: forge-v14-native-checkpoint-lazy
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - name: Install isolated research harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/forge-checkpoint-results /tmp/forge-checkpoint-baseline
+          cp -a vendor/rapier-v14-pid-simd /tmp/forge-checkpoint-baseline/
+          cp scripts/forge-rapier-glue.ts /tmp/forge-checkpoint-baseline/
+          cp apps/web-worker/src/v14-contract.ts /tmp/forge-checkpoint-baseline/
+          cat > tests/p2/temporary-native-checkpoint-research.test.ts <<'TS'
+          import fs from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {it,expect} from 'vitest';
+          import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
+          import type {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
+          const raw=fs.readFileSync('fixtures/machines/reference-rover-v14.json','utf8');
+          const profile={physicsStepsPerTick:2 as const,adaptiveRefine:true,contactSpeedUncertaintyRadS:120,solverIterations:16,internalPgsIterations:4,maxCcdSubsteps:2};
+          const cases=[{course:'practice-01',seed:undefined},{course:'mixed',seed:undefined},{course:'offset',seed:4294967295}];
+          const run=(course:string,seed:number|undefined,measureSnapshots:boolean)=>{
+            const r=new V14CourseRun(raw,course,seed,profile);
+            const h=createHash('sha256'),times:number[]=[];
+            let ticks=0,checkpoints=0;
+            try{
+              for(let i=0;i<14760&&!r.done;i++){
+                const competing=r.phase==='COMPETITION',t=performance.now();r.step();
+                if(competing)times.push(performance.now()-t);
+                ticks++;
+                if(measureSnapshots&&i%8===0){
+                  const sim=(r as unknown as {sim:{adapter:RapierPhysicsAdapter}}).sim;
+                  const cp=sim.adapter.takeCheckpoint();
+                  const bytes=cp.worldBytes;
+                  const prefix=new Uint32Array([bytes.length]);
+                  h.update(new Uint8Array(prefix.buffer));h.update(bytes);
+                  checkpoints++;
+                }
+              }
+              expect(r.done).toBe(true);
+              const x=r.result();
+              expect(['SIM_ENERGY_ANOMALY','SIM_NUMERICAL_FAILURE','INVALID_DESIGN','HOST_ABORT']).not.toContain(x.reason);
+              expect(x.energyAudit.maxPositiveTickResidualJ).toBeLessThanOrEqual(.25);
+              expect(x.energyAudit.maxPositiveRunResidualJ).toBeLessThanOrEqual(1);
+              expect(x.energyAudit.maxBatteryExcessJ).toBeLessThanOrEqual(.001);
+              expect(x.energyAudit.maxGearExcessJ).toBeLessThanOrEqual(.001);
+              expect(x.energyAudit.cumulativeBatteryExcessJ).toBeLessThanOrEqual(.01);
+              expect(x.energyAudit.cumulativeGearExcessJ).toBeLessThanOrEqual(.01);
+              const {engineVariant,engineWasmSha256,...result}=x;
+              const sorted=times.slice().sort((a,b)=>a-b);
+              return {result,engineWasmSha256,ticks,checkpoints,snapshotDigest:h.digest('hex'),samples:times.length,meanMs:times.reduce((a,b)=>a+b,0)/times.length,p95Ms:sorted[Math.ceil(sorted.length*.95)-1]};
+            }finally{r.dispose();}
+          };
+          it('compares real serialized snapshots and separately measures warm full-course execution',()=>{
+            const reports=[];
+            for(const c of cases){
+              const proof=run(c.course,c.seed,true);
+              expect(proof.checkpoints).toBeGreaterThan(0);
+              const samples=Array.from({length:3},()=>run(c.course,c.seed,false));
+              expect(samples.every(x=>JSON.stringify(x.result)===JSON.stringify(proof.result))).toBe(true);
+              reports.push({...c,proof,samples});
+              console.log('CHECKPOINT_RESEARCH',JSON.stringify(reports.at(-1)));
+            }
+            fs.writeFileSync(process.env.FORGE_CHECKPOINT_RESULT!,JSON.stringify(reports,null,2));
+          },180000);
+          TS
+      - name: Baseline PID, full energy matrix and checkpoint bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FORGE_V14_ENGINE_TEST=simd FORGE_NATIVE_PID_TEST=1 FORGE_ENERGY_REFINEMENT_RESEARCH=1
+          export FORGE_ENERGY_REFINEMENT_OUTPUT=/tmp/forge-checkpoint-results/baseline-energy.json
+          export FORGE_CHECKPOINT_RESULT=/tmp/forge-checkpoint-results/baseline-checkpoint.json
+          npx --no-install vitest run tests/p2/p2-v14-native-pid.test.ts tests/p2/v14-energy-refinement-research.test.ts tests/p2/temporary-native-checkpoint-research.test.ts --maxWorkers=1 --minWorkers=1 | tee /tmp/forge-checkpoint-results/baseline.log
+      - name: Build isolated native SIMD serializer candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          original=Path('scripts/build-v14-pid-engine.sh').read_text()
+          anchor='cargo run -p prepare_builds -- -d dim3 -f deterministic'
+          assert original.count(anchor)==1
+          patch="python3 - <<'SERIALIZER'\nfrom pathlib import Path\np=Path('src/pipeline/serialization_pipeline.rs')\ns=p.read_text()\ns=s.replace('use js_sys::Uint8Array;', 'use js_sys::Uint8Array;\\nuse std::cell::RefCell;')\ns=s.replace('pub struct RawSerializationPipeline;', 'pub struct RawSerializationPipeline { captured: RefCell<Option<DeserializableWorld>> }')\ns=s.replace('        RawSerializationPipeline\\n', '        RawSerializationPipeline { captured: RefCell::new(None) }\\n')\nanchor='    pub fn deserializeAll(&self, data: Uint8Array)'\nassert s.count(anchor)==1\ns=s.replace(anchor, '''    // Research path: retain a native clone of the rigid world; encode the\n    // normal serde snapshot only if the outer tick actually needs a rollback.\n    pub fn captureAll(\n        &self,\n        gravity: &RawVector,\n        integrationParameters: &RawIntegrationParameters,\n        islands: &RawIslandManager,\n        broad_phase: &RawBroadPhase,\n        narrow_phase: &RawNarrowPhase,\n        bodies: &RawRigidBodySet,\n        colliders: &RawColliderSet,\n        soft_bodies: &RawSoftBodySet,\n        impulse_joints: &RawImpulseJointSet,\n        multibody_joints: &RawMultibodyJointSet,\n    ) {\n        *self.captured.borrow_mut() = Some(DeserializableWorld {\n            gravity: gravity.0.clone(),\n            integration_parameters: integrationParameters.0.clone(),\n            islands: islands.0.clone(),\n            broad_phase: broad_phase.0.clone(),\n            narrow_phase: narrow_phase.0.clone(),\n            bodies: bodies.0.clone(),\n            colliders: colliders.0.clone(),\n            impulse_joints: impulse_joints.0.clone(),\n            multibody_joints: multibody_joints.0.clone(),\n            soft_bodies: soft_bodies.0.clone(),\n        });\n    }\n\n    pub fn serializeCaptured(&self) -> Option<Uint8Array> {\n        let captured = self.captured.borrow();\n        let d = captured.as_ref()?;\n        let to_serialize = SerializableWorld {\n            gravity: &d.gravity,\n            integration_parameters: &d.integration_parameters,\n            islands: &d.islands,\n            broad_phase: &d.broad_phase,\n            narrow_phase: &d.narrow_phase,\n            bodies: &d.bodies,\n            colliders: &d.colliders,\n            impulse_joints: &d.impulse_joints,\n            multibody_joints: &d.multibody_joints,\n            soft_bodies: &d.soft_bodies,\n        };\n        let snap = bincode::serialize(&to_serialize).ok()?;\n        Some(Uint8Array::from(&snap[..]))\n    }\n\n'''+anchor)\np.write_text(s)\nSERIALIZER\n"
+          original=original.replace(anchor,patch+anchor)
+          old='echo "$EXPECTED  pkg/rapier_wasm3d_bg.wasm" | sha256sum --check'
+          assert original.count(old)==1
+          original=original.replace(old,'EXPECTED=$(sha256sum pkg/rapier_wasm3d_bg.wasm | cut -d" " -f1)'+chr(10)+old)
+          old='DEST="$ROOT/vendor/rapier-v14-pid-$MODE"'
+          assert original.count(old)==1
+          original=original.replace(old,'DEST="$ROOT/vendor/rapier-v14-checkpoint-$MODE"')
+          Path('scripts/build-v14-checkpoint-research-local.sh').write_text(original)
+          PY
+          bash scripts/build-v14-checkpoint-research-local.sh vendor/rapier-v14-pid-simd/Cargo.lock simd
+          # This temporary checkout is never published. Keep the production pins in git untouched.
+          python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          import shutil
+          old=Path('vendor/rapier-v14-pid-simd')
+          new=Path('vendor/rapier-v14-checkpoint-simd')
+          old_manifest=old/'manifest.json'; new_manifest=new/'manifest.json'
+          old_m=json.loads(old_manifest.read_text()); new_m=json.loads(new_manifest.read_text())
+          old_sha=old_m['wasmSha256']; new_sha=new_m['wasmSha256']
+          assert old_sha!=new_sha
+          digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+          p=Path('scripts/forge-rapier-glue.ts')
+          s=p.read_text()
+          for a,b in [(old_sha,new_sha),(digest(old_manifest),digest(new_manifest)),(old_m['files']['pkg/rapier_wasm3d_bg.js'],new_m['files']['pkg/rapier_wasm3d_bg.js'])]:
+              assert a in s
+              s=s.replace(a,b)
+          p.write_text(s)
+          p=Path('apps/web-worker/src/v14-contract.ts')
+          s=p.read_text(); assert old_sha in s; p.write_text(s.replace(old_sha,new_sha))
+          shutil.rmtree(old); shutil.copytree(new,old)
+
+          p=Path('packages/physics-rapier/src/rapier-adapter.ts')
+          s=p.read_text()
+          a='    const checkpoint=this.captureCheckpoint(false);\n    return ()=>this.restoreCheckpoint(checkpoint);'
+          b='''    const checkpoint=this.captureCheckpoint(false,true);
+              let materialized=false;
+              return ()=>{
+                if(!materialized){
+                  const bytes=this.serializationPipeline.raw.serializeCaptured();
+                  if(!bytes)throw Error('Missing native captured checkpoint');
+                  this.ownedCheckpoints.set(checkpoint,bytes);
+                  materialized=true;
+                }
+                this.restoreCheckpoint(checkpoint);
+              };'''
+          assert s.count(a)==1
+          s=s.replace(a,b)
+          a='private captureCheckpoint(exposeBytes:boolean): PhysicsCheckpoint {'
+          assert s.count(a)==1
+          s=s.replace(a,'private captureCheckpoint(exposeBytes:boolean,lazy=false): PhysicsCheckpoint {')
+          a='    const worldBytes = this.serializationPipeline.serializeAll('
+          b='''    if(lazy){
+                const g=RAPIER.VectorOps.intoRaw(this.world.gravity);
+                try{this.serializationPipeline.raw.captureAll(
+                  g,this.world.integrationParameters.raw,this.world.islands.raw,
+                  this.world.broadPhase.raw,this.world.narrowPhase.raw,this.world.bodies.raw,
+                  this.world.colliders.raw,this.world.softBodies.raw,this.world.impulseJoints.raw,
+                  this.world.multibodyJoints.raw,
+                );}finally{g.free();}
+              }
+              const worldBytes = lazy ? new Uint8Array(0) : this.serializationPipeline.serializeAll('''
+          assert s.count(a)==1
+          s=s.replace(a,b)
+          p.write_text(s)
+          print('RESEARCH_ENGINE_IDENTITY',old_sha,new_sha)
+          PY
+      - name: Candidate PID, full energy matrix and checkpoint bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FORGE_V14_ENGINE_TEST=simd FORGE_NATIVE_PID_TEST=1 FORGE_ENERGY_REFINEMENT_RESEARCH=1
+          export FORGE_ENERGY_REFINEMENT_OUTPUT=/tmp/forge-checkpoint-results/candidate-energy.json
+          export FORGE_CHECKPOINT_RESULT=/tmp/forge-checkpoint-results/candidate-checkpoint.json
+          npx --no-install vitest run tests/p2/p2-v14-native-pid.test.ts tests/p2/v14-energy-refinement-research.test.ts tests/p2/temporary-native-checkpoint-research.test.ts --maxWorkers=1 --minWorkers=1 | tee /tmp/forge-checkpoint-results/candidate.log
+      - name: Require exact audit, full trajectory and serialized bytes; report timing without overriding target
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json,statistics
+          from pathlib import Path
+          p=Path('/tmp/forge-checkpoint-results')
+          a=json.loads((p/'baseline-energy.json').read_text())
+          b=json.loads((p/'candidate-energy.json').read_text())
+          assert a['engineVariant']==b['engineVariant']=='deterministic-simd128'
+          assert a['engineWasmSha256']!=b['engineWasmSha256']
+          assert len(a['rows'])==len(b['rows'])==33 and a['rows']==b['rows']
+          x=json.loads((p/'baseline-checkpoint.json').read_text())
+          y=json.loads((p/'candidate-checkpoint.json').read_text())
+          assert len(x)==len(y)==3
+          report=[]
+          for u,v in zip(x,y):
+              assert (u['course'],u.get('seed'))==(v['course'],v.get('seed'))
+              for key in ['ticks','checkpoints','snapshotDigest','result']:
+                  assert u['proof'][key]==v['proof'][key],(u['course'],key)
+              assert len(u['samples'])==len(v['samples'])==3
+              assert all(z['samples']==u['proof']['samples'] for z in u['samples']+v['samples'])
+              row={'course':u['course'],'seed':u.get('seed'),'checkpointCount':u['proof']['checkpoints'],'exactBytes':True,
+                   'oldMean':statistics.median(z['meanMs'] for z in u['samples']),'newMean':statistics.median(z['meanMs'] for z in v['samples']),
+                   'oldP95':statistics.median(z['p95Ms'] for z in u['samples']),'newP95':statistics.median(z['p95Ms'] for z in v['samples'])}
+              row['targetMet']=row['newMean']<=1.5 and row['newP95']<=3
+              print('NATIVE_CHECKPOINT_COMPARISON',json.dumps(row))
+              report.append(row)
+          (p/'comparison.json').write_text(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-checkpoint-lazy
+          path: /tmp/forge-checkpoint-results/
+          if-no-files-found: warn
+          retention-days: 7
