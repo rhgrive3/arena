@@ -1,0 +1,125 @@
+name: FORGE ARENA v1.4 SIMD integration gate
+on:
+  push:
+    branches: [research/v14-simd-production-20261214]
+    paths: ['.github/workflows/forge-arena-v14-simd-validation.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: forge-v14-simd-integration
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49236664223
+          name: rapier-pinned-rust-solver-research
+          path: /tmp/pinned-rapier-research
+      - run: npm ci
+      - name: Reproduce tested SIMD engine from exact source and Cargo lock
+        run: bash scripts/build-v14-simd-engine.sh /tmp/pinned-rapier-research/Cargo.lock
+      - name: Typecheck and production build
+        run: |
+          npm run typecheck
+          npm run build
+          npm run audit:wasm
+          python3 scripts/generate-reference-assets.py --check
+      - name: Differential regressions on both engines
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in scalar simd; do
+            FORGE_V14_ENGINE_TEST="$mode" npx --no-install vitest run tests/p2/p2-v14-{wasm-kernels,batched-readback,external-contact-readback,rigid-only-step,course-runner,diagnostics-identity,rapier-bridge,selective-ccd,simulation,single-drive-tick}.test.ts --maxWorkers=2 --minWorkers=1
+          done
+      - name: Integrated performance and complete tick state parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/v14-integrated
+          for mode in scalar simd; do
+            FORGE_V14_ENGINE_TEST="$mode" FORGE_V14_BENCHMARK_OUTPUT="/tmp/v14-integrated/$mode.json" npx --no-install vitest run tests/p2/p2-v14-simd-integration.test.ts --maxWorkers=1 --minWorkers=1
+          done
+          python3 - <<'PY'
+          import json,statistics
+          from pathlib import Path
+          p=Path('/tmp/v14-integrated')
+          a=json.loads((p/'scalar.json').read_text()); b=json.loads((p/'simd.json').read_text())
+          assert a['engine']['engineVariant']=='scalar' and b['engine']['engineVariant']=='deterministic-simd128'
+          for fixture in ('passive','powered','rover'):
+              x=[r for r in a['results'] if r['fixture']==fixture]; y=[r for r in b['results'] if r['fixture']==fixture]
+              assert len(x)==len(y)==4 and all(z['ticks']==240 for z in x+y)
+              assert len({z['hash'] for z in x+y})==1,fixture
+              xm=statistics.median(z['mean'] for z in x);ym=statistics.median(z['mean'] for z in y)
+              xp=statistics.median(z['p95'] for z in x);yp=statistics.median(z['p95'] for z in y)
+              print('INTEGRATED',fixture,'mean',xm,ym,'p95',xp,yp,'reduction',1-ym/xm,'parity',True)
+              if fixture=='powered': assert ym<xm*.95 and yp<=xp*1.05, 'SIMD speedup did not reproduce'
+          for course in (a['course'],b['course']):
+              del course['engineVariant']; del course['engineWasmSha256']
+          assert a['course']==b['course'],'Course parity failed'
+          print('COURSE',a['course']['reason'],a['course']['ticks'])
+          PY
+      - name: Actual scalar and SIMD dedicated workers on Chromium, Firefox and WebKit
+        run: |
+          npx playwright-core install --with-deps chromium firefox webkit
+          FORGE_V14_BROWSER_TEST=1 npm run build
+          FORGE_V14_BROWSER_OUTPUT=/tmp/v14-integrated/browser.json node tests/e2e/run-v14-engine-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v14-integrated-results
+          path: /tmp/v14-integrated/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-v14-simd-package
+          path: forge-arena/vendor/rapier-v14-simd/
+          if-no-files-found: error
+          retention-days: 14
+  stage-verified-engine:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/v14-simd-production-20261214
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-v14-simd-package
+          path: forge-arena/vendor/rapier-v14-simd/
+      - name: Stage only the tested generated package (no main or PR merge)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          cd forge-arena/vendor/rapier-v14-simd
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('.');m=json.loads((p/'manifest.json').read_text())
+          files={x.relative_to(p).as_posix():hashlib.sha256(x.read_bytes()).hexdigest() for x in p.rglob('*') if x.is_file() and x.name!='manifest.json'}
+          assert files==m['files']
+          assert files['pkg/rapier_wasm3d_bg.wasm']=='b547d15ce13c5ee027557361f2850b58027d127075e86ae6643f3949b970eb94'
+          PY
+          cd ../../..
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f forge-arena/vendor/rapier-v14-simd
+          git commit -m 'Vendor verified deterministic SIMD engine with pinned provenance'
+          git push origin HEAD:refs/heads/research/v14-simd-production-20261214
+          git rev-parse HEAD
