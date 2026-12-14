@@ -130,31 +130,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          def differences(a,b,path='
-              for mode in ('scalar', 'simd'):
-                  d = json.loads((Path('/tmp/v14-'+arch)/(mode+'.json')).read_text())
-                  assert d['engine']['engineVariant'] == ('scalar' if mode=='scalar' else 'deterministic-simd128')
-                  rows = sorted((r['fixture'],r['rep'],r['ticks'],r['hash']) for r in d['results'])
-                  assert [(f,i,t) for f,i,t,_ in rows] == [(f,i,240) for f in ('passive','powered','rover') for i in range(4)]
-                  course = dict(d['course'])
-                  assert course.pop('engineVariant') == d['engine']['engineVariant']
-                  assert course.pop('engineWasmSha256') == d['engine']['engineWasmSha256']
-                  current = (rows, course)
-                  if reference is None:
-                      reference = current
-                      reference_trace = d['roverTrace']
-                  trace=d['roverTrace']
-                  assert len(trace)==len(reference_trace)==600
-                  for i,(x,y) in enumerate(zip(reference_trace,trace)):
-                      if x!=y:
-                          print('FIRST_ROVER_DIVERGENCE',arch,mode,i,flush=True)
-                          for entry in islice(differences(json.loads(x),json.loads(y)),12):
-                              print('FIELD',repr(entry),flush=True)
-                          break
-                  assert current == reference, (arch,mode,'cross-architecture state mismatch')
-                  print('ARCH_PARITY',arch,mode,True)
-          PY
-):
+          def differences(a,b,path='root'):
               if type(a)!=type(b):
                   yield (path,a,b)
               elif isinstance(a,dict):
@@ -185,6 +161,15 @@ jobs:
                   current = (rows, course)
                   if reference is None:
                       reference = current
+                      reference_trace = d['roverTrace']
+                  trace=d['roverTrace']
+                  assert len(trace)==len(reference_trace)==600
+                  for i,(x,y) in enumerate(zip(reference_trace,trace)):
+                      if x!=y:
+                          print('FIRST_ROVER_DIVERGENCE',arch,mode,i,flush=True)
+                          for entry in islice(differences(json.loads(x),json.loads(y)),12):
+                              print('FIELD',repr(entry),flush=True)
+                          break
                   assert current == reference, (arch,mode,'cross-architecture state mismatch')
                   print('ARCH_PARITY',arch,mode,True)
           PY
