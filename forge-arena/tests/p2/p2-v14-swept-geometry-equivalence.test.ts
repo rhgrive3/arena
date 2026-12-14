@@ -10,7 +10,7 @@ describe('v1.4 combined support/radius geometry',()=>{
     const signed=()=>rand()*2-1;
     const vec=(scale:number):Vec3=>[signed()*scale,signed()*scale,signed()*scale];
     const q=():Quat=>[signed(),signed(),signed(),signed()];
-    const base=createPractice01Course().limits;
+    const base=createPractice01Course().course.limits;
     for(let i=0;i<4096;i++){
       const dt=1/(120*2**(i%5));
       const bounds={...base,halfWidthM:rand()*4+.01,maxDynamicRadiusM:rand()*3+.01,
