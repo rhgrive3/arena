@@ -2892,6 +2892,11 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     }
   }
 
+  getV14StepClock(){
+    this.assertNotDisposed();
+    return {configuredDt:this.effectiveSubstepDt,actualDt:this.world.integrationParameters.dt,
+      internalSubsteps:this.config.internalSubsteps,substepCount:this.substepCount};
+  }
   getEngineMetadata(): EngineMetadata {
     this.assertNotDisposed();
     const ip = this.world.integrationParameters;

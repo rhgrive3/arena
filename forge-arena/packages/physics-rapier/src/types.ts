@@ -397,6 +397,8 @@ export interface PhysicsAdapter {
 
   /** Returns engine version, solver parameters, and world counters. */
   getEngineMetadata(): EngineMetadata;
+  /** Optional minimal clock for audited v1.4 steps; reads actual native dt. */
+  getV14StepClock?(): {readonly configuredDt:number;readonly actualDt:number;readonly internalSubsteps:number;readonly substepCount:number};
 
   /** Releases all WASM resources. Idempotent. */
   dispose(): void;

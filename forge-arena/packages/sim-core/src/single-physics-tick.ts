@@ -22,7 +22,8 @@ import { computeEnergyBatch } from './energy-batch';
 export type V14AccelerationMode = 'reference' | 'numeric' | 'wasm' | 'auto';
 
 function computeEnergy(reader:PhysicsStateReader,mapped:MappedMachine,mode:V14AccelerationMode) {
-  return mode==='reference'||mode==='numeric'?computeMechanicalAndSpringEnergy(reader,mapped):computeEnergyBatch(reader,mapped,undefined,mode==='wasm');
+  const calculate=()=>(mode==='reference'||mode==='numeric'?computeMechanicalAndSpringEnergy(reader,mapped):computeEnergyBatch(reader,mapped,undefined,mode==='wasm')).totalMechanicalEnergyJ;
+  return reader instanceof TickReadback?reader.totalMechanicalEnergy(mapped,mode,calculate):calculate();
 }
 
 export interface WorldWorkAudit {
@@ -76,7 +77,7 @@ export interface SinglePhysicsTickResult {
 
 export function initialWorldWorkAudit(adapter: PhysicsStateReader, mapped: MappedMachine, acceleration: V14AccelerationMode = 'auto'): WorldWorkAudit {
   return {
-    initialMechanicalJ: computeEnergy(adapter,mapped,acceleration).totalMechanicalEnergyJ,
+    initialMechanicalJ: computeEnergy(adapter,mapped,acceleration),
     cumulativeOutputWorkJ: 0,
     maxPositiveTickResidualJ: 0,
   };
@@ -137,10 +138,15 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
   const dt=p.dt??DRIVE_TICK_DT;
   if(![1,2,4,8,16].some(n=>dt===DRIVE_TICK_DT/n))return result('SIM_NUMERICAL_FAILURE');
   try {
-    const meta = p.adapter.getEngineMetadata();
+    const clock=()=>{
+      if(p.adapter.getV14StepClock)return p.adapter.getV14StepClock();
+      const m=p.adapter.getEngineMetadata();
+      return {configuredDt:m.config.substepDt,actualDt:m.integrationParameters.dt,internalSubsteps:m.config.internalSubsteps,substepCount:m.substepCount};
+    };
+    const meta = clock();
     // Never simulate one 1/240s step and label it as one 1/120s tick.
-    if (meta.config.internalSubsteps !== 1 || Math.abs(meta.config.substepDt - dt) > 1e-12 ||
-        Math.abs(meta.integrationParameters.dt - dt) > 1e-9) return result('SIM_NUMERICAL_FAILURE');
+    if (meta.internalSubsteps !== 1 || Math.abs(meta.configuredDt - dt) > 1e-12 ||
+        Math.abs(meta.actualDt - dt) > 1e-9) return result('SIM_NUMERICAL_FAILURE');
     if (!finite([p.worldAudit.initialMechanicalJ, p.worldAudit.cumulativeOutputWorkJ,
       p.worldAudit.maxPositiveTickResidualJ, p.limits.maxPositiveTickResidualJ,
       p.limits.maxPositiveRunResidualJ, p.limits.maxBodyAngularSpeedRadS, p.limits.maxAnchorErrorM]) ||
@@ -148,22 +154,27 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
       p.limits.maxPositiveRunResidualJ < 0 || p.limits.maxBodyAngularSpeedRadS <= 0 ||
       p.limits.maxAnchorErrorM < 0) return result('SIM_NUMERICAL_FAILURE');
     const validateWorld = (): boolean => {
-      for (const b of p.mapped.bodies) {
-        const s = readBody(reader,b);
-        if (!finite([...s.translation, ...s.rotation, ...s.linvel, ...s.angvel, ...s.worldCom])) return false;
-        const w = Math.hypot(...s.angvel);
-        maxBodyAngularSpeedRadS = Math.max(maxBodyAngularSpeedRadS, w);
-        if (w >= p.limits.maxBodyAngularSpeedRadS) return false;
-      }
-      for (const j of p.mapped.joints) {
-        const s = readJoint(reader,j);
-        if (!finite([s.position, s.velocity, s.anchorError, s.unwrapAngleRad ?? s.position]) ||
-            s.unwrapAliasRisk || s.anchorError > p.limits.maxAnchorErrorM) return false;
-      }
-      return true;
+      const v=reader.worldValidation(p.mapped,p.limits.maxBodyAngularSpeedRadS,p.limits.maxAnchorErrorM,()=>{
+        let maxAngular=0;
+        for (const b of p.mapped.bodies) {
+          const s = readBody(reader,b);
+          if (!finite([...s.translation, ...s.rotation, ...s.linvel, ...s.angvel, ...s.worldCom])) return {valid:false,maxAngular};
+          const w = Math.hypot(...s.angvel);
+          maxAngular = Math.max(maxAngular, w);
+          if (w >= p.limits.maxBodyAngularSpeedRadS) return {valid:false,maxAngular};
+        }
+        for (const j of p.mapped.joints) {
+          const s = readJoint(reader,j);
+          if (!finite([s.position, s.velocity, s.anchorError, s.unwrapAngleRad ?? s.position]) ||
+              s.unwrapAliasRisk || s.anchorError > p.limits.maxAnchorErrorM) return {valid:false,maxAngular};
+        }
+        return {valid:true,maxAngular};
+      });
+      maxBodyAngularSpeedRadS=Math.max(maxBodyAngularSpeedRadS,v.maxAngular);
+      return v.valid;
     };
     if (!validateWorld()) return result('SIM_NUMERICAL_FAILURE');
-    const energyBefore = computeEnergy(reader,p.mapped,acceleration).totalMechanicalEnergyJ;
+    const energyBefore = computeEnergy(reader,p.mapped,acceleration);
     const before = new Map<string, number>();
     const requests: DriveRequest[] = [];
     const bodyState=(id:string):BodyState=>reader.getBodyState(id);
@@ -202,7 +213,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
     reader.invalidate();
     steps = 1;
     p.adapter.stepSubstep();
-    const afterMeta = p.adapter.getEngineMetadata();
+    const afterMeta = clock();
     if (afterMeta.substepCount !== meta.substepCount + 1) return result('SIM_NUMERICAL_FAILURE');
     if (!validateWorld()) return result('SIM_NUMERICAL_FAILURE');
     contacts = p.adapter.getActiveContacts(acceleration,p.externalContactsOnly?{machine:p.mapped.machineColliderIdSet,environment:p.mapped.environmentColliderIdSet}:undefined);
@@ -214,7 +225,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
     }
     settlement = settleSingleDriveTick(plan, delta, p.electricalAudit, p.limits.electrical);
     if (settlement.reason !== 'OK') return result(settlement.reason);
-    const energyAfter = computeEnergy(reader,p.mapped,acceleration).totalMechanicalEnergyJ;
+    const energyAfter = computeEnergy(reader,p.mapped,acceleration);
     let outputWork = 0;
     for (const a of settlement.actual) outputWork += a.outputWorkJ;
     const cumulativeOutputWorkJ = p.worldAudit.cumulativeOutputWorkJ + outputWork;

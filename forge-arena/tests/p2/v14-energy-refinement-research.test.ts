@@ -5,6 +5,7 @@ import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
 import {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
 import {V14PhysicsSimulation,createFlatAsphaltEnvironment} from '@forge-arena/sim-core';
 import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
+import {createP2CourseEnvironment,resolveCourseForRun} from '../../apps/web-worker/src/p2p3-course-environment';
 import {COMPETITION_COURSE_IDS,LAB_COURSE_IDS} from '@forge-arena/tracks';
 
 const raw=fs.readFileSync('fixtures/machines/reference-rover-v14.json','utf8');
@@ -77,6 +78,22 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('refinement 
       }finally{spy.mockRestore();}
     }finally{sim.dispose();}
   });
+  it('reuses physical epochs without changing any tick state across real accepted retries',()=>{
+    const m=validateAndAssembleMachineV14(raw);if(!m.ok)throw Error(JSON.stringify(m.errors));
+    const env=createP2CourseEnvironment(resolveCourseForRun('practice-01'));
+    const a=new V14PhysicsSimulation(m,env,{...profile,maxCompetitionTicks:626,cacheReadback:false});
+    const b=new V14PhysicsSimulation(m,env,{...profile,maxCompetitionTicks:626,cacheReadback:true});
+    const state=(sim:V14PhysicsSimulation)=>({battery:sim.getBattery(),audit:sim.getEnergyAudit(),telemetry:sim.getPhysicalTelemetry(),
+      contacts:sim.getContactState(),bodies:sim.readRuleBodies(),controller:sim.getControllerDiagnostics()});
+    try{
+      for(let i=0;i<986;i++){
+        const x=a.stepOuterTick(),y=b.stepOuterTick();
+        expect(y).toEqual(x);expect(y.committed).toBe(true);expect(state(b)).toEqual(state(a));
+      }
+      expect(b.refinementStats().accepted).toBeGreaterThan(0);
+      expect(b.getReadbackStats().bodyReads).toBeLessThan(a.getReadbackStats().bodyReads);
+    }finally{a.dispose();b.dispose();}
+  },180000);
   it('measures fixed vs adaptive outer tick cost on the legal 128-part fixture',()=>{
     const raw=fs.readFileSync('fixtures/machines/max-scale-128-v14.json','utf8');
     for(const mode of ['fixed','adaptive'] as const){

@@ -333,7 +333,9 @@ export class V14PhysicsSimulation {
       return {phase,tick:this.tick,committed:false,reason,steps,detail};
     };
     try{
-      this.reader.invalidate();
+      // Between accepted adaptive ticks only commands, contact latches and CCD
+      // flags change. Every integration, restore and failure invalidates the epoch.
+      if(!this.adaptiveRefine)this.reader.invalidate();
       let before=this.readRuleBodies();
       this.tracker.beginOuterTick();
       const reads:P2RuleSubstepReadback[]=[];

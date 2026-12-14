@@ -16,6 +16,21 @@ type BatchReader=PhysicsStateReader&{getV14BodyState(id:string):BodyState;getV14
 export class TickReadback implements PhysicsStateReader {
   private readonly bodies=new Map<string,BodyState>();
   private readonly joints=new Map<string,JointState>();
+  private mechanicalEnergy?:{owner:object;mode:string;value:number};
+  private validation?:{owner:object;maxAngular:number;maxAnchor:number;value:{valid:boolean;maxAngular:number}};
+  /** Derived values share the immutable physical epoch of body/joint reads. */
+  totalMechanicalEnergy(owner:object,mode:string,calculate:()=>number):number{
+    if(!this.enabled)return calculate();
+    const cached=this.mechanicalEnergy;
+    if(cached?.owner===owner&&cached.mode===mode)return cached.value;
+    const value=calculate();this.mechanicalEnergy={owner,mode,value};return value;
+  }
+  worldValidation(owner:object,maxAngular:number,maxAnchor:number,calculate:()=>{valid:boolean;maxAngular:number}):{valid:boolean;maxAngular:number}{
+    if(!this.enabled)return calculate();
+    const cached=this.validation;
+    if(cached?.owner===owner&&cached.maxAngular===maxAngular&&cached.maxAnchor===maxAnchor)return cached.value;
+    const value=calculate();this.validation={owner,maxAngular,maxAnchor,value};return value;
+  }
   private indexed?:{source:BatchReader;bodyIds:readonly string[];jointIds:readonly string[];bodyIndices:Map<string,number>;jointIndices:Map<string,number>;bodies:(BodyState|undefined)[];joints:(JointState|undefined)[]};
   private bodyReads=0;private jointReads=0;private bodyHits=0;private jointHits=0;
   constructor(private readonly source:PhysicsStateReader,private readonly enabled=true){}
@@ -36,7 +51,7 @@ export class TickReadback implements PhysicsStateReader {
     const hit=a.joints[i];if(hit){this.jointHits++;return hit;}
     this.jointReads++;return a.joints[i]=a.source.getV14JointStateAt(i,id);
   }
-  invalidate():void{this.bodies.clear();this.joints.clear();this.indexed?.bodies.fill(undefined);this.indexed?.joints.fill(undefined);}
+  invalidate():void{this.mechanicalEnergy=undefined;this.validation=undefined;this.bodies.clear();this.joints.clear();this.indexed?.bodies.fill(undefined);this.indexed?.joints.fill(undefined);}
   getBodyState(id:string,out?:BodyState):BodyState{
     if(out){this.bodyReads++;return this.source.getBodyState(id,out);}
     if(this.enabled){
