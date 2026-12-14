@@ -1,0 +1,123 @@
+name: Rapier engine research (isolated)
+on:
+  push:
+    branches: [research/rapier-engine-bench-20261214]
+    paths: ['.github/workflows/rapier-engine-research.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - name: Prepare official pinned builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rapier-variants/{deterministic,scalar,simd}
+          cp -a node_modules/@dimforge/rapier3d-deterministic/. /tmp/rapier-variants/deterministic/
+          for variant in scalar simd; do
+            pkg=@dimforge/rapier3d
+            if [ "$variant" = simd ]; then pkg=@dimforge/rapier3d-simd; fi
+            archive=$(npm pack "$pkg@0.21.0" --pack-destination /tmp --silent)
+            tar -xzf "/tmp/$archive" -C "/tmp/rapier-variants/$variant" --strip-components=1
+          done
+          for v in deterministic scalar simd; do
+            sha256sum /tmp/rapier-variants/"$v"/*.wasm
+          done
+      - name: Compare actual v1.4 physics and course outcomes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rapier-results
+          cat > tests/p2/research-rapier-engine.test.ts <<'EOF'
+          import fs from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {it,expect} from 'vitest';
+          import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
+          import {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
+          import {V14PhysicsSimulation,createFlatAsphaltEnvironment} from '@forge-arena/sim-core';
+          import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
+          const mean=(a:number[])=>a.reduce((x,y)=>x+y,0)/a.length;
+          const q=(a:number[],p:number)=>[...a].sort((x,y)=>x-y)[Math.ceil(a.length*p)-1];
+          const fields=['Step','CollisionDetection','BroadPhase','NarrowPhase','Solver','VelocityAssembly','VelocityResolution','VelocityUpdate','VelocityWriteback','Ccd','IslandConstruction'];
+          const mode=process.env.RESEARCH_VARIANT!;
+          const round=process.env.RESEARCH_ROUND!;
+          const report:any={mode,round,fixtures:[],course:null};
+          it('measures 120Hz runs, state hashes and full course',()=>{
+            for(const fixture of ['passive','powered','rover']){
+              const raw=JSON.parse(fs.readFileSync('fixtures/machines/'+(fixture==='rover'?'reference-rover-v14':'max-scale-128-v14')+'.json','utf8'));
+              if(fixture==='powered')raw.controller={version:'expr-1.0',state:{},statements:[],outputs:{[raw.actuators[0].id]:{mode:'drive',expr:'0.15'}}};
+              const m=validateAndAssembleMachineV14(JSON.stringify(raw));if(!m.ok)throw Error(JSON.stringify(m.errors));
+              for(const profile of [false,true]){
+                const sim=new V14PhysicsSimulation(m,createFlatAsphaltEnvironment(),{maxCompetitionTicks:240});
+                const w=(sim as unknown as {adapter:RapierPhysicsAdapter}).adapter.getRapierWorld();
+                w.profilerEnabled=profile;
+                const times:number[]=[],stats:Record<string,number[]>={},h=createHash('sha256');
+                let terminal:any=null;
+                try{
+                  for(let i=0;i<600;i++){
+                    const t=performance.now(),x=sim.stepOuterTick(),elapsed=performance.now()-t;
+                    if(!x.committed){terminal={i,x};break;}
+                    if(x.phase==='COMPETITION'){
+                      times.push(elapsed);
+                      if(profile)for(const f of fields){const fn=(w as any)['timing'+f];if(typeof fn==='function')(stats[f]??=[]).push(fn.call(w));}
+                    }
+                    h.update(JSON.stringify({x,battery:sim.getBattery(),audit:sim.getEnergyAudit(),telemetry:sim.getPhysicalTelemetry(),contact:sim.getContactState()}));
+                  }
+                  const row={fixture,profile,ticks:times.length,mean:times.length?mean(times):null,p95:times.length?q(times,.95):null,hash:h.digest('hex'),terminal,phases:Object.fromEntries(Object.entries(stats).map(([k,v])=>[k,mean(v)]))};
+                  report.fixtures.push(row);console.log('RAPIER_BENCH '+JSON.stringify(row));
+                }finally{sim.dispose();}
+              }
+            }
+            const run=new V14CourseRun(fs.readFileSync('fixtures/machines/reference-rover-v14.json','utf8'),'practice-01');
+            try{
+              for(let i=0;i<14760&&!run.done;i++)run.step();
+              if(!run.done)run.abort();
+              report.course=run.result();console.log('RAPIER_COURSE '+JSON.stringify(report.course));
+            }finally{run.dispose();}
+            fs.writeFileSync('/tmp/rapier-results/'+mode+'-'+round+'.json',JSON.stringify(report,null,2));
+            expect(report.fixtures.length).toBe(6);
+          },180000);
+          EOF
+          # Run every variant in a fresh Vitest process. Reverse order to reduce runner drift.
+          round=0
+          for order in 'deterministic scalar simd' 'simd scalar deterministic' 'scalar deterministic simd' 'simd deterministic scalar'; do
+            round=$((round+1))
+            for variant in $order; do
+              rm -rf node_modules/@dimforge/rapier3d-deterministic node_modules/.vite
+              mkdir -p node_modules/@dimforge/rapier3d-deterministic
+              cp -a /tmp/rapier-variants/"$variant"/. node_modules/@dimforge/rapier3d-deterministic/
+              RESEARCH_VARIANT="$variant" RESEARCH_ROUND="$round" npx --no-install vitest run tests/p2/research-rapier-engine.test.ts --maxWorkers=1 --minWorkers=1 --reporter=dot
+            done
+          done
+      - name: Summarize and reject unverified numerical changes
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob,json,statistics
+          rows=[json.load(open(p)) for p in sorted(glob.glob('/tmp/rapier-results/*.json'))]
+          for mode in ('deterministic','scalar','simd'):
+            for fixture in ('passive','powered','rover'):
+              r=[x for y in rows if y['mode']==mode for x in y['fixtures'] if x['fixture']==fixture and not x['profile']]
+              base=[x for y in rows if y['mode']=='deterministic' for x in y['fixtures'] if x['fixture']==fixture and not x['profile']]
+              if r:
+                print('SUMMARY',mode,fixture,'n=',len(r),'ticks=',[x['ticks'] for x in r],'mean=',statistics.median(x['mean'] for x in r if x['mean'] is not None) if any(x['mean'] is not None for x in r) else None,'p95=',statistics.median(x['p95'] for x in r if x['p95'] is not None) if any(x['p95'] is not None for x in r) else None,'hashes=',list(set(x['hash'] for x in r)),'matches_baseline=',bool(base) and all(x['hash']==base[0]['hash'] for x in r))
+            print('COURSE',mode,[(y['course']['reason'],y['course']['ticks']) for y in rows if y['mode']==mode])
+          print('Completed runs',len(rows),'of 12. Research only; no production engine replacement.')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapier-engine-research
+          path: /tmp/rapier-results/
+          if-no-files-found: warn
+          retention-days: 7
