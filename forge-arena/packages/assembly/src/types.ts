@@ -240,7 +240,12 @@ export interface SensorInput {
 // Machine Intermediate Representation (IR) Types
 // ---------------------------------------------------------------------------
 
+/** Reserved internal extension namespace. V1.4 rejects extension keys in user JSON
+ * and never executes or serializes future extension semantics. */
+export type V15ReservedExtensions=Readonly<Record<string,never>>;
+
 export interface PartTransformIR {
+  readonly extensions?:V15ReservedExtensions;
   readonly partId: string;
   readonly partKind: PartKind;
   readonly bodyId: string;
@@ -277,6 +282,7 @@ export interface ColliderIR {
 }
 
 export interface RigidBodyIR {
+  readonly extensions?:V15ReservedExtensions;
   readonly bodyId: string;
   /** Canonical minimum part ID in this fixed-merged rigid body group. */
   readonly canonicalKey: string;
@@ -312,6 +318,7 @@ export interface S1UnitIR {
 }
 
 export interface MovableJointIR {
+  readonly extensions?:V15ReservedExtensions;
   readonly jointId: string;
   /** Original index in the normalized joints array (used for RFC 6901 JSON Pointer paths). */
   readonly jointIndex?: number;
@@ -401,6 +408,7 @@ export interface AssemblyMetrics {
 }
 
 export interface MachineIR {
+  readonly extensions?:V15ReservedExtensions;
   readonly schemaVersion: string;
   readonly catalogVersion: string;
   readonly name: string;

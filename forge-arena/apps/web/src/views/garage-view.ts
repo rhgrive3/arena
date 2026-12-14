@@ -35,7 +35,7 @@ import {
   type PartInput,
   type SensorInput,
 } from '@forge-arena/protocol';
-import v14Reference from '../../../../fixtures/machines/reference-rover-v14.json';
+import { REFERENCE_ROVER_V14_UTF8 as v14Reference } from './reference-assets.generated';
 import type {
   ValidationIrSummary,
   WorkerValidationDiagnostic,
@@ -1003,7 +1003,7 @@ export function renderGarageView(
   const v14Sample = document.createElement('button');
   v14Sample.type = 'button'; v14Sample.className = 'btn btn-ghost';
   v14Sample.textContent = 'reference-rover-v14';
-  v14Sample.addEventListener('click', () => loadJsonAndValidate(JSON.stringify(v14Reference,null,2), 'v1.4校正候補を読み込みました。'));
+  v14Sample.addEventListener('click', () => loadJsonAndValidate(v14Reference, 'v1.4校正候補を読み込みました。'));
   quickSamplesRow.appendChild(v14Sample);
   importPanel.appendChild(quickSamplesRow);
 

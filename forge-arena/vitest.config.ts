@@ -2,11 +2,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import wasm from 'vite-plugin-wasm';
+import { forgeRapierGlue } from './scripts/forge-rapier-glue';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  plugins: [wasm()],
+  plugins: [forgeRapierGlue(), wasm()],
   resolve: {
     alias: [
       {

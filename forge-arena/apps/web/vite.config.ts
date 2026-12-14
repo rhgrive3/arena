@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import wasm from 'vite-plugin-wasm';
+import { forgeRapierGlue } from '../../scripts/forge-rapier-glue';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -7,7 +8,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
 
 export default defineConfig({
-  plugins: [wasm()],
+  plugins: [forgeRapierGlue(), wasm()],
   resolve: {
     alias: [
       {
@@ -74,7 +75,7 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    plugins: () => [wasm()],
+    plugins: () => [forgeRapierGlue(), wasm()],
   },
   optimizeDeps: {
     exclude: ['@dimforge/rapier3d-deterministic'],

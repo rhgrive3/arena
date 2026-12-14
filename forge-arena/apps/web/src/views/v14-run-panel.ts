@@ -1,6 +1,6 @@
 import {validateAndAssembleMachineV14,type MachineIR} from '@forge-arena/assembly';
 import type {V14WorkerRequest,V14WorkerResponse,V14Result,V14Timing} from '@forge-arena/web-worker';
-import reference from '../../../../fixtures/machines/reference-rover-v14.json';
+import { REFERENCE_ROVER_V14_UTF8 as reference } from './reference-assets.generated';
 import type {ArenaBodyPose} from './arena-view';
 
 interface Context {
@@ -18,7 +18,7 @@ function button(label:string):HTMLButtonElement{
 }
 export function mountV14RunPanel(container:HTMLElement,ctx:Context){
   let worker:Worker|null=null,sequence=0,disposed=false,userPaused=false;
-  let raw=ctx.initialMachineJson??JSON.stringify(reference),loadedName=ctx.initialMachineJson?'GARAGEのv1.4機体':'reference-rover-v14.json';
+  let raw=ctx.initialMachineJson??reference,loadedName=ctx.initialMachineJson?'GARAGEのv1.4機体':'reference-rover-v14.json';
   let lastResult:{result:V14Result;timing:V14Timing}|null=null;
   let activeId='';
   const samples:number[]=[];
@@ -61,7 +61,7 @@ export function mountV14RunPanel(container:HTMLElement,ctx:Context){
     }catch{if(!disposed)status.textContent='v1.4 エラー: UTF-8のJSONを指定してください。';}
   });
   sample.addEventListener('click',()=>{
-    raw=JSON.stringify(reference);loadedName='reference-rover-v14.json';name.textContent=loadedName;file.value='';
+    raw=reference;loadedName='reference-rover-v14.json';name.textContent=loadedName;file.value='';
     lastResult=null;download.disabled=true;resetGraph();status.textContent='サンプル機体を読み込みました。';
   });
   start.addEventListener('click',()=>{
@@ -102,7 +102,7 @@ export function mountV14RunPanel(container:HTMLElement,ctx:Context){
           lastResult={result:msg.result,timing:msg.timing};download.disabled=false;progress.value=msg.result.progress;
           status.textContent='v1.4 終了: '+msg.result.reason+' / score='+(msg.result.score?.toFixed(2)??'N/A')+
             ' / '+msg.result.ticks+' ticks / 平均 '+(msg.timing.meanTickMs?.toFixed(2)??'N/A')+' ms / P95 '+(msg.timing.p95TickMs?.toFixed(2)??'N/A')+
-            ' ms / 実時間倍率 '+(msg.timing.realTimeFactor?.toFixed(2)??'N/A')+'x（暫定）'+(msg.result.detail?' / '+msg.result.detail:'');
+            ' ms / 実時間倍率 '+(msg.timing.realTimeFactor?.toFixed(2)??'N/A')+'x（暫定） / 制御診断 MATH_DOMAIN='+msg.result.controllerDiagnostics.counts.MATH_DOMAIN+' NON_FINITE='+msg.result.controllerDiagnostics.counts.NON_FINITE+(msg.result.detail?' / '+msg.result.detail:'');
           finish();
         }else if(msg.type==='error')fail(msg.message);
       });

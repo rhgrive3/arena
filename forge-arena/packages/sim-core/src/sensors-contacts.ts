@@ -24,7 +24,7 @@ import type {
   BodyState,
   JointState,
 } from '@forge-arena/physics-rapier';
-import type { PhysicsStateReader } from './tick-readback';
+import { readBody, type PhysicsStateReader } from './tick-readback';
 import type {
   AirtimeDiagnostics,
   ContactStateSnapshot,
@@ -162,7 +162,7 @@ export class ContactAndAirtimeTracker {
     // Snapshot current body linear velocities for pre-landing velocity on the next substep.
     for (let i = 0; i < this.mapped.bodies.length; i++) {
       const body = this.mapped.bodies[i]!;
-      const bodyState = adapter.getBodyState(body.bodyId);
+      const bodyState = readBody(adapter,body);
       this.prevBodyLinvels.set(body.bodyId, [
         normalizeZero(bodyState.linvel[0]),
         normalizeZero(bodyState.linvel[1]),

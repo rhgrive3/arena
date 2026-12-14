@@ -1,4 +1,4 @@
-import type { V14EnergyAudit } from '@forge-arena/sim-core';
+import type { V14EnergyAudit,V14ControllerDiagnostics } from '@forge-arena/sim-core';
 import type { LabRunMetrics } from '@forge-arena/telemetry';
 
 export type V14ResultReason = 'FINISHED'|'TIME_LIMIT'|'OUT_OF_BOUNDS'|'ENVELOPE_LIMIT'|'INVALID_DESIGN'|'SIM_ENERGY_ANOMALY'|'SIM_NUMERICAL_FAILURE'|'HOST_ABORT';
@@ -17,6 +17,7 @@ export interface V14Result {
   readonly progress:number;
   readonly energyJ:number;
   readonly energyAudit:V14EnergyAudit;
+  readonly controllerDiagnostics:V14ControllerDiagnostics;
   readonly massKg:number;
   readonly costCr:number;
   readonly score:number|null;
@@ -32,6 +33,7 @@ export interface V14Telemetry {
   readonly batterySoc:number;
   readonly batteryPowerW:number;
   readonly energyJ:number;
+  readonly controllerDiagnostics:V14ControllerDiagnostics;
 }
 export interface V14Timing {
   readonly ticksMeasured:number;

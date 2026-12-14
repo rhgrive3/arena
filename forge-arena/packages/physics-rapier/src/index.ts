@@ -8,6 +8,8 @@ export type {
   ColliderSpec,
   CollisionContactEvent,
   ContactEvent,
+  ContactReadbackMode,
+  ExternalContactSelection,
   ContactForceEvent,
   ConvexHullShapeSpec,
   CylinderXShapeSpec,
@@ -43,3 +45,7 @@ export {
   createEmptyBodyState,
   createEmptyJointState,
 } from './rapier-adapter';
+
+export { isContactBatchAvailable } from './contact-batch';
+
+export { isBodyBatchAvailable } from './body-batch';

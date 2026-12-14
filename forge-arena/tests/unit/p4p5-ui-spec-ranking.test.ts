@@ -275,6 +275,8 @@ describe('SPEC ZIP builder & Section 12 AI submission kit', () => {
       expect(parsed.entries.has(file)).toBe(true);
     }
 
+    expect(sha256Hex(parsed.entries.get('practice-01.json')!.data)).toBe('08a1019eab5b37773e9f0f4f99a69954a2219ea05900152b01b882137e12bb38');
+
     // Parse manifest.json from actual ZIP bytes
     const manifestBytes = parsed.entries.get('manifest.json')!.data;
     const parsedManifest = JSON.parse(UTF8_DEC.decode(manifestBytes)) as KitManifest;

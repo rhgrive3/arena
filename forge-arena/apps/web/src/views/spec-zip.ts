@@ -20,6 +20,7 @@ import {
   TERRAIN_OPEN_1_RULESET_HASH,
 } from '@forge-arena/catalog';
 import { sha256Hex } from '@forge-arena/math';
+import { PRACTICE_01_UTF8 } from './reference-assets.generated';
 import {
   MACHINE_SCHEMA_VERSION,
   VALIDATION_ERROR_CODES,
@@ -244,55 +245,6 @@ export interface AiSubmissionKitResult {
   readonly fileName: string;
 }
 
-function buildPractice01CourseJson(): Record<string, unknown> {
-  return {
-    version: '1.0',
-    id: 'practice-01',
-    lengthM: 40,
-    runoutLengthM: 44,
-    widthM: 4,
-    startPose: { spawnS: 2, spawnX: 0, forwardDir: [0, 0, -1] },
-    terrain: {
-      sampleStepMm: 50,
-      transitionHalfWidthM: 0.5,
-      segments: [
-        { sStartM: 0, sEndM: 4, heightStartM: 0, heightEndM: 0, material: 'asphalt' },
-        { sStartM: 4, sEndM: 10, heightStartM: 0, heightEndM: 2, material: 'asphalt' },
-        { sStartM: 10, sEndM: 14, heightStartM: 2, heightEndM: 2, material: 'rock' },
-        { sStartM: 14, sEndM: 20, heightStartM: 2, heightEndM: 0, material: 'gravel' },
-        { sStartM: 20, sEndM: 28, heightStartM: 0, heightEndM: 0, material: 'gravel' },
-        { sStartM: 28, sEndM: 36, heightStartM: 0, heightEndM: 0, material: 'rock' },
-        { sStartM: 36, sEndM: 40, heightStartM: 0, heightEndM: 0, material: 'asphalt' },
-        { sStartM: 40, sEndM: 44, heightStartM: 0, heightEndM: 0, material: 'asphalt', isRunout: true },
-      ],
-    },
-    obstacles: [
-      { id: 'step', type: 'box', x: 0, s: 12.5, w: 4.0, d: 0.6, h: 0.08, material: 'rock' },
-      { id: 'b1', type: 'box', x: -0.85, s: 21.5, w: 1.0, d: 0.45, h: 0.08, material: 'rock' },
-      { id: 'b2', type: 'box', x: 0.85, s: 23.5, w: 1.0, d: 0.45, h: 0.1, material: 'rock' },
-      { id: 'b3', type: 'box', x: -0.85, s: 25.5, w: 0.9, d: 0.45, h: 0.12, material: 'rock' },
-      { id: 'b4', type: 'box', x: 0.85, s: 27.0, w: 0.9, d: 0.45, h: 0.06, material: 'rock' },
-      { id: 'r1', type: 'convex', x: -0.85, s: 29.5, w: 0.85, d: 0.75, h: 0.12, material: 'rock' },
-      { id: 'r2', type: 'convex', x: 0.85, s: 31.5, w: 0.85, d: 0.75, h: 0.15, material: 'rock' },
-      { id: 'r3', type: 'convex', x: 0, s: 34.0, w: 0.7, d: 0.8, h: 0.12, material: 'rock' },
-    ],
-    gates: [4, 10, 14, 20, 28, 36, 40].map((s, idx) => ({
-      index: idx,
-      sM: s,
-      widthM: 4,
-      minHeightOffsetM: -0.2,
-      maxHeightM: null,
-      isGoal: s === 40,
-    })),
-    limits: {
-      boundaryHalfWidthM: 2.0,
-      boundaryToleranceM: 0.01,
-      maxOutOfBoundsTicks: 120,
-      fallPlaneYM: -2.0,
-    },
-  };
-}
-
 const CONTROLLER_VM_MD = `# FORGE ARENA Controller VM Specification (v1.3 Section 7)
 
 - Arbitrary JavaScript execution is forbidden. Controllers are pure data programs executed by the deterministic fixed-point integer VM.
@@ -371,7 +323,7 @@ export function buildAiSubmissionKitZip(
   const rulesetText = `${JSON.stringify(TERRAIN_OPEN_1_RULESET, null, 2)}\n`;
   const invalidCasesText =
     options.invalidCasesJson ?? `${JSON.stringify(invalidCasesData, null, 2)}\n`;
-  const practice01Text = `${JSON.stringify(buildPractice01CourseJson(), null, 2)}\n`;
+  const practice01Text = PRACTICE_01_UTF8;
   const stateLayoutText =
     options.stateLayoutJson ?? `${JSON.stringify(stateLayoutP1Data, null, 2)}\n`;
 

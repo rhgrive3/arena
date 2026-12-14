@@ -19,10 +19,10 @@ import {
   type PassiveBrakeCacheEntry, type PassiveBrakeCommandLike,
 } from './passive-elements';
 import { ContactAndAirtimeTracker, sampleSensorsFloat64 } from './sensors-contacts';
-import { TickReadback, type TickReadbackStats } from './tick-readback';
+import { TickReadback, readBody, readJoint, type TickReadbackStats } from './tick-readback';
 import { DRIVE_TICK_DT, type DriveAudit, type DriveActualWork } from './single-drive-tick';
 import {
-  initialWorldWorkAudit, stepV14PhysicsTick, type SinglePhysicsLimits, type WorldWorkAudit,
+  initialWorldWorkAudit, stepV14PhysicsTick, type SinglePhysicsLimits, type WorldWorkAudit, type V14AccelerationMode,
 } from './single-physics-tick';
 import {
   BEARING_RESISTANCE_MAX_NM, SIM_SETTLING_TICKS, SIM_SETTLING_WINDOW_TICKS,
@@ -57,6 +57,12 @@ export interface V14SimulationOptions {
   readonly maxCcdSubsteps?: number;
   /** Differential performance verification only; production defaults to cached. */
   readonly cacheReadback?: boolean;
+  /** Offline equivalence/benchmark control. Live defaults to WASM with a reference-compatible fallback. */
+  readonly acceleration?: V14AccelerationMode;
+  /** Internal course path only. Full diagnostics remain the default. */
+  readonly externalContactsOnly?: boolean;
+  /** Differential control for the pinned rigid-only Rapier step path. */
+  readonly rigidOnlyStep?: boolean;
 }
 export interface V14SimulationTick {
   readonly phase: SimulationPhase;
@@ -66,6 +72,14 @@ export interface V14SimulationTick {
   readonly steps: 0 | 1;
   readonly readback?: P2RuleSubstepReadback;
   readonly detail?:string;
+}
+export type V14ControllerDiagnosticFlag='MATH_DOMAIN'|'NON_FINITE';
+export interface V14ControllerDiagnostics {
+  /** Physics tick at the last executed control evaluation; null before first evaluation. */
+  readonly lastEvaluationTick: number|null;
+  readonly lastFlags: readonly V14ControllerDiagnosticFlag[];
+  /** Number of control evaluations reporting each flag, at most once per tick. */
+  readonly counts: Readonly<Record<V14ControllerDiagnosticFlag,number>>;
 }
 export interface V14EnergyAudit {
   readonly maxBatteryExcessJ: number;
@@ -84,10 +98,15 @@ export class V14PhysicsSimulation {
   readonly machine: ValidMachine;
   private readonly adapter: RapierPhysicsAdapter;
   private readonly reader: TickReadback;
+  private readonly acceleration: V14AccelerationMode;
+  private readonly externalContactsOnly:boolean;
   private readonly mapped: MappedMachine;
   private readonly ccdProfiles: readonly CcdRiskProfile[];
   private readonly ccdEnabled = new Map<string, boolean>();
   private readonly controller: Float64Controller;
+  private lastEvaluationTick:number|null=null;
+  private lastFlags:V14ControllerDiagnosticFlag[]=[];
+  private readonly diagnosticCounts:Record<V14ControllerDiagnosticFlag,number>={MATH_DOMAIN:0,NON_FINITE:0};
   private readonly tracker: ContactAndAirtimeTracker;
   private readonly env: EnvironmentSpec;
   private readonly limits: SinglePhysicsLimits;
@@ -128,6 +147,8 @@ export class V14PhysicsSimulation {
     this.settlingTicks=options.settlingTicks ?? SIM_SETTLING_TICKS;
     this.maxTicks=options.maxCompetitionTicks ?? SIM_DEFAULT_MAX_TICKS;
     this.manual=options.manualControlMode ?? false;
+    this.acceleration=options.acceleration??'auto';
+    this.externalContactsOnly=options.externalContactsOnly===true;
     // Keep the previously validated default until full-course calibration selects a better profile.
     this.contactSpeedUncertaintyRadS=options.contactSpeedUncertaintyRadS??0;
     if(!Number.isFinite(this.contactSpeedUncertaintyRadS)||this.contactSpeedUncertaintyRadS<0||this.contactSpeedUncertaintyRadS>200)throw new RangeError('Invalid speed uncertainty');
@@ -146,13 +167,22 @@ export class V14PhysicsSimulation {
       // Contact manifold queries do not require event delivery.
       const envColliderIds=loadEnvironmentIntoAdapter(this.adapter,env,undefined,'none');
       this.mapped=mapMachineIrToAdapter(this.adapter,machine.ir,env,{envColliderIds,activeEvents:'none'});
+      if(options.rigidOnlyStep!==false&&this.acceleration!=='reference')this.adapter.configureRigidOnlyStep();
+      // Body batching pays off for larger machine graphs. The small reference
+      // path is retained, and disabling the readback cache disables this too.
+      const ids=this.mapped.bodies.map(b=>b.bodyId);
+      if(options.cacheReadback!==false&&this.acceleration!=='reference'&&
+        (this.acceleration==='wasm'||(this.acceleration==='auto'&&ids.length>=16))&&this.adapter.configureV14Readback(ids,this.mapped.joints.map(j=>j.jointId))){
+        this.reader.configure(this.adapter,ids,this.mapped.joints.map(j=>j.jointId));
+      }
+
       this.ccdProfiles=buildCcdRiskProfiles(machine.ir);
       this.tracker=new ContactAndAirtimeTracker(this.mapped);
       this.battery=createInitialBatteryLedger(this.mapped.hasBattery,this.mapped.batteryCapacityJ,this.mapped.batteryMaxDischargeW);
       this.initialEnergy=this.battery.remainingJ;
       this.yMin=this.mapped.bodies.map(()=>Infinity);
       this.yMax=this.mapped.bodies.map(()=>-Infinity);
-      if(this.phase==='COMPETITION')this.worldAudit=initialWorldWorkAudit(this.reader,this.mapped);
+      if(this.phase==='COMPETITION')this.worldAudit=initialWorldWorkAudit(this.reader,this.mapped,this.acceleration);
     }catch(err){this.adapter.dispose();throw err;}
   }
 
@@ -162,6 +192,9 @@ export class V14PhysicsSimulation {
   getBattery():BatteryLedgerState{return {...this.battery};}
   getPhysicsStepCount():number{return this.adapter.getEngineMetadata().substepCount;}
   getReadbackStats():TickReadbackStats{return this.reader.stats();}
+  getControllerDiagnostics():V14ControllerDiagnostics {
+    return {lastEvaluationTick:this.lastEvaluationTick,lastFlags:[...this.lastFlags],counts:{...this.diagnosticCounts}};
+  }
   getEnergyAudit():V14EnergyAudit {
     return {
       maxBatteryExcessJ:this.maxBatteryExcess,maxGearExcessJ:this.maxGearExcess,
@@ -172,7 +205,7 @@ export class V14PhysicsSimulation {
   }
   readRuleBodies():readonly P2RuleBodyState[]{
     return this.mapped.bodies.map(b=>{
-      const s=this.reader.getBodyState(b.bodyId);
+      const s=readBody(this.reader,b);
       return {bodyIndex:b.bodyIndex,massKg:b.massKg,position:[...s.translation],rotation:[...s.rotation],
         linvel:[...s.linvel],angvel:[...s.angvel],isSleeping:s.isSleeping};
     });
@@ -208,7 +241,7 @@ export class V14PhysicsSimulation {
         actualCurrentA:this.currents.get(a.actuatorId)??0,passiveBrake:this.commands.get(a.actuatorId)?.brake??0}))};
   }
   private readJoints(){
-    return this.mapped.joints.map(j=>{const s=this.reader.getJointState(j.jointId);return {jointIndex:j.jointIndex,positionOrAngle:s.position,velocity:s.velocity,unwrappedAngle:s.unwrapAngleRad??s.position};});
+    return this.mapped.joints.map(j=>{const s=readJoint(this.reader,j);return {jointIndex:j.jointIndex,positionOrAngle:s.position,velocity:s.velocity,unwrappedAngle:s.unwrapAngleRad??s.position};});
   }
   private recordContacts(contacts:readonly ActiveContactInfo[], before:readonly P2RuleBodyState[]):P2RuleSubstepReadback{
     const oldLanding=this.tracker.getAirtimeDiagnostics().landingCount;
@@ -227,7 +260,7 @@ export class V14PhysicsSimulation {
     let mass=0,x=0,z=0;
     const finalWindow=this.tick>this.settlingTicks-SIM_SETTLING_WINDOW_TICKS;
     for(let i=0;i<this.mapped.bodies.length;i++){
-      const b=this.mapped.bodies[i]!,s=this.reader.getBodyState(b.bodyId);
+      const b=this.mapped.bodies[i]!,s=readBody(this.reader,b);
       if(![...s.translation,...s.rotation,...s.linvel,...s.angvel,...s.worldCom].every(Number.isFinite))return 'SIM_NUMERICAL_FAILURE';
       const speed=Math.hypot(...s.angvel);
       this.maxAngularSpeed=Math.max(this.maxAngularSpeed,speed);
@@ -259,7 +292,7 @@ export class V14PhysicsSimulation {
       }
     }
     for(const j of this.mapped.joints){
-      const s=this.reader.getJointState(j.jointId);
+      const s=readJoint(this.reader,j);
       if(![s.position,s.velocity,s.anchorError,s.unwrapAngleRad??s.position].every(Number.isFinite)||
         s.unwrapAliasRisk||s.anchorError>this.limits.maxAnchorErrorM)return 'SIM_NUMERICAL_FAILURE';
     }
@@ -297,12 +330,12 @@ export class V14PhysicsSimulation {
         this.tick++;
         const reason=this.validateSettling();
         if(reason!==null)return fail(reason);
-        const readback=this.recordContacts(this.adapter.getActiveContacts(),before);
+        const readback=this.recordContacts(this.adapter.getActiveContacts(this.acceleration,this.externalContactsOnly?{machine:this.mapped.machineColliderIdSet,environment:this.mapped.environmentColliderIdSet}:undefined),before);
         if(this.tick===this.settlingTicks-SIM_CONTROL_EVERY_TICKS)this.tracker.resetForSettlingWindow();
         const tick=this.tick;
         if(tick>=this.settlingTicks){
           this.phase='COMPETITION';this.tick=0;
-          this.worldAudit=initialWorldWorkAudit(this.reader,this.mapped);
+          this.worldAudit=initialWorldWorkAudit(this.reader,this.mapped,this.acceleration);
         }
         return {phase,tick,committed:true,reason:null,steps,readback};
       }
@@ -312,6 +345,9 @@ export class V14PhysicsSimulation {
         if(this.manual)this.commands=new Map(this.manualCommands);
         else{
           const out=this.controller.step(this.tick,true,this.sampleSensors());
+          this.lastEvaluationTick=this.tick;
+          this.lastFlags=([...out.diagnostics]).sort();
+          for(const flag of this.lastFlags)this.diagnosticCounts[flag]++;
           this.commands=new Map(this.mapped.actuators.map(a=>{
             const brake=out.brakeOutputs.get(a.actuatorId)??0,drive=out.driveOutputs.get(a.actuatorId)??0;
             const command:PassiveBrakeCommandLike={mode:brake>0?'brake':drive!==0?'drive':'neutral',drive:brake>0?0:drive,brake};
@@ -321,7 +357,7 @@ export class V14PhysicsSimulation {
         this.tracker.clearControlLatches();
       }
       if(!this.worldAudit)return fail('SIM_NUMERICAL_FAILURE');
-      const out=stepV14PhysicsTick({adapter:this.adapter,readback:this.reader,mapped:this.mapped,commands:this.commands,battery:this.battery,
+      const out=stepV14PhysicsTick({adapter:this.adapter,readback:this.reader,acceleration:this.acceleration,externalContactsOnly:this.externalContactsOnly,mapped:this.mapped,commands:this.commands,battery:this.battery,
         electricalAudit:this.electricalAudit,worldAudit:this.worldAudit,limits:this.limits,
         bearingResistanceNm:BEARING_RESISTANCE_MAX_NM,passiveBrakeCache:this.brakeCache,contactSpeedUncertaintyRadS:this.contactSpeedUncertaintyRadS});
       steps=out.steps;

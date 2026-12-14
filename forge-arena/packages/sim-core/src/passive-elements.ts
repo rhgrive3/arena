@@ -14,7 +14,7 @@ import {
   quatRotateVec3,
 } from '@forge-arena/math';
 import type { PhysicsAdapter, Vec3 } from '@forge-arena/physics-rapier';
-import type { PhysicsStateReader } from './tick-readback';
+import { readBody, readJoint, type PhysicsStateReader } from './tick-readback';
 import {
   BEARING_DAMPING_FACTOR,
   BEARING_RESISTANCE_MAX_NM,
@@ -217,7 +217,7 @@ export function applySliderSpringDamperForces(
     const c = assertNonNegativeFinite(joint.spring.c, `spring.c(${joint.jointId})`);
     const rest = assertFinite(joint.spring.rest, `spring.rest(${joint.jointId})`);
 
-    const js = reader.getJointState(joint.jointId);
+    const js = readJoint(reader,joint);
     const position = assertFinite(js.position, `jointState.position(${joint.jointId})`);
     const velocity = assertFinite(js.velocity, `jointState.velocity(${joint.jointId})`);
     const worldAxis = assertFiniteVec3(js.worldAxis, `jointState.worldAxis(${joint.jointId})`);
@@ -279,7 +279,7 @@ export function computeMechanicalAndSpringEnergy(
   let potentialEnergyJ = 0;
 
   for (const mappedBody of mapped.bodies) {
-    const body = reader.getBodyState(mappedBody.bodyId);
+    const body = readBody(reader,mappedBody);
 
     const mass = assertNonNegativeFinite(body.mass, `body.mass(${mappedBody.bodyId})`);
     const linvel = assertFiniteVec3(body.linvel, `body.linvel(${mappedBody.bodyId})`);
@@ -339,7 +339,7 @@ export function computeMechanicalAndSpringEnergy(
 
     const k = assertNonNegativeFinite(joint.spring.k, `spring.k(${joint.jointId})`);
     const rest = assertFinite(joint.spring.rest, `spring.rest(${joint.jointId})`);
-    const js = reader.getJointState(joint.jointId);
+    const js = readJoint(reader,joint);
     const position = assertFinite(js.position, `jointState.position(${joint.jointId})`);
     const dx = assertFinite(position - rest, `spring.dx(${joint.jointId})`);
 

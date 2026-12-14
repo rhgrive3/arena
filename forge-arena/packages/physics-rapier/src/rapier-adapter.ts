@@ -1,4 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-deterministic';
+import { batchContacts } from './contact-batch';
+import { batchBodyStates, isBodyBatchAvailable, type BodyBatchRead, type StaticBodyFields } from './body-batch';
 import p0PhysicsConfigJson from '../../../rulesets/p0-physics-config.json';
 import type {
   ActiveContactInfo,
@@ -7,6 +9,8 @@ import type {
   BodyState,
   ColliderSpec,
   ContactEvent,
+  ContactReadbackMode,
+  ExternalContactSelection,
   EngineConfig,
   EngineMetadata,
   JointSpec,
@@ -168,6 +172,39 @@ function compareLex(a: string, b: string): number {
 
 function handlePairKey(h1: number, h2: number): string {
   return h1 <= h2 ? `${h1}:${h2}` : `${h2}:${h1}`;
+}
+
+/** Generation-preserving symmetric numeric pair index. The hot physics hook
+ * needs no ordering, string conversion or allocation. Cold enumeration emits
+ * each unordered pair once; checkpoint logical ID ordering is unchanged. */
+class ExcludedColliderPairs {
+  private readonly rows = new Map<number, Set<number>>();
+  get size(): number { return this.rows.size; }
+  has(a: number, b: number): boolean { return this.rows.get(a)?.has(b) === true; }
+  add(a: number, b: number): void {
+    this.addDirected(a, b);
+    this.addDirected(b, a);
+  }
+  private addDirected(a: number, b: number): void {
+    let row = this.rows.get(a);
+    if (row === undefined) { row = new Set(); this.rows.set(a, row); }
+    row.add(b);
+  }
+  delete(a: number, b: number): void {
+    this.deleteDirected(a, b);
+    this.deleteDirected(b, a);
+  }
+  private deleteDirected(a: number, b: number): void {
+    const row = this.rows.get(a);
+    if (row !== undefined) {
+      row.delete(b);
+      if (row.size === 0) this.rows.delete(a);
+    }
+  }
+  *entries(): IterableIterator<readonly [number, number]> {
+    for (const [a, row] of this.rows) for (const b of row) if (a <= b) yield [a, b] as const;
+  }
+  clear(): void { this.rows.clear(); }
 }
 
 /**
@@ -637,6 +674,18 @@ function validateAndMergeConfig(partial?: Partial<EngineConfig>): EngineConfig {
 /**
  * Deterministic Rapier3D (`@dimforge/rapier3d-deterministic`) implementation of `PhysicsAdapter`.
  */
+type KinematicBody=Pick<RAPIER.RigidBody,'translation'|'rotation'|'linvel'|'angvel'|'worldCom'>;
+/** Read-only facade for existing joint math. Preserve unnormalized f32 signs. */
+class KinematicSnapshot implements KinematicBody {
+  constructor(private readonly state:BodyState){}
+  private vec(a:readonly number[],target={x:0,y:0,z:0}){target.x=a[0]!;target.y=a[1]!;target.z=a[2]!;return target;}
+  translation(t?:RAPIER.Vector){return this.vec(this.state.translation,t);}
+  linvel(t?:RAPIER.Vector){return this.vec(this.state.linvel,t);}
+  angvel(t?:RAPIER.Vector){return this.vec(this.state.angvel,t);}
+  worldCom(t?:RAPIER.Vector){return this.vec(this.state.worldCom,t);}
+  rotation(t:RAPIER.Rotation={x:0,y:0,z:0,w:1}){const q=this.state.rotation;t.x=q[0];t.y=q[1];t.z=q[2];t.w=q[3];return t;}
+}
+
 export class RapierPhysicsAdapter implements PhysicsAdapter {
   private readonly config: EngineConfig;
   private readonly expectedContactErp: number;
@@ -645,6 +694,56 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   private serializationPipeline: RAPIER.SerializationPipeline;
   private disposed = false;
   private substepCount = 0;
+  // Opt-in internal v1.4 mode only. The general adapter API and legacy probes
+  // continue to use fresh public Rapier getters; topology mutations disable it.
+  private fixedReadback: {indices:Map<string,number>;ids:readonly string[];handles:number[];joints:readonly JointRecord[];staticFields?:StaticBodyFields[];batch?:BodyBatchRead;facades?:KinematicBody[]} | null = null;
+
+  configureV14Readback(ids:readonly string[],jointIds:readonly string[]=[]):boolean {
+    this.assertNotDisposed();
+    if(ids.length>128||new Set(ids).size!==ids.length||!isBodyBatchAvailable())return false;
+    const handles=ids.map(id=>this.getRapierBodyInternal(id).handle);
+    const joints=jointIds.map(id=>{const j=this.jointRecords.get(id);if(!j)throw Error('Unknown joint '+id);return j;});
+    this.fixedReadback={indices:new Map(ids.map((id,i)=>[id,i])),ids:[...ids],handles,joints};
+    return true;
+  }
+  private ensureV14Readback():BodyBatchRead|null {
+    const f=this.fixedReadback;if(!f)return null;
+    if(!f.batch){
+      const batch=batchBodyStates(this.world.bodies,f.handles,f.staticFields);
+      if(!batch){this.fixedReadback=null;return null;}
+      f.batch=batch;
+      // Rapier may lazily initialize mass properties on the first step.
+      // Once stepped, v1.4 uses a fixed topology and explicit mass properties.
+      if(this.substepCount>0&&!f.staticFields)f.staticFields=batch.staticFields;
+    }
+    return f.batch;
+  }
+  private resetV14Epoch():void {if(this.fixedReadback){this.fixedReadback.batch=undefined;this.fixedReadback.facades=undefined;}}
+  /** Only for the internal simulation's immutable tick snapshots. */
+  getV14BodyState(id:string):BodyState {
+    const i=this.fixedReadback?.indices.get(id),b=i===undefined?null:this.ensureV14Readback();
+    return b?b.normalized[i!]!:this.getBodyState(id);
+  }
+  private jointBody(id:string,optimized:boolean):KinematicBody {
+    const f=optimized?this.fixedReadback:null,i=f?.indices.get(id);
+    const b=i===undefined?null:this.ensureV14Readback();
+    if(b&&f){
+      // Lazily instantiate just the facades used by this epoch's joints.
+      const facades=f.facades??(f.facades=[]);
+      return facades[i!]??(facades[i!]=new KinematicSnapshot(b.raw[i!]!));
+    }
+    return this.getRapierBodyInternal(id);
+  }
+  getV14BodyStateAt(i:number,id:string):BodyState{
+    if(this.fixedReadback?.ids[i]!==id)return this.getV14BodyState(id);
+    const batch=this.ensureV14Readback();return batch?batch.normalized[i]!:this.getBodyState(id);
+  }
+  getV14JointState(id:string):JointState{return this.readJointState(id,undefined,true);}
+  getV14JointStateAt(i:number,id:string):JointState{
+    const record=this.fixedReadback?.joints[i];
+    return this.readJointState(id,undefined,true,record?.id===id?record:undefined);
+  }
+
 
   private bodyOrder: string[] = [];
   private bodyIdsCache: readonly string[] | null = null;
@@ -671,7 +770,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   /**
    * Excluded collider pairs (handle-keyed) and per-handle reference counts for PhysicsHooks.
    */
-  private excludedColliderPairs = new Set<string>();
+  private excludedColliderPairs = new ExcludedColliderPairs();
   private colliderExclusionCounts = new Map<number, number>();
   private readonly physicsHooks: RAPIER.PhysicsHooks;
 
@@ -715,7 +814,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
         collider1: RAPIER.ColliderHandle,
         collider2: RAPIER.ColliderHandle,
       ): RAPIER.SolverFlags | null => {
-        if (this.excludedColliderPairs.has(handlePairKey(collider1, collider2))) {
+        if (this.excludedColliderPairs.has(collider1, collider2)) {
           return RAPIER.SolverFlags.EMPTY;
         }
         return RAPIER.SolverFlags.COMPUTE_IMPULSE;
@@ -757,6 +856,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   createBody(spec: RigidBodySpec): string {
     this.assertNotDisposed();
+    this.fixedReadback=null;
     this.assertValidId(spec.id, 'body.id');
     if (this.bodyRecords.has(spec.id)) {
       throw new Error(`Duplicate rigid-body id: "${spec.id}"`);
@@ -873,6 +973,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   removeBody(bodyId: string): void {
     this.assertNotDisposed();
+    this.fixedReadback=null;
     const record = this.bodyRecords.get(bodyId);
     if (!record) {
       throw new Error(`Unknown rigid-body id: "${bodyId}"`);
@@ -930,6 +1031,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     wakeUpArg?: boolean,
   ): void {
     this.assertNotDisposed();
+    this.resetV14Epoch();
     const body = this.getRapierBodyInternal(bodyId);
     const isTuple = Array.isArray(poseOrTranslation);
     const translationInput: Vec3 | undefined = isTuple
@@ -983,6 +1085,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   setBodyVelocity(bodyId: string, linvel?: Vec3, angvel?: Vec3, wakeUp = true): void {
     this.assertNotDisposed();
+    this.resetV14Epoch();
     const body = this.getRapierBodyInternal(bodyId);
     const nextLinvel =
       linvel !== undefined ? assertVec3(linvel, `setBodyVelocity(${bodyId}).linvel`) : null;
@@ -1005,6 +1108,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   createCollider(spec: ColliderSpec): string {
     this.assertNotDisposed();
+    this.fixedReadback=null;
     this.assertValidId(spec.id, 'collider.id');
     if (this.colliderRecords.has(spec.id)) {
       throw new Error(`Duplicate collider id: "${spec.id}"`);
@@ -1198,6 +1302,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   removeCollider(colliderId: string, wakeUp = true): void {
     this.assertNotDisposed();
+    this.fixedReadback=null;
     const record = this.colliderRecords.get(colliderId);
     if (!record) {
       throw new Error(`Unknown collider id: "${colliderId}"`);
@@ -1222,14 +1327,9 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   }
 
   private removeExclusionEntriesForHandle(handle: number): void {
-    const prefix = `${handle}:`;
-    const suffix = `:${handle}`;
-    for (const key of Array.from(this.excludedColliderPairs)) {
-      if (key.startsWith(prefix) || key.endsWith(suffix)) {
-        const parts = key.split(':');
-        const h1 = Number(parts[0]);
-        const h2 = Number(parts[1]);
-        this.excludedColliderPairs.delete(key);
+    for (const [h1, h2] of Array.from(this.excludedColliderPairs.entries())) {
+      if (h1 === handle || h2 === handle) {
+        this.excludedColliderPairs.delete(h1, h2);
         this.decrementExclusionCount(h1);
         this.decrementExclusionCount(h2);
       }
@@ -1268,15 +1368,14 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     }
     const cA = this.getRapierCollider(colliderIdA);
     const cB = this.getRapierCollider(colliderIdB);
-    const key = handlePairKey(cA.handle, cB.handle);
-    const alreadyExcluded = this.excludedColliderPairs.has(key);
+    const alreadyExcluded = this.excludedColliderPairs.has(cA.handle, cB.handle);
 
     if (excluded && !alreadyExcluded) {
-      this.excludedColliderPairs.add(key);
+      this.excludedColliderPairs.add(cA.handle, cB.handle);
       this.incrementExclusionCount(cA.handle);
       this.incrementExclusionCount(cB.handle);
     } else if (!excluded && alreadyExcluded) {
-      this.excludedColliderPairs.delete(key);
+      this.excludedColliderPairs.delete(cA.handle, cB.handle);
       this.decrementExclusionCount(cA.handle);
       this.decrementExclusionCount(cB.handle);
     }
@@ -1284,6 +1383,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   createJoint(spec: JointSpec): string {
     this.assertNotDisposed();
+    this.fixedReadback=null;
     this.assertValidId(spec.id, 'joint.id');
     if (this.jointRecords.has(spec.id)) {
       throw new Error(`Duplicate joint id: "${spec.id}"`);
@@ -1460,6 +1560,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   removeJoint(jointId: string, wakeUp = true): void {
     this.assertNotDisposed();
+    this.fixedReadback=null;
     const record = this.jointRecords.get(jointId);
     if (!record) {
       throw new Error(`Unknown joint id: "${jointId}"`);
@@ -1482,8 +1583,8 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
    */
   private computeRevoluteWrappedAngleAndOmega(
     record: JointRecord,
-    bodyA: RAPIER.RigidBody,
-    bodyB: RAPIER.RigidBody,
+    bodyA: KinematicBody,
+    bodyB: KinematicBody,
   ): { wrappedAngle: number; omegaRel: number } {
     const sv = this.scratchVec;
     const sr = this.scratchRot;
@@ -1574,8 +1675,8 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       const record = this.jointRecords.get(jid);
       if (!record || record.kind !== 'revolute') continue;
 
-      const bodyA = this.getRapierBodyInternal(record.bodyA);
-      const bodyB = this.getRapierBodyInternal(record.bodyB);
+      const bodyA = this.jointBody(record.bodyA,true);
+      const bodyB = this.jointBody(record.bodyB,true);
       const { wrappedAngle, omegaRel } = this.computeRevoluteWrappedAngleAndOmega(
         record,
         bodyA,
@@ -1661,14 +1762,16 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     return dst;
   }
 
-  getJointState(jointId: string, out?: JointState): JointState {
+  getJointState(jointId: string, out?: JointState): JointState {return this.readJointState(jointId,out,false);}
+
+  private readJointState(jointId:string,out:JointState|undefined,optimized:boolean,cachedRecord?:JointRecord):JointState {
     this.assertNotDisposed();
-    const record = this.jointRecords.get(jointId);
+    const record = cachedRecord??this.jointRecords.get(jointId);
     if (!record) {
       throw new Error(`Unknown joint id: "${jointId}"`);
     }
-    const bodyA = this.getRapierBodyInternal(record.bodyA);
-    const bodyB = this.getRapierBodyInternal(record.bodyB);
+    const bodyA = this.jointBody(record.bodyA,optimized);
+    const bodyB = this.jointBody(record.bodyB,optimized);
     const dst = out ?? createEmptyJointState();
 
     const sv = this.scratchVec;
@@ -1907,9 +2010,9 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       }
       bodyAId = record.bodyA;
       bodyBId = record.bodyB;
-      const bodyA = this.getRapierBodyInternal(bodyAId);
+      const bodyA = this.jointBody(bodyAId,true);
       // Validate bodyB exists too
-      this.getRapierBodyInternal(bodyBId);
+      this.jointBody(bodyBId,true);
       const qA = bodyA.rotation(this.scratchRot);
       rotateVecByQuatInto(
         qA.x,
@@ -2082,14 +2185,34 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     }
   }
 
+  // Opt-in only for a world whose topology is owned by the v1.4 runner.
+  // Rapier JS 0.21.0 World.step performs a full wrapper synchronization for
+  // soft-body tears, even with no soft bodies (upstream rapier#1039).
+  private rigidOnlyStep = false;
+  private worldExposed = false;
+
+  configureRigidOnlyStep(): boolean {
+    this.assertNotDisposed();
+    this.rigidOnlyStep = !this.worldExposed && RAPIER.version() === '0.21.0' &&
+      this.world.softBodies.raw.len() === 0;
+    return this.rigidOnlyStep;
+  }
+
   stepSubstep(): void {
     this.assertNotDisposed();
-    if (this.excludedColliderPairs.size > 0) {
-      this.world.step(this.eventQueue, this.physicsHooks);
+    const hooks = this.excludedColliderPairs.size > 0 ? this.physicsHooks : undefined;
+    const w = this.world;
+    if (this.rigidOnlyStep && w.softBodies.raw.len() === 0) {
+      // Exact call made by pinned World.step, with the same event queue and
+      // hooks. No soft body means no autonomous tear-created proxy topology.
+      w.physicsPipeline.step(w.gravity, w.integrationParameters, w.islands,
+        w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies,
+        w.impulseJoints, w.multibodyJoints, w.ccdSolver, this.eventQueue, hooks);
     } else {
-      this.world.step(this.eventQueue);
+      w.step(this.eventQueue, hooks);
     }
     this.substepCount += 1;
+    this.resetV14Epoch();
     this.updateRevoluteUnwrapStates();
     this.collectSubstepEventsFromQueue();
   }
@@ -2186,10 +2309,64 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     return events;
   }
 
-  getActiveContacts(): ActiveContactInfo[] {
+  private getBatchedContacts(selection?:ExternalContactSelection,environmentFirst=false): ActiveContactInfo[] | null {
+    this.assertNotDisposed();
+    // Preserve original first-seen orientation and collider order, even for
+    // asymmetric neighbor lists. The native collector deduplicates the pairs.
+    const colliders:ColliderRecord[]=[];
+    const roles=selection?[] as number[]:undefined;
+    for(const id of this.colliderOrder){
+      const c=this.colliderRecords.get(id);if(!c||c.isSensor)continue;
+      const live=this.world.getCollider(c.handle);
+      if(!live||!live.isValid())continue;
+      if(!selection){colliders.push(c);continue;}
+      const machine=selection.machine.has(id),env=selection.environment.has(id);
+      const role=machine?2:env?4:0;
+      if(role){colliders.push(c);roles!.push(role);}
+    }
+    const tolerance=(this.config.normalizedAllowedLinearError??0.001)*(this.config.lengthUnit??1.0);
+    const batch=batchContacts(this.world.narrowPhase,colliders,tolerance,roles,environmentFirst);
+    if(batch===null)return null;
+    const summaries:ActiveContactInfo[]=[];
+    for(const c of batch){
+      const c1=colliders[c.a]!,c2=colliders[c.b]!;
+      const forward=compareLex(c1.id,c2.id)<=0;
+      const a=forward?c1:c2,b=forward?c2:c1,sign=forward?1:-1;
+      summaries.push(Object.freeze({colliderA:a.id,colliderB:b.id,bodyA:a.bodyId,bodyB:b.bodyId,
+        solverContactCount:c.count,friction:normZero(c.friction),restitution:normZero(c.restitution),
+        normal:Object.freeze([normZero(c.normal[0]*sign),normZero(c.normal[1]*sign),normZero(c.normal[2]*sign)] as const),
+        maxPenetrationM:normZero(c.penetration),totalNormalImpulse:normZero(c.impulse)}));
+    }
+    summaries.sort(compareActiveContacts);
+    return summaries;
+  }
+
+  getActiveContacts(mode: ContactReadbackMode = 'reference', selection?:ExternalContactSelection): ActiveContactInfo[] {
+    this.assertNotDisposed();
+    // Rapier's contact graph is undirected. When environment colliders precede
+    // every machine collider, scanning the environment endpoint alone preserves
+    // the full scan's first-seen orientation. Other topologies scan both sides.
+    let environmentFirst=selection!==undefined,sawMachine=false;
+    if(selection){
+      for(const id of selection.environment)if(selection.machine.has(id))throw new Error('Overlapping contact selection');
+      for(const id of this.colliderOrder){
+        if(selection.machine.has(id))sawMachine=true;
+        else if(selection.environment.has(id)&&sawMachine){environmentFirst=false;break;}
+      }
+    }
+    // Small contact sets have no demonstrated end-to-end gain; keep the
+    // reference path. Selection is based on topology, never device speed.
+    if (mode === 'auto' && this.colliderOrder.length < 32) mode = 'reference';
+    if (mode === 'wasm' || mode === 'auto') {
+      const result=this.getBatchedContacts(selection,environmentFirst);
+      if(result!==null)return result;
+      if(mode==='wasm')throw new Error('Pinned Rapier contact WASM batch unavailable');
+      mode='numeric';
+    }
     this.assertNotDisposed();
     const summaries: ActiveContactInfo[] = [];
     const seenPairs = new Set<string>();
+    const numericPairs = new Map<number, Set<number>>();
     const triMeshContactDistTol =
       (this.config.normalizedAllowedLinearError ?? 0.001) * (this.config.lengthUnit ?? 1.0);
 
@@ -2198,20 +2375,30 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       if (c1Id === undefined) continue;
       const c1Rec = this.colliderRecords.get(c1Id);
       if (!c1Rec || c1Rec.isSensor) continue;
+      if(selection&&(environmentFirst?!selection.environment.has(c1Id):!selection.machine.has(c1Id)&&!selection.environment.has(c1Id)))continue;
 
       const c1 = this.world.getCollider(c1Rec.handle);
       if (!c1 || !c1.isValid()) continue;
 
       this.world.contactPairsWith(c1, (c2) => {
         const h2 = c2.handle;
-        const pKey = handlePairKey(c1Rec.handle, h2);
-        if (seenPairs.has(pKey)) return;
-        seenPairs.add(pKey);
+        if (mode === 'reference') {
+          const pKey = handlePairKey(c1Rec.handle, h2);
+          if (seenPairs.has(pKey)) return;
+          seenPairs.add(pKey);
+        } else {
+          const a = Math.min(c1Rec.handle, h2), b = Math.max(c1Rec.handle, h2);
+          let seen = numericPairs.get(a);
+          if (!seen) { seen = new Set<number>(); numericPairs.set(a, seen); }
+          if (seen.has(b)) return;
+          seen.add(b);
+        }
 
         const c2Id = this.handleToColliderId.get(h2);
         if (!c2Id) return;
         const c2Rec = this.colliderRecords.get(c2Id);
         if (!c2Rec || c2Rec.isSensor) return;
+        if(selection&&!((selection.machine.has(c1Id)&&selection.environment.has(c2Id))||(selection.environment.has(c1Id)&&selection.machine.has(c2Id))))return;
 
         let solverContactCount = 0;
         let friction = 0;
@@ -2348,10 +2535,9 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     const internalWorldBytes = new Uint8Array(worldBytes);
 
     const excludedPairs: Array<readonly [string, string]> = [];
-    for (const key of this.excludedColliderPairs) {
-      const parts = key.split(':');
-      const idA = this.handleToColliderId.get(Number(parts[0]));
-      const idB = this.handleToColliderId.get(Number(parts[1]));
+    for (const [h1, h2] of this.excludedColliderPairs.entries()) {
+      const idA = this.handleToColliderId.get(h1);
+      const idB = this.handleToColliderId.get(h2);
       if (idA !== undefined && idB !== undefined) {
         excludedPairs.push(
           compareLex(idA, idB) <= 0
@@ -2639,16 +2825,15 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       }
 
       // Rebuild excluded collider pairs and counts against restoredWorld
-      const nextExcludedColliderPairs = new Set<string>();
+      const nextExcludedColliderPairs = new ExcludedColliderPairs();
       const nextColliderExclusionCounts = new Map<number, number>();
       if (Array.isArray(meta.excludedColliderPairs)) {
         for (const pair of meta.excludedColliderPairs) {
           const recA = nextColliderRecords.get(pair[0]);
           const recB = nextColliderRecords.get(pair[1]);
           if (recA && recB) {
-            const pKey = handlePairKey(recA.handle, recB.handle);
-            if (!nextExcludedColliderPairs.has(pKey)) {
-              nextExcludedColliderPairs.add(pKey);
+            if (!nextExcludedColliderPairs.has(recA.handle, recB.handle)) {
+              nextExcludedColliderPairs.add(recA.handle, recB.handle);
               const nextA = (nextColliderExclusionCounts.get(recA.handle) ?? 0) + 1;
               nextColliderExclusionCounts.set(recA.handle, nextA);
               const nextB = (nextColliderExclusionCounts.get(recB.handle) ?? 0) + 1;
@@ -2660,6 +2845,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
       // Commit atomically: only now free the previous world and swap all state
       const prevWorld = this.world;
+      this.fixedReadback=null;
       this.world = restoredWorld;
       prevWorld.free();
 
@@ -2721,6 +2907,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       return;
     }
     this.disposed = true;
+    this.fixedReadback=null;
     this.eventQueue.free();
     this.serializationPipeline.free();
     this.world.free();
@@ -2750,16 +2937,22 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
    */
   getRapierWorld(): RAPIER.World {
     this.assertNotDisposed();
+    // External raw topology changes may need the wrapper synchronization.
+    this.worldExposed=true;
+    this.rigidOnlyStep=false;
+    this.fixedReadback=null;
     return this.world;
   }
 
   getRapierBody(bodyId: string): RAPIER.RigidBody {
     this.assertNotDisposed();
+    this.fixedReadback=null;
     return this.getRapierBodyInternal(bodyId);
   }
 
   getRapierCollider(colliderId: string): RAPIER.Collider {
     this.assertNotDisposed();
+    this.fixedReadback=null;
     const record = this.colliderRecords.get(colliderId);
     if (!record) {
       throw new Error(`Unknown collider id: "${colliderId}"`);
@@ -2773,6 +2966,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   getRapierJoint(jointId: string): RAPIER.ImpulseJoint {
     this.assertNotDisposed();
+    this.fixedReadback=null;
     const record = this.jointRecords.get(jointId);
     if (!record) {
       throw new Error(`Unknown joint id: "${jointId}"`);

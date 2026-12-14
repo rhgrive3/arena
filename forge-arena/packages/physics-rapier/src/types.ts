@@ -19,6 +19,13 @@ export type MutableQuat = [number, number, number, number];
 
 export type RigidBodyKind = 'dynamic' | 'fixed' | 'kinematic';
 
+export type ContactReadbackMode = 'reference' | 'numeric' | 'wasm' | 'auto';
+/** Optional readback projection only; does not alter collision or solver eligibility. */
+export interface ExternalContactSelection {
+  readonly machine: ReadonlySet<string>;
+  readonly environment: ReadonlySet<string>;
+}
+
 export type ActiveEventsMode = 'none' | 'collision' | 'contactForce' | 'all';
 
 export interface EngineConfig {
@@ -381,7 +388,7 @@ export interface PhysicsAdapter {
   /** Drains and returns accumulated contact/collision events since the last drain or restore. */
   drainContactEvents(): ContactEvent[];
   /** Returns diagnostic summaries of currently active non-sensor contact pairs in canonical order. */
-  getActiveContacts(): ActiveContactInfo[];
+  getActiveContacts(mode?: ContactReadbackMode, selection?: ExternalContactSelection): ActiveContactInfo[];
 
   /** Captures a full deterministic checkpoint of the physics world and logical handle mappings. */
   takeCheckpoint(): PhysicsCheckpoint;
