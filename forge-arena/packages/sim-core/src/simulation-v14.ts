@@ -327,6 +327,7 @@ export class V14PhysicsSimulation {
     if(this.disposed||this.stopped!==null)throw new Error('V1.4 run is not active');
     const phase=this.phase;
     let steps=0;
+    let rollbackOnError:(()=>void)|undefined;
     const fail=(reason:V14StopReason,detail?:string):V14SimulationTick=>{
       this.stopped=reason;
       return {phase,tick:this.tick,committed:false,reason,steps,detail};
@@ -359,6 +360,19 @@ export class V14PhysicsSimulation {
         }
         return {phase,tick,committed:true,reason:null,steps,readback:reads.at(-1)!,...readbacks()};
       }
+      // A rejected outer tick must not publish control state or contact latches
+      // from an uncommitted control evaluation. Retries themselves reuse the
+      // one already evaluated command set.
+      const preControl=this.adaptiveRefine?{state:this.controller.snapshot(),commands:new Map(this.commands),
+        contacts:this.tracker.takeCheckpoint(),evaluation:this.lastEvaluationTick,flags:this.lastFlags,counts:{...this.diagnosticCounts}}:null;
+      const restoreControl=()=>{
+        if(!preControl)return;
+        this.controller.restoreSnapshot(preControl.state);this.commands=preControl.commands;
+        this.tracker.restoreCheckpoint(preControl.contacts);
+        this.lastEvaluationTick=preControl.evaluation;this.lastFlags=preControl.flags;
+        Object.assign(this.diagnosticCounts,preControl.counts);
+      };
+      if(preControl)rollbackOnError=restoreControl;
       const reservation=reserveComputerEnergyForOuterTick(this.battery,DRIVE_TICK_DT);
       if(!reservation.powerAvailable){this.commands.clear();this.tracker.clearControlLatches();}
       else if(this.tick%SIM_CONTROL_EVERY_TICKS===0){
@@ -393,6 +407,7 @@ export class V14PhysicsSimulation {
         this.activeExternalContactCount=saved.external;
         reads.length=0;before=this.readRuleBodies();steps=0;
       };
+      if(cp)rollbackOnError=()=>{restore();restoreControl();};
       let lastFailure:{reason:V14StopReason;detail:string}|null=null;
       const counts=this.adaptiveRefine?[2,4,8,16]:[this.physicsStepsPerTick];
       for(const n of counts){
@@ -424,16 +439,24 @@ export class V14PhysicsSimulation {
           const readback=this.recordContacts(out.contacts,before);reads.push(readback);before=readback.bodiesEnd;
         }
         if(!lastFailure){if(n!==this.physicsStepsPerTick)this.refinementAccepted++;break;}
+        // Non-finite state, thrown engine calls, and other numerical failures
+        // are not evidence that a smaller dt is safe. Retry energy rejection only.
+        if(lastFailure.reason==='SIM_NUMERICAL_FAILURE')break;
       }
       if(this.adaptiveRefine)this.adapter.setV14RefinementDt(baseDt);this.dt=baseDt;
-      if(lastFailure){if(cp)restore();return fail(lastFailure.reason,lastFailure.detail);}
+      if(lastFailure){if(rollbackOnError){rollbackOnError();rollbackOnError=undefined;}return fail(lastFailure.reason,lastFailure.detail);}
       this.settlements++;
       this.busPower=(this.battery.cumulativeEnergyJ-oldEnergy)/DRIVE_TICK_DT;
       this.tick++;
       if(!this.battery.powerAvailable)this.tracker.clearControlLatches();
       if(this.tick>=this.maxTicks)this.stopped='TIME_LIMIT';
+      rollbackOnError=undefined;
       return {phase,tick:this.tick,committed:true,reason:this.stopped,steps,readback:reads.at(-1)!,...readbacks()};
-    }catch(err){this.reader.invalidate();return fail('SIM_NUMERICAL_FAILURE',err instanceof Error?err.message:String(err));}
+    }catch(err){
+      let detail=err instanceof Error?err.message:String(err);
+      if(rollbackOnError)try{rollbackOnError();}catch(restoreError){detail+='; rollback failed: '+String(restoreError);}
+      this.reader.invalidate();return fail('SIM_NUMERICAL_FAILURE',detail);
+    }
     finally{this.adapter.drainContactEvents();}
   }
   dispose():void{if(!this.disposed){this.disposed=true;this.reader.invalidate();this.adapter.dispose();}}

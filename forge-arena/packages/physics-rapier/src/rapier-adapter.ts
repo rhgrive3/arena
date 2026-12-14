@@ -2854,7 +2854,14 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
       // Commit atomically: only now free the previous world and swap all state
       const prevWorld = this.world;
-      this.fixedReadback=null;
+      // The restored world owns different wrappers and joint records. Retain the
+      // configured dense topology, never the old world's handles/facades/cache.
+      const fixed=this.fixedReadback;
+      const restoredReadback=fixed&&fixed.ids.every(id=>nextBodyRecords.has(id))&&fixed.joints.every(j=>nextJointRecords.has(j.id))
+        ? {indices:fixed.indices,ids:fixed.ids,handles:fixed.ids.map(id=>nextBodyRecords.get(id)!.handle),
+           joints:fixed.joints.map(j=>nextJointRecords.get(j.id)!)} : null;
+      this.fixedReadback=restoredReadback;
+      this.effectiveSubstepDt=this.config.substepDt;
       this.world = restoredWorld;
       prevWorld.free();
 

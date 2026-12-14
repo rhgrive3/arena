@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
-import {describe,expect,it} from 'vitest';
+import {describe,expect,it,vi} from 'vitest';
+import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
+import {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
+import {V14PhysicsSimulation,createFlatAsphaltEnvironment} from '@forge-arena/sim-core';
 import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
 import {COMPETITION_COURSE_IDS,LAB_COURSE_IDS} from '@forge-arena/tracks';
 
@@ -21,8 +24,9 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('experimenta
     try{
       const trace=createHash('sha256');
       const poses=new ArrayBuffer(r.bodyCount*28);
+      const times:number[]=[];
       for(let i=0;i<14760&&!r.done;i++){
-        r.step();
+        const start=performance.now();r.step();times.push(performance.now()-start);
         r.writePoses(poses);
         trace.update(new Uint8Array(poses));
         trace.update(JSON.stringify(r.telemetry()));
@@ -42,6 +46,52 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('experimenta
       const output=process.env.FORGE_ENERGY_REFINEMENT_OUTPUT;
       if(output)fs.writeFileSync(output,JSON.stringify({engineVariant,engineWasmSha256,rows},null,2));
       console.log('ENERGY_REFINEMENT',JSON.stringify(row));
+      const sorted=times.slice().sort((a,b)=>a-b);
+      console.log('ENERGY_TIMING',JSON.stringify({label:c.label,course:c.course,seed:c.seed,samples:times.length,
+        meanMs:times.reduce((a,b)=>a+b,0)/times.length,p95Ms:sorted[Math.ceil(sorted.length*.95)-1],p99Ms:sorted[Math.ceil(sorted.length*.99)-1]}));
     }finally{r.dispose();}
+  },180000);
+});
+
+describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('refinement transactional and worst-scale checks',()=>{
+  it('rolls back a real second-substep engine failure without leaking state, energy, or control evaluation',()=>{
+    const machine=JSON.parse(raw);
+    machine.controller={version:'expr-1.0',state:{count:0},statements:['count = count+1','flag = 1/0'],outputs:{}};
+    const m=validateAndAssembleMachineV14(JSON.stringify(machine));if(!m.ok)throw Error(JSON.stringify(m.errors));
+    const sim=new V14PhysicsSimulation(m,createFlatAsphaltEnvironment(),{...profile,acceleration:'wasm',maxCompetitionTicks:4});
+    try{
+      for(let i=0;i<360;i++)expect(sim.stepOuterTick().committed).toBe(true);
+      const state=()=>({bodies:sim.readRuleBodies(),battery:sim.getBattery(),audit:sim.getEnergyAudit(),telemetry:sim.getPhysicalTelemetry(),contacts:sim.getContactState(),control:sim.getControllerDiagnostics(),tick:sim.getTick(),steps:sim.getPhysicsStepCount()});
+      const before=state(),step=RapierPhysicsAdapter.prototype.stepSubstep;
+      let calls=0;
+      const spy=vi.spyOn(RapierPhysicsAdapter.prototype,'stepSubstep').mockImplementation(function(this:RapierPhysicsAdapter){
+        step.call(this);
+        if(++calls===2)throw Error('injected post-integration failure');
+      });
+      try{
+        const out=sim.stepOuterTick();
+        expect(out.committed).toBe(false);expect(out.reason).toBe('SIM_NUMERICAL_FAILURE');
+        expect(calls).toBe(2);expect(out.steps).toBe(0);
+        expect(state()).toEqual(before);
+      }finally{spy.mockRestore();}
+    }finally{sim.dispose();}
+  });
+  it('measures fixed vs adaptive outer tick cost on the legal 128-part fixture',()=>{
+    const raw=fs.readFileSync('fixtures/machines/max-scale-128-v14.json','utf8');
+    for(const mode of ['fixed','adaptive'] as const){
+      const m=validateAndAssembleMachineV14(raw);if(!m.ok)throw Error(JSON.stringify(m.errors));
+      const sim=new V14PhysicsSimulation(m,createFlatAsphaltEnvironment(),{...(mode==='adaptive'?profile:{}),maxCompetitionTicks:240,acceleration:'wasm',externalContactsOnly:true});
+      try{
+        const times:number[]=[];
+        for(let i=0;i<600;i++){
+          const t=performance.now(),out=sim.stepOuterTick(),ms=performance.now()-t;
+          expect(out.committed,JSON.stringify({i,out})).toBe(true);
+          if(out.phase==='COMPETITION')times.push(ms);
+        }
+        const a=times.slice().sort((x,y)=>x-y);
+        expect(times.length).toBe(240);
+        console.log('ENERGY_STRESS_TIMING',JSON.stringify({mode,meanMs:times.reduce((x,y)=>x+y,0)/times.length,p95Ms:a[Math.ceil(a.length*.95)-1],p99Ms:a[Math.ceil(a.length*.99)-1],refinement:sim.refinementStats()}));
+      }finally{sim.dispose();}
+    }
   },180000);
 });
