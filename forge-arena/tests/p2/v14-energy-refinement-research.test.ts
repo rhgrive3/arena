@@ -5,6 +5,7 @@ import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
 import {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
 import {V14PhysicsSimulation,createFlatAsphaltEnvironment} from '@forge-arena/sim-core';
 import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
+import {CourseRulesEvaluator} from '@forge-arena/telemetry';
 import {createP2CourseEnvironment,resolveCourseForRun} from '../../apps/web-worker/src/p2p3-course-environment';
 import {COMPETITION_COURSE_IDS,LAB_COURSE_IDS} from '@forge-arena/tracks';
 
@@ -130,5 +131,26 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('refinement 
         console.log('ENERGY_STRESS_TIMING',JSON.stringify({mode,meanMs:times.reduce((x,y)=>x+y,0)/times.length,p95Ms:a[Math.ceil(a.length*.95)-1],p99Ms:a[Math.ceil(a.length*.99)-1],refinement:sim.refinementStats()}));
       }finally{sim.dispose();}
     }
+  },180000);
+});
+
+describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('deferred gate support',()=>{
+  it.each(['practice-01','mixed','lab-contact-step','lab-flat','lab-endurance'])('preserves full trajectory and scoring on %s',course=>{
+    const run=(defer:boolean)=>{
+      const evaluate=CourseRulesEvaluator.prototype.evaluateOuterTick;
+      const spy=vi.spyOn(CourseRulesEvaluator.prototype,'evaluateOuterTick').mockImplementation(function(this:CourseRulesEvaluator,phase,steps,mode){
+        return evaluate.call(this,phase,steps,mode,defer);
+      });
+      const r=new V14CourseRun(raw,course,undefined,profile);
+      const h=createHash('sha256'),poses=new ArrayBuffer(r.bodyCount*28);
+      try{
+        for(let i=0;i<14760&&!r.done;i++){
+          r.step();r.writePoses(poses);h.update(new Uint8Array(poses));h.update(JSON.stringify(r.telemetry()));
+        }
+        expect(r.done).toBe(true);
+        return {hash:h.digest('hex'),result:r.result(),refinement:r.refinementStats()};
+      }finally{r.dispose();spy.mockRestore();}
+    };
+    expect(run(true)).toEqual(run(false));
   },180000);
 });

@@ -485,6 +485,7 @@ export class CourseRulesEvaluator {
     phase: SimulationPhase,
     substeps: readonly [SubstepOutcome,...SubstepOutcome[]],
     mode: 'legacy'|'v14-candidate' = substeps.length===1?'v14-candidate':'legacy',
+    deferGateSupport = mode === 'v14-candidate',
   ): OuterTickEvaluationResult {
     if (this.state.terminationReason !== null) {
       return this.buildResult(phase, false, [], [null, null]);
@@ -690,14 +691,17 @@ export class CourseRulesEvaluator {
         const [sub, comStart, comEnd] = substepComPairs[sIdx]!;
         const sStart = normalizeZero(-comStart[2]);
         const sEnd = normalizeZero(-comEnd[2]);
-        const endSupport = computeMachineWorldSupport(sub.bodiesEnd, this.colliders);
-        const trailingMinS = endSupport.minS;
+        // Swept geometry has already validated every collider. The exact
+        // trailing-edge calculation is needed only for gate confirmation or
+        // contact-step clearance; retain eager behavior for legacy callers.
+        let trailingMinS: number | undefined = deferGateSupport ? undefined : computeMachineWorldSupport(sub.bodiesEnd, this.colliders).minS;
+        const getTrailingMinS = () => trailingMinS ??= computeMachineWorldSupport(sub.bodiesEnd, this.colliders).minS;
 
         if (this.isContactStepLab) {
           if (sub.touchedStepCollider) {
             this.state.contactStepTouched = true;
           }
-          if (trailingMinS >= this.contactStepEndSM) {
+          if (getTrailingMinS() >= this.contactStepEndSM) {
             this.state.contactStepCleared = true;
           }
         }
@@ -766,7 +770,7 @@ export class CourseRulesEvaluator {
 
           // Trailing-edge confirmation (allowed on the same substep/tick as COM crossing).
           if (this.state.pendingGate) {
-            if (trailingMinS >= gate.sM) {
+            if (getTrailingMinS() >= gate.sM) {
               this.state.confirmedGateIndex = gate.index;
               this.state.pendingGate = false;
               this.state.nextGateCursor += 1;
