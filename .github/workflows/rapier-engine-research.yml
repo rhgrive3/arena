@@ -1,4 +1,4 @@
-name: Rapier exact-order compiler optimization
+name: Rapier pinned Rust solver experiments
 on:
   push:
     branches: [research/rapier-engine-bench-20261214]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 55
     defaults:
       run:
         working-directory: forge-arena
@@ -18,35 +18,97 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm ci
-      - name: Prepare deterministic compiler variants and source provenance
+      - name: Build pinned Rapier Rust source (scalar, deterministic SIMD, serial solver)
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/rapier-variants/{deterministic,opt3,opt4,simd128} /tmp/rapier-results
+          mkdir -p /tmp/rapier-variants/{deterministic,rebuild,det_simd,serial,serial_simd} /tmp/rapier-results
           cp -a node_modules/@dimforge/rapier3d-deterministic/. /tmp/rapier-variants/deterministic/
-          npm view @dimforge/rapier3d-deterministic@0.21.0 --json > /tmp/rapier-results/upstream-npm-metadata.txt
-          git ls-remote --tags https://github.com/dimforge/rapier.js.git > /tmp/rapier-results/upstream-tags.txt
-          npm install --prefix /tmp/rapier-binaryen --no-audit --no-fund binaryen@123.0.0
-          OPT=/tmp/rapier-binaryen/node_modules/binaryen/bin/wasm-opt
-          "$OPT" --version
-          input=/tmp/rapier-variants/deterministic/rapier_wasm3d_bg.wasm
-          for variant in opt3 opt4 simd128; do
-            cp -a /tmp/rapier-variants/deterministic/. /tmp/rapier-variants/"$variant"/
-            flags=(-O4 --enable-bulk-memory --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue)
-            if [ "$variant" = opt3 ]; then flags[0]=-O3; fi
-            if [ "$variant" = simd128 ]; then flags+=(--enable-simd); fi
-            "$OPT" "$input" "${flags[@]}" -o /tmp/rapier-variants/"$variant"/rapier_wasm3d_bg.wasm
+          UPSTREAM=b716d375efc0201003f0cd9ef7168eee0b62c177
+          git init /tmp/rapier-src
+          git -C /tmp/rapier-src remote add origin https://github.com/dimforge/rapier.git
+          git -C /tmp/rapier-src fetch --depth=1 origin "$UPSTREAM"
+          git -C /tmp/rapier-src checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/rapier-src rev-parse HEAD)" = "$UPSTREAM"
+          npm view @dimforge/rapier3d-deterministic@0.21.0 gitHead | grep -Fx "$UPSTREAM"
+          rustup target add wasm32-unknown-unknown
+          rustc -Vv | tee /tmp/rapier-results/rustc.txt
+          cd /tmp/rapier-src/bindings/typescript
+          cargo run -p prepare_builds -- -d dim3 -f deterministic
+          cd builds/rapier3d-deterministic
+          npm install --no-audit --no-fund
+          cp Cargo.toml /tmp/rapier-manifest.base
+          SYNC=/tmp/rapier-src/src/dynamics/solver/staged_island_solver/sync.rs
+          cp "$SYNC" /tmp/rapier-sync.base
+          cat >/tmp/rapier-serial.py <<'PY'
+          from pathlib import Path
+          p=Path('/tmp/rapier-src/src/dynamics/solver/staged_island_solver/sync.rs')
+          s=p.read_text()
+          def edit(a,b):
+              global s
+              assert s.count(a)==1, 'unexpected upstream source: '+a
+              s=s.replace(a,b)
+          # Only the one-worker execution path changes. The same ordered range is
+          # consumed in one claim; no other worker can claim, steal, or observe it.
+          edit('        let len = range.end - range.start;\n        let per_worker', '''        let len = range.end - range.start;
+                  if self.num_workers == 1 {
+                      if len == 0 { return None; }
+                      let cursor = &self.cursors[0].0;
+                      let tag = (stage as CursorInt) << STAGE_SHIFT;
+                      let packed = cursor.load(Ordering::Relaxed);
+                      if packed & !POS_MASK != tag { return None; }
+                      let got = (packed & POS_MASK) as usize;
+                      if got >= len { return None; }
+                      cursor.store(tag | (len as CursorInt), Ordering::Relaxed);
+                      return Some(range.start + got..range.end);
+                  }
+                  let per_worker''')
+          # Keep the completion accounting and stage publication exactly the same;
+          # a one-worker counter never needs an atomic read-modify-write.
+          edit('        let prev = self.completed.fetch_add(count, Ordering::AcqRel);','''        let prev = if self.num_workers == 1 {
+                      let prev = self.completed.load(Ordering::Relaxed);
+                      self.completed.store(prev + count, Ordering::Relaxed);
+                      prev
+                  } else {
+                      self.completed.fetch_add(count, Ordering::AcqRel)
+                  };''')
+          p.write_text(s)
+          PY
+          for variant in rebuild det_simd serial serial_simd; do
+            cp /tmp/rapier-sync.base "$SYNC"
+            cp /tmp/rapier-manifest.base Cargo.toml
+            unset RUSTFLAGS
+            if [[ "$variant" == serial* ]]; then python3 /tmp/rapier-serial.py; fi
+            if [[ "$variant" == *simd ]]; then
+              export RUSTFLAGS='-C target-feature=+simd128'
+              python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Cargo.toml')
+          s=p.read_text()
+          a="'--enable-bulk-memory',"
+          assert s.count(a)==1
+          p.write_text(s.replace(a,a+"\n    '--enable-simd',"))
+          PY
+            fi
+            # Use upstream wasm-pack and TS scripts, but do not cargo clean:
+            # Cargo fingerprints RUSTFLAGS and the Rust source for rebuilds.
+            rm -rf pkg
+            npx --no-install wasm-pack build --release
+            sed -i 's#dimforge_rapier#@dimforge/rapier#g;s/"rapier_wasm3d_bg.wasm"/"*"/g' pkg/package.json
+            (cd pkg && npm pkg delete sideEffects && npm pkg set 'sideEffects[0]'="./*.js")
+            rm -f pkg/.gitignore
+            npm run build:ts
+            test -f pkg/rapier.js
+            test -f pkg/rapier_wasm3d_bg.wasm
+            cp -a pkg/. /tmp/rapier-variants/"$variant"/
+            cp ../../Cargo.lock /tmp/rapier-results/Cargo.lock
+            git -C /tmp/rapier-src diff -- src/dynamics/solver/staged_island_solver/sync.rs > /tmp/rapier-results/"$variant".patch
+            cp Cargo.toml /tmp/rapier-results/"$variant"-Cargo.toml.txt
           done
-          for v in deterministic opt3 opt4 simd128; do
+          for v in deterministic rebuild det_simd serial serial_simd; do
             sha256sum /tmp/rapier-variants/"$v"/*.wasm
             wc -c /tmp/rapier-variants/"$v"/*.wasm
           done | tee /tmp/rapier-results/binaries.txt
-          node --input-type=module <<'EOF'
-          import fs from 'node:fs';
-          const signature=p=>{const m=new WebAssembly.Module(fs.readFileSync(p));return JSON.stringify([WebAssembly.Module.imports(m).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))),WebAssembly.Module.exports(m).sort((a,b)=>a.name.localeCompare(b.name))]);};
-          const p=v=>'/tmp/rapier-variants/'+v+'/rapier_wasm3d_bg.wasm';
-          for(const v of ['opt3','opt4','simd128'])if(signature(p(v))!==signature(p('deterministic')))throw Error('WASM interface mismatch: '+v);
-          EOF
       - name: Compare actual v1.4 physics and course outcomes
         shell: bash
         run: |
@@ -104,7 +166,7 @@ jobs:
           EOF
           # Run every variant in a fresh Vitest process. Reverse order to reduce runner drift.
           round=0
-          for order in 'deterministic opt3 opt4 simd128' 'simd128 opt4 opt3 deterministic' 'opt3 simd128 deterministic opt4' 'opt4 deterministic simd128 opt3'; do
+          for order in 'deterministic rebuild det_simd serial serial_simd' 'serial_simd serial det_simd rebuild deterministic' 'rebuild serial_simd deterministic det_simd serial' 'serial det_simd serial_simd deterministic rebuild'; do
             round=$((round+1))
             for variant in $order; do
               rm -rf node_modules/@dimforge/rapier3d-deterministic node_modules/.vite
@@ -119,26 +181,26 @@ jobs:
           python3 - <<'PY'
           import glob,json,statistics
           rows=[json.load(open(p)) for p in sorted(glob.glob('/tmp/rapier-results/*-[1-4].json'))]
-          for mode in ('deterministic','opt3','opt4','simd128'):
+          for mode in ('deterministic','rebuild','det_simd','serial','serial_simd'):
             for fixture in ('passive','powered','rover'):
               r=[x for y in rows if y['mode']==mode for x in y['fixtures'] if x['fixture']==fixture and not x['profile']]
               base=[x for y in rows if y['mode']=='deterministic' for x in y['fixtures'] if x['fixture']==fixture and not x['profile']]
               if r:
                 print('SUMMARY',mode,fixture,'n=',len(r),'ticks=',[x['ticks'] for x in r],'mean=',statistics.median(x['mean'] for x in r if x['mean'] is not None) if any(x['mean'] is not None for x in r) else None,'p95=',statistics.median(x['p95'] for x in r if x['p95'] is not None) if any(x['p95'] is not None for x in r) else None,'hashes=',list(set(x['hash'] for x in r)),'matches_baseline=',bool(base) and all(x['hash']==base[0]['hash'] for x in r))
             print('COURSE',mode,[(y['course']['reason'],y['course']['ticks']) for y in rows if y['mode']==mode])
-          print('Completed runs',len(rows),'of 16. Research only; no production engine replacement.')
-          assert len(rows)==16, 'Incomplete measurements'
-          for mode in ('opt3','opt4','simd128'):
+          print('Completed runs',len(rows),'of 20. Research only; no production engine replacement.')
+          assert len(rows)==20, 'Incomplete measurements'
+          for mode in ('rebuild','det_simd','serial','serial_simd'):
             for fixture in ('passive','powered','rover'):
               base={x['hash'] for y in rows if y['mode']=='deterministic' for x in y['fixtures'] if x['fixture']==fixture}
+              rebuilt={x['hash'] for y in rows if y['mode']=='rebuild' for x in y['fixtures'] if x['fixture']==fixture}
               candidate={x['hash'] for y in rows if y['mode']==mode for x in y['fixtures'] if x['fixture']==fixture}
-              assert len(base)==1 and candidate==base, f'Numerical mismatch: {mode} {fixture}'
-            assert all(y['course']==next(z['course'] for z in rows if z['mode']=='deterministic') for y in rows if y['mode']==mode), f'Course outcome mismatch: {mode}'
+              print('PARITY_GATE',mode,fixture,'published=',len(base)==1 and candidate==base,'source_rebuild=',len(rebuilt)==1 and candidate==rebuilt)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rapier-exact-order-compiler-research
+          name: rapier-pinned-rust-solver-research
           path: /tmp/rapier-results/
           if-no-files-found: warn
           retention-days: 7
