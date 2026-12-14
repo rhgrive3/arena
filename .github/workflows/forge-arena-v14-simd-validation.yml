@@ -82,3 +82,67 @@ jobs:
           path: /tmp/v14-integrated/
           if-no-files-found: warn
           retention-days: 14
+  verify-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Confirm native ARM64 runtime
+        run: node -e "if(process.arch!=='arm64')process.exit(1)"
+      - run: npm ci
+      - name: Run complete integrated state comparison on ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/v14-arm64
+          for mode in scalar simd; do
+            FORGE_V14_ENGINE_TEST="$mode" FORGE_V14_BENCHMARK_OUTPUT="/tmp/v14-arm64/$mode.json" npx --no-install vitest run tests/p2/p2-v14-simd-integration.test.ts --maxWorkers=1 --minWorkers=1
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v14-arm64-results
+          path: /tmp/v14-arm64/
+          if-no-files-found: error
+          retention-days: 14
+  compare-architectures:
+    needs: [verify, verify-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: v14-integrated-results
+          path: /tmp/v14-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: v14-arm64-results
+          path: /tmp/v14-arm64
+      - name: Require identical state digests and course outcomes across both architectures and engines
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          reference = None
+          for arch in ('x64', 'arm64'):
+              for mode in ('scalar', 'simd'):
+                  d = json.loads((Path('/tmp/v14-'+arch)/(mode+'.json')).read_text())
+                  assert d['engine']['engineVariant'] == ('scalar' if mode=='scalar' else 'deterministic-simd128')
+                  rows = sorted((r['fixture'],r['rep'],r['ticks'],r['hash']) for r in d['results'])
+                  assert [(f,i,t) for f,i,t,_ in rows] == [(f,i,240) for f in ('passive','powered','rover') for i in range(4)]
+                  course = dict(d['course'])
+                  assert course.pop('engineVariant') == d['engine']['engineVariant']
+                  assert course.pop('engineWasmSha256') == d['engine']['engineWasmSha256']
+                  current = (rows, course)
+                  if reference is None:
+                      reference = current
+                  assert current == reference, (arch,mode,'cross-architecture state mismatch')
+                  print('ARCH_PARITY',arch,mode,True)
+          PY
