@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
+import {createHash} from 'node:crypto';
+const servedWasm=new Set();
 import {chromium,firefox,webkit} from 'playwright-core';
 const root=path.resolve('apps/web/dist');
 const mime={'.html':'text/html','.js':'text/javascript','.wasm':'application/wasm','.css':'text/css','.json':'application/json'};
@@ -10,6 +12,7 @@ const server=http.createServer(async(req,res)=>{
     const target=path.resolve(root,'.'+pathname);
     if(!target.startsWith(root+path.sep))throw Error('invalid path');
     const data=await fs.readFile(target);
+    if(path.extname(target)==='.wasm')servedWasm.add(createHash('sha256').update(data).digest('hex'));
     res.setHeader('Content-Type',mime[path.extname(target)]??'application/octet-stream');res.end(data);
   }catch{res.statusCode=404;res.end('not found');}
 });
@@ -29,7 +32,12 @@ try{
       await page.waitForFunction(()=>Boolean(globalThis.forgeV14EngineProbe));
       assert.equal(await page.evaluate(()=>globalThis.forgeV14EngineProbe.supportsV14Simd()),true);
       const run=preference=>page.evaluate(({preference,machine})=>globalThis.forgeV14EngineProbe.run(preference,machine),{preference,machine});
-      const a=await run('scalar'),s=await run('auto');
+      servedWasm.clear();const a=await run('scalar');
+      assert(servedWasm.has(scalarHash),name+' scalar binary was not served');
+      assert(!servedWasm.has(simdHash),name+' scalar worker loaded SIMD');
+      servedWasm.clear();const s=await run('auto');
+      assert(servedWasm.has(simdHash),name+' SIMD binary was not served');
+      assert(!servedWasm.has(scalarHash),name+' SIMD worker loaded scalar');
       assert.equal(a.result.engineVariant,'scalar');assert.equal(a.result.engineWasmSha256,scalarHash);
       assert.equal(s.result.engineVariant,'deterministic-simd128');assert.equal(s.result.engineWasmSha256,simdHash);
       const comparable=r=>{const {engineVariant,engineWasmSha256,...result}=r.result;return {result,poses:r.poses,telemetry:r.telemetry};};

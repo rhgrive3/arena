@@ -57,8 +57,12 @@ python3 - "$ROOT" "$STAGE" "$UPSTREAM" "$EXPECTED" <<'PY'
 import hashlib,json,pathlib,sys
 root,stage,source,expected=map(str,sys.argv[1:])
 p=pathlib.Path(stage)
-sys.path.insert(0,str(pathlib.Path(root)/'scripts'))
-from audit_wasm_determinism import audit_wasm
+import importlib.util
+spec=importlib.util.spec_from_file_location('audit_wasm_determinism',pathlib.Path(root)/'scripts/audit-wasm-determinism.py')
+assert spec and spec.loader
+module=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+audit_wasm=module.audit_wasm
 report=audit_wasm(p/'pkg/rapier_wasm3d_bg.wasm')
 assert not report['decodeErrors'],report['decodeErrors']
 assert report['standardSimdOpcodes']>0,report

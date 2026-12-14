@@ -32,6 +32,7 @@ jobs:
       - run: npm ci
       - name: Reproduce tested SIMD engine from exact source and Cargo lock
         run: bash scripts/build-v14-simd-engine.sh /tmp/pinned-rapier-research/Cargo.lock
+      # Verify audited binary identity and actual browser delivery, not just metadata.
       - name: Typecheck and production build
         run: |
           npm run typecheck

@@ -22,14 +22,9 @@ import {
   type CurrentMachineState,
 } from './state/app-store';
 import { mountAnalysisView } from './views/analysis-view';
-import { mountArenaView } from './views/arena-view';
-import {
-  renderGarageView,
-  type GarageValidationResult,
-} from './views/garage-view';
+import type { GarageValidationResult } from './views/garage-view';
 import { mountLabView } from './views/lab-view';
 import { mountRankingView } from './views/ranking-view';
-import { mountSpecView } from './views/spec-view';
 import {
   getViewportLeakStats,
   mountArenaViewport,
@@ -167,6 +162,7 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
   store.setCurrentMachine(buildMachineState(initialJson, store.getState().currentMachine));
   void store.hydrate();
 
+  let routeMountSeq = 0;
   let activeCleanup: (() => void) | null = null;
   let activeSheetCleanup: (() => void) | null = null;
   let arenaViewportCtrl: ArenaViewportController | null = null;
@@ -363,6 +359,7 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
   }
 
   function mountRoute(route: AppRoute): void {
+    const seq = ++routeMountSeq;
     unmountActiveRoute();
     syncNavHighlight(route);
     syncWebglHeaderPill(route);
@@ -375,8 +372,22 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
 
     homePanelEl!.hidden = true;
     outletEl!.hidden = false;
+    if (route === 'garage' || route === 'arena' || route === 'spec') {
+      outletEl!.textContent = '読み込み中…';
+    }
+    void mountRouteContent(route, seq).catch((err: unknown) => {
+      if (seq !== routeMountSeq) return;
+      unmountActiveRoute();
+      const message = `画面の読み込みに失敗しました: ${err instanceof Error ? err.message : String(err)}`;
+      outletEl!.textContent = message;
+      announcer.announceNow(message, 'assertive');
+    });
+  }
 
+  async function mountRouteContent(route: AppRoute, seq: number): Promise<void> {
     if (route === 'garage') {
+      const { renderGarageView } = await import('./views/garage-view');
+      if (seq !== routeMountSeq) return;
       activeCleanup = renderGarageView(outletEl!, {
         getCurrentMachineJson: () => store.getState().currentMachine.rawJson,
         setCurrentMachineJson: (rawJson: string) => {
@@ -404,6 +415,8 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
     }
 
     if (route === 'arena') {
+      const { mountArenaView } = await import('./views/arena-view');
+      if (seq !== routeMountSeq) return;
       const handle = mountArenaView(outletEl!, {
         store,
         simRuntime: runtime,
@@ -507,6 +520,8 @@ export function initP4P5App(bridge: P4P5WorkerValidateBridge): void {
     }
 
     if (route === 'spec') {
+      const { mountSpecView } = await import('./views/spec-view');
+      if (seq !== routeMountSeq) return;
       const handle = mountSpecView(outletEl!, {
         store,
         onKitGenerated: (kit) => {
