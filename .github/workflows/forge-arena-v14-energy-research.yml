@@ -36,7 +36,7 @@ jobs:
           FORGE_ENERGY_REFINEMENT_RESEARCH: '1'
           FORGE_V14_ENGINE_TEST: ${{ matrix.engine }}
           FORGE_ENERGY_REFINEMENT_OUTPUT: /tmp/energy-refinement.json
-        run: npx --no-install vitest run tests/p2/v14-energy-refinement-research.test.ts --maxWorkers=1 --minWorkers=1
+        run: npx --no-install vitest run tests/p2/v14-energy-refinement-research.test.ts tests/p2/p2-v14-swept-geometry-equivalence.test.ts --maxWorkers=1 --minWorkers=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

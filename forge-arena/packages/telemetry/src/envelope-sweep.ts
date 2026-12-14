@@ -179,8 +179,9 @@ function rotateLocalXAxis(q: ReadonlyQuat): Vec3 {
 function computeColliderWorldSupportFromPose(
   pose: BodyPose,
   collider: EvaluatorColliderSpec,
+  transform = computeColliderWorldTransform(pose, collider),
 ): ColliderWorldSupport {
-  const { center, worldRot } = computeColliderWorldTransform(pose, collider);
+  const { center, worldRot } = transform;
   const cx = center[0];
   const cy = center[1];
   const cz = center[2];
@@ -333,8 +334,9 @@ function computeColliderMaxDistanceFromPose(
   pose: BodyPose,
   collider: EvaluatorColliderSpec,
   point: ReadonlyVec3,
+  transform = computeColliderWorldTransform(pose, collider),
 ): number {
-  const { center, worldRot } = computeColliderWorldTransform(pose, collider);
+  const { center, worldRot } = transform;
   const cx = center[0];
   const cy = center[1];
   const cz = center[2];
@@ -416,6 +418,44 @@ function computeColliderMaxDistanceFromPose(
       return normalizeZero(Math.sqrt(maxDistSq));
     }
   }
+}
+
+/** Evaluate support and COM distance using one identical world-space vertex transform.
+ * Preserve the reference arithmetic (including the additional normalization in
+ * quatRotateVec3); only remove duplicate computations. */
+function measureColliderPose(pose: BodyPose, collider: EvaluatorColliderSpec, point: ReadonlyVec3): {support:ColliderWorldSupport;distance:number} {
+  const transform=computeColliderWorldTransform(pose,collider);
+  const shape=collider.shape;
+  if(shape.kind!=='box'&&shape.kind!=='convex')return {support:computeColliderWorldSupportFromPose(pose,collider,transform),distance:computeColliderMaxDistanceFromPose(pose,collider,point,transform)};
+  const {center,worldRot}=transform;
+  const [cx,cy,cz]=center,[px,py,pz]=point;
+  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,minS=Infinity,maxS=-Infinity,maxDistSq=0;
+  let count:number;
+  if(shape.kind==='box'){
+    if(!isFiniteVec3(shape.halfExtents)||shape.halfExtents.some(x=>x<0))throw new RangeError('Invalid box halfExtents');
+    count=BOX_SIGNS.length;
+  }else{
+    count=shape.vertices.length;
+    if(count===0)throw new RangeError('Convex collider has no vertices');
+  }
+  const [qx,qy,qz,qw]=quatNormalize(worldRot);
+  for(let i=0;i<count;i++){
+    const v:ReadonlyVec3=shape.kind==='box'?[BOX_SIGNS[i]![0]*shape.halfExtents[0],BOX_SIGNS[i]![1]*shape.halfExtents[1],BOX_SIGNS[i]![2]*shape.halfExtents[2]]:shape.vertices[i]!;
+    if(!isFiniteVec3(v))throw new RangeError('Non-finite collider vertex');
+    const vx=normalizeZero(v[0]),vy=normalizeZero(v[1]),vz=normalizeZero(v[2]);
+    const tx=2*(qy*vz-qz*vy),ty=2*(qz*vx-qx*vz),tz=2*(qx*vy-qy*vx);
+    const x=cx+normalizeZero(vx+qw*tx+(qy*tz-qz*ty));
+    const y=cy+normalizeZero(vy+qw*ty+(qz*tx-qx*tz));
+    const z=cz+normalizeZero(vz+qw*tz+(qx*ty-qy*tx));
+    const vs=-z;
+    if(x<minX)minX=x;if(x>maxX)maxX=x;
+    if(y<minY)minY=y;if(y>maxY)maxY=y;
+    if(vs<minS)minS=vs;if(vs>maxS)maxS=vs;
+    const dx=x-px,dy=y-py,dz=z-pz;
+    const distSq=dx*dx+dy*dy+dz*dz;
+    if(distSq>maxDistSq)maxDistSq=distSq;
+  }
+  return {support:{minX:normalizeZero(minX),maxX:normalizeZero(maxX),minY:normalizeZero(minY),maxY:normalizeZero(maxY),minS:normalizeZero(minS),maxS:normalizeZero(maxS)},distance:normalizeZero(Math.sqrt(maxDistSq))};
 }
 
 /**
@@ -615,6 +655,7 @@ export function evaluateSweptInterval(
   limits: CourseLimits,
   mode: 'legacy' | 'v14-candidate' = 'legacy',
   dt = 1 / 120,
+  reuseGeometry = mode === 'v14-candidate',
 ): SweptIntervalEvaluation {
   const comStart = computeMachineCom(bodiesStart);
   const comEnd = computeMachineCom(bodiesEnd);
@@ -710,8 +751,10 @@ export function evaluateSweptInterval(
     const pose0: BodyPose = { position: body0.position, rotation: qStart };
     const pose1: BodyPose = { position: body1.position, rotation: qEnd };
 
-    const sup0 = computeColliderWorldSupportFromPose(pose0, collider);
-    const sup1 = computeColliderWorldSupportFromPose(pose1, collider);
+    const measured0 = reuseGeometry?measureColliderPose(pose0,collider,comStart):undefined;
+    const measured1 = reuseGeometry?measureColliderPose(pose1,collider,comEnd):undefined;
+    const sup0 = measured0?.support ?? computeColliderWorldSupportFromPose(pose0, collider);
+    const sup1 = measured1?.support ?? computeColliderWorldSupportFromPose(pose1, collider);
 
     if (sup0.minX < overallMinX) overallMinX = sup0.minX;
     if (sup1.minX < overallMinX) overallMinX = sup1.minX;
@@ -724,8 +767,8 @@ export function evaluateSweptInterval(
     if (sup0.maxY > startMaxY) startMaxY = sup0.maxY;
     if (sup1.maxY > endMaxY) endMaxY = sup1.maxY;
 
-    const d0 = computeColliderMaxDistanceFromPose(pose0, collider, comStart);
-    const d1 = computeColliderMaxDistanceFromPose(pose1, collider, comEnd);
+    const d0 = measured0?.distance ?? computeColliderMaxDistanceFromPose(pose0, collider, comStart);
+    const d1 = measured1?.distance ?? computeColliderMaxDistanceFromPose(pose1, collider, comEnd);
     if (d0 > maxDynamicRadiusM) maxDynamicRadiusM = d0;
     if (d1 > maxDynamicRadiusM) maxDynamicRadiusM = d1;
 
@@ -790,8 +833,9 @@ export function evaluateSweptInterval(
         rotation: nlerpQuat(pA.rotation, pB.rotation, 0.5),
       };
       const midCom = lerpVec3(cA, cB, 0.5);
-      const sMid = computeColliderWorldSupportFromPose(midPose, collider);
-      const rMid = computeColliderMaxDistanceFromPose(midPose, collider, midCom);
+      const mid= reuseGeometry?measureColliderPose(midPose,collider,midCom):undefined;
+      const sMid = mid?.support ?? computeColliderWorldSupportFromPose(midPose, collider);
+      const rMid = mid?.distance ?? computeColliderMaxDistanceFromPose(midPose, collider, midCom);
 
       if (rMid > maxDynamicRadiusM) maxDynamicRadiusM = rMid;
       if (sMid.minX < overallMinX) overallMinX = sMid.minX;
