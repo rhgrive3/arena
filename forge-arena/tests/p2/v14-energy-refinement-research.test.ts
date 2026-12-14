@@ -12,6 +12,7 @@ import {COMPETITION_COURSE_IDS,LAB_COURSE_IDS} from '@forge-arena/tracks';
 const raw=fs.readFileSync('fixtures/machines/reference-rover-v14.json','utf8');
 const profile={physicsStepsPerTick:2 as const,adaptiveRefine:true,contactSpeedUncertaintyRadS:120,solverIterations:16,internalPgsIterations:4,maxCcdSubsteps:2};
 const rows:unknown[]=[];
+const timings:{label:string;course:string;seed?:number;samplesMs:number[]}[]=[];
 const cases:{course:string;seed?:number;raw:string;label:string}[]=[];
 for(const course of ['practice-01',...COMPETITION_COURSE_IDS,...LAB_COURSE_IDS])cases.push({course,raw,label:'reference'});
 for(const seed of [1,20261214,4294967295])for(const course of COMPETITION_COURSE_IDS)cases.push({course,seed,raw,label:'rover'});
@@ -45,9 +46,13 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('experimenta
       expect(a.cumulativeGearExcessJ).toBeLessThanOrEqual(.01);
       const {engineVariant,engineWasmSha256,...result}=x;
       const row={label:c.label,course:c.course,seed:c.seed,result,refinement:r.refinementStats(),trace:trace.digest('hex')};
+      // Include every competition sample (first tick and retries included).
+      expect(times.length).toBe(x.ticks);
+      expect(times.length).toBeGreaterThan(0);
       rows.push(row);
+      timings.push({label:c.label,course:c.course,seed:c.seed,samplesMs:times});
       const output=process.env.FORGE_ENERGY_REFINEMENT_OUTPUT;
-      if(output)fs.writeFileSync(output,JSON.stringify({engineVariant,engineWasmSha256,rows},null,2));
+      if(output)fs.writeFileSync(output,JSON.stringify({engineVariant,engineWasmSha256,rows,timings},null,2));
       console.log('ENERGY_REFINEMENT',JSON.stringify(row));
       const sorted=times.slice().sort((a,b)=>a-b);
       console.log('ENERGY_TIMING',JSON.stringify({label:c.label,course:c.course,seed:c.seed,samples:times.length,

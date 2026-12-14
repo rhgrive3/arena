@@ -47,6 +47,9 @@ jobs:
     needs: matrix
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: energy-*
@@ -67,3 +70,5 @@ jobs:
                   assert rows==reference,(os,engine,'divergence')
                   print(os,engine,'33/33 parity')
           PY
+      - name: Require untrimmed competition-tick SIMD mean <= 1.50ms and P95 <= 3.00ms on both architectures
+        run: python3 forge-arena/scripts/check-v14-refinement-performance.py --self-test /tmp/energy
