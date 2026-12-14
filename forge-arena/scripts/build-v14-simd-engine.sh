@@ -6,9 +6,20 @@ LOCK=$(realpath "${1:-$ROOT/vendor/rapier-v14-simd/Cargo.lock}")
 UPSTREAM=b716d375efc0201003f0cd9ef7168eee0b62c177
 EXPECTED=b547d15ce13c5ee027557361f2850b58027d127075e86ae6643f3949b970eb94
 test -f "$LOCK"
-WORK=$(mktemp -d)
-LOCKCOPY="$WORK/.forge-Cargo.lock"
-trap 'rm -rf "$WORK"' EXIT
+# The pinned WASM contains absolute source paths; changing them or passing
+# remap flags changes its bytes. Atomically claim the exact build directory
+# instead of testing then creating it. A concurrent build or existing symlink
+# fails closed before any checkout or cleanup. The private directory is owned
+# exclusively by this invocation; /tmp's sticky bit prevents other users
+# replacing it.
+WORK=/tmp/rapier-src
+if ! mkdir -m 700 -- "$WORK"; then
+  echo "Cannot exclusively claim $WORK; use a clean runner" >&2
+  exit 1
+fi
+LOCKCOPY=""
+trap 'rm -rf -- "$WORK"; if [[ -n "$LOCKCOPY" ]]; then rm -f -- "$LOCKCOPY"; fi' EXIT
+LOCKCOPY=$(mktemp)
 cp "$LOCK" "$LOCKCOPY"
 git init "$WORK"
 git -C "$WORK" remote add origin https://github.com/dimforge/rapier.git
@@ -34,7 +45,7 @@ a="'--enable-bulk-memory',"
 assert s.count(a)==1
 p.write_text(s.replace(a,a+"\n    '--enable-simd',"))
 PY
-export RUSTFLAGS="-C target-feature=+simd128 --remap-path-prefix=$WORK=/tmp/rapier-src"
+export RUSTFLAGS='-C target-feature=+simd128'
 npx --no-install wasm-pack build --release
 cmp ../../Cargo.lock "$LOCKCOPY"
 sed -i 's#dimforge_rapier#@dimforge/rapier#g;s/"rapier_wasm3d_bg.wasm"/"*"/g' pkg/package.json
