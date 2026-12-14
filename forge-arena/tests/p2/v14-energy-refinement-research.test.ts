@@ -24,9 +24,10 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('experimenta
     try{
       const trace=createHash('sha256');
       const poses=new ArrayBuffer(r.bodyCount*28);
-      const times:number[]=[];
+      const times:number[]=[],settlingTimes:number[]=[];
       for(let i=0;i<14760&&!r.done;i++){
-        const start=performance.now();r.step();times.push(performance.now()-start);
+        const competing=r.phase==='COMPETITION',start=performance.now();
+        r.step();(competing?times:settlingTimes).push(performance.now()-start);
         r.writePoses(poses);
         trace.update(new Uint8Array(poses));
         trace.update(JSON.stringify(r.telemetry()));
@@ -48,7 +49,7 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('experimenta
       console.log('ENERGY_REFINEMENT',JSON.stringify(row));
       const sorted=times.slice().sort((a,b)=>a-b);
       console.log('ENERGY_TIMING',JSON.stringify({label:c.label,course:c.course,seed:c.seed,samples:times.length,
-        meanMs:times.reduce((a,b)=>a+b,0)/times.length,p95Ms:sorted[Math.ceil(sorted.length*.95)-1],p99Ms:sorted[Math.ceil(sorted.length*.99)-1]}));
+        meanMs:times.reduce((a,b)=>a+b,0)/times.length,p95Ms:sorted[Math.ceil(sorted.length*.95)-1],p99Ms:sorted[Math.ceil(sorted.length*.99)-1],settlingMeanMs:settlingTimes.reduce((a,b)=>a+b,0)/settlingTimes.length}));
     }finally{r.dispose();}
   },180000);
 });

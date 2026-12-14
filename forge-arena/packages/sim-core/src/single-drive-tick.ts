@@ -94,7 +94,9 @@ export function planSingleDriveTick(
   requests: readonly DriveRequest[],
   headroomFraction = 0,
   dt = DRIVE_TICK_DT,
+  futureComputerReserveJ = 0,
 ): DriveTickPlan {
+  nonnegative(futureComputerReserveJ, 'future computer reserve');
   if(![1,2,4,8,16].some(n=>dt===DRIVE_TICK_DT/n)) throw new RangeError('Unsupported drive dt');
   if (!Number.isFinite(headroomFraction)||headroomFraction<0||headroomFraction>=1) throw new RangeError('Invalid allocation headroom');
   nonnegative(ledger.remainingJ, 'remainingJ');
@@ -133,10 +135,13 @@ export function planSingleDriveTick(
     if((r.speedUncertaintyRadS??0)===0)return speeds[i]!;
     return commands[i]!>=0?bounds[i]![1]:bounds[i]![0];
   });
-  const trueCap=computeSubstepPowerCap(ledger.maxDischargeW,reserve.motorEnergyRemainingJ,dt,ledger.hasBattery&&reserve.powerAvailable).pCapW;
+  // Never allocate the computer's energy for the remaining microsteps
+  // of the already-reserved 120Hz outer tick to the motors.
+  const motorRemainingJ=Math.max(0,reserve.motorEnergyRemainingJ-futureComputerReserveJ);
+  const trueCap=computeSubstepPowerCap(ledger.maxDischargeW,motorRemainingJ,dt,ledger.hasBattery&&reserve.powerAvailable).pCapW;
   const allocation = allocateBatteryBudget(
     motors, commands, budgetSpeeds, intervals, ledger.maxDischargeW,
-    Math.min(reserve.motorEnergyRemainingJ,trueCap*dt*(1-headroomFraction)), dt, ledger.hasBattery && reserve.powerAvailable,
+    Math.min(motorRemainingJ,trueCap*dt*(1-headroomFraction)), dt, ledger.hasBattery && reserve.powerAvailable,
   );
   const drives = ordered.map((r, i): PlannedDrive => {
     const currentA = allocation.currentsA[i]!;

@@ -25,7 +25,7 @@ import {
   initialWorldWorkAudit, stepV14PhysicsTick, type SinglePhysicsLimits, type WorldWorkAudit, type V14AccelerationMode,
 } from './single-physics-tick';
 import {
-  BEARING_RESISTANCE_MAX_NM, SIM_SETTLING_TICKS, SIM_SETTLING_WINDOW_TICKS,
+  COMPUTER_POWER_W, BEARING_RESISTANCE_MAX_NM, SIM_SETTLING_TICKS, SIM_SETTLING_WINDOW_TICKS,
   SETTLING_MAX_COM_XZ_DRIFT_M, SETTLING_MAX_LINVEL_MPS, SETTLING_MAX_ANGVEL_RAD_S,
   SETTLING_MAX_COM_Y_RANGE_M, SIM_DEFAULT_MAX_TICKS, SIM_CONTROL_EVERY_TICKS,
   type MappedMachine, type EnvironmentSpec, type P2RuleBodyState,
@@ -418,7 +418,7 @@ export class V14PhysicsSimulation {
         lastFailure=null;
         for(let sub=0;sub<n;sub++){
           this.updateCcd();
-          const out=stepV14PhysicsTick({adapter:this.adapter,dt:this.dt,readback:this.reader,acceleration:this.acceleration,externalContactsOnly:this.externalContactsOnly,mapped:this.mapped,commands:this.commands,battery:this.battery,
+          const out=stepV14PhysicsTick({adapter:this.adapter,dt:this.dt,futureComputerReserveJ:reservation.powerAvailable?COMPUTER_POWER_W*this.dt*(n-sub-1):0,readback:this.reader,acceleration:this.acceleration,externalContactsOnly:this.externalContactsOnly,mapped:this.mapped,commands:this.commands,battery:this.battery,
             electricalAudit:this.electricalAudit,worldAudit:this.worldAudit!,limits:this.limits,
             bearingResistanceNm:BEARING_RESISTANCE_MAX_NM,passiveBrakeCache:this.brakeCache,contactSpeedUncertaintyRadS:this.contactSpeedUncertaintyRadS});
           steps+=out.steps;

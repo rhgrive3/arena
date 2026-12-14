@@ -46,6 +46,7 @@ export interface LocalPrediction {
 export interface SinglePhysicsTickParams {
   readonly adapter: PhysicsAdapter;
   readonly dt?:number;
+  readonly futureComputerReserveJ?:number;
   readonly mapped: MappedMachine;
   readonly commands: ReadonlyMap<string, PassiveBrakeCommandLike>;
   readonly battery: BatteryLedgerState;
@@ -185,7 +186,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
         uncertainWorkSign: prediction.uncertainWorkSign,
       });
     }
-    const plan = planSingleDriveTick(p.battery, requests, p.predict ? 0 : 0.05,dt);
+    const plan = planSingleDriveTick(p.battery, requests, p.predict ? 0 : 0.05,dt,p.futureComputerReserveJ);
     p.adapter.clearForcesAndTorques();
     applyPassiveBrakesAndBearingResistance(p.adapter, p.mapped, p.commands,
       plan.controlPowered, p.bearingResistanceNm, p.passiveBrakeCache);
