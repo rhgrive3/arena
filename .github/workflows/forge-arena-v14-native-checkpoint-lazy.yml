@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compare:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 35
     defaults:
       run:
@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.16.0'
+      - name: Confirm native ARM64 runner
+        run: node -e "if(process.arch!=='arm64')process.exit(1)"
       - run: npm ci
       - name: Install isolated research harness
         shell: bash
