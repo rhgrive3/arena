@@ -165,7 +165,7 @@ index f2476ac..033cf26 100644
    }
    return [...out];
 diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
-index 848f585..0b92d9b 100644
+index 848f585..249b566 100644
 --- a/src/entities/mobs.ts
 +++ b/src/entities/mobs.ts
 @@ -1,5 +1,4 @@
@@ -203,8 +203,15 @@ index 848f585..0b92d9b 100644
      ) return 1.05;
      return 0.6;
    }
-@@ -7023,7 +7022,7 @@ export class MobManager {
-     return this.damageMob(m, dmg, undefined, false, 'player');
+@@ -7018,12 +7017,12 @@ export class MobManager {
+   }
+ 
+   /** [39-5 / 39-6] Applies a Riptide trident impact to a mob using Java Edition Impaling rules (aquatic only, excludes drowned/iron_golem). */
+-  applyRiptideHit(m: Mob, impalingLevel = 0): number {
++  applyRiptideHit(m: Mob, impalingLevel = 0, dir?: THREE.Vector3): number {
+     const dmg = riptideDamage(m.species, impalingLevel);
+-    return this.damageMob(m, dmg, undefined, false, 'player');
++    return this.damageMob(m, dmg, dir, false, 'player');
    }
  
 -  /** [40-19][DQ-13] Rolls Thorns at most ONCE per incoming hit across all armor pieces and applies +2 durability wear on trigger (Java Edition 1.21.1). */
@@ -443,7 +450,27 @@ index 848f585..0b92d9b 100644
                  m.crossbowCharge = 0;
                  m.attack = reloadCd;
                }
-@@ -24028,7 +24041,17 @@ export class MobManager {
+@@ -23863,6 +23876,19 @@ export class MobManager {
+         }
+       }
+       // [39-2 / 69-10] Stuck trident in block: check distance to player body (feet..head) so floor-stuck tridents are retrievable
++      if (p.kind === 'trident' && p.stuck) {
++        const pg = p as typeof p & { _loyGround?: number };
++        if ((p.loyalty ?? 0) > 0 && !p.shooterMob) { // also covers a stuck Loyalty trident restored from a save
++          pg._loyGround = (pg._loyGround ?? 0) + dt;
++          if (pg._loyGround >= 0.3 - 1e-6) {
++            pg._loyGround = undefined;
++            p.stuck = false;
++            p.returning = true;
++            p.life = Math.max(p.life, 60);
++            this.host.sound('item.trident.return', p.mesh.position);
++          }
++        }
++      }
+       if (p.kind === 'trident' && p.stuck) {
+         const clampedY = Math.max(this.host.position.y, Math.min(this.host.position.y + 1.8, p.mesh.position.y));
+         const dxp = p.mesh.position.x - this.host.position.x, dyp = p.mesh.position.y - clampedY, dzp = p.mesh.position.z - this.host.position.z;
+@@ -24028,7 +24054,17 @@ export class MobManager {
            } else {
              p.hoverWait = false;
              p.life = Math.max(p.life, 10); // [112-4] never expire while returning in flight
@@ -462,7 +489,21 @@ index 848f585..0b92d9b 100644
              p.gravity = 0;
            }
          }
-@@ -24349,7 +24372,11 @@ export class MobManager {
+@@ -24246,11 +24282,8 @@ export class MobManager {
+                 ? new THREE.Vector3(hitStand.x, hitStand.y, hitStand.z)
+                 : p.mesh.position.clone();
+               this.host.sound('item.trident.hit', hitPos);
+-              // [168-16] Vanilla JE 1.21.1 ThrownTrident.onHitEntity: Channeling strikes armor_stand in thunderstorm under open sky
+-              if (p.channeling && this.isThundering() && this.host.dimension === 'overworld' && this.isSkyExposed(hitPos.x, hitPos.y, hitPos.z)) { // [216-16]
+-                this.host.sound('item.trident.thunder', hitPos);
+-                this.behaviors.lightning(hitPos, true);
+-              }
++              // Vanilla 1.21.1: ArmorStand.hurt returns false for the trident damage type (not in #can_break_armor_stand), so the
++              // Channeling post_attack effect never runs on an armor stand.
+             }
+             this.scene.remove(p.mesh);
+             this.projectiles.splice(i, 1);
+@@ -24349,7 +24382,11 @@ export class MobManager {
            } else {
              // [167-7] Vanilla ThrownTrident: mob-thrown trident scales with difficulty (Easy min(d/2+1,d)=5, Normal 8, Hard 1.5*d=12)
              const projDiff = this.host.difficulty?.() ?? 'normal';
@@ -475,7 +516,7 @@ index 848f585..0b92d9b 100644
                ? (projDiff === 'easy' ? Math.min(p.damage / 2 + 1, p.damage) : projDiff === 'hard' ? p.damage * 1.5 : p.damage)
                : p.damage;
              const res = this.host.damage(hitDmg, p.kind === 'trident' ? 'trident' : 'projectile');
-@@ -24529,7 +24556,7 @@ export class MobManager {
+@@ -24529,7 +24566,7 @@ export class MobManager {
                this.ignite(m, 5); // [84-8][106-7][106-13][135-14]
              }
              const isMobSnowOrEgg = p.kind === 'snowball' || p.kind === 'egg';
@@ -484,7 +525,25 @@ index 848f585..0b92d9b 100644
              const dealtProj = this.damageMob(m, projDmg, p.v.clone().normalize(), p.kind !== 'shulker_bullet' && p.kind !== 'trident' && !isMobSnowOrEgg && !isSmallFireball, p.kind.includes('fireball') ? 'fireball' : 'projectile', p.shooterMob); // [S123-68][160-09][325-13]
              if (isMobSnowOrEgg) { // [607-20]
                if (projDmg <= 0 && m.hp > 0) { // [607-20]
-@@ -24761,11 +24788,9 @@ export class MobManager {
+@@ -24745,27 +24782,19 @@ export class MobManager {
+             const snowDmg = p.kind === 'snowball' ? (m.species === 'blaze' ? 3 : 0) : 0; // [87-S4] Java 1.21.1: snowball deals 3 to Blaze, 0 to Ender Dragon
+             m.lastHitKind = p.kind;
+             if (p.kind === 'player_arrow') { this.host.achievement?.('shoot_arrow'); this.host.sound('entity.arrow.hit', m.group.position); } // [B-20][205-20][413-19]
+-            let channelingBonus = 0;
++            let channelHit = false; // Vanilla channeling.json post_attack: after a successful trident hurt (thundering, victim can see sky)
+             if (p.kind === 'potion') p.hitMob = m; // [174-4]
+             if (p.kind === 'trident') {
+               p.hitMob = m;
+               this.host.sound('item.trident.hit', m.group.position);
+               this.host.achievement?.('throw_trident');
+-              if (p.channeling && this.isThundering() && this.host.dimension === 'overworld' && this.isSkyExposed(m.group.position.x, m.group.position.y, m.group.position.z)) { // [216-12][216-16]
+-                if (m.species === 'villager') this.host.achievement?.('very_very_frightening');
+-                this.host.sound('item.trident.thunder', m.group.position); // [112-20]
+-                this.behaviors.lightning(m.group.position, true, m);
+-                p.channeling = false; // [168-S2] prevent duplicate lightning strike in onEnd
+-                if (m.species !== 'dragon' && m.species !== 'ender_dragon') channelingBonus = 5;
+-              }
++              channelHit = !!p.channeling && this.isThundering() && this.host.dimension === 'overworld' && this.isSkyExposed(m.group.position.x, m.group.position.y, m.group.position.z); // [216-12][216-16]
              }
              const impBonus = p.kind === 'trident' ? impalingBonus(m.species, p.impaling ?? 0) : 0;
              let baseProjDmg = p.kind === 'trident' ? (p.damage || 8) : (p.damage || 7);
@@ -499,7 +558,44 @@ index 848f585..0b92d9b 100644
              } else if (p.kind === 'player_arrow') { // [524-14] Vanilla AbstractArrow.onHitEntity: ceil(|v_bpt| * baseDamage) + crit bonus
                const bpt = p.v.length() / 20; // [524-14]
                const baseD = p.arrowBaseDamage ?? 2.0; // [524-14]
-@@ -25233,17 +25258,7 @@ export class MobManager {
+@@ -24778,9 +24807,17 @@ export class MobManager {
+             // [106-13][135-14] Vanilla AbstractArrow.onHitEntity: ignite Flame arrow target before hurt() so one-shot kills drop cooked meat.
+             const arrowHitLit = isFlameAtSegT(segProjT(m.group.position.x, m.group.position.y + cyOff, m.group.position.z));
+             if (arrowHitLit) { p.flame = true; this.ignite(m, 5, 'player'); } // [393-18]
+-            let projTotalDmg = p.kind === 'player_arrow' || p.kind === 'trident' ? baseProjDmg + impBonus + channelingBonus : p.kind === 'potion' ? 0 : snowDmg;
++            let projTotalDmg = p.kind === 'player_arrow' || p.kind === 'trident' ? baseProjDmg + impBonus : p.kind === 'potion' ? 0 : snowDmg;
+             if (isDragon && !dragonHeadHit && projTotalDmg > 0) projTotalDmg = projTotalDmg / 4 + Math.min(projTotalDmg, 1); // [S121-35]
+-            this.damageMob(m, projTotalDmg, p.v.clone().normalize(), false, 'projectile', p.shooterMob); // [S131-135] Vanilla Projectile.onHitEntity attributes damage/kill to shooterMob (e.g. SnowGolem vs Blaze)
++            const projDealt = this.damageMob(m, projTotalDmg, p.v.clone().normalize(), false, 'projectile', p.shooterMob); // [S131-135] Vanilla Projectile.onHitEntity attributes damage/kill to shooterMob (e.g. SnowGolem vs Blaze)
++            // ThrownTrident.onHitEntity: the post-attack lightning comes after hurt() succeeded (not for an Enderman). Its own 5 damage then falls
++            // inside the victim's hurt cooldown and is absorbed (the strike still ignites/converts), so the victim is excluded from the bolt damage.
++            if (channelHit && projDealt > 0 && m.species !== 'enderman') {
++              if (m.species === 'villager') this.host.achievement?.('very_very_frightening');
++              this.host.sound('item.trident.thunder', m.group.position); // [112-20]
++              this.behaviors.lightning(m.group.position.clone(), true, m);
++              p.channeling = false; // [168-S2] prevent duplicate lightning strike in onEnd
++            }
+             if ((p.kind === 'snowball' || p.kind === 'egg') && snowDmg === 0) { // [S131-129][607-20]
+               m.hurtTimer = 0.24; // [607-20]
+               this.setHurtTint(m, true); // [607-20]
+@@ -24826,14 +24863,14 @@ export class MobManager {
+           // [39-20 / 39-3] Trident bounces backward slightly after hitting a mob (or returns with Loyalty)
+           if (p.kind === 'trident' && !p.shooterMob) {
+             (p.hit ??= new Set()).add(m);
++            // Vanilla ThrownTrident.onHitEntity: deltaMovement *= (-0.01, -0.1, -0.01); without Loyalty it then just falls under gravity.
++            p.v.x *= -0.01; p.v.y *= -0.1; p.v.z *= -0.01;
+             if ((p.loyalty ?? 0) > 0) {
+               if (!p.returning) this.host.sound('item.trident.return', p.mesh.position);
+               p.returning = true;
+               p.gravity = 0;
+               p.life = Math.max(p.life, 60);
+             } else {
+-              p.v.multiplyScalar(-0.15);
+-              p.v.y = Math.max(1.5, Math.abs(p.v.y) * 0.2 + 1.5);
+               p.bounced = true;
+               p.life = Math.max(p.life, 60);
+             }
+@@ -25233,17 +25270,7 @@ export class MobManager {
                }
              }
              this.mobExplode(explodePos, 1, { kind: 'mob', fire: !hadPortalNear, ghastFireball: true }, !hadPortalNear); // [119-9]
@@ -518,7 +614,22 @@ index 848f585..0b92d9b 100644
            } else if (p.kind === 'blaze_fireball') {
              const bx = fireballHitBlock ? fireballHitBlock[0] : Math.floor(p.mesh.position.x);
              const by = fireballHitBlock ? fireballHitBlock[1] : Math.floor(p.mesh.position.y);
-@@ -25619,6 +25634,17 @@ export class MobManager {
+@@ -25310,10 +25337,11 @@ export class MobManager {
+           }
+           this.noise(p.mesh.position.x, p.mesh.position.y, p.mesh.position.z, 1, 10, ((p as { shooterMob?: Mob }).shooterMob ? 'mob:' + (p as { shooterMob?: Mob }).shooterMob!.id : 'player'), true); // [140-10][392-07]
+           if ((p.loyalty ?? 0) > 0) {
+-            if (!p.returning) this.host.sound('item.trident.return', p.mesh.position);
+-            p.returning = true;
+-            p.stuck = false;
++            // Vanilla: the trident sticks in the block; ThrownTrident.tick starts the return once inGroundTime > 4 (6th tick after impact).
++            p.stuck = true;
++            p.v.set(0, 0, 0);
+             p.gravity = 0;
++            (p as typeof p & { _loyGround?: number })._loyGround = 0;
+             p.life = Math.max(p.life, 60);
+           } else {
+             p.stuck = true;
+@@ -25619,6 +25647,17 @@ export class MobManager {
            const sp = spikes[i];
            if (t % 40 === 0) setTargets(new THREE.Vector3(sp.x, sp.h + 1, sp.z));
            else {
@@ -536,7 +647,7 @@ index 848f585..0b92d9b 100644
              if (this.host.setBlock) {
                const rSq = sp.r * sp.r;
                const baseY = Math.max(0, END_ISLAND_Y - 12);
-@@ -25646,42 +25672,15 @@ export class MobManager {
+@@ -25646,42 +25685,15 @@ export class MobManager {
              if (!this.crystals.some(c => Math.abs(c.pos.x - (sp.x + 0.5)) < 1 && Math.abs(c.pos.z - (sp.z + 0.5)) < 1)) {
                this.spawnCrystal(sp.x, sp.h + 1, sp.z);
              }
@@ -582,7 +693,7 @@ index 848f585..0b92d9b 100644
            this.scene.remove(c.group);
            const b = r.beams.get(c); if (b) this.disposeCrystalBeam(b);
          }
-@@ -25756,9 +25755,8 @@ export function mobXpDrop(species: string, baby = false, rng: () => number = Mat
+@@ -25756,9 +25768,8 @@ export function mobXpDrop(species: string, baby = false, rng: () => number = Mat
    if (species === 'slime' || species === 'magma_cube') return baby ? 1 : 4;
    if (species === 'endermite') return 3;
    if (species === 'bat' || species === 'villager' || species === 'wandering_trader' || species === 'iron_golem' || species === 'snow_golem' || species === 'allay' || species === 'tadpole') return 0;
@@ -613,7 +724,7 @@ index ee22f10..895c1f1 100644
    }
    if (_sb && (_sb.name === 'cobbled_deepslate_stairs' || _sb.name === 'cobbled_deepslate_slab')) { // [428-13]
 diff --git a/src/game/engine.ts b/src/game/engine.ts
-index 10602d0..93938e5 100644
+index 10602d0..523f156 100644
 --- a/src/game/engine.ts
 +++ b/src/game/engine.ts
 @@ -3140,7 +3140,7 @@ export class Engine {
@@ -654,7 +765,15 @@ index 10602d0..93938e5 100644
      const effectiveBlockSpeed = (soulSpeed > 0 && onSoulBlock && (feetName === 'soul_sand' || (feetBlockSpeed === 1 && below === 'soul_sand'))) ? 1 : rawBlockSpeed;
      const inBerryPre = feetName === 'sweet_berry_bush' || (blockById(this.getBlock(pos.x, pos.y + 0.5, pos.z))?.name ?? '') === 'sweet_berry_bush';
      const baseStuck = Math.min(1, SV.speedFactor(this, 'stuck'));
-@@ -19023,7 +19030,7 @@ const tdef = blockById(t.id);
+@@ -11233,6 +11240,7 @@ export class Engine {
+     }
+     this.velocity.set(body.vx * PP.TPS, body.vy * PP.TPS, body.vz * PP.TPS);
+     this.grounded = body.onGround;
++    this.riptideSpinTick(body);
+     // [180-9] Vanilla movement statistics: grounded crouch_one_cm / sprint_one_cm / walk_one_cm, jump
+     if (this.statistics) {
+       const horizCm = Math.round(Math.hypot(res.dx, res.dz) * 100);
+@@ -19023,7 +19031,7 @@ const tdef = blockById(t.id);
      const dir = this.camera.getWorldDirection(new THREE.Vector3());
      const origin = this.camera.position.clone();
      const pw = held.ench?.power ?? 0;
@@ -663,7 +782,63 @@ index 10602d0..93938e5 100644
      const dmg = Math.max(1, Math.ceil(power * 3.0 * arrowBaseDamage)); // [524-14]
      const effects = SV.arrowEffects(ammo.name); // [135-9]
      const effect = effects[0]; // [135-9]
-@@ -29223,7 +29230,7 @@ const tdef = blockById(t.id);
+@@ -19041,6 +19049,35 @@ const tdef = blockById(t.id);
+     return true;
+   }
+ 
++  /**
++   * Vanilla LivingEntity.aiStep / checkAutoSpinAttack, once per game tick after movement: autoSpinAttackTicks--, then the box swept
++   * from last tick's position to this one (0.6 x 0.6 spin pose) is tested against living entities. The first one touched is attacked
++   * (Player.attack with autoSpinAttackDmg 8 + Impaling), the spin ends and the velocity is scaled by -0.2. A horizontal collision also ends it.
++   */
++  private riptideSpinTick(body: PP.MotionBody): void {
++    const rt = this as unknown as { _riptideTicks?: number; _riptideImpaling?: number; _riptidePrevPos?: THREE.Vector3 };
++    if ((rt._riptideTicks ?? 0) <= 0) return;
++    rt._riptideTicks!--;
++    const p0 = rt._riptidePrevPos ?? this.position, p1 = this.position, hw = 0.3, hh = 0.6;
++    const minX = Math.min(p0.x, p1.x) - hw, maxX = Math.max(p0.x, p1.x) + hw;
++    const minY = Math.min(p0.y, p1.y), maxY = Math.max(p0.y, p1.y) + hh;
++    const minZ = Math.min(p0.z, p1.z) - hw, maxZ = Math.max(p0.z, p1.z) + hw;
++    rt._riptidePrevPos = p1.clone();
++    for (const m of this.mobs.mobs) {
++      if (m.hp <= 0) continue;
++      const [w, h] = CR.mobHitbox(m.species, m.group.scale.y), q = m.group.position;
++      if (q.x + w / 2 <= minX || q.x - w / 2 >= maxX || q.y + h <= minY || q.y >= maxY || q.z + w / 2 <= minZ || q.z - w / 2 >= maxZ) continue;
++      const dir = new THREE.Vector3(q.x - p1.x, 0, q.z - p1.z);
++      if (dir.lengthSq() > 1e-8) dir.normalize();
++      this.mobs.applyRiptideHit(m, rt._riptideImpaling ?? 0, dir);
++      rt._riptideTicks = 0;
++      body.vx *= -0.2; body.vy *= -0.2; body.vz *= -0.2;
++      this.velocity.set(body.vx * PP.TPS, body.vy * PP.TPS, body.vz * PP.TPS);
++      return;
++    }
++    if (body.horizontalCollision) rt._riptideTicks = 0;
++  }
++
+   private performRiptide(held: Stack, hand: 'main' | 'off', dirArg?: THREE.Vector3): boolean {
+     const rip = held.ench?.riptide ?? 0;
+     if (rip <= 0) return false;
+@@ -19055,12 +19092,13 @@ const tdef = blockById(t.id);
+     this.velocity.y += dir.y * speed;
+     this.velocity.z += dir.z * speed;
+     const imp = held.ench?.impaling ?? 0;
+-    const hitSet = new Set<unknown>();
+-    for (const m of [...this.mobs.mobs]) {
+-      if (m.hp > 0 && !hitSet.has(m) && m.group.position.distanceTo(this.position) <= 2.2) {
+-        hitSet.add(m);
+-        this.mobs.applyRiptideHit(m, imp);
+-      }
++    const hitSet = new Set<unknown>(); // Vanilla has no hit on release: hits come from LivingEntity.checkAutoSpinAttack (physicsTick)
++    // TridentItem.releaseUsing: on the ground the player is also moved up 1.1999999 blocks (MoverType.SELF, so it stops at a ceiling).
++    if (this.grounded) {
++      const rb = PP.motionOf(this).body, hgt = this.gameplay?.height?.() ?? 1.8, probe = new THREE.Vector3();
++      let up = 1.1999999;
++      while (up > 0 && this.collides(probe.set(this.position.x, this.position.y + up, this.position.z), hgt)) up = Math.max(0, up - 0.0625);
++      if (up > 0) { this.position.y += up; rb.y = this.position.y; this.grounded = false; rb.onGround = false; }
+     }
+     const rt = this as unknown as { fallTop?: number; _riptideTicks?: number; _riptideImpaling?: number; _riptideDmg?: number; _riptideHit?: Set<unknown>; _riptidePrevPos?: THREE.Vector3 };
+     rt.fallTop = this.position.y;
+@@ -29223,7 +29261,7 @@ const tdef = blockById(t.id);
      this.particles.fx?.spawn('flash', p.x, p.y, p.z);
      const get = (x: number, y: number, z: number) => this.getBlock(x, y, z); // [477-07] Preserve waterlogged solid block geometry for exposure shielding (resistance>=100 handled via isWaterlogged arg)
      const getSt = (x: number, y: number, z: number) => blockState(this.getCell(x, y, z)); // [477-07] Pass block state for accurate AABB exposure (e.g. upper/lower slabs, stairs)
@@ -672,7 +847,7 @@ index 10602d0..93938e5 100644
      // --- entities -------------------------------------------------------------------------------------------------------
      for (let i = this.particles.drops.length - 1; i >= 0; i--) {
        const d = this.particles.drops[i];
-@@ -29233,14 +29240,17 @@ const tdef = blockById(t.id);
+@@ -29233,14 +29271,17 @@ const tdef = blockById(t.id);
        const exp = EX.exposure(get, p.x, p.y, p.z, entityBoxAt(dp.x, dp.y, dp.z, 0.25, 0.25), getSt); // [477-07]
        if (exp <= 0) continue;
        const impact = (1 - dist / (2 * power)) * exp;
@@ -697,7 +872,7 @@ index 10602d0..93938e5 100644
        if (d.hp <= 0) { // [399-07]
          (this.particles as unknown as { releaseDrop?: (drop: typeof d) => void }).releaseDrop?.(d);
          this.particles.drops.splice(i, 1);
-@@ -29248,10 +29258,7 @@ const tdef = blockById(t.id);
+@@ -29248,10 +29289,7 @@ const tdef = blockById(t.id);
      }
      if (this.meta.mode !== 'spectator') {
        const pos = this.position;
@@ -709,7 +884,7 @@ index 10602d0..93938e5 100644
        if (d <= 2 * power) {
          const exp = EX.exposure(get, p.x, p.y, p.z, entityBoxAt(pos.x, pos.y, pos.z, 0.6, 1.8), getSt); // [477-07]
          const rawDmg = EX.explosionDamage(power, d, exp); // [477-01][477-02][544-07][544-09] Vanilla formula (power=1 ghast fireball: max raw 15 -> Easy 8.5 / Normal 15 / Hard 22.5)
-@@ -29271,7 +29278,7 @@ const tdef = blockById(t.id);
+@@ -29271,7 +29309,7 @@ const tdef = blockById(t.id);
        if (d > 2 * power || m.hp <= 0) continue;
        const [w, h] = mobHitbox(m.species, m.group.scale.y);
        const exp = EX.exposure(get, p.x, p.y, p.z, entityBoxAt(q.x, q.y, q.z, w, h), getSt), impact = EX.explosionImpact(power, d, exp); // [477-07]
@@ -718,7 +893,7 @@ index 10602d0..93938e5 100644
        if (!(this.suppressDragonExplosionDamage && (m.species === 'dragon' || m.species === 'ender_dragon')) && impact > 0 && dir.lengthSq() > 1e-9) { dir.normalize().multiplyScalar(impact * 20 * (1 - EX.mobExplosionResistance(m))); if (m.species !== 'shulker') this.mobs.pushMace(m, dir.x, dir.y, dir.z); } // [477-18]
        if (!(this.suppressDragonExplosionDamage && (m.species === 'dragon' || m.species === 'ender_dragon'))) this.mobs.damageMob(m, EX.explosionDamage(power, d, exp), undefined, false, 'explosion'); // [S121-155]
      }
-@@ -29359,7 +29366,6 @@ const tdef = blockById(t.id);
+@@ -29359,7 +29397,6 @@ const tdef = blockById(t.id);
      // --- blocks ---------------------------------------------------------------------------------------------------------
      if (shouldBreakBlocks) {
        const chance = EX.dropChance(kind, power, this.gamerules as unknown as EX.DropRules), pick = resolve('diamond_pickaxe');
@@ -726,7 +901,7 @@ index 10602d0..93938e5 100644
        for (const [x, y, z] of list) {
          if (this.gameplay?.isWaterlogged(x, y, z)) continue;
          const cell = this.getCell(x, y, z), id = blockId(cell);
-@@ -29368,7 +29374,6 @@ const tdef = blockById(t.id);
+@@ -29368,7 +29405,6 @@ const tdef = blockById(t.id);
          const def = blockById(id), st = blockState(cell); if (!def) continue;
          if (preserveRails && (def.name.endsWith('rail') || (blockById(this.getBlock(x, y + 1, z))?.name.endsWith('rail') ?? false))) continue;
          this.setBlock(x, y, z, 0);
@@ -734,7 +909,7 @@ index 10602d0..93938e5 100644
          if (id === ID.portal || id === ID.obsidian) this.shatterAdjacentPortal(x, y, z);
          this.afterBreak(x, y, z, def, st, null, def.name === 'decorated_pot' ? undefined : pick); // [477-16] Explosions drop decorated_pot intact (100%, never shattered as tool-mined)
          if (this.gamerules.doTileDrops !== false && INFESTED_BLOCKS.has(def.name)) { // [143-6]
-@@ -29378,26 +29383,20 @@ const tdef = blockById(t.id);
+@@ -29378,26 +29414,20 @@ const tdef = blockById(t.id);
            for (const drop of SV.drops(this, def, pick, null, st)) this.particles.drop(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), drop.name, drop.count, resolve(drop.name)?.color ?? def.color);
          }
        }
@@ -773,6 +948,34 @@ index 10602d0..93938e5 100644
      }
    }
  
+@@ -32668,27 +32698,6 @@ const tdef = blockById(t.id);
+           this.performRiptide(heldTr, hand);
+         }
+       }
+-      const rtLoop = this as unknown as { _riptideTicks?: number; _riptideImpaling?: number; _riptideHit?: Set<unknown>; _riptidePrevPos?: THREE.Vector3 };
+-      if ((rtLoop._riptideTicks ?? 0) > 0) {
+-        rtLoop._riptideTicks!--;
+-        const hitSet: Set<unknown> = rtLoop._riptideHit ?? new Set();
+-        const imp: number = rtLoop._riptideImpaling ?? 0;
+-        const p0 = rtLoop._riptidePrevPos ?? this.position;
+-        const p1 = this.position;
+-        const sx = p1.x - p0.x, sy = p1.y - p0.y, sz = p1.z - p0.z;
+-        const lenSq = sx * sx + sy * sy + sz * sz;
+-        for (const m of [...this.mobs.mobs]) {
+-          if (m.hp <= 0 || hitSet.has(m)) continue;
+-          const mp = m.group.position;
+-          const t = lenSq > 1e-8 ? Math.max(0, Math.min(1, ((mp.x - p0.x) * sx + (mp.y - p0.y) * sy + (mp.z - p0.z) * sz) / lenSq)) : 1;
+-          const dx = p0.x + sx * t - mp.x, dy = p0.y + sy * t - mp.y, dz = p0.z + sz * t - mp.z;
+-          if (dx * dx + dy * dy + dz * dz <= 1.8 * 1.8) {
+-            hitSet.add(m);
+-            this.mobs.applyRiptideHit(m, imp);
+-          }
+-        }
+-        rtLoop._riptidePrevPos = p1.clone();
+-      }
+       // [492-02] Entities & random ticks now executed in lockstep per-tick loop above.
+       this.bannerCheck();
+       this.bm.update(this.elapsed);
 diff --git a/src/game/playerPhysics.ts b/src/game/playerPhysics.ts
 index 82d6e0b..427822f 100644
 --- a/src/game/playerPhysics.ts
