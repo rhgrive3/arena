@@ -12,6 +12,7 @@ import {
   computeMachineWorldSupport,
   evaluateSweptInterval,
   tryComputeMachineCom,
+  type SweptEndpointCache,
   type SweptIntervalEvaluation,
 } from './envelope-sweep';
 import type {
@@ -422,11 +423,10 @@ export class CourseRulesEvaluator {
     return { labMode: mode };
   }
 
-  private static findNonFiniteSubstepDetail(sub: SubstepOutcome, subLabel: string): string | null {
-    for (const [bodiesLabel, bodies] of [
-      ['bodiesStart', sub.bodiesStart],
-      ['bodiesEnd', sub.bodiesEnd],
-    ] as const) {
+  private static findNonFiniteSubstepDetail(sub: SubstepOutcome, subLabel: string, skipStart = false): string | null {
+    for (let pass = skipStart ? 1 : 0; pass < 2; pass++) {
+      const bodiesLabel = pass === 0 ? 'bodiesStart' : 'bodiesEnd';
+      const bodies = pass === 0 ? sub.bodiesStart : sub.bodiesEnd;
       for (let i = 0; i < bodies.length; i++) {
         const body = bodies[i]!;
         const [qx, qy, qz, qw] = body.rotation;
@@ -494,8 +494,9 @@ export class CourseRulesEvaluator {
     const sub0 = substeps[0];
     const single = substeps.length === 1;
     const sub1 = substeps.at(-1)!;
-    const candidateDetails = new Map<TerminationReason, string | null>();
+    let candidateDetails = null as Map<TerminationReason, string | null> | null;
     const setCandidate = (reason: TerminationReason, msg: string | null): void => {
+      if (candidateDetails === null) candidateDetails = new Map();
       if (!candidateDetails.has(reason)) {
         candidateDetails.set(reason, msg);
       } else if (candidateDetails.get(reason) === null && msg !== null) {
@@ -504,42 +505,65 @@ export class CourseRulesEvaluator {
     };
 
     // Validate all physical samples, not just the endpoints.
-    const comPairs = substeps.map(sub=>({sub,start:tryComputeMachineCom(sub.bodiesStart),end:tryComputeMachineCom(sub.bodiesEnd)}));
-    for (const [i,p] of comPairs.entries()) {
-      const sub=p.sub;
+    const comPairs = new Array<{sub: SubstepOutcome; start: ReturnType<typeof tryComputeMachineCom>; end: ReturnType<typeof tryComputeMachineCom>}>(substeps.length);
+    for (let i = 0; i < substeps.length; i++) {
+      const sub = substeps[i]!;
+      const sharedStart = i > 0 && sub.bodiesStart === substeps[i - 1]!.bodiesEnd;
+      const start = sharedStart ? comPairs[i - 1]!.end : tryComputeMachineCom(sub.bodiesStart);
+      const end = tryComputeMachineCom(sub.bodiesEnd);
+      comPairs[i] = {sub, start, end};
       if(sub.numericalFailureReason!==null)setCandidate('SIM_NUMERICAL_FAILURE',sub.numericalFailureReason);
       if(sub.invalidDesignReason!=null)setCandidate('INVALID_DESIGN',sub.invalidDesignReason);
       if(sub.vmErrorReason!==null)setCandidate('VM_ERROR',sub.vmErrorReason);
-      if(!p.start.ok)setCandidate('SIM_NUMERICAL_FAILURE',p.start.reason);
-      if(!p.end.ok)setCandidate('SIM_NUMERICAL_FAILURE',p.end.reason);
+      if(!start.ok)setCandidate('SIM_NUMERICAL_FAILURE',start.reason);
+      if(!end.ok)setCandidate('SIM_NUMERICAL_FAILURE',end.reason);
       if(!Number.isFinite(sub.powerEnd.batteryRemainingJ)||!Number.isFinite(sub.powerEnd.cumulativeEnergyJ))setCandidate('SIM_NUMERICAL_FAILURE','Non-finite power/energy state');
-      const detail=CourseRulesEvaluator.findNonFiniteSubstepDetail(sub,'sub'+i);
+      const detail=CourseRulesEvaluator.findNonFiniteSubstepDetail(sub,'sub'+i,sharedStart);
       if(detail!==null)setCandidate('SIM_NUMERICAL_FAILURE',detail);
     }
     const com1EndRes=comPairs.at(-1)!.end;
 
     // Short-circuit on anomalous numerical / VM failures before geometric sweep.
-    const earlyWinner = selectHighestPriorityTerminationReason(Array.from(candidateDetails.keys()));
-    if (earlyWinner !== null) {
-      this.state.terminationReason = earlyWinner;
-      this.state.terminationDetail = candidateDetails.get(earlyWinner) ?? null;
-      return this.buildResult(phase, false, [], [null, null]);
+    if (candidateDetails !== null) {
+      const earlyWinner = selectHighestPriorityTerminationReason(Array.from(candidateDetails.keys()));
+      if (earlyWinner !== null) {
+        this.state.terminationReason = earlyWinner;
+        this.state.terminationDetail = candidateDetails.get(earlyWinner) ?? null;
+        return this.buildResult(phase, false, [], [null, null]);
+      }
     }
 
     let sweeps:SweptIntervalEvaluation[];
     try {
-      sweeps=substeps.map(sub=>evaluateSweptInterval(sub.bodiesStart,sub.bodiesEnd,this.colliders,this.course.limits,mode,mode==='legacy'?1/120:1/(120*substeps.length)));
+      const stepDt=mode==='legacy'?1/120:1/(120*substeps.length);
+      const reuseGeom=mode==='v14-candidate';
+      sweeps=new Array<SweptIntervalEvaluation>(substeps.length);
+      let prevCache: SweptEndpointCache | undefined;
+      for(let i=0;i<substeps.length;i++){
+        const cp=comPairs[i]!;
+        const cStart=(cp.start as {ok:true;com:ReadonlyVec3}).com;
+        const cEnd=(cp.end as {ok:true;com:ReadonlyVec3}).com;
+        const nextCache: SweptEndpointCache | undefined = reuseGeom && i + 1 < substeps.length
+          ? { bodies: cp.sub.bodiesEnd, com: cEnd, quats: new Array(this.colliders.length), measured: new Array(this.colliders.length) }
+          : undefined;
+        sweeps[i]=evaluateSweptInterval(cp.sub.bodiesStart,cp.sub.bodiesEnd,this.colliders,this.course.limits,mode,stepDt,reuseGeom,cStart,cEnd,prevCache,nextCache);
+        prevCache=nextCache;
+      }
     }catch(err){
       this.state.terminationReason='SIM_NUMERICAL_FAILURE';
       this.state.terminationDetail=err instanceof Error?err.message:String(err);
       return this.buildResult(phase,false,[],[null,null]);
     }
-    const sweep0=sweeps[0]!,sweep1=sweeps.at(-1)!;
-    const maxRad=Math.max(...sweeps.map(x=>x.maxDynamicRadiusM));
+    const sweep0=sweeps[0]!,sweep1=sweeps[sweeps.length-1]!;
+    let maxRad=0,tickEnvelopeViolated=false,tickOutOfBounds=false,tickFellBelowPlane=false;
+    for(let i=0;i<sweeps.length;i++){
+      const sw=sweeps[i]!;
+      if(sw.maxDynamicRadiusM>maxRad)maxRad=sw.maxDynamicRadiusM;
+      if(sw.envelopeViolated)tickEnvelopeViolated=true;
+      if(sw.outOfBounds)tickOutOfBounds=true;
+      if(sw.fellBelowPlane)tickFellBelowPlane=true;
+    }
     if(maxRad>this.state.maxDynamicRadiusObservedM)this.state.maxDynamicRadiusObservedM=maxRad;
-    const tickEnvelopeViolated=sweeps.some(x=>x.envelopeViolated);
-    const tickOutOfBounds=sweeps.some(x=>x.outOfBounds);
-    const tickFellBelowPlane=sweeps.some(x=>x.fellBelowPlane);
     for(const sub of substeps)this.state.airborneSubsteps=sub.hasExternalContact?0:this.state.airborneSubsteps+2/substeps.length;
 
     // 3. SETTLING PHASE (phase === 0)
@@ -612,9 +636,11 @@ export class CourseRulesEvaluator {
       }
 
       const hasAbnormalFailure =
-        candidateDetails.has('SIM_NUMERICAL_FAILURE') ||
-        candidateDetails.has('VM_ERROR') ||
-        candidateDetails.has('HOST_ABORT');
+        candidateDetails !== null && (
+          candidateDetails.has('SIM_NUMERICAL_FAILURE') ||
+          candidateDetails.has('VM_ERROR') ||
+          candidateDetails.has('HOST_ABORT')
+        );
 
       if (!hasAbnormalFailure) {
         this.state.settlingTicksCompleted = nextSettlingTicks;
@@ -623,16 +649,18 @@ export class CourseRulesEvaluator {
           this.state.maxProjectionM = comS;
           this.state.progressDistanceM = 0;
           this.state.progress = 0;
-          if (candidateDetails.size === 0) {
+          if (candidateDetails === null || candidateDetails.size === 0) {
             this.state.phase = 1;
           }
         }
       }
 
-      const winner = selectHighestPriorityTerminationReason(Array.from(candidateDetails.keys()));
-      if (winner !== null) {
-        this.state.terminationReason = winner;
-        this.state.terminationDetail = candidateDetails.get(winner) ?? null;
+      if (candidateDetails !== null) {
+        const winner = selectHighestPriorityTerminationReason(Array.from(candidateDetails.keys()));
+        if (winner !== null) {
+          this.state.terminationReason = winner;
+          this.state.terminationDetail = candidateDetails.get(winner) ?? null;
+        }
       }
 
       const tickIsLegal = !tickEnvelopeViolated && !tickOutOfBounds && !tickFellBelowPlane;
@@ -685,10 +713,11 @@ export class CourseRulesEvaluator {
     let finishedThisTick = false;
 
     if (tickIsLegal) {
-      const substepComPairs = comPairs.map(p=>[p.sub,(p.start as {ok:true;com:ReadonlyVec3}).com,(p.end as {ok:true;com:ReadonlyVec3}).com] as const);
-
       for (let sIdx = 0; sIdx < substeps.length; sIdx++) {
-        const [sub, comStart, comEnd] = substepComPairs[sIdx]!;
+        const cp = comPairs[sIdx]!;
+        const sub = cp.sub;
+        const comStart = (cp.start as {ok:true;com:ReadonlyVec3}).com;
+        const comEnd = (cp.end as {ok:true;com:ReadonlyVec3}).com;
         const sStart = normalizeZero(-comStart[2]);
         const sEnd = normalizeZero(-comEnd[2]);
         // Swept geometry has already validated every collider. The exact
@@ -822,10 +851,12 @@ export class CourseRulesEvaluator {
       setCandidate('TIME_LIMIT', 'Maximum run ticks reached');
     }
 
-    const winner = selectHighestPriorityTerminationReason(Array.from(candidateDetails.keys()));
-    if (winner !== null) {
-      this.state.terminationReason = winner;
-      this.state.terminationDetail = candidateDetails.get(winner) ?? null;
+    if (candidateDetails !== null) {
+      const winner = selectHighestPriorityTerminationReason(Array.from(candidateDetails.keys()));
+      if (winner !== null) {
+        this.state.terminationReason = winner;
+        this.state.terminationDetail = candidateDetails.get(winner) ?? null;
+      }
     }
 
     return this.buildResult(1, tickIsLegal, newlyConfirmedGateIndices, [sweep0, single ? null : sweep1]);

@@ -431,8 +431,11 @@ function measureColliderPose(pose: BodyPose, collider: EvaluatorColliderSpec, po
   const [cx,cy,cz]=center,[px,py,pz]=point;
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,minS=Infinity,maxS=-Infinity,maxDistSq=0;
   let count:number;
-  if(shape.kind==='box'){
-    if(!isFiniteVec3(shape.halfExtents)||shape.halfExtents.some(x=>x<0))throw new RangeError('Invalid box halfExtents');
+  const isBox=shape.kind==='box';
+  let hx=0,hy=0,hz=0;
+  if(isBox){
+    hx=shape.halfExtents[0];hy=shape.halfExtents[1];hz=shape.halfExtents[2];
+    if(!Number.isFinite(hx)||!Number.isFinite(hy)||!Number.isFinite(hz)||hx<0||hy<0||hz<0)throw new RangeError('Invalid box halfExtents');
     count=BOX_SIGNS.length;
   }else{
     count=shape.vertices.length;
@@ -440,9 +443,16 @@ function measureColliderPose(pose: BodyPose, collider: EvaluatorColliderSpec, po
   }
   const [qx,qy,qz,qw]=quatNormalize(worldRot);
   for(let i=0;i<count;i++){
-    const v:ReadonlyVec3=shape.kind==='box'?[BOX_SIGNS[i]![0]*shape.halfExtents[0],BOX_SIGNS[i]![1]*shape.halfExtents[1],BOX_SIGNS[i]![2]*shape.halfExtents[2]]:shape.vertices[i]!;
-    if(!isFiniteVec3(v))throw new RangeError('Non-finite collider vertex');
-    const vx=normalizeZero(v[0]),vy=normalizeZero(v[1]),vz=normalizeZero(v[2]);
+    let rvx:number,rvy:number,rvz:number;
+    if(isBox){
+      const s=BOX_SIGNS[i]!;
+      rvx=s[0]*hx;rvy=s[1]*hy;rvz=s[2]*hz;
+    }else{
+      const v=shape.vertices[i]!;
+      rvx=v[0];rvy=v[1];rvz=v[2];
+    }
+    if(!Number.isFinite(rvx)||!Number.isFinite(rvy)||!Number.isFinite(rvz))throw new RangeError('Non-finite collider vertex');
+    const vx=normalizeZero(rvx),vy=normalizeZero(rvy),vz=normalizeZero(rvz);
     const tx=2*(qy*vz-qz*vy),ty=2*(qz*vx-qx*vz),tz=2*(qx*vy-qy*vx);
     const x=cx+normalizeZero(vx+qw*tx+(qy*tz-qz*ty));
     const y=cy+normalizeZero(vy+qw*ty+(qz*tx-qx*tz));
@@ -596,8 +606,13 @@ export function computeAngularDisplacementUpperBound(q0: ReadonlyQuat, q1: Reado
  * Maximum distance from body origin to any point on the collider in body-local space.
  * Used as the rotation radius R_rot for conservative swept-interval bounds (Spec 8.2).
  */
+const COLLIDER_ROT_RADIUS_CACHE = new WeakMap<EvaluatorColliderSpec, number>();
 function computeColliderBodyRotationRadius(collider: EvaluatorColliderSpec): number {
-  return computeColliderMaxDistanceFromPose(IDENTITY_POSE, collider, ZERO_POINT);
+  const cached = COLLIDER_ROT_RADIUS_CACHE.get(collider);
+  if (cached !== undefined) return cached;
+  const radius = computeColliderMaxDistanceFromPose(IDENTITY_POSE, collider, ZERO_POINT);
+  COLLIDER_ROT_RADIUS_CACHE.set(collider, radius);
+  return radius;
 }
 
 function isSupportOob(
@@ -648,6 +663,13 @@ function isSweptSupportPotentiallyOob(
  *   whenever the conservative bound crosses a boundary or dynamic envelope limit.
  * - If the upper bound still exceeds tolerance at max bisection depth, marks the interval illegal.
  */
+export interface SweptEndpointCache {
+  readonly bodies: readonly BodyKinematicState[];
+  readonly com: ReadonlyVec3;
+  readonly quats: (Quat | undefined)[];
+  readonly measured: ({ readonly support: ColliderWorldSupport; readonly distance: number } | undefined)[];
+}
+
 export function evaluateSweptInterval(
   bodiesStart: readonly BodyKinematicState[],
   bodiesEnd: readonly BodyKinematicState[],
@@ -656,9 +678,13 @@ export function evaluateSweptInterval(
   mode: 'legacy' | 'v14-candidate' = 'legacy',
   dt = 1 / 120,
   reuseGeometry = mode === 'v14-candidate',
+  precomputedComStart?: ReadonlyVec3,
+  precomputedComEnd?: ReadonlyVec3,
+  prevEndCache?: SweptEndpointCache,
+  nextEndCache?: SweptEndpointCache,
 ): SweptIntervalEvaluation {
-  const comStart = computeMachineCom(bodiesStart);
-  const comEnd = computeMachineCom(bodiesEnd);
+  const comStart = precomputedComStart ?? computeMachineCom(bodiesStart);
+  const comEnd = precomputedComEnd ?? computeMachineCom(bodiesEnd);
 
   if (colliders.length === 0) {
     return {
@@ -692,15 +718,30 @@ export function evaluateSweptInterval(
   // Extra slack is retained through subdivision; an unresolved near-boundary interval fails closed.
   const excessTranslation = (a: BodyKinematicState, b: BodyKinematicState): number => {
     const displacement = Math.hypot(b.position[0]-a.position[0], b.position[1]-a.position[1], b.position[2]-a.position[2]);
-    return Math.max(0, dt*Math.max(Math.hypot(...a.linvel),Math.hypot(...b.linvel))-displacement);
+    const va = Math.hypot(a.linvel[0], a.linvel[1], a.linvel[2]);
+    const vb = Math.hypot(b.linvel[0], b.linvel[1], b.linvel[2]);
+    return Math.max(0, dt*(va > vb ? va : vb)-displacement);
   };
   let comExtra = 0;
+  let bodyExcess: number[] | null = null;
   if (mode === 'v14-candidate') {
     let mass = 0;
-    for (const a of bodiesStart) {
-      const b = findBodyByIndex(bodiesEnd, a.bodyIndex, endMap);
-      comExtra += a.massKg * excessTranslation(a,b);
-      mass += a.massKg;
+    if (startMap === null && endMap === null && bodiesStart.length === bodiesEnd.length) {
+      bodyExcess = new Array<number>(bodiesStart.length);
+      for (let bi = 0; bi < bodiesStart.length; bi++) {
+        const a = bodiesStart[bi]!;
+        const ex = excessTranslation(a, bodiesEnd[bi]!);
+        bodyExcess[bi] = ex;
+        comExtra += a.massKg * ex;
+        mass += a.massKg;
+      }
+    } else {
+      for (let bi = 0; bi < bodiesStart.length; bi++) {
+        const a = bodiesStart[bi]!;
+        const b = findBodyByIndex(bodiesEnd, a.bodyIndex, endMap);
+        comExtra += a.massKg * excessTranslation(a,b);
+        mass += a.massKg;
+      }
     }
     comExtra = mass > 0 ? comExtra/mass : 0;
   }
@@ -730,7 +771,12 @@ export function evaluateSweptInterval(
       throw new RangeError(`Non-finite body pose for bodyIndex ${collider.bodyIndex}`);
     }
 
-    const qStart = quatNormalize(body0.rotation);
+    const canReuseStart =
+      reuseGeometry &&
+      prevEndCache !== undefined &&
+      prevEndCache.bodies === bodiesStart &&
+      prevEndCache.com === comStart;
+    const qStart = (canReuseStart ? prevEndCache.quats[i] : undefined) ?? quatNormalize(body0.rotation);
     const qEndRaw = quatNormalize(body1.rotation);
     // Align qEnd to shortest hemisphere relative to qStart for monotone nlerp bisection.
     const qDot =
@@ -751,8 +797,14 @@ export function evaluateSweptInterval(
     const pose0: BodyPose = { position: body0.position, rotation: qStart };
     const pose1: BodyPose = { position: body1.position, rotation: qEnd };
 
-    const measured0 = reuseGeometry?measureColliderPose(pose0,collider,comStart):undefined;
-    const measured1 = reuseGeometry?measureColliderPose(pose1,collider,comEnd):undefined;
+    const measured0 = reuseGeometry
+      ? ((canReuseStart ? prevEndCache.measured[i] : undefined) ?? measureColliderPose(pose0, collider, comStart))
+      : undefined;
+    const measured1 = reuseGeometry ? measureColliderPose(pose1, collider, comEnd) : undefined;
+    if (reuseGeometry && nextEndCache !== undefined && qDot >= 0) {
+      nextEndCache.quats[i] = qEndRaw;
+      nextEndCache.measured[i] = measured1;
+    }
     const sup0 = measured0?.support ?? computeColliderWorldSupportFromPose(pose0, collider);
     const sup1 = measured1?.support ?? computeColliderWorldSupportFromPose(pose1, collider);
 
@@ -789,8 +841,15 @@ export function evaluateSweptInterval(
 
     const rotRadius = computeColliderBodyRotationRadius(collider);
     const endpointAngleUpper = computeAngularDisplacementUpperBound(pose0.rotation, pose1.rotation);
-    const observedAngularTravel = mode === 'v14-candidate' ? dt*Math.max(Math.hypot(...body0.angvel),Math.hypot(...body1.angvel)) : 0;
-    const extraMotion = mode === 'v14-candidate' ? excessTranslation(body0,body1) + rotRadius*Math.max(0,observedAngularTravel-endpointAngleUpper) : 0;
+    const observedAngularTravel = mode === 'v14-candidate'
+      ? dt*Math.max(
+          Math.hypot(body0.angvel[0], body0.angvel[1], body0.angvel[2]),
+          Math.hypot(body1.angvel[0], body1.angvel[1], body1.angvel[2]),
+        )
+      : 0;
+    const extraMotion = mode === 'v14-candidate'
+      ? (bodyExcess !== null ? bodyExcess[collider.bodyIndex]! : excessTranslation(body0,body1)) + rotRadius*Math.max(0,observedAngularTravel-endpointAngleUpper)
+      : 0;
     if (!Number.isFinite(extraMotion + comExtra)) throw new RangeError('Non-finite motion bound');
 
     // Recursive fixed-depth interval bisection for any unconfirmed violation near boundary.

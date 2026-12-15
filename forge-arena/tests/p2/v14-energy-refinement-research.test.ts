@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
-import {describe,expect,it,vi} from 'vitest';
+import {beforeAll,describe,expect,it,vi} from 'vitest';
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
 import {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
 import {V14PhysicsSimulation,createFlatAsphaltEnvironment} from '@forge-arena/sim-core';
@@ -22,6 +22,11 @@ for(const factor of [.5,1]){
   for(const course of ['practice-01','lab-flat','step','mixed'])cases.push({course,raw:JSON.stringify(m),label:'constant-'+factor});
 }
 describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('experimental energy refinement (not official calibration)',()=>{
+  beforeAll(()=>{
+    // Warm up one-time V8 JS/WASM compilation (including refinement restore path) before timing all 33 complete runs.
+    const w=new V14CourseRun(raw,'practice-01',undefined,profile);
+    try{for(let i=0;i<14760&&!w.done;i++)w.step();}finally{w.dispose();}
+  },60000);
   it.each(cases)('$label $course $seed',c=>{
     const r=new V14CourseRun(c.raw,c.course,c.seed,profile);
     try{

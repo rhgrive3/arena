@@ -696,6 +696,8 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   private serializationPipeline: RAPIER.SerializationPipeline;
   private disposed = false;
   private substepCount = 0;
+  private topologyVersion = 0;
+  private hasActiveEventColliders = false;
   // Opt-in internal v1.4 mode only. The general adapter API and legacy probes
   // continue to use fresh public Rapier getters; topology mutations disable it.
   private fixedReadback: {indices:Map<string,number>;ids:readonly string[];handles:number[];joints:readonly JointRecord[];staticFields?:StaticBodyFields[];batch?:BodyBatchRead;facades?:KinematicBody[]} | null = null;
@@ -860,6 +862,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   createBody(spec: RigidBodySpec): string {
     this.assertNotDisposed();
     this.fixedReadback=null;
+    this.topologyVersion++;
     this.assertValidId(spec.id, 'body.id');
     if (this.bodyRecords.has(spec.id)) {
       throw new Error(`Duplicate rigid-body id: "${spec.id}"`);
@@ -977,6 +980,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   removeBody(bodyId: string): void {
     this.assertNotDisposed();
     this.fixedReadback=null;
+    this.topologyVersion++;
     const record = this.bodyRecords.get(bodyId);
     if (!record) {
       throw new Error(`Unknown rigid-body id: "${bodyId}"`);
@@ -1112,6 +1116,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   createCollider(spec: ColliderSpec): string {
     this.assertNotDisposed();
     this.fixedReadback=null;
+    this.topologyVersion++;
     this.assertValidId(spec.id, 'collider.id');
     if (this.colliderRecords.has(spec.id)) {
       throw new Error(`Duplicate collider id: "${spec.id}"`);
@@ -1262,6 +1267,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     const activeEvents = resolveActiveEvents(spec.activeEvents);
     if (activeEvents !== RAPIER.ActiveEvents.NONE) {
       desc.setActiveEvents(activeEvents);
+      this.hasActiveEventColliders = true;
     }
     if (spec.contactForceEventThreshold !== undefined) {
       desc.setContactForceEventThreshold(
@@ -1306,6 +1312,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   removeCollider(colliderId: string, wakeUp = true): void {
     this.assertNotDisposed();
     this.fixedReadback=null;
+    this.topologyVersion++;
     const record = this.colliderRecords.get(colliderId);
     if (!record) {
       throw new Error(`Unknown collider id: "${colliderId}"`);
@@ -1377,16 +1384,19 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       this.excludedColliderPairs.add(cA.handle, cB.handle);
       this.incrementExclusionCount(cA.handle);
       this.incrementExclusionCount(cB.handle);
+      this.topologyVersion++;
     } else if (!excluded && alreadyExcluded) {
       this.excludedColliderPairs.delete(cA.handle, cB.handle);
       this.decrementExclusionCount(cA.handle);
       this.decrementExclusionCount(cB.handle);
+      this.topologyVersion++;
     }
   }
 
   createJoint(spec: JointSpec): string {
     this.assertNotDisposed();
     this.fixedReadback=null;
+    this.topologyVersion++;
     this.assertValidId(spec.id, 'joint.id');
     if (this.jointRecords.has(spec.id)) {
       throw new Error(`Duplicate joint id: "${spec.id}"`);
@@ -1564,6 +1574,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   removeJoint(jointId: string, wakeUp = true): void {
     this.assertNotDisposed();
     this.fixedReadback=null;
+    this.topologyVersion++;
     const record = this.jointRecords.get(jointId);
     if (!record) {
       throw new Error(`Unknown joint id: "${jointId}"`);
@@ -2234,6 +2245,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   }
 
   private collectSubstepEventsFromQueue(): void {
+    if (!this.hasActiveEventColliders && !this.worldExposed) return;
     this.eventQueue.drainCollisionEvents((handle1, handle2, started) => {
       let colliderA = this.handleToColliderId.get(handle1) ?? null;
       let colliderB = this.handleToColliderId.get(handle2) ?? null;
@@ -2531,9 +2543,50 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   /** Private snapshot bytes stay inside the restore closure. Public checkpoints retain defensive-copy semantics. */
   captureV14Refinement():()=>void {
+    this.assertNotDisposed();
     if(!this.deterministicAngles)throw Error('Not a v1.4 world');
-    const checkpoint=this.captureCheckpoint(false);
-    return ()=>this.restoreCheckpoint(checkpoint);
+    if(this.worldExposed){
+      const checkpoint=this.captureCheckpoint(false);
+      return ()=>this.restoreCheckpoint(checkpoint);
+    }
+    const worldBytes=this.serializationPipeline.serializeAll(
+      this.world.gravity,this.world.integrationParameters,this.world.islands,
+      this.world.broadPhase,this.world.narrowPhase,this.world.bodies,
+      this.world.colliders,this.world.softBodies,this.world.impulseJoints,this.world.multibodyJoints,
+    );
+    const savedSubstepCount=this.substepCount;
+    const savedTopologyVersion=this.topologyVersion;
+    const savedPendingEvents=this.pendingContactEvents.length>0?[...this.pendingContactEvents]:null;
+    const savedUnwraps:Array<{record:JointRecord;unwrap:number;prev:number;alias:boolean}>=[];
+    for(let i=0;i<this.jointOrder.length;i++){
+      const r=this.jointRecords.get(this.jointOrder[i]!);
+      if(r&&r.kind==='revolute')savedUnwraps.push({record:r,unwrap:r.unwrapAngleRad,prev:r.prevWrappedAngleRad,alias:r.unwrapAliasRisk});
+    }
+    return ()=>{
+      this.assertNotDisposed();
+      if(this.topologyVersion!==savedTopologyVersion)throw new Error('Cannot restore v1.4 refinement checkpoint after topology mutation');
+      const raw=this.serializationPipeline.raw.deserializeAll(worldBytes);
+      if(!raw)throw new Error('Failed to deserialize Rapier world from v1.4 refinement checkpoint');
+      let restoredWorld:RAPIER.World|null=null;
+      try{restoredWorld=RAPIER.World.fromRaw(raw);}finally{raw.free();}
+      if(!restoredWorld)throw new Error('Failed to construct Rapier World from v1.4 refinement checkpoint');
+      this.applyIntegrationConfig(restoredWorld);
+      restoredWorld.profilerEnabled=false;
+      const prevWorld=this.world;
+      this.world=restoredWorld;
+      prevWorld.free();
+      this.effectiveSubstepDt=this.config.substepDt;
+      this.resetV14Epoch();
+      this.eventQueue.clear();
+      this.pendingContactEvents=savedPendingEvents?[...savedPendingEvents]:[];
+      this.substepCount=savedSubstepCount;
+      for(let i=0;i<savedUnwraps.length;i++){
+        const u=savedUnwraps[i]!;
+        u.record.unwrapAngleRad=u.unwrap;
+        u.record.prevWrappedAngleRad=u.prev;
+        u.record.unwrapAliasRisk=u.alias;
+      }
+    };
   }
 
   private captureCheckpoint(exposeBytes:boolean): PhysicsCheckpoint {
@@ -2896,7 +2949,9 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       this.handleToJointId = nextHandleToJointId;
 
       this.excludedColliderPairs = nextExcludedColliderPairs;
+      this.hasActiveEventColliders = true;
       this.colliderExclusionCounts = nextColliderExclusionCounts;
+      this.topologyVersion++;
     } catch (err) {
       restoredWorld.free();
       throw err;
@@ -2973,6 +3028,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     this.worldExposed=true;
     this.rigidOnlyStep=false;
     this.fixedReadback=null;
+    this.topologyVersion++;
     return this.world;
   }
 

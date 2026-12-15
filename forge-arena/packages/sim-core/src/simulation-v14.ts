@@ -120,6 +120,7 @@ export class V14PhysicsSimulation {
   private readonly adaptiveRefine:boolean;
   private refinementAttempts=0;
   private refinementAccepted=0;
+  private preferredSteps:2|4|8=2;
   private readonly maxTicks: number;
   private readonly manual: boolean;
   private readonly contactSpeedUncertaintyRadS:number;
@@ -221,11 +222,17 @@ export class V14PhysicsSimulation {
     };
   }
   readRuleBodies():readonly P2RuleBodyState[]{
-    return this.mapped.bodies.map(b=>{
-      const s=readBody(this.reader,b);
-      return {bodyIndex:b.bodyIndex,massKg:b.massKg,position:[...s.translation],rotation:[...s.rotation],
-        linvel:[...s.linvel],angvel:[...s.angvel],isSleeping:s.isSleeping};
-    });
+    const bodies=this.mapped.bodies,out=new Array<P2RuleBodyState>(bodies.length);
+    for(let i=0;i<bodies.length;i++){
+      const b=bodies[i]!,s=readBody(this.reader,b);
+      out[i]={bodyIndex:b.bodyIndex,massKg:b.massKg,
+        position:[s.translation[0],s.translation[1],s.translation[2]],
+        rotation:[s.rotation[0],s.rotation[1],s.rotation[2],s.rotation[3]],
+        linvel:[s.linvel[0],s.linvel[1],s.linvel[2]],
+        angvel:[s.angvel[0],s.angvel[1],s.angvel[2]],
+        isSleeping:s.isSleeping};
+    }
+    return out;
   }
   readRuleSensors():Readonly<Record<string,number>>{
     return Object.fromEntries(this.sampleSensors());
@@ -265,9 +272,13 @@ export class V14PhysicsSimulation {
     this.tracker.recordSubstepContacts(contacts,this.reader,this.dt);
     this.tracker.commitOuterTickContacts();
     const landing=this.tracker.getAirtimeDiagnostics();
-    this.activeExternalContactCount=contacts.filter(c=>c.solverContactCount>0&&
-      ((this.mapped.machineColliderIdSet.has(c.colliderA)&&this.mapped.environmentColliderIdSet.has(c.colliderB))||
-      (this.mapped.machineColliderIdSet.has(c.colliderB)&&this.mapped.environmentColliderIdSet.has(c.colliderA)))).length;
+    let extCount=0;
+    const mSet=this.mapped.machineColliderIdSet,eSet=this.mapped.environmentColliderIdSet;
+    for(let i=0;i<contacts.length;i++){
+      const c=contacts[i]!;
+      if(c.solverContactCount>0&&((mSet.has(c.colliderA)&&eSet.has(c.colliderB))||(mSet.has(c.colliderB)&&eSet.has(c.colliderA))))extCount++;
+    }
+    this.activeExternalContactCount=extCount;
     return {bodiesStart:before,bodiesEnd:this.readRuleBodies(),jointsEnd:this.readJoints(),activeContacts:contacts,
       landingPreRelSpeedMps:landing.landingCount>oldLanding?landing.lastLandingNormalRelVelMps:null,
       landingImpulseNs:landing.landingCount>oldLanding?landing.lastLandingNormalImpulseNs:null,
@@ -367,7 +378,8 @@ export class V14PhysicsSimulation {
       // A rejected outer tick must not publish control state or contact latches
       // from an uncommitted control evaluation. Retries themselves reuse the
       // one already evaluated command set.
-      const preControl=this.adaptiveRefine?{state:this.controller.snapshot(),commands:new Map(this.commands),
+      const mayUpdateControl=this.tick%SIM_CONTROL_EVERY_TICKS===0||!this.battery.powerAvailable||this.battery.remainingJ<COMPUTER_POWER_W*DRIVE_TICK_DT;
+      const preControl=this.adaptiveRefine&&mayUpdateControl?{state:this.controller.snapshot(),commands:new Map(this.commands),
         contacts:this.tracker.takeCheckpoint(),evaluation:this.lastEvaluationTick,flags:this.lastFlags,counts:{...this.diagnosticCounts}}:null;
       const restoreControl=()=>{
         if(!preControl)return;
@@ -398,24 +410,26 @@ export class V14PhysicsSimulation {
       const oldEnergy=this.battery.cumulativeEnergyJ;
       const baseDt=this.dt;
       const cp=this.adaptiveRefine?this.adapter.captureV14Refinement():null;
-      const saved=cp?{battery:this.battery,electrical:this.electricalAudit,world:this.worldAudit,maxBattery:this.maxBatteryExcess,maxGear:this.maxGearExcess,maxRun:this.maxRunResidual,maxAngular:this.maxAngularSpeed,actual:this.actual,currents:this.currents,contacts:this.tracker.takeCheckpoint(),ccd:[...this.ccdEnabled],brakes:[...this.brakeCache],external:this.activeExternalContactCount}:null;
+      const saved=cp?{battery:this.battery,electrical:this.electricalAudit,world:this.worldAudit,maxBattery:this.maxBatteryExcess,maxGear:this.maxGearExcess,maxRun:this.maxRunResidual,maxAngular:this.maxAngularSpeed,actual:this.actual,currents:new Map(this.currents),contacts:this.tracker.takeCheckpoint(),ccd:[...this.ccdEnabled],brakes:[...this.brakeCache],external:this.activeExternalContactCount,prefSteps:this.preferredSteps}:null;
       const restore=()=>{
         if(!cp||!saved)throw Error('missing checkpoint');
         this.adapter.setV14RefinementDt(baseDt);this.dt=baseDt;
         cp();this.reader.invalidate();
         this.battery=saved.battery;this.electricalAudit=saved.electrical;this.worldAudit=saved.world;
-        this.maxBatteryExcess=saved.maxBattery;this.maxGearExcess=saved.maxGear;this.maxRunResidual=saved.maxRun;this.maxAngularSpeed=saved.maxAngular;this.actual=saved.actual;this.currents=saved.currents;
+        this.maxBatteryExcess=saved.maxBattery;this.maxGearExcess=saved.maxGear;this.maxRunResidual=saved.maxRun;this.maxAngularSpeed=saved.maxAngular;this.actual=saved.actual;this.currents=new Map(saved.currents);
         this.tracker.restoreCheckpoint(saved.contacts);this.tracker.beginOuterTick();
         this.ccdEnabled.clear();for(const [id,v] of saved.ccd)this.ccdEnabled.set(id,v);
         this.brakeCache.clear();for(const [id,v] of saved.brakes)this.brakeCache.set(id,v);
-        this.activeExternalContactCount=saved.external;
+        this.activeExternalContactCount=saved.external;this.preferredSteps=saved.prefSteps;
         reads.length=0;before=this.readRuleBodies();steps=0;
       };
       if(cp)rollbackOnError=()=>{restore();restoreControl();};
       let lastFailure:{reason:V14StopReason;detail:string}|null=null;
-      const counts=this.adaptiveRefine?[2,4,8,16]:[this.physicsStepsPerTick];
-      for(const n of counts){
-        if(n!==this.physicsStepsPerTick){restore();this.refinementAttempts++;}
+      const counts=this.adaptiveRefine?(this.preferredSteps===8?[8,16]:this.preferredSteps===4?[4,8,16]:[2,4,8,16]):[this.physicsStepsPerTick];
+      let acceptedSteps:number=this.physicsStepsPerTick,acceptedResidual=0;
+      for(let ci=0;ci<counts.length;ci++){
+        const n=counts[ci]!;
+        if(ci>0){restore();this.refinementAttempts++;}
         this.dt=DRIVE_TICK_DT/n;
         if(this.adaptiveRefine)this.adapter.setV14RefinementDt(this.dt);
         let tickResidual=0,tickBatteryExcess=0,tickGearExcess=0;
@@ -439,16 +453,17 @@ export class V14PhysicsSimulation {
             lastFailure={reason:out.reason==='SIM_NUMERICAL_FAILURE'?'SIM_NUMERICAL_FAILURE':'SIM_ENERGY_ANOMALY',detail:JSON.stringify({n,sub,violations:out.settlement?.violations,positiveTickResidualJ:tickResidual,positiveRunResidualJ:out.positiveRunResidualJ,maxBodyAngularSpeedRadS:out.maxBodyAngularSpeedRadS,actual:out.settlement?.actual})};break;
           }
           this.battery=out.settlement.ledger;this.actual=out.settlement.actual;
-          this.currents=new Map(this.actual.map(a=>[a.actuatorId,a.currentA]));
+          if(this.currents.size!==this.actual.length)this.currents.clear();for(let ai=0;ai<this.actual.length;ai++){const a=this.actual[ai]!;this.currents.set(a.actuatorId,a.currentA);}
           const readback=this.recordContacts(out.contacts,before);reads.push(readback);before=readback.bodiesEnd;
         }
-        if(!lastFailure){if(n!==this.physicsStepsPerTick)this.refinementAccepted++;break;}
+        if(!lastFailure){acceptedSteps=n;acceptedResidual=tickResidual;if(ci>0)this.refinementAccepted++;break;}
         // Non-finite state, thrown engine calls, and other numerical failures
         // are not evidence that a smaller dt is safe. Retry energy rejection only.
         if(lastFailure.reason==='SIM_NUMERICAL_FAILURE')break;
       }
       if(this.adaptiveRefine)this.adapter.setV14RefinementDt(baseDt);this.dt=baseDt;
       if(lastFailure){if(rollbackOnError){rollbackOnError();rollbackOnError=undefined;}return fail(lastFailure.reason,lastFailure.detail);}
+      if(this.adaptiveRefine){if(acceptedSteps>=8)this.preferredSteps=acceptedResidual<=0.06?2:8;else if(acceptedSteps===4)this.preferredSteps=acceptedResidual<=0.06?2:4;else this.preferredSteps=2;}
       this.settlements++;
       this.busPower=(this.battery.cumulativeEnergyJ-oldEnergy)/DRIVE_TICK_DT;
       this.tick++;
