@@ -263,11 +263,30 @@ export class CourseRulesEvaluator {
   private readonly isContactStepLab: boolean;
   private readonly contactStepEndSM: number;
   private state: EvaluatorInternalState;
+  private lastEndpoint?: SweptEndpointCache;
+
+  // Worker snapshots and collider definitions are immutable. Reuse geometry
+  // only on an exact match, including after a restore. Velocities, contacts,
+  // motion bounds and the COM are still checked for every physical sample.
+  private matchingEndpoint(bodies: RuleSubstep['bodiesStart'], com: ReadonlyVec3): SweptEndpointCache | undefined {
+    const last = this.lastEndpoint;
+    if (!last || last.bodies.length !== bodies.length ||
+        last.com[0] !== com[0] || last.com[1] !== com[1] || last.com[2] !== com[2]) return;
+    for (let i = 0; i < bodies.length; i++) {
+      const a = last.bodies[i]!, b = bodies[i]!;
+      if (a.bodyIndex !== b.bodyIndex ||
+          a.position[0] !== b.position[0] || a.position[1] !== b.position[1] || a.position[2] !== b.position[2] ||
+          a.rotation[0] !== b.rotation[0] || a.rotation[1] !== b.rotation[1] ||
+          a.rotation[2] !== b.rotation[2] || a.rotation[3] !== b.rotation[3]) return;
+    }
+    return { bodies, com, quats: last.quats, measured: last.measured };
+  }
 
   constructor(
     course: CourseJson,
     colliders: readonly EvaluatorColliderSpec[],
     initialState?: EvaluatorInternalState,
+    private readonly immutableSnapshots = false,
   ) {
     this.course = course;
     this.colliders = colliders;
@@ -546,12 +565,16 @@ export class CourseRulesEvaluator {
         const cp=comPairs[i]!;
         const cStart=(cp.start as {ok:true;com:ReadonlyVec3}).com;
         const cEnd=(cp.end as {ok:true;com:ReadonlyVec3}).com;
-        const nextCache: SweptEndpointCache | undefined = reuseGeom && i + 1 < substeps.length
+        if (i === 0 && reuseGeom && this.immutableSnapshots) {
+          prevCache = this.matchingEndpoint(cp.sub.bodiesStart, cStart);
+        }
+        const nextCache: SweptEndpointCache | undefined = reuseGeom && (this.immutableSnapshots || i + 1 < substeps.length)
           ? { bodies: cp.sub.bodiesEnd, com: cEnd, quats: new Array(this.colliders.length), measured: new Array(this.colliders.length) }
           : undefined;
         sweeps[i]=evaluateSweptInterval(cp.sub.bodiesStart,cp.sub.bodiesEnd,this.colliders,this.course.limits,mode,stepDt,reuseGeom,cStart,cEnd,prevCache,nextCache);
         prevCache=nextCache;
       }
+      this.lastEndpoint = prevCache;
     }catch(err){
       this.state.terminationReason='SIM_NUMERICAL_FAILURE';
       this.state.terminationDetail=err instanceof Error?err.message:String(err);

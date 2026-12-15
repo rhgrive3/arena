@@ -900,6 +900,7 @@ export class CourseSceneView {
       const tGeom = isGoal ? goalThresholdGeom : stdThresholdGeom;
       const tMat = isGoal ? goalStripMat : thresholdMat;
       const threshold = new THREE.Mesh(tGeom, tMat);
+      threshold.name = 'gate-threshold';
       threshold.position.set(0, groundY + 0.005, z);
       threshold.receiveShadow = true;
       gateGroup.add(threshold);

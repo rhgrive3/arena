@@ -12,8 +12,6 @@ import {
   type MainToWorkerMessage,
   type WorkerToMainMessage,
 } from './protocol';
-import { handleValidateRequest } from './p1-validate-handler';
-import { handleP3GenerateCourse, handleP3RunSteps, handleP3VerifyReplay } from './p3-headless-handler';
 import type { P2WorkerSimSession } from './p2-sim-handler';
 import type { RapierPhysicsAdapter } from '@forge-arena/physics-rapier';
 import type { RapierApi } from './p0-browser-suite';
@@ -185,23 +183,29 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
     }
 
     case 'validate': {
-      if (activeRunId !== null) {
-        post({
-          type: 'error',
-          protocolVersion: PROTOCOL_VERSION,
-          workerEpoch: currentEpoch,
-          runId: msg.runId,
-          requestId: msg.requestId,
-          status: 'INVALID_INPUT',
-          code: 'RUN_ALREADY_ACTIVE',
-          message: `Run ${activeRunId} is already in progress.`,
-        });
-        return;
-      }
       const validateEpoch = currentEpoch;
       const validateRunId = msg.runId;
-      activeRunId = validateRunId;
+      // Never reserve the simulation while fetching the validator. A newer
+      // validation may supersede this one before the chunk is ready.
+      const busyAtReceipt = activeRunId;
       try {
+        const { handleValidateRequest } = await import('./p1-validate-handler');
+        if (currentEpoch !== validateEpoch || disposed) return;
+        const busyRun = busyAtReceipt ?? activeRunId;
+        if (busyRun !== null) {
+          post({
+            type: 'error',
+            protocolVersion: PROTOCOL_VERSION,
+            workerEpoch: currentEpoch,
+            runId: validateRunId,
+            requestId: msg.requestId,
+            status: 'INVALID_INPUT',
+            code: 'RUN_ALREADY_ACTIVE',
+            message: `Run ${busyRun} is already in progress.`,
+          });
+          return;
+        }
+        // Synchronous validation has no shared simulation state.
         const response = handleValidateRequest(msg);
         if (currentEpoch !== validateEpoch || disposed) {
           return;
@@ -221,10 +225,6 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
           code: 'VALIDATE_EXECUTION_ERROR',
           message: err instanceof Error ? err.message : String(err),
         });
-      } finally {
-        if (currentEpoch === validateEpoch && activeRunId === validateRunId) {
-          activeRunId = null;
-        }
       }
       break;
     }
@@ -493,6 +493,8 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
     case 'p3_generate_course': {
       const reqEpoch = currentEpoch;
       try {
+        const { handleP3GenerateCourse } = await import('./p3-headless-handler');
+        if (currentEpoch !== reqEpoch || disposed) return;
         const response = handleP3GenerateCourse(msg);
         if (currentEpoch !== reqEpoch || disposed) return;
         post(response);
@@ -548,6 +550,8 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
       const control: NonNullable<typeof p3Control> = { runId, paused: false, stepBudget: 0 };
       p3Control = control;
       try {
+        const { handleP3RunSteps } = await import('./p3-headless-handler');
+        if (currentEpoch !== runEpoch || disposed || activeRunId !== runId) return;
         let createLiveContext: import('./p3-headless-handler').HandleP3RunOptions['createLiveContext'];
         if (msg.machineJsonBytes !== undefined) {
           await ensureRapierLoaded();
@@ -660,6 +664,8 @@ async function handleMessage(msg: MainToWorkerMessage): Promise<void> {
     case 'p3_verify_replay': {
       const reqEpoch = currentEpoch;
       try {
+        const { handleP3VerifyReplay } = await import('./p3-headless-handler');
+        if (currentEpoch !== reqEpoch || disposed) return;
         const response = handleP3VerifyReplay(msg);
         if (currentEpoch !== reqEpoch || disposed) return;
         post(response);

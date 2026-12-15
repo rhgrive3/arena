@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {evaluateSweptInterval,type BodyKinematicState,type EvaluatorColliderSpec,type EvaluatorColliderShape} from '@forge-arena/telemetry';
+import {CourseRulesEvaluator,type RuleSubstep,evaluateSweptInterval,type BodyKinematicState,type EvaluatorColliderSpec,type EvaluatorColliderShape} from '@forge-arena/telemetry';
 import {createPractice01Course} from '@forge-arena/tracks';
 import type {Quat,Vec3} from '@forge-arena/math';
 
@@ -30,4 +30,26 @@ describe('v1.4 combined support/radius geometry',()=>{
       expect(evaluateSweptInterval(start,end,colliders,bounds,'v14-candidate',dt,true)).toEqual(ref);
     }
   });
+});
+
+it('reuses only matching immutable endpoints, even when a pose changes with fixed COM',()=>{
+  const course=createPractice01Course().course;
+  const colliders:EvaluatorColliderSpec[]=[{bodyIndex:0,colliderIndex:0,localPosition:[0,0,0],
+    localRotation:[0,0,0,1],shape:{kind:'box',halfExtents:[0.04,0.03,0.35]}}];
+  const cached=new CourseRulesEvaluator(course,colliders,undefined,true);
+  const reference=new CourseRulesEvaluator(course,colliders);
+  const body=(rotation:Quat,x:number):BodyKinematicState=>({
+    bodyIndex:0,massKg:1,position:[x,.4,-course.startPose.spawnSM],rotation,
+    linvel:[0,0,0],angvel:[0,0,0],isSleeping:false,
+  });
+  const edge=course.limits.halfWidthM-.15;
+  const pose=()=>body([0,0,0,1],edge);
+  for(const start of [pose(),pose(),body([0,1,0,1],edge)]){
+    const sample:RuleSubstep={bodiesStart:[start],bodiesEnd:[pose()],jointsEnd:[],
+      hasExternalContact:true,touchedStepCollider:false,numericalFailureReason:null,vmErrorReason:null,
+      powerEnd:{batteryRemainingJ:10,cumulativeEnergyJ:0,actuators:[]}};
+    const expected=reference.evaluateOuterTick(0,[sample]);
+    expect(expected.terminationReason).toBe(start.rotation[1]===0?null:'INVALID_DESIGN');
+    expect(cached.evaluateOuterTick(0,[sample])).toEqual(expected);
+  }
 });

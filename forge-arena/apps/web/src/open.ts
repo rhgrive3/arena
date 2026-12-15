@@ -4,6 +4,8 @@ import type {V14ReplayRecord} from '@forge-arena/web-worker/open';
 import {mountArenaViewport,getViewportLeakStats,type ArenaViewportController} from './viewport-loader';
 import type {ArenaCameraMode,ArenaBodyPose} from './views/arena-view';
 import {design,type Frame} from './open-design';
+import {GridSession,gridOrder} from './grid-session';
+import {setupGrid,type Entrant} from './grid-entry';
 import {OpenSession,courses,type Finish,type Update} from './open-session';
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -14,8 +16,9 @@ const course=select('course'),feedback=el('feedback'),source=el<HTMLTextAreaElem
 const editor=el<HTMLDialogElement>('editor'),progress=el<HTMLProgressElement>('progress');
 const drawer=el<HTMLDialogElement>('drawer');
 function panel(id:string){
-  for(const name of ['garage','records','analysis'])el(name).hidden=id!==name;
-  el('panelName').textContent=id==='garage'?'GARAGE':id==='records'?'RANKING':'RACE LOG';
+  for(const name of ['garage','records','analysis','grid'])el(name).hidden=id!==name;
+  el('panelName').textContent=id==='grid'?'GRID RACE':id==='garage'?'GARAGE':id==='records'?'RANKING':'RACE LOG';
+  if(id==='grid')grid.open();
   if(!drawer.open)drawer.showModal();
   drawer.scrollTop=0;
 }
@@ -31,7 +34,7 @@ const names:Record<string,string>={'practice-01':'練習区間',hill:'急坂',gr
   'lab-flat':'平地','lab-hill':'坂道','lab-contact-step':'段差接触','lab-endurance':'600 秒耐久'};
 for(const id of courses)course.add(new Option((id.startsWith('lab-')?'LAB · ':'')+names[id],id));
 const hints={Atlas:'大径タイヤとアルミの車体。まずは直進性を確かめよう。',Kestrel:'幅広の軽い樹脂製シャシー。岩場の通り方が鍵。',Swift:'小径タイヤと小型モーター。失速しない速度を探そう。'};
-let view:ArenaViewportController|undefined,session:OpenSession|null=null,paused=false;
+let view:ArenaViewportController|undefined,session:OpenSession|GridSession|null=null,paused=false;
 type Tuning={model:Frame;speed:string;gear:string;steer:string};
 let tuning:Tuning|undefined;
 let model:Frame='Atlas',machine='',ir:MachineIR,root=0;
@@ -40,7 +43,7 @@ const board=new Map<string,{entry:EvaluatedRankedEntry;name:string;machine:strin
 let history: number[]=[],frames=0,bytes=0;
 const showError=(e:unknown)=>feedback.textContent=e instanceof Error?e.message:String(e);
 function save(data:string,name:string){
-  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type:name.endsWith('.txt')?'text/plain':'application/json'}));
   a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function preview(){
@@ -114,20 +117,20 @@ btn('download').onclick=()=>{
 };
 
 let stageName='',phaseLabel='',sessionIsCup=false,failed=false;
-function busy(active:boolean){
+function busy(active:boolean,parallel=false){
   view?.setMoving?.(active);
   if(active)drawer.close();
   document.body.classList.toggle('racing',active);
-  document.body.classList.toggle('finished',!active&&finishes.length>0);
+  document.body.classList.toggle('finished',!active&&!parallel&&finishes.length>0);
   if(!active){
     delete document.body.dataset.lamps;
-    if(finishes.length>0&&finishes.every(f=>f.result.reason==='FINISHED')&&
+    if(!parallel&&finishes.length>0&&finishes.every(f=>f.result.reason==='FINISHED')&&
       (finishes.length===5||!sessionIsCup)&&!failed){
       el('finishRibbon').textContent=finishes.length===5?'CUP CLEAR!':'FINISH!';
       document.body.classList.add('victory');
     }
     el('countdown').textContent='';
-    if(finishes.length===5)el('phase').textContent='CUP  ·  '+finishes.filter(f=>f.result.reason==='FINISHED').length+' / 5 完走';
+    if(!parallel&&finishes.length===5)el('phase').textContent='CUP  ·  '+finishes.filter(f=>f.result.reason==='FINISHED').length+' / 5 完走';
   }
   for(const b of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-panel],#help')))b.disabled=active;
 
@@ -142,7 +145,7 @@ function control(){
   if(!session)return;
   const stop=paused||document.hidden;
   view?.setMoving?.(!stop);
-  el('phase').textContent=stop?'PAUSED':phaseLabel;
+  if(session instanceof OpenSession)el('phase').textContent=stop?'PAUSED':phaseLabel;
   document.body.classList.toggle('paused',stop);
   session.control(stop?'pause':'resume');
 }
@@ -273,3 +276,56 @@ load('verify','replayFile',17*1024*1024,s=>{
 });
 tune();
 void mountArenaViewport(el('viewport'),'standard',ir!,undefined,true).then(v=>{view=v;view.setLivery?.(input('skin').checked&&!!tuning);preview();}).catch(showError);
+
+const grid=setupGrid(names,()=>({raw:machine,painted:!!tuning&&wantsPaint}),save,(cars,id)=>void raceGrid(cars,id));
+async function raceGrid(cars:Entrant[],id:string){
+  if(session||!view){el('gridError').textContent='コースを準備中です';return;}
+  const current=session=new GridSession();
+  const viewport=view;
+  // Keep the last OPEN splits, telemetry and downloadable replay across a sprint.
+  document.body.classList.remove('victory');
+  busy(true,true);
+  course.value=id;preview();
+  document.body.classList.add('grid-racing');
+  el('liveGrid').hidden=false;
+  el('gridTime').textContent='GRID · 準備中';
+  feedback.textContent=names[id]+' · 順位をタップして追走';
+  const positions=el('positions');positions.replaceChildren();
+  const focus=(lane:number)=>{
+    viewport.focusGrid?.(lane);
+    rows.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===lane)));
+  };
+  const rows=cars.map((car,i)=>{
+    const b=document.createElement('button');b.style.setProperty('--team',car.color);
+    const n=document.createElement('strong'),label=document.createElement('span'),value=document.createElement('b');
+    label.textContent=(i+1)+'  '+car.name;
+    b.append(n,label,value);b.onclick=()=>focus(i);positions.append(b);return b;
+  });
+  btn('wide').onclick=()=>focus(-1);
+  try{
+    viewport.startGrid?.(cars);
+    const records=await current.race(cars.map(c=>c.raw),id,input('fast').checked,(lanes,elapsed)=>{
+      viewport.updateGrid?.(lanes);
+      const tick=Math.max(...lanes.map(l=>l.tick));
+      const count=Math.max(0,Math.ceil((360-elapsed)/120));
+      document.body.dataset.lamps=count?String(4-count):tick<70?'go':'';
+      el('countdown').textContent=count?String(count):tick<70?'GO!':'';
+      el('gridTime').textContent='GRID  /  '+(tick/120).toFixed(2)+' s';
+      for(const {lane,rank} of gridOrder(lanes)){
+        const l=lanes[lane]!,b=rows[lane]!;
+        b.style.order=String(rank);
+        b.firstElementChild!.textContent=l.reason&&l.reason!=='FINISHED'?'–':String(rank);
+        b.lastElementChild!.textContent=l.reason==='FINISHED'?(l.tick/120).toFixed(2)+'s':
+          l.reason?'DNF':(100*l.progress).toFixed(1)+'%';
+      }
+    });
+    grid.finish(cars,records);
+    feedback.textContent=el('winner').textContent;
+    panel('grid');
+  }catch(e){showError(e);}
+  finally{
+    session=null;busy(false,true);document.body.classList.remove('grid-racing');
+    el('liveGrid').hidden=true;positions.replaceChildren();btn('wide').onclick=null;
+    viewport.stopGrid?.();preview();
+  }
+}

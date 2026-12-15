@@ -1,3 +1,6 @@
+import {MachineSceneView,sampleCourseTerrainHeight} from '@forge-arena/render';
+import type {GridLane} from '@forge-arena/web-worker/open';
+import type {GridCar} from './viewport-loader';
 import * as T from 'three';
 import type {MachineIR} from '@forge-arena/assembly';
 import type {CourseData} from '@forge-arena/render/course-data';
@@ -238,7 +241,7 @@ export function skyline(scene:T.Scene){
   return ()=>{removeCliffs();sky.removeFromParent();g.dispose();m.dispose();};
 }
 
-export function canyon(scene:T.Scene,c:CourseData,height:(c:CourseData,s:number)=>number){
+export function canyon(scene:T.Scene,c:CourseData,height:(c:CourseData,s:number)=>number,laneWidth=c.widthM){
   const b=new Batch(),edge=c.widthM/2,length=c.runoutM;
   let state=817;
   const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
@@ -292,7 +295,7 @@ export function canyon(scene:T.Scene,c:CourseData,height:(c:CourseData,s:number)
       b.shape(plane,0xfeb531,o.xM,y,-o.sM+side*(depth/2-.018),width,.036,1,-Math.PI/2);
       b.shape(plane,0xffcd36,o.xM+side*(width/2-.016),y,-o.sM,.032,depth,1,-Math.PI/2);
     }
-    if(o.type==='box'&&o.widthM>=c.widthM){
+    if(o.type==='box'&&o.widthM>=laneWidth){
       const count=Math.ceil(width/.17),dx=width/count;
       for(let i=0;i<count;i++){
         b.shape(plane,i%2?black:0xffc018,o.xM-width/2+(i+.5)*dx,y-o.heightM/2,-o.sM+depth/2+.001,dx,o.heightM*.82,.002);
@@ -323,13 +326,13 @@ export function canyon(scene:T.Scene,c:CourseData,height:(c:CourseData,s:number)
 
 // The painted shell is a removable visual for the three standard chassis.
 // Wheel accents inherit each actual wheel's pose, including individual slip.
-export function livery(root:T.Group,ir:MachineIR){
+export function livery(root:T.Group,ir:MachineIR,team?:number){
   const remove:(()=>void)[]=[];
   const body=ir.bodies.find(b=>b.isRoot);
   const chassis=body?.colliders.find(v=>v.partId==='chassis');
   if(!body||chassis?.shape.kind!=='box'||ir.bodies.length!==5)return ()=>{};
   const [w,,d]=chassis.shape.size;
-  const paint=w===.44?0x00d4cc:w===.34?0xff345f:0xff6800;
+  const paint=team??(w===.44?0x00d4cc:w===.34?0xff345f:0xff6800);
   const black=0x142133,cream=0xfff4db;
   for(const part of ir.bodies){
     const parent=root.getObjectByName('body_'+part.bodyId);
@@ -367,4 +370,99 @@ export function livery(root:T.Group,ir:MachineIR){
     remove.push(b.build(parent));
   }
   return ()=>remove.forEach(fn=>fn());
+}
+
+
+/** Parallel copies share the exact course buffers. Lane offsets live on the
+ * parent groups only, never in the controller, solver or scoring inputs. */
+export function parallelTrack(scene:T.Scene,course:T.Group,data:CourseData,cars:GridCar[],host:HTMLElement){
+  const width=data.widthM;
+  const offsets=cars.map((_,i)=>(i-(cars.length-1)/2)*width);
+  const outer={...data,widthM:width*cars.length,gates:[],
+    obstacles:offsets.flatMap(x=>data.obstacles.map(o=>({...o,xM:o.xM+x})))};
+  const removeScenery=canyon(scene,outer,sampleCourseTerrainHeight,width);
+  const paint=new Batch();
+  const lanes=cars.map(({ir,color,painted},i)=>{
+    const road=course.clone(),x=offsets[i]!;
+    road.position.x=x;
+    // Avoid crossbars occluding the chase pack. Keep the timing lines.
+    for(const gate of road.getObjectByName('course-gates')?.children??[]){
+      for(const part of gate.children)part.visible=part.name==='gate-threshold';
+    }
+    const start=road.getObjectByName('course-start-line');
+    if(start)for(const part of start.children)part.visible=part.name==='start-line-strip';
+    const car=new MachineSceneView(ir);
+    car.setShowCom(false);car.setShowAxes(false);
+    const group=car.getGroup();
+    group.visible=false;group.position.x=x;
+    const team=new T.Color(color).getHex();
+    const unpaint=painted?livery(group,ir,team):undefined;
+    scene.add(group,road);
+    // Extend the starting apron behind the physical start to fill portrait framing.
+    const apron=sampleCourseTerrainHeight(data,0);
+    paint.shape(plane,0x343a46,x,apron,9,width,18,1,-Math.PI/2);
+    for(let j=0;j<12;j++){
+      for(const sign of [-1,1]){
+        paint.shape(plane,0x9499a2,x+sign*(width/2-.15),apron+.003,.75+1.5*j,.06,.8,1,-Math.PI/2);
+        paint.shape(plane,0x818591,x+sign*.53,apron+.003,.75+1.5*j,.04,.4,1,-Math.PI/2);
+        paint.shape(plane,0x818591,x+sign*.39,apron+.003,.55+1.5*j,.31,.04,1,-Math.PI/2);
+      }
+    }
+    for(let s=0;s<data.runoutM;s+=.5){
+      const y=sampleCourseTerrainHeight(data,s),dy=sampleCourseTerrainHeight(data,s+.5)-y;
+      for(const sign of [-1,1]){
+        paint.shape(plane,team,x+sign*(width/2-.108),y+.006+dy/2,-s-.25,.072,Math.hypot(.5,dy),1,Math.atan2(dy,.5)-Math.PI/2);
+      }
+    }
+    const tag=document.createElement('span');
+    tag.className='lane-tag';tag.style.setProperty('--team',color);tag.textContent=String(i+1);
+    host.append(tag);
+    const root=ir.bodies.findIndex(b=>b.isRoot);
+    const pos=new T.Vector3(x,.2,-2);
+    const poses=ir.bodies.map(()=>({position:[0,0,0] as [number,number,number],quaternion:[0,0,0,1] as [number,number,number,number]}));
+    return {pos,tag,retired:false,update(l:GridLane){
+      this.retired=!!l.reason&&l.reason!=='FINISHED';
+      const v=new Float32Array(l.poses);
+      for(let j=0;j<poses.length;j++){
+        const p=poses[j]!;
+        for(let k=0;k<3;k++)p.position[k]=v[j*7+k]!;
+        for(let k=0;k<4;k++)p.quaternion[k]=v[j*7+3+k]!;
+      }
+      car.applyBodyPoses(poses);
+      pos.fromArray(poses[root]!.position);pos.x+=x;
+      group.visible=pos.y> -1.5;
+    },dispose(){tag.remove();group.removeFromParent();road.removeFromParent();unpaint?.();car.dispose();}};
+  });
+  const erase=paint.build(scene,true);
+  const scratch=new T.Vector3(),target=new T.Vector3();
+  let focus=-1;
+  return {
+    update(field:GridLane[]){lanes.forEach((lane,i)=>lane.update(field[i]!));},
+    focus(i:number){focus=i;},
+    camera(cam:T.PerspectiveCamera){
+      const selected=lanes[focus];
+      const active=lanes.filter(l=>!l.retired&&l.pos.y> -1.5);
+      const field=active.length?active:lanes;
+      const front=Math.min(...field.map(l=>l.pos.z)),rear=Math.max(...field.map(l=>l.pos.z));
+      if(selected&&selected.pos.y> -1.5){
+        target.copy(selected.pos);target.y+=.18;target.z-=.45;
+        cam.position.copy(target).add(scratch.set(.14,1.12,cam.aspect<.6?3.35:2.6));
+      }else{
+        const z=(front+rear)/2;
+        const spread=(rear-front)/2;
+        const half=Math.max(...field.map(l=>Math.abs(l.pos.x)))+1;
+        const d=Math.max(3.6,half*2.25/cam.aspect+spread*.85,spread*2.65+2.8);
+        target.set(0,sampleCourseTerrainHeight(data,-z)+.3,z-d*.08);
+        cam.position.copy(target).add(scratch.set(0,d*.56,d*.83));
+      }
+      cam.lookAt(target);cam.updateMatrixWorld();
+      for(const lane of lanes){
+        const p=scratch.copy(lane.pos);p.y+=.5;p.project(cam);
+        lane.tag.hidden=lane.pos.y<=-1.5||Math.abs(p.x)>.95||Math.abs(p.y)>.92||Math.abs(p.z)>1;
+        lane.tag.style.left=(50+50*p.x)+'%';lane.tag.style.top=(50-50*p.y)+'%';
+      }
+      return target;
+    },
+    dispose(){erase();removeScenery();for(const l of lanes)l.dispose();},
+  };
 }

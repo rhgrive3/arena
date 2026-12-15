@@ -2341,8 +2341,12 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     const roles=selection?[] as number[]:undefined;
     for(const id of this.colliderOrder){
       const c=this.colliderRecords.get(id);if(!c||c.isSensor)continue;
-      const live=this.world.getCollider(c.handle);
-      if(!live||!live.isValid())continue;
+      // Fixed v1.4 topology owns all handles. Mutations invalidate
+      // fixedReadback, and external access must retain live validation.
+      if (!this.fixedReadback || this.worldExposed || this.colliderExposed) {
+        const live=this.world.getCollider(c.handle);
+        if(!live||!live.isValid())continue;
+      }
       if(!selection){colliders.push(c);continue;}
       const machine=selection.machine.has(id),env=selection.environment.has(id);
       const role=machine?2:env?4:0;

@@ -1,3 +1,4 @@
+import {checkGrid} from './grid-race.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {chromium} from 'playwright-core';
@@ -90,6 +91,14 @@ try{
   await p.click('#cup');await wait();
   assert.match(await p.textContent('#board'),/4\/5 完走/);
   assert.equal(await p.locator('#splits .row').count(),5);
+  const splits=await p.textContent('#splits');
+  await checkGrid(p);
+  assert.equal(await p.textContent('#splits'),splits);
+  await p.click('[data-panel=analysis]');
+  const cupFile=p.waitForEvent('download');
+  await p.click('#download');
+  assert.equal(JSON.parse(await fs.readFile(await (await cupFile).path(),'utf8')).runs.length,5);
+  await p.click('#back');
   assert.deepEqual(errors,[]);
   await p.click('[data-panel=records]');
   await p.screenshot({path:'/tmp/forge-ranking.png',fullPage:true});

@@ -456,7 +456,13 @@ export class V14PhysicsSimulation {
             this.maxBatteryExcess=Math.max(this.maxBatteryExcess,tickBatteryExcess);this.maxGearExcess=Math.max(this.maxGearExcess,tickGearExcess);
           }
           if(out.reason!=='OK'||out.settlement?.ledger==null||tickResidual>this.limits.maxPositiveTickResidualJ||tickBatteryExcess>this.limits.electrical.perTickJ||tickGearExcess>this.limits.electrical.perTickJ){
-            lastFailure={reason:out.reason==='SIM_NUMERICAL_FAILURE'?'SIM_NUMERICAL_FAILURE':'SIM_ENERGY_ANOMALY',detail:JSON.stringify({n,sub,violations:out.settlement?.violations,positiveTickResidualJ:tickResidual,positiveRunResidualJ:out.positiveRunResidualJ,maxBodyAngularSpeedRadS:out.maxBodyAngularSpeedRadS,actual:out.settlement?.actual})};break;
+            const reason=out.reason==='SIM_NUMERICAL_FAILURE'?'SIM_NUMERICAL_FAILURE':'SIM_ENERGY_ANOMALY';
+            // Energy retries discard the prior attempt. Serialize only a terminal rejection.
+            const terminal=reason==='SIM_NUMERICAL_FAILURE'||ci===counts.length-1;
+            const detail=terminal?JSON.stringify({n,sub,violations:out.settlement?.violations,positiveTickResidualJ:tickResidual,
+              positiveRunResidualJ:out.positiveRunResidualJ,maxBodyAngularSpeedRadS:out.maxBodyAngularSpeedRadS,actual:out.settlement?.actual}):'';
+            lastFailure={reason,detail};
+            break;
           }
           this.battery=out.settlement.ledger;this.actual=out.settlement.actual;
           if(this.currents.size!==this.actual.length)this.currents.clear();for(let ai=0;ai<this.actual.length;ai++){const a=this.actual[ai]!;this.currents.set(a.actuatorId,a.currentA);}

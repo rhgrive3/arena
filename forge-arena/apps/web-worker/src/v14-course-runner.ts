@@ -1,4 +1,5 @@
 import {OPEN_RULES,OPEN_SCORING} from './open-cup';
+export {OPEN_COURSES,OPEN_SEED} from './open-cup';
 import {forgeEngineWasmSha256} from '@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.js';
 /** Real v1.4 local candidate run. No v1.3 state digest, replay codec, or commit manifest. */
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
@@ -77,7 +78,7 @@ export class V14CourseRun {
     this.obstacleIds=new Set(course.labMode==='contact-step'?course.obstacles.map(o=>o.id):[]);
     this.rootIndex=assembled.ir.bodies.findIndex(b=>b.bodyId===assembled.ir.rootBodyId);
     if(this.rootIndex<0)throw new Error('Missing root body');
-    this.evaluator=new CourseRulesEvaluator(course,colliders);
+    this.evaluator=new CourseRulesEvaluator(course,colliders,undefined,true);
     this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks,solverIterations:calibration?.solverIterations,physicsStepsPerTick:calibration?.physicsStepsPerTick,adaptiveRefine:calibration?.adaptiveRefine,extendedRefine:calibration?.extendedRefine,acceleration:calibration?.acceleration,internalPgsIterations:calibration?.internalPgsIterations,contactNaturalFrequency:calibration?.contactNaturalFrequency,contactSpeedUncertaintyRadS:calibration?.contactSpeedUncertaintyRadS,maxCcdSubsteps:calibration?.maxCcdSubsteps,externalContactsOnly:calibration?.externalContactsOnly??(assembled.ir.metrics.colliderCount>=32)});
   }
   refinementStats(){return this.sim.refinementStats();}
