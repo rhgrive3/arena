@@ -117,8 +117,28 @@
 <button data-panel="garage" id="customize"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#tools"/></svg><span><small>GARAGE</small>ガレージ</span></button></div>
 <div class="start"><p id="feedback" role="status"></p>
 <div class="actions"><label id="turbo"><input type="checkbox" id="fast">高速</label><button id="practice"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#timer"/></svg><span><small>FREE RUN</small>試走</span></button><button id="cup"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#trophy"/></svg><span><small>5 COURSE CUP</small>カップに挑戦</span><i>❯❯</i></button><button id="pause" hidden>一時停止</button><button id="abort" hidden>中断</button></div></div></div>
+<button id="duel" data-panel="grid"><svg viewBox="0 0 44 32" aria-hidden="true"><path stroke="none" fill="#ffec63" d="M4 4h9l12 12-12 12H4l12-12zm15 0h9l12 12-12 12h-9l12-12z"/></svg><span><small>GRID RACE</small>AI 対戦</span><b>2–4</b></button>
+<div id="liveGrid" hidden>
+<div id="tower"><strong id="gridTime">GRID RACE</strong><div id="positions"></div></div>
+<button id="wide">全車を見る</button>
+</div>
 </main>
 <dialog id="drawer"><div class="section-title"><span id="panelName"></span><button id="back">コースへ　×</button></div>
+<section id="grid" hidden>
+  <div id="gridResults" hidden><h2 id="winner"></h2><div id="classification"></div></div>
+  <label for="gridCourse">対戦コース<select id="gridCourse"></select></label>
+  <p>AIごとの機体JSONを選ぶか、サンプルで対戦。全車同時にスタートし、同じ地形の独立レーンで先着を競います。</p>
+  <div id="slots"></div>
+  <div class="actions"><button id="addLane">＋ 1 台</button><button id="importGrid">まとめて読込</button></div>
+  <input type="file" accept=".json" id="gridFiles" multiple hidden>
+  <p id="gridError" role="alert"></p>
+  <button id="startGrid">一斉スタート</button>
+  <details><summary>複数のAIに機体を作ってもらうには</summary>
+    <p>下の設計依頼を各AIに渡し、返ってきた機体を1台ずつ .json 形式で保存します。「まとめて読込」で2〜4ファイルを選び、各欄にAI名を入力してください。機体と制御式は端末内で実行します。</p>
+    <button id="brief">設計依頼と機体例を保存</button>
+    <p>走行中は順位欄をタップして追走。完走はゴールした物理tick順で、同じtickは同着。未完走は到達率で比較します。OPENの5戦順位には入りません。</p>
+  </details>
+</section>
 <section id="garage">
   <div class="section-title"><h2>機体を選ぶ</h2><button id="edit">JSON 編集</button></div>
   <fieldset id="tuning">

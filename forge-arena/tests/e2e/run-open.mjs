@@ -1,3 +1,4 @@
+import {checkGrid} from './grid-race.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {chromium} from 'playwright-core';
@@ -101,5 +102,8 @@ try{
   assert.equal(await p.inputValue('#gear'),'10');
   assert.equal(await p.getAttribute('[data-model=Atlas]','aria-pressed'),'true');
   for(const id of ['speed','steer','gear'])assert(await p.isEnabled('#'+id));
+  await p.click('#back');
+  await checkGrid(p);
+  assert.deepEqual(errors,[]);
   console.log('OPEN E2E PASS',await p.textContent('#board'));
 }finally{await browser.close();await host?.stop();}

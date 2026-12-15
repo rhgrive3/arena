@@ -348,7 +348,12 @@ export interface ArenaPlaybackFrameOptions {
   readonly ghostStates?: readonly ArenaPlaybackGhostState[];
 }
 
+export interface GridCar {ir:MachineIR;color:string;painted:boolean}
 export interface ArenaViewportController {
+  startGrid?(cars:GridCar[]):void;
+  updateGrid?(lanes:import('@forge-arena/web-worker/open').GridLane[]):void;
+  focusGrid?(index:number):void;
+  stopGrid?():void;
   setLivery?(enabled:boolean):void;
   setMoving?(moving:boolean):void;
   setMachine(ir: MachineIR | null): void;
@@ -431,6 +436,10 @@ export async function mountArenaViewport(
     },
     onFrame: (dtMs) => {
       budget(dtMs);
+      if(grid){
+        engine.updateShadowTarget(grid.camera(engine.getCamera() as THREE.PerspectiveCamera));
+        return;
+      }
       cameraCtrl?.update(dtMs / 1000);
     },
     onHudPerfUpdate: (snap) => {
@@ -449,6 +458,7 @@ export async function mountArenaViewport(
     },
   });
 
+  let grid:ReturnType<typeof import('./race-art').parallelTrack>|undefined;
   const art=open?await import('./race-art'):null;
   // Gate text is rasterized only once. Start loading the face before painting,
   // and keep the canvas fallback usable if the font is unavailable.
@@ -554,6 +564,23 @@ export async function mountArenaViewport(
   };
 
   return {
+    startGrid(cars){
+      if(!courseView||!art||grid||disposed)throw Error('3D コースを準備中です');
+      removeCanyon?.();removeCanyon=undefined;
+      grid=art.parallelTrack(engine.scene,courseView.group,courseData,cars,hostEl);
+      courseView.group.visible=false;
+      if(machineView)machineView.getGroup().visible=false;
+      wake();
+    },
+    updateGrid(lanes){grid?.update(lanes);wake();},
+    focusGrid(index){grid?.focus(index);wake();},
+    stopGrid(){
+      if(!grid)return;
+      grid.dispose();grid=undefined;
+      if(courseView)courseView.group.visible=true;
+      if(machineView)machineView.getGroup().visible=true;
+      updateCanyon();wake();
+    },
     setMoving(active:boolean){
       if(disposed||!open||moving===active)return;
       moving=active;slowFrames=fastFrames=0;
@@ -730,7 +757,7 @@ export async function mountArenaViewport(
     dispose(): void {
       if (disposed) return;
       disposed = true;
-      removePaint?.();removeCanyon?.();removeSky?.();
+      grid?.dispose();removePaint?.();removeCanyon?.();removeSky?.();
       events.abort();resize?.disconnect();window.clearTimeout(idleTimer);
       cameraCtrl?.dispose();
       cameraCtrl = null;

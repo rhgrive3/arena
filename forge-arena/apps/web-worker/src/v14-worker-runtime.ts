@@ -1,3 +1,4 @@
+import {gridHandler,type GridRequest} from './grid';
 /** Dedicated candidate worker: wall-clock pacing and transferable poses only; physics dt is immutable. */
 import type {V14WorkerRequest,V14WorkerResponse,V14Timing,V14EngineIdentity} from './v14-contract';
 import type {V14CourseRun} from './v14-course-runner';
@@ -89,8 +90,10 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
   }catch(err){send({type:'error',runId:a.id,message:err instanceof Error?err.message:String(err)});}
   finally{runner?.dispose();if(active===a)active=null;}
 }
-ctx.addEventListener('message',(event:MessageEvent<V14WorkerRequest>)=>{
+const grid=gridHandler(ctx,engine);
+ctx.addEventListener('message',(event:MessageEvent<V14WorkerRequest|GridRequest>)=>{
   const msg=event.data;
+  if(msg?.type==='grid'||msg?.type==='gridRecycle'||msg?.type==='gridPause'){void grid(msg);return;}
   if(!msg||typeof msg.runId!=='string')return;
   if(msg.type==='start'){void run(msg);return;}
   const a=active;
