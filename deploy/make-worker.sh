@@ -3,6 +3,9 @@
 # Run in a project root after `npm run build` has produced dist/index.html.
 # Writes worker.js (serves dist/index.html and every other file under dist/)
 # and wrangler.jsonc. Single-file (vite-plugin-singlefile) builds need no asset upload.
+# Optional server API: if the project has worker/api.ts, it must export handleApi(request, env, ctx);
+# requests under /api/ go to it, its other exports (e.g. Durable Object classes) are re-exported,
+# and worker/wrangler.json (bindings, migrations) is merged into wrangler.jsonc.
 set -euo pipefail
 name=${1:?worker name required}
 test -f dist/index.html || { echo "::error::dist/index.html not found" >&2; exit 1; }
@@ -43,16 +46,25 @@ while IFS= read -r f; do
   i=$((i + 1))
 done < <(find dist -type f ! -name index.html | sort)
 
+api=""
+if [ -f worker/api.ts ]; then api=1; fi
+
 {
   echo 'import html from "./dist/index.html";'
+  if [ -n "$api" ]; then
+    echo 'import { handleApi } from "./worker/api.ts";'
+    echo 'export * from "./worker/api.ts";'
+  fi
   cat "$imports"
   echo 'const files = {'
   cat "$entries"
   echo '};'
   cat <<'JS'
 export default {
-  async fetch(request) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
+    // typeof is safe even when no API module declared handleApi.
+    if (typeof handleApi === "function" && pathname.startsWith("/api/")) return handleApi(request, env, ctx);
     const file = files[pathname];
     if (file) {
       return new Response(file[0], {
@@ -81,4 +93,17 @@ cat > wrangler.jsonc <<JSON
   ]
 }
 JSON
+if [ -n "$api" ] && [ -f worker/wrangler.json ]; then
+  python3 -I - wrangler.jsonc worker/wrangler.json <<'PY'
+import json, sys
+config_path, extra_path = sys.argv[1], sys.argv[2]
+config = json.load(open(config_path))
+extra = json.load(open(extra_path))
+for key in ("name", "main", "rules"):
+    extra.pop(key, None)
+config.update(extra)
+json.dump(config, open(config_path, "w"), indent=2)
+PY
+  echo "Merged worker/wrangler.json into wrangler.jsonc"
+fi
 echo "Generated worker.js with $i asset(s) and wrangler.jsonc (name: $name)"
