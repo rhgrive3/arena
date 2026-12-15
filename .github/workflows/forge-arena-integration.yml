@@ -56,8 +56,12 @@ jobs:
       - name: Build production web bundle
         run: npm run build
 
-      - name: Run all Vitest suites
-        run: npm test
+      # Measure wall-clock budgets without CPU contention from concurrent suites.
+      - name: Run all performance suites sequentially
+        run: npm test -- tests/perf/ --no-file-parallelism
+
+      - name: Run remaining Vitest suites
+        run: npm test -- --exclude 'tests/perf/**'
 
       - name: Audit WASM determinism (LEB128 opcode & import check)
         run: npm run audit:wasm

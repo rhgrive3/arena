@@ -683,6 +683,9 @@ describe('P1 Performance Benchmark & Spec 10.3 Budget Verification', () => {
       expect(fs.existsSync(outPath)).toBe(true);
     }
 
+    // Emit raw-sample percentile summaries even when the gate fails in CI.
+    console.info('P1_BUDGET', JSON.stringify(report.budgetsSection10_3));
+
     // Spec 10.3 budget assertions
     expect(report.budgetsSection10_3.referenceRoverWithinBudget).toBe(true);
     expect(report.budgetsSection10_3.maxScaleFixtureWithinBudget).toBe(true);

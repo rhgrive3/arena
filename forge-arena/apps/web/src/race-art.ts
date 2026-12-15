@@ -254,8 +254,12 @@ export function canyon(scene:T.Scene,c:CourseData,height:(c:CourseData,s:number)
       const lip=side*(edge+.22);
       const near:Point=[lip,y-.005,-s],far:Point=[lip,y+dy-.005,-s-.5];
       const foot:Point=[lip,y-.36,-s],end:Point=[lip,y+dy-.36,-s-.5];
-      b.triangle(0x5e5047,near,side>0?foot:far,side>0?far:foot);
-      b.triangle(0x5e5047,far,side>0?foot:end,side>0?end:foot);
+      // Only this thin riser needs both windings. Chase and orbit can see
+      // opposite sides, while the rest of the opaque batch stays FrontSide.
+      b.triangle(0x5e5047,near,foot,far);
+      b.triangle(0x5e5047,near,far,foot);
+      b.triangle(0x5e5047,far,foot,end);
+      b.triangle(0x5e5047,far,end,foot);
       b.shape(plane,i%4<2?white:red,side*(edge+.11),y-.005+dy/2,-s-.25,.22,span+.003,1,a-Math.PI/2);
       if(i%2===0){
         const offset=edge+1.4+rand()*5,r=.18+rand()*.8;
