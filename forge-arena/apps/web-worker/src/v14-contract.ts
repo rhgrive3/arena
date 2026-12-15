@@ -9,6 +9,8 @@ export const V14_LEGACY_SCALAR_ENGINE:V14EngineIdentity={engineVariant:'scalar',
 export const V14_SCALAR_ENGINE:V14EngineIdentity={engineVariant:'scalar',engineWasmSha256:'7d1fcf99fc8d3196b8009382c7129357b14b371e8e9528e8c8cf933c87622b59'};
 export const V14_SIMD_ENGINE:V14EngineIdentity={engineVariant:'deterministic-simd128',engineWasmSha256:'b6d421ecddb31ab002d3295208a3133037e195e2db0a10a8b5f2245d9ca5ed66'};
 
+/** Ruleset/catalog/engine identity written into results and replays, and the only versions replays accept. */
+export const V14_RESULT_IDENTITY={rulesetVersion:'terrain-open-1-v14-candidate',catalogVersion:'ground-1.2',engineVersion:'0.21.0'} as const;
 export type V14ResultReason = 'FINISHED'|'TIME_LIMIT'|'OUT_OF_BOUNDS'|'ENVELOPE_LIMIT'|'INVALID_DESIGN'|'SIM_ENERGY_ANOMALY'|'SIM_NUMERICAL_FAILURE'|'HOST_ABORT';
 export interface V14Result extends V14EngineIdentity {
   readonly resultVersion:'1.4-candidate';

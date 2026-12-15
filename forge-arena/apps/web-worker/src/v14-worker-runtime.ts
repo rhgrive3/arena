@@ -7,6 +7,12 @@ declare const __FORGE_V14_PHYSICS_DEFAULT__:string|undefined;
 export function buildDefaultV14PhysicsProfile():V14PhysicsProfile {
   return resolveV14PhysicsProfile(typeof __FORGE_V14_PHYSICS_DEFAULT__==='string'?__FORGE_V14_PHYSICS_DEFAULT__:undefined);
 }
+/** Profile for a worker start request: undefined or null (absent) → build default; anything else must be registered. */
+export function selectWorkerV14PhysicsProfile(requested:unknown):V14PhysicsProfile {
+  if(requested===undefined||requested===null)return buildDefaultV14PhysicsProfile();
+  if(typeof requested!=='string')throw new RangeError('Invalid v1.4 physics profile in start request');
+  return resolveV14PhysicsProfile(requested);
+}
 export function startV14Worker(engine:V14EngineIdentity):void {
 const ctx=self as unknown as DedicatedWorkerGlobalScope;
 type Active={id:string;paused:boolean;aborted:boolean;buffer:ArrayBuffer|null;inFlight:boolean;bodyCount:number};
@@ -24,7 +30,8 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
     // Register message listeners before asynchronous WASM/module evaluation.
     const {V14CourseRun}=await import('./v14-course-runner');
     // Explicit per-run selection (rollback flag) wins; unknown ids are rejected, never defaulted.
-    const physics=msg.physicsProfile===undefined?buildDefaultV14PhysicsProfile():resolveV14PhysicsProfile(msg.physicsProfile);
+    // undefined or null (absent) → build default, so a malformed null can never bypass a build-wide rollback.
+    const physics=selectWorkerV14PhysicsProfile(msg.physicsProfile);
     runner=new V14CourseRun(msg.machineJson,msg.courseId,msg.seed,physics,engine);
     a.bodyCount=runner.bodyCount;a.buffer=new ArrayBuffer(a.bodyCount*28);
     let deadline=performance.now();

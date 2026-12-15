@@ -5,7 +5,7 @@ import {V14PhysicsSimulation} from '@forge-arena/sim-core';
 import {CourseRulesEvaluator,computeCompetitionScore,PROVISIONAL_SCORING_CONFIG_V1,
   type EvaluatorColliderSpec,type SubstepOutcome} from '@forge-arena/telemetry';
 import {createP2CourseEnvironment,resolveCourseForRun} from './p2p3-course-environment';
-import {V14_SCALAR_ENGINE,V14_SIMD_ENGINE,V14_LEGACY_SCALAR_ENGINE,type V14EngineIdentity,type V14ReplayRecord,type V14Result,type V14ResultReason,type V14Telemetry} from './v14-contract';
+import {V14_RESULT_IDENTITY,V14_SCALAR_ENGINE,V14_SIMD_ENGINE,V14_LEGACY_SCALAR_ENGINE,type V14EngineIdentity,type V14ReplayRecord,type V14Result,type V14ResultReason,type V14Telemetry} from './v14-contract';
 import {V14_CUSTOM_PHYSICS_ID,V14_CUSTOM_PHYSICS_VERSION,V14_DEFAULT_PHYSICS_PROFILE,resolveRecordedV14PhysicsProfile,sameV14Calibration,
   type V14Calibration,type V14PhysicsProfile,type V14PhysicsProfileId} from './v14-physics-profile';
 
@@ -146,7 +146,7 @@ export class V14CourseRun {
       computeCompetitionScore({reason:this.reason,progress:this.progress,ticks:this.tick,
         energyJ:battery.cumulativeEnergyJ,costCr:metrics.totalCostCr,isLab:this.lab},PROVISIONAL_SCORING_CONFIG_V1)?.score??null;
     return {resultVersion:'1.4-candidate',provenance:'local',calibrated:false,
-      rulesetVersion:'terrain-open-1-v14-candidate',catalogVersion:'ground-1.2',engineVersion:'0.21.0',...this.engine,
+      ...V14_RESULT_IDENTITY,...this.engine,
       physicsProfile:this.physicsId,physicsVersion:this.physicsVersion,physicsCalibration:this.physicsCalibration,
       courseId:this.courseId,machineHash:this.sim.machine.machineHash,courseHash:this.courseHash,
       ticks:this.tick,timeS:this.tick/120,progress:this.progress,energyJ:battery.cumulativeEnergyJ,
@@ -179,7 +179,7 @@ export function verifyV14Replay(record:V14ReplayRecord,engine:V14EngineIdentity=
   if(record.replayFormat!=='forge-v14-replay-1')throw new RangeError('Unknown v1.4 replay format');
   const profile=resolveRecordedV14PhysicsProfile(record.physicsProfile,record.physicsVersion);
   if(!sameV14Calibration(profile.calibration,record.physicsCalibration))throw new RangeError('v1.4 replay calibration does not match '+profile.physicsVersion);
-  if(record.rulesetVersion!=='terrain-open-1-v14-candidate'||record.catalogVersion!=='ground-1.2'||record.engineVersion!=='0.21.0')
+  if(record.rulesetVersion!==V14_RESULT_IDENTITY.rulesetVersion||record.catalogVersion!==V14_RESULT_IDENTITY.catalogVersion||record.engineVersion!==V14_RESULT_IDENTITY.engineVersion)
     throw new RangeError('Unsupported v1.4 replay ruleset/catalog/engine version');
   // Recorded engine must be a known variant/hash pair. Scalar and SIMD are verified bit-identical
   // (cross-engine/architecture parity gates), so a record may be re-simulated on either.

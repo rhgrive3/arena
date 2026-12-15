@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {describe,expect,it} from 'vitest';
 import {V14CourseRun,verifyV14Replay} from '../../apps/web-worker/src/v14-course-runner';
-import {buildDefaultV14PhysicsProfile} from '../../apps/web-worker/src/v14-worker-runtime';
+import {buildDefaultV14PhysicsProfile,selectWorkerV14PhysicsProfile} from '../../apps/web-worker/src/v14-worker-runtime';
 import {selectV14PhysicsProfile} from '../../apps/web/src/views/v14-run-panel';
 import {V14_DEFAULT_PHYSICS_PROFILE,V14_PHYSICS_PROFILES,V14_PHYSICS_REFINED,V14_PHYSICS_SINGLE_STEP,
   V14_PHYSICS_BUILD_FLAG,V14_PHYSICS_QUERY_FLAG,resolveRecordedV14PhysicsProfile,resolveV14PhysicsProfile,sameV14Calibration} from '../../apps/web-worker/src/v14-physics-profile';
@@ -67,6 +67,11 @@ describe('v1.4 physics profile registry and rollback flag',()=>{
       expect(selectV14PhysicsProfile('?forgeV14Physics=')).toBe('v14-single-step');
       expect(selectV14PhysicsProfile('')).toBe('v14-single-step');
       expect(buildDefaultV14PhysicsProfile()).toBe(V14_PHYSICS_SINGLE_STEP);
+      // Review finding (PR #15): a null/absent worker request field must also keep the build rollback.
+      expect(selectWorkerV14PhysicsProfile(undefined)).toBe(V14_PHYSICS_SINGLE_STEP);
+      expect(selectWorkerV14PhysicsProfile(null)).toBe(V14_PHYSICS_SINGLE_STEP);
+      expect(selectWorkerV14PhysicsProfile('v14-refined')).toBe(V14_PHYSICS_REFINED);
+      for(const bad of ['',0,{},'bogus'])expect(()=>selectWorkerV14PhysicsProfile(bad)).toThrow(RangeError);
       expect(selectV14PhysicsProfile('?forgeV14Physics=v14-refined')).toBe('v14-refined');
     }finally{delete g.__FORGE_V14_PHYSICS_DEFAULT__;}
     expect(()=>selectV14PhysicsProfile('?forgeV14Physics=bogus')).toThrow(RangeError);
