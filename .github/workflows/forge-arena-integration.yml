@@ -58,9 +58,11 @@ jobs:
 
       # Measure wall-clock budgets without CPU contention from concurrent suites.
       - name: Run all performance suites sequentially
+        id: perf
         run: npm test -- tests/perf/ --no-file-parallelism
 
       - name: Run remaining Vitest suites
+        if: ${{ !cancelled() && (steps.perf.outcome == 'success' || steps.perf.outcome == 'failure') }}
         run: npm test -- --exclude 'tests/perf/**'
 
       - name: Audit WASM determinism (LEB128 opcode & import check)
