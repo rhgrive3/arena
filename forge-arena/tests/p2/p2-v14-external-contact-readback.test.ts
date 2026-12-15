@@ -46,6 +46,10 @@ it('compares all physical outputs except the explicitly projected contact list',
 it('preserves all published course telemetry, pose and outcome including abnormal stops',()=>{
  for(const mode of ['rover','powered']){
  const raw=load(mode),a=new V14CourseRun(raw,'practice-01',undefined,{solverIterations:24,externalContactsOnly:false}),b=new V14CourseRun(raw,'practice-01',undefined,{solverIterations:24,externalContactsOnly:true});
- try{for(let i=0;i<700&&!a.done&&!b.done;i++){a.step();b.step();expect(a.done).toBe(b.done);expect(a.telemetry()).toEqual(b.telemetry());const x=new ArrayBuffer(a.bodyCount*28),y=new ArrayBuffer(b.bodyCount*28);a.writePoses(x);b.writePoses(y);expect(new Float32Array(x)).toEqual(new Float32Array(y));}if(!a.done)a.abort();if(!b.done)b.abort();expect(a.result()).toEqual(b.result());}finally{a.dispose();b.dispose();}
+ try{for(let i=0;i<700&&!a.done&&!b.done;i++){a.step();b.step();expect(a.done).toBe(b.done);expect(a.telemetry()).toEqual(b.telemetry());const x=new ArrayBuffer(a.bodyCount*28),y=new ArrayBuffer(b.bodyCount*28);a.writePoses(x);b.writePoses(y);expect(new Float32Array(x)).toEqual(new Float32Array(y));}if(!a.done)a.abort();if(!b.done)b.abort();
+ // physicsCalibration records the (intentionally different) inputs; every physical/outcome field must match exactly.
+ const {physicsCalibration:ca,...ra}=a.result(),{physicsCalibration:cb,...rb}=b.result();
+ expect(ca).toEqual({solverIterations:24,externalContactsOnly:false});expect(cb).toEqual({solverIterations:24,externalContactsOnly:true});
+ expect(ra).toEqual(rb);}finally{a.dispose();b.dispose();}
  }
 },30000);

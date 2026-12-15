@@ -8,8 +8,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
 
 const packages=[readV14EnginePackage(repoRoot,'scalar'),readV14EnginePackage(repoRoot,'simd')];
+// v1.4 physics rollback flag (docs/v14-physics-activation.md). Unset → v14-refined.
+const physicsDefault=process.env.FORGE_V14_PHYSICS_PROFILE??'v14-refined';
+if(physicsDefault!=='v14-refined'&&physicsDefault!=='v14-single-step')throw new Error('Unknown FORGE_V14_PHYSICS_PROFILE: '+physicsDefault);
 export default defineConfig(({command})=>({
-  define:{__FORGE_V14_SIMD_AVAILABLE__:JSON.stringify(command==='build'),__FORGE_V14_SCALAR_CORRECTED__:JSON.stringify(command==='build')},
+  define:{__FORGE_V14_SIMD_AVAILABLE__:JSON.stringify(command==='build'),__FORGE_V14_SCALAR_CORRECTED__:JSON.stringify(command==='build'),
+    __FORGE_V14_PHYSICS_DEFAULT__:JSON.stringify(physicsDefault)},
   plugins: [forgeRapierGlue(), wasm()],
   resolve: {
     alias: [

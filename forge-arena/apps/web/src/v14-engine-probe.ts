@@ -1,7 +1,7 @@
-import type {V14WorkerRequest,V14WorkerResponse} from '@forge-arena/web-worker';
+import type {V14WorkerRequest,V14WorkerResponse,V14PhysicsProfileId} from '@forge-arena/web-worker';
 import {createV14RunWorker,supportsV14Simd} from './views/v14-worker-factory';
-export interface ProbeResult{result:unknown;poses:number[];telemetry:unknown[];timing:unknown}
-function run(preference:'auto'|'scalar',machineJson:string):Promise<ProbeResult>{
+export interface ProbeResult{result:unknown;poses:number[];telemetry:unknown[];timing:unknown;replay:unknown}
+function run(preference:'auto'|'scalar',machineJson:string,physicsProfile?:V14PhysicsProfileId):Promise<ProbeResult>{
   return new Promise((resolve,reject)=>{
     const worker=createV14RunWorker(preference),runId='engine-probe',telemetry:unknown[]=[];
     let poses:number[]=[];
@@ -14,9 +14,10 @@ function run(preference:'auto'|'scalar',machineJson:string):Promise<ProbeResult>
       if(m.type==='snapshot'){poses=Array.from(new Float32Array(m.buffer));worker.postMessage({type:'recycle',runId,buffer:m.buffer} satisfies V14WorkerRequest,[m.buffer]);}
       else if(m.type==='telemetry')telemetry.push(m.telemetry);
       else if(m.type==='error'){close();reject(Error(m.message));}
-      else if(m.type==='result'){close();resolve({result:m.result,poses,telemetry,timing:m.timing});}
+      else if(m.type==='result'){close();resolve({result:m.result,poses,telemetry,timing:m.timing,replay:m.replay});}
     });
-    worker.postMessage({type:'start',runId,machineJson,courseId:'practice-01',realtime:false} satisfies V14WorkerRequest);
+    // physicsProfile omitted → the worker's build default, i.e. the real default path.
+    worker.postMessage({type:'start',runId,machineJson,courseId:'practice-01',realtime:false,...(physicsProfile?{physicsProfile}:{})} satisfies V14WorkerRequest);
   });
 }
 Object.assign(globalThis,{forgeV14EngineProbe:{run,supportsV14Simd}});

@@ -2,14 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {describe,it,expect} from 'vitest';
 import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
+import {V14_PHYSICS_REFINED,V14_PHYSICS_SINGLE_STEP} from '../../apps/web-worker/src/v14-physics-profile';
+// Both the default (refined) and the rollback (single-step) path must keep these properties.
+const PHYSICS=[V14_PHYSICS_REFINED,V14_PHYSICS_SINGLE_STEP];
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
 import {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
 import {computeMechanicalAndSpringEnergy,loadEnvironmentIntoAdapter,mapMachineIrToAdapter} from '@forge-arena/sim-core';
 import {compactCoplanarTerrainStrip,createP2CourseEnvironment,resolveCourseForRun} from '../../apps/web-worker/src/p2p3-course-environment';
 const raw=fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname),'../../fixtures/machines/reference-rover-v14.json'),'utf8');
 describe('v1.4 candidate course runner',()=>{
-  it('uses real single-step poses and returns a simple non-official abort result',()=>{
-    const run=new V14CourseRun(raw,'practice-01');
+  it.each(PHYSICS)('uses real $id poses and returns a simple non-official abort result',physics=>{
+    const run=new V14CourseRun(raw,'practice-01',undefined,physics);
     try{
       const buffer=new ArrayBuffer(run.bodyCount*28);
       run.writePoses(buffer);
@@ -27,10 +30,11 @@ describe('v1.4 candidate course runner',()=>{
       expect(result.courseHash).toMatch(/^[0-9a-f]{64}$/);
       expect(result).not.toHaveProperty('stateDigest');
       expect(result).not.toHaveProperty('replayHash');
+      expect([result.physicsProfile,result.physicsVersion]).toEqual([physics.id,physics.physicsVersion]);
     }finally{run.dispose();}
   });
-  it('runs the actual practice course through settling and 120 powered ticks',()=>{
-    const run=new V14CourseRun(raw,'practice-01');
+  it.each(PHYSICS)('runs the actual practice course through settling and 120 powered ticks ($id)',physics=>{
+    const run=new V14CourseRun(raw,'practice-01',undefined,physics);
     try{
       for(let i=0;i<480;i++){
         run.step();
@@ -59,10 +63,10 @@ describe('v1.4 candidate course runner',()=>{
     console.info('V14_FIXED_SOLVER_CALIBRATION '+JSON.stringify(report));
     expect(report.some(x=>x.acceptedTicks>=120&&x.reason==='HOST_ABORT')).toBe(true);
   });
-  it('keeps the unpowered practice rover energy audit valid after settling',()=>{
+  it.each(PHYSICS)('keeps the unpowered practice rover energy audit valid after settling ($id)',physics=>{
     const neutral=JSON.parse(raw);
     neutral.controller={version:'expr-1.0',state:{},statements:[],outputs:{}};
-    const run=new V14CourseRun(JSON.stringify(neutral),'practice-01');
+    const run=new V14CourseRun(JSON.stringify(neutral),'practice-01',undefined,physics);
     try{
       for(let i=0;i<480;i++){
         run.step();
@@ -76,10 +80,10 @@ describe('v1.4 candidate course runner',()=>{
       expect(result.energyAudit.maxPositiveRunResidualJ).toBeLessThanOrEqual(1);
     }finally{run.dispose();}
   });
-  it('repeats the same powered candidate state and score accounting ten times in one environment',()=>{
+  it.each(PHYSICS)('repeats the same powered candidate state and score accounting ten times in one environment ($id)',physics=>{
     let reference:string|undefined;
     for(let n=0;n<10;n++){
-      const run=new V14CourseRun(raw,'practice-01');
+      const run=new V14CourseRun(raw,'practice-01',undefined,physics);
       try{
         for(let i=0;i<480;i++){run.step();if(run.done)throw new Error(JSON.stringify(run.result()));}
         const buffer=new ArrayBuffer(run.bodyCount*28);run.writePoses(buffer);
@@ -89,8 +93,8 @@ describe('v1.4 candidate course runner',()=>{
       }finally{run.dispose();}
     }
   });
-  it('records the candidate reference rover full-course outcome for calibration, never certifies it',()=>{
-    const run=new V14CourseRun(raw,'practice-01');
+  it.each(PHYSICS)('records the candidate reference rover full-course outcome for calibration, never certifies it ($id)',physics=>{
+    const run=new V14CourseRun(raw,'practice-01',undefined,physics);
     try{
       const start=performance.now();
       for(let i=0;i<14760&&!run.done;i++)run.step();

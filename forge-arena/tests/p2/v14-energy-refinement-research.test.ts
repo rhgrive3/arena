@@ -8,9 +8,12 @@ import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
 import {CourseRulesEvaluator} from '@forge-arena/telemetry';
 import {createP2CourseEnvironment,resolveCourseForRun} from '../../apps/web-worker/src/p2p3-course-environment';
 import {COMPETITION_COURSE_IDS,LAB_COURSE_IDS} from '@forge-arena/tracks';
+import {V14_DEFAULT_PHYSICS_PROFILE,V14_PHYSICS_REFINED} from '../../apps/web-worker/src/v14-physics-profile';
 
 const raw=fs.readFileSync('fixtures/machines/reference-rover-v14.json','utf8');
-const profile={physicsStepsPerTick:2 as const,adaptiveRefine:true,contactSpeedUncertaintyRadS:120,solverIterations:16,internalPgsIterations:4,maxCcdSubsteps:2};
+// Activated default physics (docs/v14-physics-activation.md). The 33 complete course cases below
+// construct V14CourseRun without a physics argument, i.e. exactly the production default path.
+const profile=V14_PHYSICS_REFINED.calibration!;
 const rows:unknown[]=[];
 const timings:{label:string;course:string;seed?:number;samplesMs:number[]}[]=[];
 const cases:{course:string;seed?:number;raw:string;label:string}[]=[];
@@ -21,14 +24,14 @@ for(const factor of [.5,1]){
   m.controller={version:'expr-1.0',state:{},statements:[],outputs:Object.fromEntries(m.actuators.map((a:{id:string})=>[a.id,{mode:'drive',expr:String(a.id.endsWith('R')?-factor:factor)}]))};
   for(const course of ['practice-01','lab-flat','step','mixed'])cases.push({course,raw:JSON.stringify(m),label:'constant-'+factor});
 }
-describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('experimental energy refinement (not official calibration)',()=>{
+describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('v1.4 default physics energy audit (33 complete cases, not official calibration)',()=>{
   beforeAll(()=>{
     // Warm up one-time V8 JS/WASM compilation (including refinement restore path) before timing all 33 complete runs.
-    const w=new V14CourseRun(raw,'practice-01',undefined,profile);
+    const w=new V14CourseRun(raw,'practice-01');
     try{for(let i=0;i<14760&&!w.done;i++)w.step();}finally{w.dispose();}
   },60000);
   it.each(cases)('$label $course $seed',c=>{
-    const r=new V14CourseRun(c.raw,c.course,c.seed,profile);
+    const r=new V14CourseRun(c.raw,c.course,c.seed);
     try{
       const trace=createHash('sha256');
       const poses=new ArrayBuffer(r.bodyCount*28);
@@ -42,6 +45,9 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('experimenta
       }
       if(!r.done)r.abort();
       const x=r.result(),a=x.energyAudit;
+      // The audited path must be the default and must be the refined physics.
+      expect(V14_DEFAULT_PHYSICS_PROFILE).toBe(V14_PHYSICS_REFINED);
+      expect([x.physicsProfile,x.physicsVersion]).toEqual([V14_PHYSICS_REFINED.id,V14_PHYSICS_REFINED.physicsVersion]);
       expect(['SIM_ENERGY_ANOMALY','SIM_NUMERICAL_FAILURE','INVALID_DESIGN','HOST_ABORT']).not.toContain(x.reason);
       expect(a.maxPositiveTickResidualJ).toBeLessThanOrEqual(.25);
       expect(a.maxPositiveRunResidualJ).toBeLessThanOrEqual(1);
@@ -106,7 +112,7 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('refinement 
     }finally{a.dispose();b.dispose();}
   },180000);
   it('matches the public defensive-copy checkpoint through the entire real practice run',()=>{
-    const make=()=>new V14CourseRun(raw,'practice-01',undefined,profile);
+    const make=()=>new V14CourseRun(raw,'practice-01',undefined,V14_PHYSICS_REFINED);
     const trace=(r:V14CourseRun)=>{
       const h=createHash('sha256'),poses=new ArrayBuffer(r.bodyCount*28);
       try{
@@ -151,7 +157,7 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('deferred ga
       const spy=vi.spyOn(CourseRulesEvaluator.prototype,'evaluateOuterTick').mockImplementation(function(this:CourseRulesEvaluator,phase,steps,mode){
         return evaluate.call(this,phase,steps,mode,defer);
       });
-      const r=new V14CourseRun(raw,course,undefined,profile);
+      const r=new V14CourseRun(raw,course,undefined,V14_PHYSICS_REFINED);
       const h=createHash('sha256'),poses=new ArrayBuffer(r.bodyCount*28);
       try{
         for(let i=0;i<14760&&!r.done;i++){
@@ -180,7 +186,10 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('small-machi
         expect(r.done).toBe(true);
         const sorted=times.slice().sort((a,b)=>a-b);
         console.log('ENERGY_BATCH_AB',JSON.stringify({course,seed,acceleration,meanMs:times.reduce((a,b)=>a+b,0)/times.length,p95Ms:sorted[Math.ceil(sorted.length*.95)-1]}));
-        return {hash:h.digest('hex'),result:r.result(),refinement:r.refinementStats()};
+        // physicsCalibration records the (intentionally different) acceleration input; all physics must match exactly.
+        const {physicsCalibration,...result}=r.result();
+        expect(physicsCalibration).toEqual({...profile,acceleration});
+        return {hash:h.digest('hex'),result,refinement:r.refinementStats()};
       }finally{r.dispose();}
     };
     expect(run('auto-batched')).toEqual(run('auto'));
