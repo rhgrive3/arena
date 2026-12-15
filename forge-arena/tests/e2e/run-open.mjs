@@ -7,16 +7,20 @@ const host=process.env.OPEN_URL?null:await startVitePreview({repoRoot:process.cw
 const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
 try{
   const p=await browser.newPage();
-  const errors=[];
+  const errors=[],earlyWasm=[];
+  p.on('request',r=>{if(new URL(r.url()).pathname.endsWith('.wasm'))earlyWasm.push(r.url());});
   p.on('pageerror',e=>{errors.push(e.message);console.log(e.message);});
-  await p.goto(process.env.OPEN_URL||host.browserUrl);
+  const page=await p.goto(process.env.OPEN_URL||host.browserUrl);
+  assert(page.ok());
+  // Inspect the original HTML. Vite adds preload tags at runtime for import().
+  assert.doesNotMatch(await page.text(),/<link[^>]*three-vendor[^>]*>/i);
   await p.waitForSelector('#viewport canvas');
-  assert.equal(await p.locator('link[rel=modulepreload][href*="three-vendor"]').count(),0);
   for(const {width,height} of REQUIRED_VIEWPORTS){
     await p.setViewportSize({width,height});
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
     if(width===390||width===1280)await p.screenshot({path:'/tmp/forge-'+width+'.png',fullPage:true});
   }
+  assert.deepEqual(earlyWasm,[],'Initial UI must not load a physics engine before racing');
   await p.click('[data-model=Swift]');
   await p.selectOption('#gear','15');
   await p.click('#edit');

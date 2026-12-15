@@ -17,7 +17,7 @@ import type {
   GarageViewportOptions,
 } from './views/garage-view';
 import type { ArenaCameraMode, ArenaGhostOverlaySpec, ArenaBodyPose } from './views/arena-view';
-import { resolveCourseForRun } from '@forge-arena/web-worker';
+import { resolveCourseForRun } from '@forge-arena/web-worker/open';
 import type { CourseData, TerrainMaterialId } from '@forge-arena/render/course-data';
 
 export interface ViewportLeakStats {

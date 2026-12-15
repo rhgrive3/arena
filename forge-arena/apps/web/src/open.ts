@@ -1,6 +1,6 @@
 import {validateAndAssembleMachineV14,type MachineIR} from '@forge-arena/assembly';
-import {rankTournamentEntries,type EvaluatedRankedEntry} from '@forge-arena/web-worker';
-import type {V14ReplayRecord} from '@forge-arena/web-worker';
+import {rankTournamentEntries,type EvaluatedRankedEntry} from '@forge-arena/web-worker/open';
+import type {V14ReplayRecord} from '@forge-arena/web-worker/open';
 import {mountArenaViewport,getViewportLeakStats,type ArenaViewportController} from './viewport-loader';
 import type {ArenaCameraMode,ArenaBodyPose} from './views/arena-view';
 import {design,type Frame} from './open-design';

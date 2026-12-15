@@ -17,6 +17,7 @@ try{
     if(browser.version()!=='131.0.6778.33')throw Error('Unpinned browser '+browser.version());
     const p=await browser.newPage();
     await p.goto(host.browserUrl+'official.html');
+    await p.waitForFunction(()=>typeof globalThis.adjudicate==='function');
     const result=await p.evaluate(machines=>globalThis.adjudicate(machines),submissions);
     console.log(JSON.stringify({browser:browser.version(),platform:'linux-x64',...result}));
   }finally{await browser.close();}

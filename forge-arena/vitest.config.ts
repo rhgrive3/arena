@@ -77,6 +77,10 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'packages/telemetry/src/index.ts'),
       },
       {
+        find: '@forge-arena/web-worker/open',
+        replacement: path.resolve(__dirname, 'apps/web-worker/src/open.ts'),
+      },
+      {
         find: '@forge-arena/web-worker',
         replacement: path.resolve(__dirname, 'apps/web-worker/src/index.ts'),
       },

@@ -1,7 +1,7 @@
-import type {V14WorkerRequest,V14WorkerResponse,V14ReplayRecord} from '@forge-arena/web-worker';
-import {OPEN_COURSES,OPEN_SEED,evaluateOpenCup} from '@forge-arena/web-worker';
+import type {V14WorkerRequest,V14WorkerResponse,V14ReplayRecord} from '@forge-arena/web-worker/open';
+import {OPEN_COURSES,OPEN_SEED,evaluateOpenCup} from '@forge-arena/web-worker/open';
 import {createV14RunWorker} from './views/v14-worker-factory';
-import {LAB_COURSE_IDS} from '@forge-arena/web-worker';
+import {LAB_COURSE_IDS} from '@forge-arena/web-worker/open';
 import {serializeJcs} from '@forge-arena/protocol';
 
 export type Finish=Extract<V14WorkerResponse,{type:'result'}>;
