@@ -724,24 +724,29 @@ export function evaluateSweptInterval(
   };
   let comExtra = 0;
   let bodyExcess: number[] | null = null;
+  let bodyExcessMap: Map<number, number> | null = null;
+  let bodyAngTravel: number[] | null = null;
+  let bodyAngTravelMap: Map<number, number> | null = null;
   if (mode === 'v14-candidate') {
     let mass = 0;
-    if (startMap === null && endMap === null && bodiesStart.length === bodiesEnd.length) {
-      bodyExcess = new Array<number>(bodiesStart.length);
-      for (let bi = 0; bi < bodiesStart.length; bi++) {
-        const a = bodiesStart[bi]!;
-        const ex = excessTranslation(a, bodiesEnd[bi]!);
-        bodyExcess[bi] = ex;
-        comExtra += a.massKg * ex;
-        mass += a.massKg;
+    const dense = startMap === null && endMap === null && bodiesStart.length === bodiesEnd.length;
+    if (reuseGeometry) {
+      if (dense) {
+        bodyExcess = new Array<number>(bodiesStart.length);
+        bodyAngTravel = new Array<number>(bodiesStart.length);
+      } else {
+        bodyExcessMap = new Map<number, number>();
+        bodyAngTravelMap = new Map<number, number>();
       }
-    } else {
-      for (let bi = 0; bi < bodiesStart.length; bi++) {
-        const a = bodiesStart[bi]!;
-        const b = findBodyByIndex(bodiesEnd, a.bodyIndex, endMap);
-        comExtra += a.massKg * excessTranslation(a,b);
-        mass += a.massKg;
-      }
+    }
+    for (let bi = 0; bi < bodiesStart.length; bi++) {
+      const a = bodiesStart[bi]!;
+      const b = dense ? bodiesEnd[bi]! : findBodyByIndex(bodiesEnd, a.bodyIndex, endMap);
+      const ex = excessTranslation(a, b);
+      if (bodyExcess !== null) bodyExcess[bi] = ex;
+      else if (bodyExcessMap !== null) bodyExcessMap.set(a.bodyIndex, ex);
+      comExtra += a.massKg * ex;
+      mass += a.massKg;
     }
     comExtra = mass > 0 ? comExtra/mass : 0;
   }
@@ -841,14 +846,41 @@ export function evaluateSweptInterval(
 
     const rotRadius = computeColliderBodyRotationRadius(collider);
     const endpointAngleUpper = computeAngularDisplacementUpperBound(pose0.rotation, pose1.rotation);
-    const observedAngularTravel = mode === 'v14-candidate'
-      ? dt*Math.max(
+    let observedAngularTravel = 0;
+    let bodyEx = 0;
+    if (mode === 'v14-candidate') {
+      if (bodyAngTravel !== null) {
+        let cachedAng = bodyAngTravel[collider.bodyIndex];
+        if (cachedAng === undefined) {
+          cachedAng = dt * Math.max(
+            Math.hypot(body0.angvel[0], body0.angvel[1], body0.angvel[2]),
+            Math.hypot(body1.angvel[0], body1.angvel[1], body1.angvel[2]),
+          );
+          bodyAngTravel[collider.bodyIndex] = cachedAng;
+        }
+        observedAngularTravel = cachedAng;
+        bodyEx = bodyExcess![collider.bodyIndex]!;
+      } else if (bodyAngTravelMap !== null) {
+        let cachedAng = bodyAngTravelMap.get(collider.bodyIndex);
+        if (cachedAng === undefined) {
+          cachedAng = dt * Math.max(
+            Math.hypot(body0.angvel[0], body0.angvel[1], body0.angvel[2]),
+            Math.hypot(body1.angvel[0], body1.angvel[1], body1.angvel[2]),
+          );
+          bodyAngTravelMap.set(collider.bodyIndex, cachedAng);
+        }
+        observedAngularTravel = cachedAng;
+        bodyEx = bodyExcessMap!.get(collider.bodyIndex) ?? excessTranslation(body0, body1);
+      } else {
+        observedAngularTravel = dt * Math.max(
           Math.hypot(body0.angvel[0], body0.angvel[1], body0.angvel[2]),
           Math.hypot(body1.angvel[0], body1.angvel[1], body1.angvel[2]),
-        )
-      : 0;
+        );
+        bodyEx = excessTranslation(body0, body1);
+      }
+    }
     const extraMotion = mode === 'v14-candidate'
-      ? (bodyExcess !== null ? bodyExcess[collider.bodyIndex]! : excessTranslation(body0,body1)) + rotRadius*Math.max(0,observedAngularTravel-endpointAngleUpper)
+      ? bodyEx + rotRadius * Math.max(0, observedAngularTravel - endpointAngleUpper)
       : 0;
     if (!Number.isFinite(extraMotion + comExtra)) throw new RangeError('Non-finite motion bound');
 
