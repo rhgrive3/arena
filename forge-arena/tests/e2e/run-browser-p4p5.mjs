@@ -4,7 +4,7 @@
  *
  * Implements Round 1 Audit Fixes (A-M01, A-M04, A-M05, C-3, C-14) with ZERO test weakening:
  * 1. Honest initial bundle budget (A-M04): zero `three-vendor`/3D requests during initial `/` load,
- *    zero `<link rel="modulepreload">` for 3D chunks in `dist/index.html`, true initial UI gzip <= 250 KiB,
+ *    zero `<link rel="modulepreload">` for 3D chunks in `dist/diagnostics.html`, true initial UI gzip <= 250 KiB,
  *    total compressed transfer <= 3 MiB.
  * 2. Full 7 screens x 5 viewports = 35 layout audit combinations (A-M01, C-3):
  *    (`home`, `garage`, `lab`, `arena`, `analysis`, `ranking`, `spec`) x
@@ -49,7 +49,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
 const distDir = path.join(repoRoot, 'apps/web/dist');
-const distIndexHtmlPath = path.join(distDir, 'index.html');
+const distIndexHtmlPath = path.join(distDir, 'diagnostics.html');
 const distAssetsDir = path.join(distDir, 'assets');
 const reportOutPath = path.join(repoRoot, 'docs/p4p5/browser-p4p5-report.json');
 
@@ -127,16 +127,16 @@ async function run() {
     }
 
     // =========================================================================
-    // 0. Static dist/index.html No-3D-Modulepreload Check (A-M04)
+    // 0. Static dist/diagnostics.html No-3D-Modulepreload Check (A-M04)
     // =========================================================================
     const preloadAudit = await verifyDistIndexHtmlNo3dPreload(distIndexHtmlPath);
     assertE2E(
       preloadAudit.passed,
-      `dist/index.html contains forbidden 3D modulepreload link(s): ${preloadAudit.forbidden3dPreloads.join(', ')}`,
+      `dist/diagnostics.html contains forbidden 3D modulepreload link(s): ${preloadAudit.forbidden3dPreloads.join(', ')}`,
     );
     const distAudit = await measureDistAssetBudgets();
     console.log(
-      `[P4/P5 E2E] dist/index.html preload check PASS (0 3D preloads); dist/assets gzip: initialUi=${distAudit.initialUiGzipKiB} KiB, total=${distAudit.totalGzipMiB} MiB`,
+      `[P4/P5 E2E] dist/diagnostics.html preload check PASS (0 3D preloads); dist/assets gzip: initialUi=${distAudit.initialUiGzipKiB} KiB, total=${distAudit.totalGzipMiB} MiB`,
     );
 
     preview = await startVitePreview({

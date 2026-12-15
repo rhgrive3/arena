@@ -382,7 +382,7 @@ export class V14PhysicsSimulation {
       // from an uncommitted control evaluation. Retries themselves reuse the
       // one already evaluated command set.
       const mayUpdateControl=this.tick%SIM_CONTROL_EVERY_TICKS===0||!this.battery.powerAvailable||this.battery.remainingJ<COMPUTER_POWER_W*DRIVE_TICK_DT;
-      const preControl=this.adaptiveRefine&&mayUpdateControl?{state:this.controller.snapshot(),commands:new Map(this.commands),
+      const preControl=mayUpdateControl?{state:this.controller.snapshot(),commands:new Map(this.commands),
         contacts:this.tracker.takeCheckpoint(),evaluation:this.lastEvaluationTick,flags:this.lastFlags,counts:{...this.diagnosticCounts}}:null;
       const restoreControl=()=>{
         if(!preControl)return;
@@ -409,7 +409,7 @@ export class V14PhysicsSimulation {
         }
         this.tracker.clearControlLatches();
       }
-      if(!this.worldAudit)return fail('SIM_NUMERICAL_FAILURE');
+      if(!this.worldAudit){restoreControl();return fail('SIM_NUMERICAL_FAILURE');}
       const oldEnergy=this.battery.cumulativeEnergyJ;
       const baseDt=this.dt;
       const cp=this.adaptiveRefine?this.adapter.captureV14Refinement():null;

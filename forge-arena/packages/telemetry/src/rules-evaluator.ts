@@ -20,7 +20,7 @@ import type {
   EvaluatorColliderSpec,
   LabRunMetrics,
   SimulationPhase,
-  SubstepOutcome,
+  RuleSubstep,
   TerminationReason,
 } from './types';
 
@@ -426,7 +426,7 @@ export class CourseRulesEvaluator {
     return { labMode: mode };
   }
 
-  private static findNonFiniteSubstepDetail(sub: SubstepOutcome, subLabel: string, skipStart = false): string | null {
+  private static findNonFiniteSubstepDetail(sub: RuleSubstep, subLabel: string, skipStart = false): string | null {
     for (let pass = skipStart ? 1 : 0; pass < 2; pass++) {
       const bodiesLabel = pass === 0 ? 'bodiesStart' : 'bodiesEnd';
       const bodies = pass === 0 ? sub.bodiesStart : sub.bodiesEnd;
@@ -484,9 +484,9 @@ export class CourseRulesEvaluator {
   /**
    * Evaluate an outer tick: one genuine 120Hz interval for v1.4, or the legacy pair of 240Hz intervals.
    */
-  evaluateOuterTick(
+  evaluateOuterTick<T extends RuleSubstep>(
     phase: SimulationPhase,
-    substeps: readonly [SubstepOutcome,...SubstepOutcome[]],
+    substeps: readonly [T,...T[]],
     mode: 'legacy'|'v14-candidate' = substeps.length===1?'v14-candidate':'legacy',
     deferGateSupport = mode === 'v14-candidate',
   ): OuterTickEvaluationResult {
@@ -508,7 +508,7 @@ export class CourseRulesEvaluator {
     };
 
     // Validate all physical samples, not just the endpoints.
-    const comPairs = new Array<{sub: SubstepOutcome; start: ReturnType<typeof tryComputeMachineCom>; end: ReturnType<typeof tryComputeMachineCom>}>(substeps.length);
+    const comPairs = new Array<{sub: RuleSubstep; start: ReturnType<typeof tryComputeMachineCom>; end: ReturnType<typeof tryComputeMachineCom>}>(substeps.length);
     for (let i = 0; i < substeps.length; i++) {
       const sub = substeps[i]!;
       const sharedStart = i > 0 && sub.bodiesStart === substeps[i - 1]!.bodiesEnd;

@@ -53,7 +53,7 @@ The active profile is shown in the panel (`#forge-v14-physics`).
 
 - `tests/p2/p2-v14-physics-profile.test.ts` (regression id V14-PHYSICS-ACTIVATION-1):
   rollback equals the previous default and the default equals the PR #14 research profile,
-  by trace digest and every pre-existing result field against goldens captured on `9dfe54b9`;
+  against the `9dfe54b9` trace and result goldens. OPEN corrects the diagnostic time on rejected steps. The regression asserts that time separately and verifies every other field against the original hashes.
   registry, flag selection and replay enforcement. Runs on legacy, scalar and SIMD engines.
 - `FORGE ARENA v1.4 default physics energy matrix` (`forge-arena-v14-energy-research.yml`):
   the 33 complete energy-audit cases now construct `V14CourseRun` without a physics argument

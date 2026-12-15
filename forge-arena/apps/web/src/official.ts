@@ -1,7 +1,6 @@
 import {OpenSession} from './open-session';
-import {V14_SIMD_ENGINE} from '../../web-worker/src/v14-contract';
-import {OPEN_RULES,OPEN_COURSES,OPEN_SCORING} from '../../web-worker/src/open-cup';
-import {rankTournamentEntries,type TournamentEntryEvaluation} from '@forge-arena/telemetry';
+import {V14_SIMD_ENGINE,OPEN_RULES,OPEN_COURSES,OPEN_SCORING,
+  rankTournamentEntries,type TournamentEntryEvaluation} from '@forge-arena/web-worker';
 
 // No uploaded scores or serialized ranking keys enter the reference environment.
 async function adjudicate(submissions:string[]){

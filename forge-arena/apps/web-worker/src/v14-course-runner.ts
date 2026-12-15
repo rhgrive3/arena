@@ -4,7 +4,7 @@ import {forgeEngineWasmSha256} from '@dimforge/rapier3d-deterministic/rapier_was
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
 import {V14PhysicsSimulation} from '@forge-arena/sim-core';
 import {CourseRulesEvaluator,computeCompetitionScore,PROVISIONAL_SCORING_CONFIG_V1,
-  type EvaluatorColliderSpec,type SubstepOutcome} from '@forge-arena/telemetry';
+  type EvaluatorColliderSpec,type RuleSubstep} from '@forge-arena/telemetry';
 import {createP2CourseEnvironment,resolveCourseForRun} from './p2p3-course-environment';
 import {V14_RESULT_IDENTITY,V14_SCALAR_ENGINE,V14_SIMD_ENGINE,V14_LEGACY_SCALAR_ENGINE,type V14EngineIdentity,type V14ReplayRecord,type V14Result,type V14ResultReason,type V14Telemetry} from './v14-contract';
 import {V14_CUSTOM_PHYSICS_ID,V14_CUSTOM_PHYSICS_VERSION,V14_DEFAULT_PHYSICS_PROFILE,resolveRecordedV14PhysicsProfile,sameV14Calibration,
@@ -21,7 +21,6 @@ export class V14CourseRun {
   private readonly evaluator:CourseRulesEvaluator;
   private readonly envIds:ReadonlySet<string>;
   private readonly machineIds:ReadonlySet<string>;
-  private readonly machineColliderIds:readonly string[];
   private readonly obstacleIds:ReadonlySet<string>;
   private readonly courseId:string;
   private readonly courseHash:string;
@@ -75,7 +74,6 @@ export class V14CourseRun {
     }
     this.envIds=new Set(env.colliders.map(c=>c.id));
     this.machineIds=new Set(ids);
-    this.machineColliderIds=ids;
     this.obstacleIds=new Set(course.labMode==='contact-step'?course.obstacles.map(o=>o.id):[]);
     this.rootIndex=assembled.ir.bodies.findIndex(b=>b.bodyId===assembled.ir.rootBodyId);
     if(this.rootIndex<0)throw new Error('Missing root body');
@@ -98,27 +96,24 @@ export class V14CourseRun {
       return;
     }
     if(out.phase==='COMPETITION')this.tick=out.tick;
-    const contact=this.sim.getContactState();
-    const sample=(read:typeof out.readback):SubstepOutcome=>{
-      if(!read)throw Error('Missing readback');
-      const external=read.activeContacts.filter(c=>c.solverContactCount>0&&
-        ((this.machineIds.has(c.colliderA)&&this.envIds.has(c.colliderB))||
-         (this.machineIds.has(c.colliderB)&&this.envIds.has(c.colliderA))));
-      const activeNow=external.length>0?new Set<string>():null;
-      if(activeNow){
-        for(let i=0;i<external.length;i++){
-          const c=external[i]!;
-          activeNow.add(this.machineIds.has(c.colliderA)?c.colliderA:c.colliderB);
+    const sample=(read:NonNullable<typeof out.readback>):RuleSubstep=>{
+      let hasExternalContact=false, touchedStepCollider=false;
+      for(const c of read.activeContacts){
+        if(!(c.solverContactCount>0)) continue;
+        if(!((this.machineIds.has(c.colliderA)&&this.envIds.has(c.colliderB))||
+             (this.machineIds.has(c.colliderB)&&this.envIds.has(c.colliderA)))) continue;
+        hasExternalContact=true;
+        if(this.obstacleIds.size===0) break;
+        if(this.obstacleIds.has(c.colliderA)||this.obstacleIds.has(c.colliderB)){
+          touchedStepCollider=true;
+          break;
         }
       }
-      return {...read,vmTag4Payload:new Uint8Array(0),
-        contactsEnd:this.machineColliderIds.map((id,i)=>({latchedContact:contact.latchedContact[i]??false,contactNow:activeNow!==null&&activeNow.has(id)})),
-        contactAnomalies:external.filter(c=>!Number.isFinite(c.totalNormalImpulse)||!Number.isFinite(c.maxPenetrationM)).length,
-        constraintAnomalies:0,hasExternalContact:external.length>0,
-        touchedStepCollider:external.some(c=>this.obstacleIds.has(c.colliderA)||this.obstacleIds.has(c.colliderB)),
+      return {bodiesStart:read.bodiesStart,bodiesEnd:read.bodiesEnd,jointsEnd:read.jointsEnd,
+        powerEnd:read.powerEnd,hasExternalContact,touchedStepCollider,
         numericalFailureReason:null,vmErrorReason:null};
     };
-    const samples=(out.substepReadbacks??[out.readback]).map(sample) as [SubstepOutcome,...SubstepOutcome[]];
+    const samples=(out.substepReadbacks??[out.readback]).map(sample) as [RuleSubstep,...RuleSubstep[]];
     const result=this.evaluator.evaluateOuterTick(out.phase==='SETTLING'?0:1,samples,'v14-candidate');
     if(result.terminationReason!==null){
       this.reason=result.terminationReason==='VM_ERROR'?'SIM_NUMERICAL_FAILURE':result.terminationReason;
@@ -129,7 +124,10 @@ export class V14CourseRun {
   telemetry():V14Telemetry{
     const root=this.sim.readRuleBodies()[this.rootIndex];
     const battery=this.sim.getBattery(),physical=this.sim.getPhysicalTelemetry();
-    return {phase:this.phase,tick:this.phase==='SETTLING'?this.sim.getTick():this.tick,progress:this.progress,speedMps:root?Math.hypot(...root.linvel):0,
+    // Math.hypot differs by a few ULP across engines. Input is bounded f32.
+    const [x,y,z]=root?.linvel??[0,0,0];
+    const speedMps=this.physicsId==='v14-open'?Math.sqrt(x*x+y*y+z*z):Math.hypot(x,y,z);
+    return {phase:this.phase,tick:this.phase==='SETTLING'?this.sim.getTick():this.tick,progress:this.progress,speedMps,
       batterySoc:physical.batterySoc,batteryPowerW:physical.batteryPowerW,energyJ:battery.cumulativeEnergyJ,controllerDiagnostics:this.sim.getControllerDiagnostics()};
   }
   writePoses(buffer:ArrayBuffer):void{

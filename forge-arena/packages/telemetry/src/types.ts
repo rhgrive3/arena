@@ -248,6 +248,12 @@ export interface SubstepOutcome {
   readonly invalidDesignReason?: string | null;
 }
 
+/** The live evaluator needs boundary states, contact flags and failure causes.
+ * The legacy digest provider still supplies the full SubstepOutcome. */
+export type RuleSubstep = Pick<SubstepOutcome,
+  'bodiesStart' | 'bodiesEnd' | 'jointsEnd' | 'powerEnd' | 'hasExternalContact' |
+  'touchedStepCollider' | 'numericalFailureReason' | 'vmErrorReason' | 'invalidDesignReason'>;
+
 /**
  * Typed P2 Physics Step Adapter contract (Spec 6.1, 8.2, 9.1).
  *

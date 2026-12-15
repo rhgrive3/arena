@@ -11,6 +11,7 @@ try{
   p.on('pageerror',e=>{errors.push(e.message);console.log(e.message);});
   await p.goto(process.env.OPEN_URL||host.browserUrl);
   await p.waitForSelector('#viewport canvas');
+  assert.equal(await p.locator('link[rel=modulepreload][href*="three-vendor"]').count(),0);
   for(const {width,height} of REQUIRED_VIEWPORTS){
     await p.setViewportSize({width,height});
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
@@ -57,5 +58,11 @@ try{
   assert.equal(await p.locator('#splits .row').count(),5);
   assert.deepEqual(errors,[]);
   await p.screenshot({path:'/tmp/forge-ranking.png',fullPage:true});
+  await p.selectOption('#gear','15');
+  await p.click('[data-model=Swift]');
+  await p.click('#board button');
+  assert.equal(await p.inputValue('#gear'),'10');
+  assert.equal(await p.getAttribute('[data-model=Atlas]','aria-pressed'),'true');
+  for(const id of ['speed','steer','gear'])assert(await p.isEnabled('#'+id));
   console.log('OPEN E2E PASS',await p.textContent('#board'));
 }finally{await browser.close();await host?.stop();}

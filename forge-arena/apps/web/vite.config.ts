@@ -12,9 +12,11 @@ const packages=[readV14EnginePackage(repoRoot,'scalar'),readV14EnginePackage(rep
 const physicsDefault=process.env.FORGE_V14_PHYSICS_PROFILE??'v14-refined';
 if(physicsDefault!=='v14-refined'&&physicsDefault!=='v14-single-step')throw new Error('Unknown FORGE_V14_PHYSICS_PROFILE: '+physicsDefault);
 export default defineConfig(({command})=>({
-  define:{__FORGE_V14_SIMD_AVAILABLE__:JSON.stringify(command==='build'),__FORGE_V14_SCALAR_CORRECTED__:JSON.stringify(command==='build'),
+  define:{__FORGE_V14_SIMD_AVAILABLE__:JSON.stringify(command==='build'),__FORGE_V14_SCALAR_CORRECTED__:true,
     __FORGE_V14_PHYSICS_DEFAULT__:JSON.stringify(physicsDefault)},
-  plugins: [forgeRapierGlue(), wasm()],
+  // Vite serve shares a module graph, so use the verified scalar package.
+  // Production splits worker graphs and selects each pinned engine independently.
+  plugins: [command==='serve'?forgeRapierGlue(packages,'scalar'):forgeRapierGlue(), wasm()],
   resolve: {
     alias: [
       {

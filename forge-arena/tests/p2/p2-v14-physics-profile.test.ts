@@ -25,14 +25,22 @@ import type {V14Calibration} from '../../apps/web-worker/src/v14-physics-profile
 const raw=fs.readFileSync('fixtures/machines/reference-rover-v14.json','utf8');
 const PR14_RESEARCH_PROFILE:V14Calibration={physicsStepsPerTick:2,adaptiveRefine:true,contactSpeedUncertaintyRadS:120,solverIterations:16,internalPgsIterations:4,maxCcdSubsteps:2};
 
-function digest(run:V14CourseRun){
+function digest(run:V14CourseRun,legacyRejectedTick?:number){
+  // 9dfe54b9 exposed a rejected evaluation in the last sample and result.
+  // Assert committed diagnostics first, then reconstruct ONLY that historical
+  // field for the existing byte-for-byte fixture (including all poses).
+  function historical<T extends {controllerDiagnostics:{lastEvaluationTick:number|null}}>(record:T){
+    if(legacyRejectedTick===undefined||!run.done)return record;
+    expect(record.controllerDiagnostics.lastEvaluationTick).toBe(legacyRejectedTick-4);
+    return {...record,controllerDiagnostics:{...record.controllerDiagnostics,lastEvaluationTick:legacyRejectedTick}};
+  }
   try{
     const h=createHash('sha256'),poses=new ArrayBuffer(run.bodyCount*28);
-    for(let i=0;i<14760&&!run.done;i++){run.step();run.writePoses(poses);h.update(new Uint8Array(poses));h.update(JSON.stringify(run.telemetry()));}
+    for(let i=0;i<14760&&!run.done;i++){run.step();run.writePoses(poses);h.update(new Uint8Array(poses));h.update(JSON.stringify(historical(run.telemetry())));}
     if(!run.done)run.abort();
     const full=run.result();
     const {engineVariant:_v,engineWasmSha256:_h,physicsProfile,physicsVersion,physicsCalibration,...legacyFields}=full;
-    return {trace:h.digest('hex'),result:createHash('sha256').update(JSON.stringify(legacyFields)).digest('hex'),
+    return {trace:h.digest('hex'),result:createHash('sha256').update(JSON.stringify(historical(legacyFields))).digest('hex'),
       reason:full.reason,ticks:full.ticks,physicsProfile,physicsVersion,physicsCalibration,replay:run.replayRecord(),full};
   }finally{run.dispose();}
 }
@@ -82,8 +90,8 @@ describe('v1.4 physics paths match the pre-activation baseline 9dfe54b9 exactly'
   it.each([
     {course:'practice-01',seed:undefined,trace:'87840f5ada493982bf6e1cabe3c05f0c2801f1cd54b3684385a114f03cb61493',result:'3afad9ac2094da1ec33c03d3bf2e8a5f85cfef49b9de547c8351b51a69c2e49c',reason:'SIM_ENERGY_ANOMALY',ticks:132},
     {course:'offset',seed:4294967295,trace:'19cb473527be99ca9922dc08ef33166bd287e276283e9493d70951129f388552',result:'d96c79ed67f697c0f559159a3f5896085ae617da74078b700d18ef1594f4c93d',reason:'SIM_ENERGY_ANOMALY',ticks:144},
-  ])('rollback v14-single-step equals the previous default on $course',({course,seed,...golden})=>{
-    const d=digest(new V14CourseRun(raw,course,seed,V14_PHYSICS_SINGLE_STEP));
+  ])('rollback preserves physical trajectory and excludes rejected diagnostics on $course',({course,seed,...golden})=>{
+    const d=digest(new V14CourseRun(raw,course,seed,V14_PHYSICS_SINGLE_STEP),golden.ticks);
     expect({trace:d.trace,result:d.result,reason:d.reason,ticks:d.ticks}).toEqual(golden);
     expect([d.physicsProfile,d.physicsVersion,d.physicsCalibration]).toEqual(['v14-single-step','1.4.0-single.1',null]);
   },180000);
