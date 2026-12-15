@@ -165,7 +165,7 @@ index f2476ac..033cf26 100644
    }
    return [...out];
 diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
-index 848f585..2ca9529 100644
+index 848f585..0b92d9b 100644
 --- a/src/entities/mobs.ts
 +++ b/src/entities/mobs.ts
 @@ -1,5 +1,4 @@
@@ -203,7 +203,127 @@ index 848f585..2ca9529 100644
      ) return 1.05;
      return 0.6;
    }
-@@ -8089,16 +8088,17 @@ export class MobManager {
+@@ -7023,7 +7022,7 @@ export class MobManager {
+     return this.damageMob(m, dmg, undefined, false, 'player');
+   }
+ 
+-  /** [40-19][DQ-13] Rolls Thorns at most ONCE per incoming hit across all armor pieces and applies +2 durability wear on trigger (Java Edition 1.21.1). */
++  /** [40-19][DQ-13] Player-armor Thorns, at most once per incoming hit: every piece rolls on its own (Java Edition 1.21.1 thorns.json). */
+   reflectThorns(attacker: Mob | null | undefined, armorSlots?: ({ name?: string; ench?: Record<string, number>; durability?: number } | null)[]): number {
+     if (!attacker || attacker.hp <= 0 || !this.mobs.includes(attacker)) return 0;
+     if (this._thornsReflectedHitId === this._thornsHitId) return 0;
+@@ -7036,46 +7035,37 @@ export class MobManager {
+       if (lv > 0) pieces.push({ idx: i, lvl: lv });
+     }
+     if (pieces.length === 0) return 0;
+-    // Shuffle pieces so each piece has equal chance, stopping after the FIRST successful reflection
+-    for (let i = pieces.length - 1; i > 0; i--) {
+-      const j = Math.floor(this.rnd() * (i + 1));
+-      const tmp = pieces[i]; pieces[i] = pieces[j]; pieces[j] = tmp;
+-    }
+-    let totalThorns = 0; // [403-03][524-17]
+-    let wearIdx = -1; // [524-17]
+-    for (const piece of pieces) { // [403-03][524-17]
+-      const d = thornsDamage(piece.lvl, () => this.rnd()); // [403-03]
+-      if (d > 0) { // [403-03]
+-        totalThorns += d; // [403-03]
+-        if (wearIdx < 0) wearIdx = piece.idx; // [524-17] Only 1 random piece takes extra -2 wear
+-      } // [403-03]
+-    } // [403-03]
+-    if (totalThorns > 0) { // [403-03][524-17]
+-      if (wearIdx >= 0 && !this.host.isCreative?.()) { // [524-17]
+-        const slot = slots[wearIdx] as ({ name?: string; ench?: Record<string, number>; durability?: number } | null | undefined); // [524-17]
+-        if (slot) { // [524-17]
+-          const maxDur = slot.name ? resolve(slot.name)?.durability : undefined; // [524-17]
+-          if (typeof slot.durability === 'number' || maxDur !== undefined) { // [524-17]
+-            const cur = slot.durability ?? maxDur!; // [524-17]
+-            const unb = slot.ench?.unbreaking ?? 0; // [524-17]
+-            const keep = unb > 0 ? 0.6 + 0.4 / (unb + 1) : 1; // [524-17]
+-            let lost = 0; // [524-17]
+-            for (let w = 0; w < 2; w++) if (keep >= 1 || this.rnd() < keep) lost++; // [524-17]
+-            slot.durability = cur - lost; // [524-17]
+-            if (slot.durability <= 0) slots[wearIdx] = null; // [524-17]
+-          } // [524-17]
+-        } // [524-17]
+-      } // [524-17]
++    // Vanilla 1.21.1 thorns.json post_attack: each Thorns piece rolls 0.15*L on its own; a triggered piece deals
++    // Mth.randomBetween(1, 5) and takes damage_item 2 (Unbreaking applies). The attacker's hurt cooldown keeps only the largest hit.
++    let maxThorns = 0;
++    for (const piece of pieces) {
++      const d = thornsDamage(piece.lvl, () => this.rnd());
++      if (d <= 0) continue;
++      maxThorns = Math.max(maxThorns, d);
++      if (this.host.isCreative?.()) continue;
++      const slot = slots[piece.idx] as ({ name?: string; ench?: Record<string, number>; durability?: number } | null | undefined); // [524-17]
++      if (!slot) continue;
++      const maxDur = slot.name ? resolve(slot.name)?.durability : undefined; // [524-17]
++      if (typeof slot.durability !== 'number' && maxDur === undefined) continue;
++      const cur = slot.durability ?? maxDur!; // [524-17]
++      const unb = slot.ench?.unbreaking ?? 0; // [524-17]
++      const keep = unb > 0 ? 0.6 + 0.4 / (unb + 1) : 1; // [524-17]
++      let lost = 0; // [524-17]
++      for (let w = 0; w < 2; w++) if (keep >= 1 || this.rnd() < keep) lost++; // [524-17]
++      slot.durability = cur - lost; // [524-17]
++      if (slot.durability <= 0) slots[piece.idx] = null; // [524-17]
++    }
++    if (maxThorns > 0) { // [403-03][524-17]
+       const dir = new THREE.Vector3(attacker.group.position.x - this.host.position.x, 0, attacker.group.position.z - this.host.position.z); // [403-03]
+       if (dir.lengthSq() > 1e-6) dir.normalize(); // [403-03]
+-      const dealt = this.damageMob(attacker, Math.min(4, totalThorns), dir, false, 'thorns'); // [403-03]
++      const dealt = this.damageMob(attacker, maxThorns, dir, false, 'thorns'); // [403-03]
+       this.host.sound('enchant.thorns.hit', attacker.group.position); // [403-03]
+       return dealt; // [403-03]
+     } // [403-03]
+     return 0;
+   }
+ 
+-  /** [172-S8] Vanilla 1.21.1 Thorns on mob-equipped armor: reflects 1-4 thorns damage to player on hit (15%*lvl per piece, stops on first trigger). */
++  /** [172-S8] Vanilla 1.21.1 Thorns on mob-equipped armor: each piece rolls 0.15*L independently and reflects randomBetween(1, 5) thorns damage. */
+   private reflectMobArmorThorns(m: Mob): number { // [172-S8]
+     const g = (m as MobX).gear;
+     const enchArr = g?.armorEnch ?? g?.armorEnchants;
+@@ -7086,28 +7076,21 @@ export class MobManager {
+       if (lv > 0 && g.armor[i]) pieces.push({ idx: i, lvl: lv });
+     }
+     if (pieces.length === 0) return 0;
+-    for (let i = pieces.length - 1; i > 0; i--) {
+-      const j = Math.floor(this.rnd() * (i + 1));
+-      const tmp = pieces[i]; pieces[i] = pieces[j]; pieces[j] = tmp;
+-    }
+-    let totalThorns = 0; // [403-03][524-17]
+-    let wearIdx = -1; // [524-17]
+-    for (const piece of pieces) { // [403-03][524-17]
+-      const d = thornsDamage(piece.lvl, () => this.rnd()); // [403-03]
+-      if (d > 0) { // [403-03]
+-        totalThorns += d; // [403-03]
+-        if (wearIdx < 0) wearIdx = piece.idx; // [524-17] Only 1 random piece takes extra -2 wear
+-      } // [403-03]
+-    } // [403-03]
+-    if (totalThorns > 0) { // [403-03][524-17]
+-      if (wearIdx >= 0 && g.armorDurability && typeof g.armorDurability[wearIdx] === 'number') { // [524-17]
+-        const unb = enchArr[wearIdx]?.unbreaking ?? 0; // [524-17]
++    let maxThorns = 0; // Vanilla 1.21.1 thorns.json: independent roll per piece, randomBetween(1, 5), damage_item 2 per triggered piece
++    for (const piece of pieces) {
++      const d = thornsDamage(piece.lvl, () => this.rnd());
++      if (d <= 0) continue;
++      maxThorns = Math.max(maxThorns, d);
++      if (g.armorDurability && typeof g.armorDurability[piece.idx] === 'number') { // [524-17]
++        const unb = enchArr[piece.idx]?.unbreaking ?? 0; // [524-17]
+         const keep = unb > 0 ? 0.6 + 0.4 / (unb + 1) : 1; // [524-17]
+         let lost = 0; // [524-17]
+         for (let w = 0; w < 2; w++) if (keep >= 1 || this.rnd() < keep) lost++; // [524-17]
+-        g.armorDurability[wearIdx] = Math.max(0, (g.armorDurability[wearIdx] as number) - lost); // [524-17]
+-      } // [524-17]
+-      const capped = Math.min(4, totalThorns); // [403-03]
++        g.armorDurability[piece.idx] = Math.max(0, (g.armorDurability[piece.idx] as number) - lost); // [524-17]
++      }
++    }
++    if (maxThorns > 0) { // [403-03][524-17]
++      const capped = maxThorns; // hurt cooldown keeps only the largest reflected hit
+       this.host.damage(capped, 'thorns', { species: m.species, mob: m }); // [403-03]
+       this.host.sound('enchant.thorns.hit', m.group.position); // [403-03]
+       return capped; // [403-03]
+@@ -8089,16 +8072,17 @@ export class MobManager {
      const dragonFirstKill = (m.species === 'dragon' || m.species === 'ender_dragon') && !this.host.dragonDefeated;
      // [119-5][120-17] Vanilla LivingEntity.dropExperience: only drop XP when killed by player/tamed wolf (or dragon)
      const xpEligible = killedByPlayer || m.species === 'dragon' || m.species === 'ender_dragon';
@@ -226,39 +346,86 @@ index 848f585..2ca9529 100644
        }
      }
      const rawBaseXp = m.dragonDeath ? 0 : dragonFirstKill ? 12000 : (m.species === 'slime' || m.species === 'magma_cube') ? (m.size ?? 1) : mobXpDrop(m.species, m.baby, () => this.rnd()); // [626-03]
-@@ -12534,7 +12534,7 @@ export class MobManager {
+@@ -12519,7 +12503,7 @@ export class MobManager {
+     }
+   }
+ 
+-  shoot(m: Mob, aimPos?: THREE.Vector3) {
++  shoot(m: Mob, aimPos?: THREE.Vector3, aimMob?: Mob) {
+     // [80-8] Pillager cannot shoot without an intact crossbow (durability > 0)
+     if (m.species === 'pillager') {
+       const gx = (m as MobX).gear;
+@@ -12534,14 +12518,24 @@ export class MobManager {
        : m.species === 'shulker' ? 'shulker_bullet'
        : m.species === 'breeze' ? 'breeze_wind_charge'
        : 'mob_arrow';
 -    const effect: [string, number] | undefined = arrowEffect(m.species);   // 作業B: Stray 30 s Slowness, Bogged 4 s Poison (未確認)
 +    const effect: [string, number] | undefined = arrowEffect(m.species);   // Stray 30 s Slowness, Bogged 5 s Poison (Stray/Bogged.getArrow)
      const diff = this.host.difficulty?.() ?? 'normal';
-     // [80-9] Vanilla 1.21.1 Pillager crossbow arrow damage: Easy 3..4, Normal 3..5, Hard 4..5
+-    // [80-9] Vanilla 1.21.1 Pillager crossbow arrow damage: Easy 3..4, Normal 3..5, Hard 4..5
++    // Pillager crossbow arrows use the vanilla CrossbowItem path below (speed 1.6 b/t, gravity, base damage 2.0); this table is only a fallback value.
      const bowPunchExtra = (m as unknown as { bowEnch?: Record<string, number> }).bowEnch?.punch ?? 0; // [157-8]
-@@ -12567,6 +12567,13 @@ export class MobManager {
-     const mobSpread = kind === 'mob_arrow' && (gxEnch?.multishot ?? 0) > 0 ? [-Math.PI / 18, 0, Math.PI / 18] : [0];
+     const mobArrowDmg = (m.species === 'pillager'
+       ? (diff === 'easy' ? (3 + Math.floor(this.rnd() * 2)) : diff === 'hard' ? (this.rnd() < 0.5 ? 4 : 5) : (3 + Math.floor(this.rnd() * 3)))
+       : (diff === 'easy' ? 2 : diff === 'hard' ? (this.rnd() < 0.5 ? 4 : 5) : (this.rnd() < 0.5 ? 3 : 4))) + (m.weaponDamage ?? 0); // [157-8]
++    const isPillagerXbow = kind === 'mob_arrow' && m.species === 'pillager';
+     const shotDir = targetPos.clone().sub(from).normalize();
++    if (isPillagerXbow) {
++      // CrossbowItem.shootProjectile: aim at target.getY(1/3) with dy += horizontalDistance × 0.2 (the arrow then falls under gravity).
++      const tFeet = aimMob ? aimMob.group.position : aimPos ? null : this.host.position;
++      const tY = aimMob ? aimMob.group.position.y + mobHitbox(aimMob.species, aimMob.group.scale.y, false, aimMob.size)[1] / 3
++        : aimPos ? aimPos.y : this.host.position.y + 1.8 / 3;
++      const tx = (tFeet ?? targetPos).x, tz = (tFeet ?? targetPos).z;
++      const dx = tx - from.x, dz = tz - from.z, horiz = Math.hypot(dx, dz);
++      shotDir.set(dx, tY - from.y + horiz * 0.2, dz).normalize();
++    }
+     // [123-7] Vanilla Java 1.21.1 AbstractSkeleton: inaccuracy = 14 - difficultyId * 4 (Easy 10, Normal 6, Hard 2)
+     if (kind === 'mob_arrow' && (m.species === 'skeleton' || m.species === 'stray' || m.species === 'bogged' || m.species === 'wither_skeleton')) { // [S123-201]
+       const diffId = diff === 'easy' ? 1 : diff === 'hard' ? 3 : 2;
+@@ -12564,11 +12558,30 @@ export class MobManager {
+     const mobPunch = kind === 'mob_arrow' ? Math.max(bowEnch ? Math.max(0, Math.floor(bowEnch.punch ?? 0)) : 0, bowPunchExtra) : 0; // [S123-61]
+     const finalMobArrowDmg = mobArrowDmg + (mobPower > 0 ? 0.5 * mobPower + 0.5 : 0); // [S123-61]
+     const mobPierce = kind === 'mob_arrow' && gxEnch ? Math.max(0, Math.floor(gxEnch.piercing ?? 0)) : 0;
+-    const mobSpread = kind === 'mob_arrow' && (gxEnch?.multishot ?? 0) > 0 ? [-Math.PI / 18, 0, Math.PI / 18] : [0];
++    const mobSpread = kind === 'mob_arrow' && (gxEnch?.multishot ?? 0) > 0 ? (isPillagerXbow ? [0, Math.PI / 18, -Math.PI / 18] : [-Math.PI / 18, 0, Math.PI / 18]) : [0];
      const isSkeletonBowMob = m.species === 'skeleton' || m.species === 'stray' || m.species === 'bogged' || m.species === 'illusioner'; // [413-16]
-     const projSpeed = (kind === 'mob_arrow' && isSkeletonBowMob) ? 32 : (kind === 'mob_arrow' || kind === 'breeze_wind_charge') ? 14 : kind === 'dragon_fireball' ? 12 : 9; // [413-16]
+-    const projSpeed = (kind === 'mob_arrow' && isSkeletonBowMob) ? 32 : (kind === 'mob_arrow' || kind === 'breeze_wind_charge') ? 14 : kind === 'dragon_fireball' ? 12 : 9; // [413-16]
++    const projSpeed = (kind === 'mob_arrow' && (isSkeletonBowMob || isPillagerXbow)) ? 32 : (kind === 'mob_arrow' || kind === 'breeze_wind_charge') ? 14 : kind === 'dragon_fireball' ? 12 : 9; // [413-16]
 +    // ProjectileUtil.getMobArrow → AbstractArrow.setBaseDamageFromMob(1.0): base = 2 + triangle(difficultyId × 0.11, 0.57425);
 +    // Power adds 0.5 per level (power.json) at hit time; the hit deals ceil(speed × base), scaled by difficulty only against players.
 +    const arrowPower = Math.max(mobPower, Math.floor((m as unknown as { bowEnch?: Record<string, number> }).bowEnch?.power ?? 0));
 +    const diffIdArrow = diff === 'peaceful' ? 0 : diff === 'easy' ? 1 : diff === 'hard' ? 3 : 2;
 +    const mobArrowBase = kind === 'mob_arrow' && isSkeletonBowMob
 +      ? 2 + diffIdArrow * 0.11 + 0.57425 * (this.rnd() - this.rnd()) + (arrowPower > 0 ? 0.5 * arrowPower : 0)
++      : isPillagerXbow ? 2.0 // ArrowItem.createArrow default base damage (no setBaseDamageFromMob for crossbows, not a crit)
 +      : undefined;
++    const xbowGauss = () => { const u1 = Math.max(1e-7, this.rnd()), u2 = this.rnd(); return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2); };
++    const xbowSigma = 0.0172275 * (14 - diffIdArrow * 4);
      for (const yawOff of mobSpread) {
-       const dir = yawOff === 0 ? shotDir : shotDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), yawOff).normalize();
+-      const dir = yawOff === 0 ? shotDir : shotDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), yawOff).normalize();
++      let dir = yawOff === 0 ? shotDir : shotDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), yawOff).normalize();
++      if (isPillagerXbow) {
++        // CrossbowItem.getProjectileShotVector: rotate about the shot's own "up" axis, then Projectile.shoot adds per-arrow gaussian spread.
++        let side = shotDir.clone().cross(new THREE.Vector3(0, 1, 0));
++        if (side.lengthSq() <= 1e-7) side = new THREE.Vector3(1, 0, 0);
++        const up = shotDir.clone().applyAxisAngle(side.normalize(), Math.PI / 2);
++        dir = shotDir.clone().applyAxisAngle(up.normalize(), yawOff);
++        dir.x += xbowGauss() * xbowSigma; dir.y += xbowGauss() * xbowSigma; dir.z += xbowGauss() * xbowSigma;
++        dir.normalize();
++      }
        this.launchProjectile(
-@@ -12579,7 +12586,7 @@ export class MobManager {
+         kind,
+         from,
+@@ -12579,7 +12592,7 @@ export class MobManager {
            effect,
            shooter: m.species,
            shooterMob: m,
 -          ...(kind === 'mob_arrow' ? { damage: finalMobArrowDmg, ...(mobPierce > 0 ? { pierce: mobPierce } : {}), ...(mobPunch > 0 ? { punch: mobPunch } : {}), ...(m.species === 'wither_skeleton' || mobFlame ? { fire: true, flame: true } : {}) } : kind === 'blaze_fireball' ? { damage: 5 } : {}), // [84-8][S122-39][S123-61]
-+          ...(kind === 'mob_arrow' ? { damage: finalMobArrowDmg, ...(mobArrowBase !== undefined ? { arrowBaseDamage: mobArrowBase } : {}), ...(mobPierce > 0 ? { pierce: mobPierce } : {}), ...(mobPunch > 0 ? { punch: mobPunch } : {}), ...(m.species === 'wither_skeleton' || mobFlame ? { fire: true, flame: true } : {}) } : kind === 'blaze_fireball' ? { damage: 5 } : {}), // [84-8][S122-39][S123-61]
++          ...(kind === 'mob_arrow' ? { damage: finalMobArrowDmg, ...(mobArrowBase !== undefined ? { arrowBaseDamage: mobArrowBase } : {}), ...(isPillagerXbow ? { gravity: 20 } : {}), ...(mobPierce > 0 ? { pierce: mobPierce } : {}), ...(mobPunch > 0 ? { punch: mobPunch } : {}), ...(m.species === 'wither_skeleton' || mobFlame ? { fire: true, flame: true } : {}) } : kind === 'blaze_fireball' ? { damage: 5 } : {}), // [84-8][S122-39][S123-61]
            ...(kind === 'blaze_fireball' || kind === 'ghast_fireball' ? { fire: true } : {}),
            ...(kind === 'shulker_bullet' ? { leftOwner: false } : {}), // [EX-10]
          },
-@@ -17893,7 +17900,7 @@ export class MobManager {
+@@ -17893,7 +17906,7 @@ export class MobManager {
        return;
      }
      const isEquineWalk = sp === 'horse' || sp === 'donkey' || sp === 'mule' || sp === 'skeleton_horse' || sp === 'zombie_horse';
@@ -267,7 +434,35 @@ index 848f585..2ca9529 100644
      const maxFallDrop = getMaxFallDistance(sp); // [510-05]
      const searchFromY = m.vy < 0 ? Math.floor(Math.max(prevY, p.y) + 0.5) : Math.floor(p.y + (stepH > 1.05 ? 1.51 : stepH > 0.65 ? 1.01 : 0.01)); // [138-7]
      const searchDepth = m.vy < 0 ? Math.max(4, Math.ceil(Math.max(0, prevY - p.y)) + 6) : Math.max(3, maxFallDrop) + Math.max(0, searchFromY - Math.floor(p.y)); // [138-8][D307-03][510-05]
-@@ -24349,7 +24356,11 @@ export class MobManager {
+@@ -18357,7 +18370,7 @@ export class MobManager {
+             } else {
+               m.crossbowCharge! -= dt;
+               if (m.crossbowCharge! <= 0) {
+-                this.shoot(m, atkEye);
++                this.shoot(m, atkEye, atk);
+                 m.crossbowCharge = 0;
+                 m.attack = reloadCd;
+               }
+@@ -24028,7 +24041,17 @@ export class MobManager {
+           } else {
+             p.hoverWait = false;
+             p.life = Math.max(p.life, 10); // [112-4] never expire while returning in flight
+-            p.v.copy(toPlayer.normalize().multiplyScalar(12 + 4 * (p.loyalty ?? 1)));
++            // Vanilla ThrownTrident.tick (per game tick, owner eye): y += d.y * 0.015 * L; v = v * 0.95 + norm(d) * 0.05 * L (b/t),
++            // then AbstractArrow's 0.99 drag (applied below) with no gravity.
++            const loyL = p.loyalty ?? 1, eyeP = this.host.camera?.position ?? this.host.position.clone().add(new THREE.Vector3(0, 1.62, 0));
++            const pa = p as typeof p & { _loyAcc?: number };
++            pa._loyAcc = (pa._loyAcc ?? 0) + dt;
++            while (pa._loyAcc >= 0.05) {
++              pa._loyAcc -= 0.05;
++              const d = eyeP.clone().sub(p.mesh.position);
++              p.mesh.position.y += d.y * 0.015 * loyL;
++              p.v.multiplyScalar(0.95).addScaledVector(d.normalize(), 0.05 * loyL * 20);
++            }
+             p.gravity = 0;
+           }
+         }
+@@ -24349,7 +24372,11 @@ export class MobManager {
            } else {
              // [167-7] Vanilla ThrownTrident: mob-thrown trident scales with difficulty (Easy min(d/2+1,d)=5, Normal 8, Hard 1.5*d=12)
              const projDiff = this.host.difficulty?.() ?? 'normal';
@@ -280,7 +475,7 @@ index 848f585..2ca9529 100644
                ? (projDiff === 'easy' ? Math.min(p.damage / 2 + 1, p.damage) : projDiff === 'hard' ? p.damage * 1.5 : p.damage)
                : p.damage;
              const res = this.host.damage(hitDmg, p.kind === 'trident' ? 'trident' : 'projectile');
-@@ -24529,7 +24540,7 @@ export class MobManager {
+@@ -24529,7 +24556,7 @@ export class MobManager {
                this.ignite(m, 5); // [84-8][106-7][106-13][135-14]
              }
              const isMobSnowOrEgg = p.kind === 'snowball' || p.kind === 'egg';
@@ -289,7 +484,22 @@ index 848f585..2ca9529 100644
              const dealtProj = this.damageMob(m, projDmg, p.v.clone().normalize(), p.kind !== 'shulker_bullet' && p.kind !== 'trident' && !isMobSnowOrEgg && !isSmallFireball, p.kind.includes('fireball') ? 'fireball' : 'projectile', p.shooterMob); // [S123-68][160-09][325-13]
              if (isMobSnowOrEgg) { // [607-20]
                if (projDmg <= 0 && m.hp > 0) { // [607-20]
-@@ -25233,17 +25244,7 @@ export class MobManager {
+@@ -24761,11 +24788,9 @@ export class MobManager {
+             }
+             const impBonus = p.kind === 'trident' ? impalingBonus(m.species, p.impaling ?? 0) : 0;
+             let baseProjDmg = p.kind === 'trident' ? (p.damage || 8) : (p.damage || 7);
+-            if (p.kind === 'player_arrow' && p.fromCrossbow) { // [159-15]
+-              const bpt = p.v.length() / 20;
+-              const base = Math.max(6, Math.ceil(bpt * 2.0));
+-              const critExtra = Math.floor(this.rnd() * (Math.floor(base / 2) + 2));
+-              baseProjDmg = Math.min(11, Math.max(6, base + critExtra));
++            if (p.kind === 'player_arrow' && p.fromCrossbow) { // [159-15] ProjectileWeaponItem.createProjectile: player crossbow arrows are always crit
++              const base = Math.max(0, Math.ceil((p.v.length() / 20) * (p.arrowBaseDamage ?? 2.0))); // AbstractArrow.onHitEntity: ceil(|v_bpt| * baseDamage)
++              baseProjDmg = base + Math.floor(this.rnd() * (Math.floor(base / 2) + 2));
+             } else if (p.kind === 'player_arrow') { // [524-14] Vanilla AbstractArrow.onHitEntity: ceil(|v_bpt| * baseDamage) + crit bonus
+               const bpt = p.v.length() / 20; // [524-14]
+               const baseD = p.arrowBaseDamage ?? 2.0; // [524-14]
+@@ -25233,17 +25258,7 @@ export class MobManager {
                }
              }
              this.mobExplode(explodePos, 1, { kind: 'mob', fire: !hadPortalNear, ghastFireball: true }, !hadPortalNear); // [119-9]
@@ -308,7 +518,7 @@ index 848f585..2ca9529 100644
            } else if (p.kind === 'blaze_fireball') {
              const bx = fireballHitBlock ? fireballHitBlock[0] : Math.floor(p.mesh.position.x);
              const by = fireballHitBlock ? fireballHitBlock[1] : Math.floor(p.mesh.position.y);
-@@ -25619,6 +25620,17 @@ export class MobManager {
+@@ -25619,6 +25634,17 @@ export class MobManager {
            const sp = spikes[i];
            if (t % 40 === 0) setTargets(new THREE.Vector3(sp.x, sp.h + 1, sp.z));
            else {
@@ -326,7 +536,7 @@ index 848f585..2ca9529 100644
              if (this.host.setBlock) {
                const rSq = sp.r * sp.r;
                const baseY = Math.max(0, END_ISLAND_Y - 12);
-@@ -25646,42 +25658,15 @@ export class MobManager {
+@@ -25646,42 +25672,15 @@ export class MobManager {
              if (!this.crystals.some(c => Math.abs(c.pos.x - (sp.x + 0.5)) < 1 && Math.abs(c.pos.z - (sp.z + 0.5)) < 1)) {
                this.spawnCrystal(sp.x, sp.h + 1, sp.z);
              }
@@ -372,7 +582,7 @@ index 848f585..2ca9529 100644
            this.scene.remove(c.group);
            const b = r.beams.get(c); if (b) this.disposeCrystalBeam(b);
          }
-@@ -25756,9 +25741,8 @@ export function mobXpDrop(species: string, baby = false, rng: () => number = Mat
+@@ -25756,9 +25755,8 @@ export function mobXpDrop(species: string, baby = false, rng: () => number = Mat
    if (species === 'slime' || species === 'magma_cube') return baby ? 1 : 4;
    if (species === 'endermite') return 3;
    if (species === 'bat' || species === 'villager' || species === 'wandering_trader' || species === 'iron_golem' || species === 'snow_golem' || species === 'allay' || species === 'tadpole') return 0;
@@ -383,8 +593,27 @@ index 848f585..2ca9529 100644
    if (baby && (species === 'zombie' || species === 'husk' || (species as string) === 'drowned' || species === 'zombie_villager' || (species as string) === 'zombified_piglin')) return 12; // [502-20] Vanilla JE 1.21.1: baby piglin drops 5 XP (only zombie family gets 2.5x -> 12)
    return 5;
  }
+diff --git a/src/game/content.ts b/src/game/content.ts
+index ee22f10..895c1f1 100644
+--- a/src/game/content.ts
++++ b/src/game/content.ts
+@@ -733,10 +733,13 @@ finalizeOfficial121Blocks();
+ // hardprobs3 task B: the `hinge=right` twin of every door (see game/doors.ts). Last, so no existing numeric id moves.
+ registerDoorHinges();
+ 
++// Slabs that keep their parent block's 1.5 hardness in 1.21.1 (Blocks.java copies granite / diorite / andesite / prismarine / mossy stone bricks).
++const SLABS_1_5 = new Set(['granite_slab', 'polished_granite_slab', 'diorite_slab', 'polished_diorite_slab', 'andesite_slab', 'polished_andesite_slab',
++  'prismarine_slab', 'prismarine_brick_slab', 'dark_prismarine_slab', 'mossy_stone_brick_slab']);
+ // [370-13] Vanilla JE 1.21.1: stone-family slabs have hardness >= 2.0 (excludes mud_brick_slab=1.5, tuff*_slab=1.5, concrete_slab=1.8).
+ for (let _si = 0; _si < RAW_BLOCKS.length; _si++) {
+   const _sb = RAW_BLOCKS[_si];
+-  if (_sb && _sb.shape === 'slab' && _sb.name.endsWith('_slab') && _sb.tool === 'pickaxe' && _sb.hardness < 2 && _sb.name !== 'mud_brick_slab' && !_sb.name.includes('tuff') && !_sb.name.endsWith('_concrete_slab')) {
++  if (_sb && _sb.shape === 'slab' && _sb.name.endsWith('_slab') && _sb.tool === 'pickaxe' && _sb.hardness < 2 && _sb.name !== 'mud_brick_slab' && !_sb.name.includes('tuff') && !_sb.name.endsWith('_concrete_slab') && !SLABS_1_5.has(_sb.name)) {
+     _sb.hardness = 2; // [370-13][428-13]
+   }
+   if (_sb && (_sb.name === 'cobbled_deepslate_stairs' || _sb.name === 'cobbled_deepslate_slab')) { // [428-13]
 diff --git a/src/game/engine.ts b/src/game/engine.ts
-index 10602d0..001fea4 100644
+index 10602d0..93938e5 100644
 --- a/src/game/engine.ts
 +++ b/src/game/engine.ts
 @@ -3140,7 +3140,7 @@ export class Engine {
@@ -425,6 +654,15 @@ index 10602d0..001fea4 100644
      const effectiveBlockSpeed = (soulSpeed > 0 && onSoulBlock && (feetName === 'soul_sand' || (feetBlockSpeed === 1 && below === 'soul_sand'))) ? 1 : rawBlockSpeed;
      const inBerryPre = feetName === 'sweet_berry_bush' || (blockById(this.getBlock(pos.x, pos.y + 0.5, pos.z))?.name ?? '') === 'sweet_berry_bush';
      const baseStuck = Math.min(1, SV.speedFactor(this, 'stuck'));
+@@ -19023,7 +19030,7 @@ const tdef = blockById(t.id);
+     const dir = this.camera.getWorldDirection(new THREE.Vector3());
+     const origin = this.camera.position.clone();
+     const pw = held.ench?.power ?? 0;
+-    const arrowBaseDamage = 2.0 + (pw > 0 ? 0.5 * (pw + 1) : 0); // [524-14]
++    const arrowBaseDamage = 2.0 + 0.5 * pw; // [524-14] 1.21.1 power.json
+     const dmg = Math.max(1, Math.ceil(power * 3.0 * arrowBaseDamage)); // [524-14]
+     const effects = SV.arrowEffects(ammo.name); // [135-9]
+     const effect = effects[0]; // [135-9]
 @@ -29223,7 +29230,7 @@ const tdef = blockById(t.id);
      this.particles.fx?.spawn('flash', p.x, p.y, p.z);
      const get = (x: number, y: number, z: number) => this.getBlock(x, y, z); // [477-07] Preserve waterlogged solid block geometry for exposure shielding (resistance>=100 handled via isWaterlogged arg)
@@ -536,7 +774,7 @@ index 10602d0..001fea4 100644
    }
  
 diff --git a/src/game/playerPhysics.ts b/src/game/playerPhysics.ts
-index 82d6e0b..8ee2b5a 100644
+index 82d6e0b..427822f 100644
 --- a/src/game/playerPhysics.ts
 +++ b/src/game/playerPhysics.ts
 @@ -77,10 +77,11 @@ export function slipperinessOf(name: string): number {
@@ -553,8 +791,17 @@ index 82d6e0b..8ee2b5a 100644
    // [S129-6] Vanilla 1.21.1 SweetBerryBushBlock has speedFactor=1.0 (only applies makeStuckInBlock 0.8/0.75/0.8, avoiding double slowdown)
    return 1;
  };
+@@ -766,7 +767,7 @@ export interface FireContext { inFire: boolean; fireDamage: number; inLava: bool
+ /** Reduces burn duration by 15% per max Fire Protection level (Java 1.21.1 BurnTime). */
+ export function fireProtectionBurnTicks(ticks: number, maxFireProtection: number): number {
+   if (maxFireProtection <= 0) return ticks;
+-  return Math.max(0, Math.floor(ticks * Math.max(0, 1 - 0.15 * maxFireProtection)));
++  return Math.max(0, Math.ceil(ticks * Math.max(0, 1 - 0.15 * maxFireProtection))); // LivingEntity.igniteForTicks: Mth.ceil(ticks * burning_time)
+ }
+ // [S131-152]
+ function ownerFireProtection(owner: object): number {
 diff --git a/src/game/survival.ts b/src/game/survival.ts
-index be913de..dca5d81 100644
+index be913de..4a9f3aa 100644
 --- a/src/game/survival.ts
 +++ b/src/game/survival.ts
 @@ -38,7 +38,7 @@ import {
@@ -566,7 +813,59 @@ index be913de..dca5d81 100644
  import * as CR from '../systems/combatRules';
  import * as V from './vanilla';
  import { recordFoodEaten, type AdvancementProgressState } from './advancements';
-@@ -1196,12 +1196,14 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
+@@ -828,31 +828,23 @@ export function hurt(e: Engine, amount: number, source = 'generic', silent = fal
+     }
+   }
+   if (source !== 'thorns' && source !== 'void' && source !== 'out_of_world' && source !== 'generic_kill' && source !== 'starve') { // [524-17][799-16] Vanilla Thorns triggers on any landed hit with an attacker entity, even if Resistance V reduces final dmg to 0
+-    // [40-19][524-17][799-16] Vanilla Thorns: roll each Thorns-enchanted piece, cap reflected damage at 4, and apply +2 extra durability cost ONLY to 1 randomly chosen piece.
++    // [40-19][524-17][799-16] Vanilla 1.21.1 thorns.json post_attack: every Thorns piece rolls 0.15*L on its own; a triggered piece deals
++    // Mth.randomBetween(1, 5) thorns damage and takes damage_item 2. The attacker's hurt cooldown makes only the largest hit count.
+     const mob = atk?.mob as Parameters<typeof e.mobs.damageMob>[0] | undefined; // [799-16]
+     if (mob && typeof e.mobs.damageMob === 'function') { // [799-16]
+-      const thornsSlots: number[] = [];
+-      for (let i = 0; i < 4; i++) if (lvl(e.armor[i], 'thorns') > 0) thornsSlots.push(i);
+-      for (let i = thornsSlots.length - 1; i > 0; i--) {
+-        const j = Math.floor(Math.random() * (i + 1));
+-        const tmp = thornsSlots[i]; thornsSlots[i] = thornsSlots[j]; thornsSlots[j] = tmp;
++      let maxThorns = 0;
++      for (let idx = 0; idx < 4; idx++) {
++        const tl = lvl(e.armor[idx], 'thorns');
++        if (tl <= 0) continue;
++        const d = CR.thornsDamage(tl, Math.random);
++        if (d > 0) { maxThorns = Math.max(maxThorns, d); wear(e, idx, 2); }
+       }
+-      let totalThorns = 0; // [403-03][524-17]
+-      let wearSlot = -1; // [524-17]
+-      for (const idx of thornsSlots) { // [403-03][524-17]
+-        const d = CR.thornsDamage(lvl(e.armor[idx], 'thorns'), Math.random); // [403-03]
+-        if (d > 0) { // [403-03]
+-          totalThorns += d; // [403-03]
+-          if (wearSlot < 0) wearSlot = idx; // [524-17] Apply extra -2 wear only to 1 randomly selected triggered piece
+-        } // [403-03]
+-      } // [403-03]
+-      if (totalThorns > 0) { // [403-03][524-17]
+-        if (wearSlot >= 0) wear(e, wearSlot, 2); // [524-17]
++      if (maxThorns > 0) {
+         const dir = new THREE.Vector3(mob.group.position.x - e.position.x, 0, mob.group.position.z - e.position.z); // [403-03]
+         if (dir.lengthSq() > 1e-6) dir.normalize(); // [403-03]
+-        e.mobs.damageMob(mob, Math.min(4, totalThorns), dir, false, 'thorns'); // [403-03]
++        e.mobs.damageMob(mob, maxThorns, dir, false, 'thorns'); // [403-03]
+         e.audio?.play('enchant.thorns.hit', mob.group.position); // [161-20][403-03]
+-      } // [403-03]
++      }
+     } // [799-16]
+   } // [799-16]
+   if (!(dmg > 0)) return 'none'; // [665-20][799-16]
+@@ -1150,7 +1142,7 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
+     }
+     const bane = lvl(held, 'bane_of_arthropods');
+     if (bane > 0 && ARTHROPOD.has(m.species) && typeof e.mobs.addMobEffect === 'function') {
+-      e.mobs.addMobEffect(m, 'slowness', 1 + Math.random() * 0.5 * bane, 3);
++      e.mobs.addMobEffect(m, 'slowness', Math.round((1.5 + Math.random() * 0.5 * (bane - 1)) * 20) / 20, 3); // 1.21.1 bane_of_arthropods.json: 1.5..1.5+0.5(L-1) s, amp 3
+     }
+     const sk = CR.sprintKnock(charge, sprinting), kb = lvl(held, 'knockback') + (sk ? 1 : 0);
+     if (kb > 0 && typeof e.mobs.knock === 'function') e.mobs.knock(m, kb * 0.5, flat.x, flat.z);       // Java: knockback(k × 0.5, yaw)
+@@ -1196,12 +1188,14 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
        a.fallTop = e.position.y;                                                    // a landed smash cancels the fall damage
        const wb = lvl(held, 'wind_burst'), at = m.group.position;
        const wbMult = wb ? windBurstMultiplier(wb) : 0;
@@ -584,7 +883,7 @@ index be913de..dca5d81 100644
        }
        const dealt = typeof e.mobs.lastHitDamage === 'number' ? e.mobs.lastHitDamage : dmg;
        if (dealt >= 100) e.achievement?.('overoverkill'); // [99-9][B-6][208-18] Java 1.21.1: 50 hearts = 100 HP
-@@ -1478,8 +1480,9 @@ export function completeEat(e: Engine, held: Stack, def: ReturnType<typeof resol
+@@ -1478,8 +1472,9 @@ export function completeEat(e: Engine, held: Stack, def: ReturnType<typeof resol
    }
    if (name === 'ominous_bottle') {
      const ampVal = ominousBottleAmplifier(held);
@@ -596,6 +895,27 @@ index be913de..dca5d81 100644
      recordUsed(e, name, 1); // [241-18]
      e.audio?.play('item.ominous_bottle.dispose');
      e.audio?.play('event.mob_effect.bad_omen');
+@@ -1749,7 +1744,7 @@ function fireCrossbow(e: Engine, held: Stack, hand: Hand) { // [W-497]
+         }, // [124-6][124-20][S124-18]
+       });
+     } else {
+-      // [EW-6][159-15] Vanilla Java 1.21.1: crossbow arrow damage with air drag spans 6..11
++      // [EW-6][159-15] Fallback only: the hit computes ceil(speed_bpt * 2.0) + crit bonus from the live velocity (mobs.ts).
+       const xbowDmg = 6 + Math.floor(Math.random() * 6);
+       const xbowRecoverStack = !creative(e) && off === 0 ? (h as Stack & { loadedAmmoStack?: Stack }).loadedAmmoStack : undefined; // [616-20]
+       e.mobs.shootPlayerArrow(e.camera.position, shotDir, 63, xbowDmg, { pierce, recover: !creative(e) && off === 0 ? ammo : undefined, stack: xbowRecoverStack ? structuredClone(xbowRecoverStack) : undefined, effect: fx, extraEffects: extraFx, effects: allFx.length ? allFx : undefined, fromCrossbow: true }); // [135-9][616-20]
+@@ -1784,9 +1779,9 @@ function release(e: Engine, held: Stack, time: number, hand: Hand) {
+     const extraEffects = allFx.length > 1 ? allFx.slice(1) : undefined;
+     const infinite = lvl(held, 'infinity') > 0 && ammo.name === 'arrow';
+     if (!infinite && !creative(e) && ammo.slot >= 0) takeFrom(e, ammo.slot, 1);
+-    // [69-8][524-14] Vanilla AbstractArrow.baseDamage = 2.0 + (Power > 0 ? 0.5 * (pw + 1) : 0); hit damage scales with live impact velocity.
++    // [69-8][524-14] Vanilla 1.21.1 power.json: baseDamage = 2.0 + 0.5 * Power (linear 0.5, +0.5/level); hit damage scales with live impact velocity.
+     const pw = lvl(held, 'power'); // [524-14]
+-    const arrowBaseDamage = 2.0 + (pw > 0 ? 0.5 * (pw + 1) : 0); // [524-14]
++    const arrowBaseDamage = 2.0 + 0.5 * pw; // [524-14] 1.21.1 power.json
+     const dmg = Math.max(1, Math.ceil(power * 3.0 * arrowBaseDamage)); // [524-14]
+     // Infinity arrows can't be picked up again (Java: pickup = creative only); normal arrows that stick in a block can.
+     const bowRecoverStack = !infinite && !creative(e) && ammo.stack?.tag ? structuredClone({ ...ammo.stack, count: 1 }) : undefined; // [616-20]
 diff --git a/src/game/world121.ts b/src/game/world121.ts
 index c086fd7..8bf28ff 100644
 --- a/src/game/world121.ts
@@ -699,7 +1019,7 @@ index 6d9b0e4..885f501 100644
  /** Picks up to `count` free cells around (x,y,z) (the cell itself first, then a shuffled 3×3×2 neighbourhood) for cobwebs. */
  export function cobwebSpots(isFree: (x: number, y: number, z: number) => boolean, x: number, y: number, z: number, count: number, rng: () => number): [number, number, number][] {
 diff --git a/src/systems/combatRules.ts b/src/systems/combatRules.ts
-index b5288a3..82d1139 100644
+index b5288a3..96f97fc 100644
 --- a/src/systems/combatRules.ts
 +++ b/src/systems/combatRules.ts
 @@ -314,9 +314,9 @@ export function meleeEffect(species: string, difficulty: string, localDifficulty
@@ -771,6 +1091,15 @@ index b5288a3..82d1139 100644
    fox: 5, // [503-20]
  }; // [503-20]
  export function mobBaseSafeFallDistance(species: string): number { // [503-20]
+@@ -404,7 +407,7 @@ export function mobBaseSafeFallDistance(species: string): number { // [503-20]
+ /** Thorns per armour piece: chance 0.15 × level, damage 1–4 (level > 10 → level − 10). */
+ export function thornsDamage(level: number, rnd: () => number): number {
+   if (level <= 0 || rnd() >= 0.15 * level) return 0;
+-  return level > 10 ? level - 10 : 1 + Math.floor(rnd() * 4);
++  return 1 + rnd() * 4; // 1.21.1 thorns.json damage_entity: Mth.randomBetween(1, 5)
+ }
+ 
+ // ----------------------------------------------------------------------------------------- Vanilla 1.21.1 death messages
 diff --git a/src/systems/crafting.ts b/src/systems/crafting.ts
 index ee0328f..958c096 100644
 --- a/src/systems/crafting.ts
@@ -794,10 +1123,29 @@ index ee0328f..958c096 100644
  const BLAST_INPUTS = new Set(['iron_ore', 'deepslate_iron_ore', 'raw_iron', 'copper_ore', 'deepslate_copper_ore', 'raw_copper', 'gold_ore', 'deepslate_gold_ore', 'nether_gold_ore', 'raw_gold', 'diamond_ore', 'deepslate_diamond_ore', 'emerald_ore', 'deepslate_emerald_ore', 'coal_ore', 'deepslate_coal_ore', 'lapis_ore', 'deepslate_lapis_ore', 'redstone_ore', 'deepslate_redstone_ore', 'nether_quartz_ore', 'ancient_debris', 'iron_pickaxe', 'iron_axe', 'iron_shovel', 'iron_sword', 'iron_hoe', 'iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', 'chainmail_helmet', 'chainmail_chestplate', 'chainmail_leggings', 'chainmail_boots', 'iron_horse_armor', 'golden_pickaxe', 'golden_axe', 'golden_shovel', 'golden_sword', 'golden_hoe', 'golden_helmet', 'golden_chestplate', 'golden_leggings', 'golden_boots', 'golden_horse_armor']);
  const SMOKER_INPUTS = new Set(['kelp', 'potato', 'beef', 'porkchop', 'mutton', 'raw_chicken', 'rabbit', 'raw_cod', 'raw_salmon']);
 diff --git a/src/systems/explosion.ts b/src/systems/explosion.ts
-index d64a98a..c0ec5e0 100644
+index d64a98a..c84a4f9 100644
 --- a/src/systems/explosion.ts
 +++ b/src/systems/explosion.ts
-@@ -138,7 +138,7 @@ export function explosionBlocks(getBlock: (x: number, y: number, z: number) => n
+@@ -9,6 +9,10 @@ import type { AABB } from './combatRules';
+  * `BlockBehaviour.Properties.strength(h)` (resistance = hardness) for most blocks — explicit entries cover the exceptions.
+  */
+ const RESISTANCE: Record<string, number> = {
++  // Checked against Block.getExplosionResistance of the 1.21.1 registry (values the name heuristics below get wrong).
++  piston: 1.5, sticky_piston: 1.5, piston_head: 1.5, big_dripleaf_stem: 0.1, mushroom_stem: 0.2,
++  chiseled_nether_bricks: 6, cracked_nether_bricks: 6, cracked_deepslate_bricks: 6, cracked_deepslate_tiles: 6, chiseled_deepslate: 6,
++  chiseled_polished_blackstone: 6, cracked_polished_blackstone_bricks: 6, infested_cobblestone: 0.75, infested_deepslate: 0.75,
+   air: 0, portal: 0, nether_portal: 0, water: 100, lava: 100, bedrock: 3600000, end_portal_frame: 3600000, end_portal: 3600000, end_gateway: 3600000,
+   barrier: 3600000.8, command_block: 3600000, chain_command_block: 3600000, repeating_command_block: 3600000, structure_block: 3600000, jigsaw: 3600000, light: 3600000.8, reinforced_deepslate: 1200, // [B-11][210-1]
+   obsidian: 1200, crying_obsidian: 1200, ancient_debris: 1200, netherite_block: 1200, respawn_anchor: 1200, anvil: 1200,
+@@ -30,7 +34,6 @@ const RESISTANCE: Record<string, number> = {
+   grindstone: 6, // [125-18]
+   lightning_rod: 6, // [S132-29]
+   raw_copper_block: 6, raw_iron_block: 6, raw_gold_block: 6, // [S132-30]
+-  piston: 0.5, sticky_piston: 0.5, piston_head: 0.5, // [S130-31]
+   dried_kelp_block: 2.5, // [342-15] Vanilla JE 1.21.1: hardness 0.5, blast resistance 2.5
+   nether_brick_fence: 6, sandstone_wall: 0.8, red_sandstone_wall: 0.8, // [371-16] Vanilla JE 1.21.1: nether_brick_fence=6.0, sandstone walls=0.8
+   chain: 6, // [372-09] Vanilla JE 1.21.1: chain hardness=5.0, blast resistance=6.0
+@@ -138,7 +141,7 @@ export function explosionBlocks(getBlock: (x: number, y: number, z: number) => n
    return out;
  }
  
@@ -806,7 +1154,7 @@ index d64a98a..c0ec5e0 100644
  export function segmentBlocked(getBlock: (x: number, y: number, z: number) => number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, getState?: (x: number, y: number, z: number) => number): boolean { // [477-07]
    const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz);
    if (len < 1e-9) return false;
-@@ -201,7 +201,7 @@ export function explosionImpact(power: number, dist: number, exp: number): numbe
+@@ -201,7 +204,7 @@ export function explosionImpact(power: number, dist: number, exp: number): numbe
  export function explosionDamage(power: number, dist: number, exp = 1): number {
    if (dist / (2 * power) > 1) return 0;
    const i = explosionImpact(power, dist, exp);
@@ -815,6 +1163,54 @@ index d64a98a..c0ec5e0 100644
  }
  /** Player damage per difficulty (Wiki Explosion › Damage). */
  export function scaleForDifficulty(dmg: number, difficulty: string): number {
+diff --git a/src/systems/mining.ts b/src/systems/mining.ts
+index 023fa4e..0a8e6f2 100644
+--- a/src/systems/mining.ts
++++ b/src/systems/mining.ts
+@@ -3,6 +3,7 @@ import { isSlabBlock } from '../game/blockState';
+ import { CROPS, cropDrops } from './farming';
+ import { amethystDrops } from './vanillaPlus';
+ import { decodeMultiface, faceCount } from '../world/multiface';
++import { BLOCK_TAGS } from '../world/vanillaFeatureData';
+ 
+ const MATERIALS:Record<string,{speed:number;level:number}>={
+   wooden:{speed:2,level:1},golden:{speed:12,level:1},stone:{speed:4,level:2},copper:{speed:5,level:2},
+@@ -50,7 +51,7 @@ export function canHarvest(block:BlockDef,tool?:BlockDef):boolean{
+   if(NO_TOOL_NO_DROP_BLOCKS.has(block.name))return true;
+   if(block.name==='shulker_box'||block.name.endsWith('_shulker_box')||block.name==='crafter')return true; // [ET-20]
+   if(block.name==='snow_layer'||block.name==='snow'||block.name==='snow_block')return toolCategory(tool)==='shovel';
+-  if(block.name.endsWith('_coral_block'))return toolCategory(tool)==='pickaxe';
++  if(block.name.endsWith('_coral_block')||/^dead_[a-z]+_coral(_wall)?(_fan)?$/.test(block.name))return toolCategory(tool)==='pickaxe'; // dead coral plants & fans also requiresCorrectToolForDrops
+   if(block.name==='cobweb')return toolCategory(tool)==='sword'||toolCategory(tool)==='shears'; // [105-19]
+   if(!block.tier)return true;
+   if(toolCategory(tool)!==block.tool)return false;
+@@ -72,7 +73,8 @@ export interface BreakOptions {
+   speedMultiplier?: number;
+   aquaAffinity?: boolean;
+ }
+-const SWORD_EFFICIENT_SET = new Set(['pumpkin','carved_pumpkin','jack_o_lantern','melon','melon_block','cocoa','vine','glow_lichen','moss_carpet','big_dripleaf','small_dripleaf','sweet_berry_bush','hanging_roots']);
++/** #minecraft:sword_efficient (SwordItem tool rule: speed 1.5). */
++const SWORD_EFFICIENT_SET = new Set<string>([...(BLOCK_TAGS.sword_efficient ?? []), 'melon_block']);
+ const HOE_EFFICIENT_SET = new Set(['sponge','wet_sponge','hay_block','moss_block','moss_carpet','shroomlight','target','nether_wart_block','warped_wart_block','dried_kelp_block']); // [B-23][190-1]
+ /** Tool component speed for the block (1.21 Tool rules, incl. shears 15 / 5 / 2 and swords 15 on cobweb, 1.5 on plants). */
+ export function toolSpeed(block:BlockDef,tool?:BlockDef):number{
+@@ -80,6 +82,7 @@ export function toolSpeed(block:BlockDef,tool?:BlockDef):number{
+   if(bn==='reinforced_deepslate'||bn==='trial_spawner'||bn==='vault'||bn==='ominous_vault')return 1;
+   const category=toolCategory(tool);
+   if(!category)return 1;
++  if(bn==='frosted_ice')return 1; // not in #mineable/pickaxe
+   if(category==='shears'){
+     if(block.name==='cobweb'||block.pattern==='leaves')return 15;
+     if(block.name.endsWith('_wool'))return 5; // [261-S1] Vanilla #minecraft:wool only (exclude carpets and mushroom_stem)
+@@ -88,7 +91,7 @@ export function toolSpeed(block:BlockDef,tool?:BlockDef):number{
+   }
+   if(category==='sword'){
+     if(block.name==='cobweb')return 15;
+-    if(block.pattern==='leaves'||block.pattern==='plant'||SWORD_EFFICIENT_SET.has(block.name))return 1.5;
++    if(SWORD_EFFICIENT_SET.has(block.name))return 1.5;
+     return 1;
+   }
+   if((category===block.tool||(category==='hoe'&&HOE_EFFICIENT_SET.has(bn)))&&tool){ // [B-23][190-1]
 diff --git a/src/systems/vanillaPlus.ts b/src/systems/vanillaPlus.ts
 index 6b6ffde..78542d3 100644
 --- a/src/systems/vanillaPlus.ts
