@@ -36,7 +36,7 @@ const viteBin = path.join(repoRoot, 'node_modules/vite/bin/vite.js');
 const reportOutPath = path.join(repoRoot, 'docs/p3/browser-p3-report.json');
 
 const PREVIEW_BIND_HOST = '127.0.0.1';
-const BROWSER_HOST = 'forge-arena.local';
+const BROWSER_HOST = process.env.FORGE_LOOPBACK==='1'?'127.0.0.1':'forge-arena.local';
 const CHROMIUM_PATH = process.env.CHROMIUM_PATH || '/usr/bin/chromium';
 
 function assert(condition, message) {
@@ -131,7 +131,7 @@ async function run() {
     ];
     const localCheckUrl = `http://${PREVIEW_BIND_HOST}:${previewPort}/`;
     const browserOrigin = `http://${BROWSER_HOST}:${previewPort}`;
-    const browserUrl = `${browserOrigin}/`;
+    const browserUrl = `${browserOrigin}/diagnostics.html`;
 
     console.log(`[P3 E2E] Starting vite preview (${mode} mode) on ${localCheckUrl} ...`);
     previewProc = spawn(process.execPath, previewArgs, {

@@ -26,7 +26,7 @@ import zlib from 'node:zlib';
 import { chromium } from 'playwright-core';
 
 export const DEFAULT_PREVIEW_BIND_HOST = '127.0.0.1';
-export const DEFAULT_BROWSER_HOST = 'forge-arena.local';
+export const DEFAULT_BROWSER_HOST = process.env.FORGE_LOOPBACK==='1'?'127.0.0.1':'forge-arena.local';
 export const DEFAULT_CHROMIUM_PATH = process.env.CHROMIUM_PATH || '/usr/bin/chromium';
 
 /** Maximum AF_UNIX sun_path byte length on Linux (108 including NUL -> 107 usable). */

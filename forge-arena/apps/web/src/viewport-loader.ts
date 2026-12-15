@@ -64,7 +64,7 @@ export function getViewportLeakStats(): ViewportLeakStats {
 }
 
 function createContextLostOverlay(hostEl: HTMLElement): HTMLDivElement {
-  hostEl.style.position = 'relative';
+  if(getComputedStyle(hostEl).position==='static')hostEl.style.position = 'relative';
   const overlay = document.createElement('div');
   overlay.className = 'fa-context-loss-overlay';
   overlay.setAttribute('role', 'alert');
@@ -367,6 +367,7 @@ export async function mountArenaViewport(
   initialQuality: GarageQualityPreset,
   initialIr: MachineIR | null,
   onAnnounce?: (text: string, priority?: 'polite' | 'assertive') => void,
+  open = false,
 ): Promise<ArenaViewportController> {
   const renderMod = await import('@forge-arena/render');
 
@@ -390,6 +391,8 @@ export async function mountArenaViewport(
   const engine = new renderMod.ViewportEngine({
     container: hostEl,
     qualityPreset: initialQuality,
+    backgroundColor:open?0x23384b:undefined,
+    shadowBoundsHalfExtent:open?6:undefined,
     hudUpdateHz: 6,
     onContextLost: () => {
       leakStats.contextLostCount += 1;
@@ -426,6 +429,14 @@ export async function mountArenaViewport(
     },
   });
 
+  if(open){
+    engine.getLighting().hemisphereLight.intensity=1.25;
+    const {GridHelper,Fog}=await import('three');
+    const grid=new GridHelper(100,100,0x406075,0x334e61);
+    grid.position.set(0,-0.55,-20);
+    engine.scene.add(grid);
+    engine.scene.fog=new Fog(0x23384b,9,45);
+  }
   leakStats.mountCount += 1;
   leakStats.activeViewports += 1;
 
@@ -459,10 +470,31 @@ export async function mountArenaViewport(
       },
     );
     cameraCtrl.setFollowTarget([0, 0.35, -2.0], [0, 0, -1]);
-    cameraCtrl.resetView(2.5, [0, 0.35, -2.0]);
+    cameraCtrl.resetView(open?0.82:2.5, [0, 0.35, -2.0]);
   }
 
-  engine.start();
+  // Stop issuing identical draws while the designer is reading or editing.
+  // Keep the full quality and animation cadence whenever the view changes.
+  let idleTimer:number|undefined;
+  const wake=()=>{
+    if(disposed)return;
+    engine.start();
+    if(open){
+      window.clearTimeout(idleTimer);
+      idleTimer=window.setTimeout(()=>engine.stop(),1500);
+    }
+  };
+  const events=new AbortController();
+  const resize=open?new ResizeObserver(wake):null;
+  if(open){
+    resize?.observe(hostEl);
+    for(const type of ['pointerdown','pointermove','wheel','webglcontextrestored']){
+      canvas?.addEventListener(type,wake,{signal:events.signal,passive:true});
+    }
+    window.addEventListener('keydown',wake,{signal:events.signal});
+    document.addEventListener('visibilitychange',wake,{signal:events.signal});
+  }
+  wake();
 
   const clearGhosts = (): void => {
     for (const gv of ghostViews.values()) {
@@ -494,6 +526,7 @@ export async function mountArenaViewport(
 
     setCameraMode(mode: ArenaCameraMode): void {
       if (disposed) return;
+      wake();
       cameraCtrl?.setMode(mode);
     },
 
@@ -510,6 +543,7 @@ export async function mountArenaViewport(
     ): void {
       if (disposed) return;
 
+      wake();
       if (options?.courseId) {
         const key = options.courseId + ':' + (options.courseSeed ?? (options.courseId === 'practice-01' || options.courseId.startsWith('lab-') ? 'fixed' : 101));
         if (key !== currentCourseKey) {
@@ -561,7 +595,7 @@ export async function mountArenaViewport(
       const gateIdx = courseData.gates.findIndex((g) => s < g.sM);
       courseView?.highlightGate(gateIdx === -1 ? courseData.gates.length : gateIdx);
 
-      cameraCtrl?.setFollowTarget([px, py, pz], [0, 0, -1]);
+      cameraCtrl?.setFollowTarget([px, py, pz], open&&!options?.physicalPlayback?[0.55,0,-0.84]:[0,0,-1]);
       engine.updateShadowTarget({ x: px, y: py, z: pz });
 
       const activeIds = new Set(ghosts.map((g) => g.runId));
@@ -633,6 +667,7 @@ export async function mountArenaViewport(
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      events.abort();resize?.disconnect();window.clearTimeout(idleTimer);
       cameraCtrl?.dispose();
       cameraCtrl = null;
       clearGhosts();

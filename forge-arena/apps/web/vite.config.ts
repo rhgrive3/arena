@@ -90,7 +90,12 @@ export default defineConfig(({command})=>({
     target: 'es2022',
     sourcemap: false,
     rollupOptions: {
-      ...(process.env.FORGE_V14_BROWSER_TEST==='1'?{input:{main:path.resolve(__dirname,'index.html'),probe:path.resolve(__dirname,'v14-engine-probe.html')}}:{}),
+      input:{
+        main:path.resolve(__dirname,'index.html'),
+        diagnostics:path.resolve(__dirname,'diagnostics.html'),
+        official:path.resolve(__dirname,'official.html'),
+        ...(process.env.FORGE_V14_BROWSER_TEST==='1'?{probe:path.resolve(__dirname,'v14-engine-probe.html')}:{}),
+      },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) {

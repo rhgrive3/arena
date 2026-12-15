@@ -93,7 +93,6 @@ P0 既存資産（`packages/math/src/{quaternion,inertia,sha256}.ts`, `packages/
  */
 export function parseBoundedJson(
   input: Uint8Array | string,
-  options?: BoundedJsonParseOptions,
 ): BoundedJsonParseResult;
 
 /**
@@ -102,11 +101,7 @@ export function parseBoundedJson(
  * controller.program の `const` 命令は元十進トークンを `constRawTokens` に抽出する。
  * 診断は決定的ソートの上、最大 MAX_DIAGNOSTICS (100) 件で打ち切る。
  */
-export function validateMachineStructure(
-  root: BoundedJsonNode,
-):
-  | { readonly ok: true; readonly machine: MachineJson; readonly constRawTokens: ReadonlyMap<number, string> }
-  | { readonly ok: false; readonly diagnostics: readonly ValidationDiagnostic[] };
+export function validateMachineSchema(ast: MachineAstInput, value: unknown): MachineSchemaValidationResult;
 
 /**
  * ドメイン正規化（仕様 3.1 / 9 節）:
@@ -119,7 +114,7 @@ export function validateMachineStructure(
 export function normalizeMachine(machine: MachineJson, constRawTokens?: ReadonlyMap<number, string>): NormalizedMachine;
 
 /** RFC 8785 互換 JSON Canonicalization Scheme シリアライザ（仕様 9 節）。 */
-export function canonicalizeJcs(value: unknown): string;
+export function serializeJcs(value: unknown, options?: SerializeJcsOptions): string;
 
 /**
  * 3 種ハッシュ算出（仕様 9 節）:
@@ -367,15 +362,12 @@ export type ValidateAndAssembleResult =
  * 8. ルールセット予算（質量・価格・定格合計・部品/剛体/collider/関節/actuator/sensor/外接寸法・動的外形）検査
  * 9. 全可動域非干渉証明済み hinge ペア（軸方向厳密分離 axialGap >= -1e-12 または安全マージン付き全可動域検証：R1-03）と S1 入れ子ペアの除外リスト構築
  */
-export function assembleMachine(
-  bundle: NormalizedMachineBundle,
-  options?: AssembleOptions,
-): ValidateAndAssembleResult;
+export function validateAndAssembleMachineV14(input: Uint8Array | string): V14AssemblyResult;
 
 /** 生 UTF-8 バイト列（または文字列）から一括で parse -> schema -> normalize -> assemble を実行し、constRawTokens を無損失伝搬。 */
 export function validateAndAssembleMachine(
   input: Uint8Array | string,
-  options?: AssembleOptions,
+  options?: AssembleMachineOptions,
 ): ValidateAndAssembleResult;
 ```
 
@@ -466,14 +458,7 @@ export function roundDiv(numerator: bigint, denominator: bigint): bigint;
  * `const` 命令は必ず `constRawTokens`（MachineIR.controller.constRawTokens / ValidateAndAssembleResult.constRawTokens）
  * を経由して厳密十進パースする。
  */
-export function compileController(
-  controller: NormalizedMachine['controller'],
-  constRawTokens: ReadonlyMap<number, string>,
-  validSensorIds: ReadonlySet<string>,
-  validActuatorIds: readonly string[], // ASCII 昇順
-):
-  | { readonly ok: true; readonly program: CompiledControllerProgram }
-  | { readonly ok: false; readonly diagnostics: readonly ValidationDiagnostic[] };
+export function compileController(controller: ControllerProgram, options?: ControllerVmOptions): CompiledController;
 
 /** 決定論的 VM インスタンス（snapshot / restore により 6.2.4 節 rollback に完全対応）。 */
 export interface ControllerVm {

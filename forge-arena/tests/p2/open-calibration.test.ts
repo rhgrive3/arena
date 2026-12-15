@@ -1,15 +1,23 @@
 import fs from 'node:fs';
 import {it,expect} from 'vitest';
+import {sha256Hex} from '@forge-arena/math';
 import {COMPETITION_COURSE_IDS} from '@forge-arena/tracks';
 import {calibrateScoringReferences,computeCompetitionScore} from '@forge-arena/telemetry';
 import {design,type Frame} from '../../apps/web/src/open-design';
 import {V14CourseRun,verifyV14Replay} from '../../apps/web-worker/src/v14-course-runner';
+import {resolveCourseForRun} from '../../apps/web-worker/src/p2p3-course-environment';
 import {OPEN_PHYSICS,V14_PHYSICS_REFINED} from '../../apps/web-worker/src/v14-physics-profile';
 import {OPEN_RULES,OPEN_SCORING,OPEN_COURSES,OPEN_SEED,evaluateOpenCup} from '../../apps/web-worker/src/open-cup';
 import {V14_SCALAR_ENGINE,V14_SIMD_ENGINE} from '../../apps/web-worker/src/v14-contract';
 import rows from '../../fixtures/open/calibration.json';
 
 it('locks the training median and measures score spread independently',()=>{
+  for(const c of OPEN_COURSES){
+    expect(sha256Hex(fs.readFileSync('fixtures/open/'+c.id+'.json'))).toBe(c.hash);
+    expect(resolveCourseForRun(c.id,OPEN_SEED).courseHash).toBe(c.hash);
+  }
+  for(const name of ['Atlas','Swift','Kestrel'] as const)
+    expect(design(name,3)).toBe(fs.readFileSync('fixtures/open/'+name+'.json','utf8'));
   const samples=rows.filter(r=>r.seed===1).map(r=>({...r,timeS:r.ticks/120,finished:r.reason==='FINISHED'}));
   const fit=calibrateScoringReferences(samples,{version:OPEN_RULES});
   expect(fit.config).toEqual(OPEN_SCORING);
@@ -45,7 +53,7 @@ it('handles the sudden wheel reversal on grip without exceeding the gear budget'
       console.log(profile.id,r.reason,r.ticks,r.energyAudit,r.detail?.slice(0,500));
       if(profile===V14_PHYSICS_REFINED)expect(r.reason).toBe('SIM_ENERGY_ANOMALY');
       else{
-        expect(r.ticks).toBeGreaterThan(696);
+        expect([r.ticks,r.reason]).toEqual([1117,'OUT_OF_BOUNDS']);
         expect(r.energyAudit.maxGearExcessJ).toBeLessThanOrEqual(.001);
         expect(r.energyAudit.cumulativeGearExcessJ).toBeLessThanOrEqual(.01);
       }

@@ -1,0 +1,511 @@
+{
+  "schemaVersion": "1.1",
+  "catalogVersion": "ground-1.2",
+  "name": "Swift 3",
+  "root": "chassis",
+  "parts": [
+    {
+      "id": "chassis",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0,
+          0,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "HDPE",
+      "size": [
+        0.34,
+        0.015,
+        0.56
+      ]
+    },
+    {
+      "id": "battery",
+      "kind": "battery",
+      "pose": {
+        "p": [
+          0,
+          0.0475,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "B50"
+    },
+    {
+      "id": "computer",
+      "kind": "computer",
+      "pose": {
+        "p": [
+          0,
+          0.1025,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "C1"
+    },
+    {
+      "id": "motorR",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.21000000000000002,
+          0,
+          -0.18
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M200",
+      "ratio": 10
+    },
+    {
+      "id": "frontR",
+      "kind": "wheel",
+      "pose": {
+        "p": [
+          0.29000000000000004,
+          0,
+          -0.18
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "W140"
+    },
+    {
+      "id": "rearMountR",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.21000000000000002,
+          0,
+          0.18
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M200",
+      "ratio": 10
+    },
+    {
+      "id": "rearR",
+      "kind": "wheel",
+      "pose": {
+        "p": [
+          0.29000000000000004,
+          0,
+          0.18
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "W140"
+    },
+    {
+      "id": "motorL",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.21000000000000002,
+          0,
+          -0.18
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M200",
+      "ratio": 10
+    },
+    {
+      "id": "frontL",
+      "kind": "wheel",
+      "pose": {
+        "p": [
+          -0.29000000000000004,
+          0,
+          -0.18
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "W140"
+    },
+    {
+      "id": "rearMountL",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.21000000000000002,
+          0,
+          0.18
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M200",
+      "ratio": 10
+    },
+    {
+      "id": "rearL",
+      "kind": "wheel",
+      "pose": {
+        "p": [
+          -0.29000000000000004,
+          0,
+          0.18
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "W140"
+    }
+  ],
+  "joints": [
+    {
+      "id": "batteryMount",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "battery",
+      "anchorA": [
+        0,
+        0.0075,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.04,
+        0
+      ]
+    },
+    {
+      "id": "computerMount",
+      "kind": "fixed",
+      "a": "battery",
+      "b": "computer",
+      "anchorA": [
+        0,
+        0.04,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.015,
+        0
+      ]
+    },
+    {
+      "id": "motorMountR",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "motorR",
+      "anchorA": [
+        0.17,
+        0,
+        -0.18
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "frontAxleR",
+      "kind": "hinge",
+      "a": "motorR",
+      "b": "frontR",
+      "anchorA": [
+        0.04,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": null
+    },
+    {
+      "id": "rearFixR",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "rearMountR",
+      "anchorA": [
+        0.17,
+        0,
+        0.18
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "rearAxleR",
+      "kind": "hinge",
+      "a": "rearMountR",
+      "b": "rearR",
+      "anchorA": [
+        0.04,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": null
+    },
+    {
+      "id": "motorMountL",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "motorL",
+      "anchorA": [
+        -0.17,
+        0,
+        -0.18
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "frontAxleL",
+      "kind": "hinge",
+      "a": "motorL",
+      "b": "frontL",
+      "anchorA": [
+        0.04,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": null
+    },
+    {
+      "id": "rearFixL",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "rearMountL",
+      "anchorA": [
+        -0.17,
+        0,
+        0.18
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "rearAxleL",
+      "kind": "hinge",
+      "a": "rearMountL",
+      "b": "rearL",
+      "anchorA": [
+        0.04,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.04,
+        0,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": null
+    }
+  ],
+  "actuators": [
+    {
+      "id": "driveR",
+      "joint": "frontAxleR",
+      "motor": "motorR"
+    },
+    {
+      "id": "driveL",
+      "joint": "frontAxleL",
+      "motor": "motorL"
+    },
+    {
+      "id": "driveRearR",
+      "joint": "rearAxleR",
+      "motor": "rearMountR"
+    },
+    {
+      "id": "driveRearL",
+      "joint": "rearAxleL",
+      "motor": "rearMountL"
+    }
+  ],
+  "sensors": [
+    {
+      "id": "heading",
+      "kind": "headingError",
+      "target": "chassis"
+    },
+    {
+      "id": "lat",
+      "kind": "lateralError",
+      "target": "chassis"
+    },
+    {
+      "id": "valid",
+      "kind": "headingValid",
+      "target": "chassis"
+    },
+    {
+      "id": "yaw",
+      "kind": "bodyAngularVelocityY",
+      "target": "chassis"
+    },
+    {
+      "id": "omegadriveR",
+      "kind": "jointVelocity",
+      "target": "frontAxleR"
+    },
+    {
+      "id": "omegadriveL",
+      "kind": "jointVelocity",
+      "target": "frontAxleL"
+    },
+    {
+      "id": "omegadriveRearR",
+      "kind": "jointVelocity",
+      "target": "rearAxleR"
+    },
+    {
+      "id": "omegadriveRearL",
+      "kind": "jointVelocity",
+      "target": "rearAxleL"
+    }
+  ],
+  "controller": {
+    "version": "expr-1.0",
+    "state": {},
+    "statements": [
+      "targetSpeed = 3",
+      "turn = valid != 0 ? clamp(heading * 2 + lat * 0.9 - yaw * 0.25, -1.5, 1.5) : 0"
+    ],
+    "outputs": {
+      "driveR": {
+        "mode": "drive",
+        "expr": "clamp((-(targetSpeed + turn) - omegadriveR * 0.14) * 0.22, -0.75, 0.75)"
+      },
+      "driveRearR": {
+        "mode": "drive",
+        "expr": "clamp((-(targetSpeed + turn) - omegadriveRearR * 0.14) * 0.22, -0.75, 0.75)"
+      },
+      "driveL": {
+        "mode": "drive",
+        "expr": "clamp(((targetSpeed - turn) - omegadriveL * 0.14) * 0.22, -0.75, 0.75)"
+      },
+      "driveRearL": {
+        "mode": "drive",
+        "expr": "clamp(((targetSpeed - turn) - omegadriveRearL * 0.14) * 0.22, -0.75, 0.75)"
+      }
+    }
+  }
+}

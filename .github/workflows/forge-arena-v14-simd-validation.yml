@@ -10,6 +10,29 @@ concurrency:
   group: forge-v14-simd-integration-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
+  rebuild:
+    strategy:
+      matrix:
+        engine: [scalar, simd]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Reproduce corrected engine from exact source and Cargo lock
+        run: |
+          bash scripts/build-v14-pid-engine.sh vendor/rapier-v14-pid-simd/Cargo.lock "${{ matrix.engine }}"
+      - name: Confirm reproduced package is tracked and unchanged
+        run: |
+          git diff --exit-code -- vendor/rapier-v14-pid-scalar vendor/rapier-v14-pid-simd
+          test -z "$(git ls-files --others --exclude-standard vendor/rapier-v14-pid-scalar vendor/rapier-v14-pid-simd)"
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -24,13 +47,6 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm ci
-      - name: Reproduce both corrected engines from exact source and Cargo lock
-        run: |
-          for mode in scalar simd; do bash scripts/build-v14-pid-engine.sh vendor/rapier-v14-pid-simd/Cargo.lock "$mode"; done
-      - name: Confirm reproduced package is tracked and unchanged
-        run: |
-          git diff --exit-code -- vendor/rapier-v14-pid-scalar vendor/rapier-v14-pid-simd
-          test -z "$(git ls-files --others --exclude-standard vendor/rapier-v14-pid-scalar vendor/rapier-v14-pid-simd)"
       - name: Typecheck and production build
         run: |
           npm run typecheck
@@ -44,6 +60,8 @@ jobs:
           for mode in scalar simd; do
             FORGE_NATIVE_PID_TEST=1 FORGE_V14_ENGINE_TEST="$mode" npx --no-install vitest run tests/p2/p2-v14-{native-pid,wasm-kernels,batched-readback,external-contact-readback,rigid-only-step,course-runner,diagnostics-identity,rapier-bridge,selective-ccd,simulation,single-drive-tick,physics-profile}.test.ts --maxWorkers=2 --minWorkers=1
           done
+      - name: Recompute OPEN cup and cross-check replay and scoring
+        run: FORGE_V14_ENGINE_TEST=simd npx --no-install vitest run tests/p2/open-calibration.test.ts
       - name: Integrated performance and complete tick state parity
         shell: bash
         run: |
@@ -82,7 +100,6 @@ jobs:
           FORGE_V14_PHYSICS_PROFILE=v14-single-step FORGE_V14_BROWSERS=chromium FORGE_V14_BROWSER_OUTPUT=/tmp/v14-integrated/browser-rollback.json node tests/e2e/run-v14-engine-browser.mjs
           if FORGE_V14_PHYSICS_PROFILE=bogus npm run build >/tmp/bogus-build.log 2>&1; then echo 'unknown profile must fail the build'; exit 1; fi
           grep -q 'Unknown FORGE_V14_PHYSICS_PROFILE: bogus' /tmp/bogus-build.log
-          npm run build
       - uses: actions/upload-artifact@v4
         if: always()
         with:

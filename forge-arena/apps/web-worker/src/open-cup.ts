@@ -1,7 +1,6 @@
 import {computeCompetitionScore, computeScoringConfigHash, evaluateTournamentEntry,
   PROVISIONAL_SCORING_CONFIG_V1, type ScoringConfig} from '@forge-arena/telemetry';
 import {COMPETITION_COURSE_IDS} from '@forge-arena/tracks';
-import {resolveCourseForRun} from './p2p3-course-environment';
 import {OPEN_PHYSICS,sameV14Calibration} from './v14-physics-profile';
 import {V14_SCALAR_ENGINE,V14_SIMD_ENGINE,V14_RESULT_IDENTITY,type V14Result} from './v14-contract';
 
@@ -10,8 +9,15 @@ export const OPEN_RULES='terrain-open-1-v14.1';
 export const OPEN_SCORING:ScoringConfig=Object.freeze({
   ...PROVISIONAL_SCORING_CONFIG_V1,version:OPEN_RULES,tRefS:15,eRefJ:1800,calibrated:true,
 });
+const courseHashes={
+  hill:'f6e67d22328333e644f54a36021e253b62bff587f092b389ee62235969207b99',
+  step:'227a27671aed656766f5c622b40d4bb1241669f79467350f2204f4118e7858ce',
+  grip:'a7621b72fa17e7d1a789419fed5574d1d1e8794e7981417648277bffaf959436',
+  offset:'435cd88a08a0d45ef1931a192078424ec6bdc8fbec9e9a2ef94ce04b2a25ca41',
+  mixed:'7116d292401f919affea7c7ad49d052f26eec9ef854d4c2870dd432ef5b3a646',
+} as const;
 export const OPEN_COURSES=Object.freeze(COMPETITION_COURSE_IDS.map(id=>Object.freeze({
-  id,hash:resolveCourseForRun(id,OPEN_SEED).courseHash,
+  id,hash:courseHashes[id],
 })));
 
 /** Only call with fresh worker results. No client file or history score is authoritative. */

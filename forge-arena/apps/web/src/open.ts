@@ -1,0 +1,186 @@
+import {validateAndAssembleMachineV14,type MachineIR} from '@forge-arena/assembly';
+import {rankTournamentEntries,type EvaluatedRankedEntry} from '@forge-arena/telemetry';
+import type {V14ReplayRecord} from '@forge-arena/web-worker';
+import {mountArenaViewport,getViewportLeakStats,type ArenaViewportController} from './viewport-loader';
+import type {ArenaCameraMode,ArenaBodyPose} from './views/arena-view';
+import {design,type Frame} from './open-design';
+import {OpenSession,courses,type Finish,type Update} from './open-session';
+
+const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
+const btn=(id:string)=>el<HTMLButtonElement>(id);
+const input=(id:string)=>el<HTMLInputElement>(id);
+const select=(id:string)=>el<HTMLSelectElement>(id);
+const course=select('course'),feedback=el('feedback'),source=el<HTMLTextAreaElement>('source');
+const editor=el<HTMLDialogElement>('editor'),progress=el<HTMLProgressElement>('progress');
+const names:Record<string,string>={'practice-01':'練習区間',hill:'急坂',grip:'低摩擦',step:'段差',offset:'千鳥岩',mixed:'複合',
+  'lab-flat':'平地','lab-hill':'坂道','lab-contact-step':'段差接触','lab-endurance':'600 秒耐久'};
+for(const id of courses)course.add(new Option(names[id]+' · '+id.toUpperCase(),id));
+const hints={Atlas:'大径タイヤとアルミの車体。まずは直進性を確かめよう。',Kestrel:'幅広の軽い樹脂製シャシー。岩場の通り方が鍵。',Swift:'小径タイヤと小型モーター。失速しない速度を探そう。'};
+let view:ArenaViewportController|undefined,session:OpenSession|null=null,paused=false;
+let model:Frame='Atlas',machine='',ir:MachineIR,root=0;
+const finishes:Finish[]=[];
+const board=new Map<string,{entry:EvaluatedRankedEntry;name:string;machine:string}>();
+let history: number[]=[],frames=0,bytes=0;
+const showError=(e:unknown)=>feedback.textContent=e instanceof Error?e.message:String(e);
+function save(data:string,name:string){
+  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function preview(){
+  view?.updatePlaybackFrame(0,0,[],{machineIr:ir,courseId:course.value,progress:0});
+}
+function reset(){
+  finishes.length=0;
+  btn('download').disabled=true;
+  el('splits').textContent='走行後に速度・進捗・消費を表示します。';
+  el('stats').textContent='走行待機中';
+  el('phase').textContent='READY';
+  el('time').textContent=el('velocity').textContent='0.00';
+  el('energy').textContent='0';el('points').textContent='—';progress.value=0;
+}
+function apply(raw:string,custom=true){
+  const result=validateAndAssembleMachineV14(raw);
+  if(!result.ok)throw Error(result.errors.slice(0,4).map(e=>e.path+' '+e.message).join(' / '));
+  machine=raw;ir=result.ir;root=ir.bodies.findIndex(b=>b.isRoot);
+  const m=JSON.parse(raw);
+  el('machineName').textContent=m.name;
+  el('specs').textContent=ir.metrics.totalMassKg.toFixed(2)+' kg · '+ir.metrics.totalCostCr+' / 1000 cr · '+m.parts.length+' パーツ';
+  el('hint').textContent=custom?'カスタム機体。ベース機体を選ぶと設定が置き換わります。':hints[model];
+  for(const b of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-model]')))b.setAttribute('aria-pressed',String(!custom&&b.dataset.model===model));
+  input('speed').disabled=input('steer').disabled=select('gear').disabled=custom;
+  reset();preview();
+  feedback.textContent='検証済み · '+m.name+'　試走で動きを確認しましょう。';
+}
+function tune(){
+  el('speedValue').textContent=input('speed').value+' m/s';
+  el('steerValue').textContent=input('steer').value;
+  try{apply(design(model,Number(input('speed').value),Number(select('gear').value),Number(input('steer').value)),false);}
+  catch(e){showError(e);}
+}
+document.querySelectorAll<HTMLButtonElement>('[data-model]').forEach(b=>b.onclick=()=>{model=b.dataset.model as Frame;tune();});
+for(const id of ['speed','steer','gear'])el(id).oninput=tune;
+course.onchange=()=>{reset();preview();feedback.textContent='試走 · '+names[course.value];};
+select('camera').onchange=()=>view?.setCameraMode(select('camera').value as ArenaCameraMode);
+btn('help').onclick=()=>el<HTMLDialogElement>('guide').showModal();
+btn('edit').onclick=()=>{source.value=machine;el('errors').textContent='';editor.showModal();};
+btn('jump').onclick=()=>{const i=source.value.lastIndexOf('"controller"');source.focus();source.setSelectionRange(Math.max(i,0),Math.max(i,0));source.scrollTop=source.scrollHeight;};
+btn('cancel').onclick=()=>editor.close();
+btn('apply').onclick=()=>{try{apply(source.value);editor.close();}catch(e){el('errors').textContent=String(e);}};
+btn('save').onclick=()=>save(machine,'forge-machine.json');
+btn('download').onclick=()=>{
+  // Interrupted events can still be inspected as individual course replays.
+  const runs=finishes.length===5?finishes:finishes.slice(-1);
+  save(JSON.stringify({format:'forge-open-1',runs:runs.map(f=>f.replay),
+    results:runs.map(f=>f.result)},null,2),'forge-open.json');
+};
+
+function busy(active:boolean){
+  for(const id of ['practice','cup'])btn(id).hidden=active;
+  for(const id of ['abort','pause'])btn(id).hidden=!active;
+  for(const id of ['edit','load','verify','download'])btn(id).disabled=active||(id==='download'&&!finishes.length);
+  course.disabled=el<HTMLFieldSetElement>('tuning').disabled=input('fast').disabled=active;
+  paused=false;btn('pause').textContent='一時停止';
+}
+function control(){
+  session?.control(paused||document.hidden?'pause':'resume');
+}
+document.addEventListener('visibilitychange',control);
+btn('pause').onclick=()=>{paused=!paused;btn('pause').textContent=paused?'再開':'一時停止';control();};
+btn('abort').onclick=()=>session?.control('abort');
+
+function update(m:Update){
+  if(m.type==='snapshot'){
+    frames++;bytes+=m.buffer.byteLength;
+    if(!view)return;
+    const v=new Float32Array(m.buffer),poses:ArenaBodyPose[]=[];
+    for(let i=0;i<v.length;i+=7)poses.push({position:[v[i]!,v[i+1]!,v[i+2]!],quaternion:[v[i+3]!,v[i+4]!,v[i+5]!,v[i+6]!]});
+    view.updatePlaybackFrame(m.tick,m.tick/120,[],{physicalPlayback:true,bodyPoses:poses,bodyPos:poses[root]!.position,machineIr:ir,progress:m.progress});
+  }else{
+    const t=m.telemetry;
+    el('phase').textContent=t.phase==='SETTLING'?'整定中 '+(3-t.tick/120).toFixed(1)+' s':'RUNNING';
+    if(t.phase==='COMPETITION'){
+      el('time').textContent=(t.tick/120).toFixed(2);
+      el('velocity').textContent=t.speedMps.toFixed(2);
+      el('energy').textContent=t.energyJ.toFixed(0);
+      progress.value=t.progress;history.push(t.speedMps);
+    }
+  }
+}
+function row(parent:HTMLElement,title:string,summary:string){
+  const div=document.createElement('div'),b=document.createElement('b');
+  div.className='row';b.textContent=title;div.append(b,summary);parent.append(div);return div;
+}
+function finish(f:Finish){
+  const r=f.result;
+  finishes.push(f);
+  el('phase').textContent=r.reason;
+  el('points').textContent=r.score?.toFixed(2)??'—';
+  el('time').textContent=r.timeS.toFixed(2);
+  el('energy').textContent=r.energyJ.toFixed(0);progress.value=r.progress;
+  const div=row(el('splits'),names[r.courseId]!,r.reason+' · '+(100*r.progress).toFixed(1)+'% · '+r.timeS.toFixed(2)+' s · '+r.energyJ.toFixed(0)+' J · '+(r.score?.toFixed(2)??'—')+' pt');
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),line=document.createElementNS(ns,'polyline');
+  svg.setAttribute('viewBox','0 0 132 42');svg.setAttribute('aria-label','速度履歴 m/s');svg.setAttribute('role','img');
+  const max=Math.max(1,...history);
+  line.setAttribute('points',history.map((s,i)=>[i*132/Math.max(1,history.length-1),40-s*38/max].join(',')).join(' '));
+  line.setAttribute('fill','none');line.setAttribute('stroke','#67e2c2');svg.append(line);div.append(svg);
+  el('stats').textContent=JSON.stringify({worker:f.timing,frames,poseBytes:bytes,render:getViewportLeakStats().lastPerfSnapshot,result:r},null,2);
+}
+function renderBoard(){
+  const list=el('board');list.replaceChildren();
+  for(const r of rankTournamentEntries([...board.values()].map(b=>b.entry)).ranked){
+    const item=board.get(r.entryId)!;
+    const line=row(list,'#'+r.rank+' · '+item.name,r.finishedCount+'/5 完走 · '+r.meanScore.toFixed(3)+' pt · '+(r.meanProgress*100).toFixed(2)+'%');
+    const b=document.createElement('button');b.textContent='再調整';
+    b.onclick=()=>{if(!session){apply(item.machine);el('garage').scrollIntoView();}};
+    line.append(b);
+  }
+}
+async function race(id:string,replay?:V14ReplayRecord[],results?:unknown[]){
+  if(session)return;
+  const current=session=new OpenSession();
+  reset();busy(true);el('splits').replaceChildren();
+  try{
+    const {entry}=await current.race({machine,course:id,realtime:!input('fast').checked,replay,results,
+      onStart:(name,i)=>{
+        history=[];frames=bytes=0;course.value=name;preview();
+        progress.value=0;el('phase').textContent='準備中';el('points').textContent='—';
+        feedback.textContent=(replay?'照合中 · ':'')+(id==='cup'?(i+1)+' / 5 · ':'')+names[name]+' · 3 秒間の整定後にスタート';
+      },onUpdate:update,onFinish:finish});
+    if(entry?.status==='RANKED'){
+      board.set(entry.entryId,{entry,name:JSON.parse(machine).name,machine});
+      renderBoard();
+      feedback.textContent=entry.finishedCount+'/5 完走 · 平均 '+entry.meanScore.toFixed(3)+' pt · 端末順位表に登録しました。';
+    }else if(entry)feedback.textContent='順位保留 · '+entry.holdReasons.join(', ');
+    else{
+      const r=finishes[0]!.result;
+      feedback.textContent=r.reason==='FINISHED'?'完走！ 速度と消費を見比べ、別の設定も試そう。':
+        r.reason==='OUT_OF_BOUNDS'?'コースアウト · 目標速度を下げるか、旋回の強さを調整しよう。':
+        r.reason==='TIME_LIMIT'?'制限時間に到達しました。':r.reason+' · 計測データで原因を確認してください。';
+    }
+    if(replay)feedback.textContent='リプレイ一致 · '+feedback.textContent;
+  }catch(e){showError(e);}
+  finally{session=null;busy(false);}
+}
+btn('practice').onclick=()=>void race(course.value);
+btn('cup').onclick=()=>void race('cup');
+function load(button:string,field:string,limit:number,read:(s:string)=>void){
+  const file=input(field);
+  btn(button).onclick=()=>file.click();
+  file.onchange=async()=>{
+    const f=file.files?.[0];file.value='';if(!f)return;
+    try{
+      if(f.size>limit)throw Error('ファイルが大きすぎます');
+      const s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer());
+      if(!session)read(s);
+    }catch(e){showError(e);}
+  };
+}
+load('load','machineFile',524288,apply);
+load('verify','replayFile',17*1024*1024,s=>{
+  const file=JSON.parse(s),runs=file.runs;
+  if(file.format!=='forge-open-1'||!Array.isArray(runs)||![1,5].includes(runs.length))throw Error('OPEN の結果 JSON を指定してください');
+  apply(runs[0].machineJson);
+  void race(runs.length===5?'cup':runs[0].courseId,runs,file.results);
+});
+tune();
+void mountArenaViewport(el('viewport'),'standard',ir!,undefined,true).then(v=>{view=v;preview();}).catch(showError);

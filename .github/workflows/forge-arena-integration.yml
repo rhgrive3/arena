@@ -86,3 +86,6 @@ jobs:
           for phase in p1 p2 p3 p4p5; do
             node tests/e2e/run-browser-$phase.mjs --skip-build
           done
+          npm run e2e:open
+          npm run --silent adjudicate -- fixtures/open/Atlas.json > /tmp/official.json
+          node -e "const a=require('/tmp/official.json'); if(a.ranked.length!==1||a.ranked[0].finishedCount!==4)process.exit(1)"

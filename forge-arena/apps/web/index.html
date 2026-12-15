@@ -1,192 +1,65 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ja">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="color-scheme" content="dark" />
-    <link rel="icon" href="data:," />
-    <title>FORGE ARENA v1.3 — AI機械工学競技プラットフォーム</title>
-    <link rel="stylesheet" href="/src/styles.css" />
-  </head>
-  <body>
-    <div class="app-shell">
-      <header class="top-bar">
-        <div class="brand-group">
-          <div class="brand-mark" aria-hidden="true">FA</div>
-          <div class="brand-copy">
-            <h1 class="brand-title">FORGE ARENA</h1>
-            <p class="brand-subtitle">AI機械工学競技プラットフォーム (v1.3 P4/P5 + P0/P1検証)</p>
-          </div>
-        </div>
-        <div class="status-cluster">
-          <span id="worker-status-badge" class="badge badge-neutral" role="status" aria-live="polite">
-            INIT
-          </span>
-          <span class="meta-pill">WebGL 非使用</span>
-          <span class="meta-pill">v1.3 P4/P5</span>
-        </div>
-      </header>
-
-      <nav id="fa-primary-nav" class="fa-primary-nav" aria-label="メインナビゲーション"></nav>
-
-      <div id="home-panel" class="fa-home-panel">
-        <section class="panel fa-home-hero" aria-label="FORGE ARENA 概要">
-          <div class="panel-header">
-            <h2 class="panel-title">FORGE ARENA v1.3 — 競技プラットフォーム</h2>
-            <span class="badge badge-neutral">ローカル実行 / P2・P3未接続 (Fixture隔離)</span>
-          </div>
-          <p class="fa-home-copy">
-            共通カタログ (ground-1.1) と固定ルール (terrain-open-1) の下で、JSON機体設計の検証・3D観察・競技比較・テレメトリ解析・AI提出キット出力をブラウザ単体で完結できます。正式競技の採点は主催者ブラウザ再計算で記録され、未接続のP2/P3実物理統合ゲートは <code>NOT_RUN</code> として明示します。
-          </p>
-          <div class="action-row">
-            <button type="button" class="btn btn-primary" data-fa-nav="garage">GARAGE (3D検査・編集)</button>
-            <button type="button" class="btn btn-secondary" data-fa-nav="arena">ARENA (競技・比較)</button>
-            <button type="button" class="btn btn-secondary" data-fa-nav="lab">LAB (試験・手動練習)</button>
-            <button type="button" class="btn btn-secondary" data-fa-nav="spec">SPEC (AI提出キットZIP)</button>
-          </div>
-        </section>
-
-
-      <main class="main-grid">
-        <section class="panel controls-panel" aria-label="実行コントロール">
-          <div class="panel-header">
-            <h2 class="panel-title">Web Worker 実行制御</h2>
-            <span id="run-id-label" class="mono-muted">runId: —</span>
-          </div>
-
-          <div class="action-row">
-            <button id="btn-run-p0" type="button" class="btn btn-primary" disabled>
-              P0 全ゲート実行
-            </button>
-            <button id="btn-abort-p0" type="button" class="btn btn-secondary" disabled>
-              中断
-            </button>
-            <button id="btn-download-json" type="button" class="btn btn-secondary" disabled>
-              結果JSONダウンロード
-            </button>
-            <button id="btn-restart-worker" type="button" class="btn btn-ghost">
-              Worker 再起動
-            </button>
-          </div>
-
-          <div class="progress-block">
-            <div class="progress-meta">
-              <span id="progress-label">WASM 初期化中…</span>
-              <span id="progress-counter" class="mono-num">0 / 15</span>
-            </div>
-            <div
-              class="progress-track"
-              role="progressbar"
-              aria-valuemin="0"
-              aria-valuemax="15"
-              aria-valuenow="0"
-              id="progress-track"
-            >
-              <div class="progress-fill" id="progress-fill"></div>
-            </div>
-          </div>
-
-          <div id="error-banner" class="error-banner" hidden role="alert"></div>
-        </section>
-
-        <section class="panel env-panel" aria-label="実行環境">
-          <div class="panel-header">
-            <h2 class="panel-title">実行環境・固定ソルバー設定</h2>
-            <span class="mono-muted">Rapier WASM</span>
-          </div>
-          <dl class="kv-grid">
-            <div class="kv-item">
-              <dt>物理エンジン</dt>
-              <dd id="env-rapier" class="mono-num">—</dd>
-            </div>
-            <div class="kv-item">
-              <dt>WASM 初期化時間</dt>
-              <dd id="env-wasm-init" class="mono-num">—</dd>
-            </div>
-            <div class="kv-item">
-              <dt>実行基盤</dt>
-              <dd class="mono-num">Browser Web Worker (No WebGL)</dd>
-            </div>
-            <div class="kv-item">
-              <dt>論理コア数</dt>
-              <dd id="env-cores" class="mono-num">—</dd>
-            </div>
-            <div class="kv-item">
-              <dt>固定刻み / 反復</dt>
-              <dd class="mono-num">120Hz (2×240Hz) / iter=8 / CCD=2</dd>
-            </div>
-            <div class="kv-item">
-              <dt>Worker Epoch</dt>
-              <dd id="env-epoch" class="mono-num">1</dd>
-            </div>
-          </dl>
-          <p id="env-ua" class="ua-line mono-muted">—</p>
-        </section>
-
-        <section class="panel kpi-panel" aria-label="集計メトリクス">
-          <div class="panel-header">
-            <h2 class="panel-title">P0 ゲート集計・主要性能</h2>
-            <span id="overall-status-badge" class="badge badge-neutral">NOT_RUN</span>
-          </div>
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <span class="kpi-label">必須ゲート合格</span>
-              <strong id="kpi-gates" class="kpi-value mono-num">—</strong>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">小規模 tick p95</span>
-              <strong id="kpi-small-p95" class="kpi-value mono-num">—</strong>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">最大48剛体 tick p95</span>
-              <strong id="kpi-max-p95" class="kpi-value mono-num">—</strong>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Snapshot / Restore p95</span>
-              <strong id="kpi-snap-p95" class="kpi-value mono-num">—</strong>
-            </div>
-          </div>
-        </section>
-
-        <section class="panel gates-panel" aria-label="P0ゲート結果一覧">
-          <div class="panel-header">
-            <h2 class="panel-title">ゲート別検証結果</h2>
-            <span id="total-duration-label" class="mono-muted">所要時間: —</span>
-          </div>
-          <div class="table-wrap">
-            <table class="gates-table">
-              <thead>
-                <tr>
-                  <th scope="col">ID</th>
-                  <th scope="col">試験項目</th>
-                  <th scope="col">状態</th>
-                  <th scope="col">時間</th>
-                  <th scope="col">実測サマリー</th>
-                </tr>
-              </thead>
-              <tbody id="gates-tbody">
-                <tr>
-                  <td colspan="5" class="empty-row">
-                    「P0 全ゲート実行」を押すと Web Worker 内で独立検証を開始します。
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section class="panel json-panel" aria-label="出力JSON">
-          <details id="json-details">
-            <summary class="json-summary">構造化レポート JSON (Section 12 準拠) を表示</summary>
-            <pre id="json-preview" class="json-preview">{}</pre>
-          </details>
-        </section>
-      </main>
-      </div>
-
-      <div id="route-outlet" class="fa-route-outlet" hidden></div>
-    </div>
-
-    <script type="module" src="/src/main.ts"></script>
-  </body>
-</html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<title>FORGE ARENA · Terrain Open</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/src/open.css">
+</head>
+<body>
+<header><h1><svg viewBox="0 0 44 36" aria-hidden="true"><path d="M2 34 17 2h26l-4 8H23L12 34zm15 0 9-19h11l-4 8h-3l-5 11z"/></svg> FORGE <em>ARENA</em></h1>
+<nav><a href="#garage">ガレージ</a><a href="#records">順位表</a><button id="help">競技ガイド</button></nav></header>
+<main>
+<div class="season"><span>01 &nbsp; / &nbsp; TERRAIN OPEN</span><span>40 M &nbsp; · &nbsp; 5 COURSES</span></div>
+<div class="layout">
+<section id="garage">
+  <div class="section-title"><h2>機体設計</h2><button id="edit">JSON 編集</button></div>
+  <fieldset id="tuning">
+    <legend>ベース機体</legend>
+    <div id="models"><button data-model="Atlas" aria-pressed="true">Atlas<small>安定型</small></button><button data-model="Kestrel">Kestrel<small>ワイド</small></button><button data-model="Swift">Swift<small>軽量型</small></button></div>
+    <p id="hint"></p>
+    <label for="speed">目標速度 <output id="speedValue"></output></label>
+    <input id="speed" type="range" min="1.5" max="7" step=".1" value="3">
+    <label for="steer">操舵ゲイン <output id="steerValue"></output></label>
+    <input id="steer" type="range" min="0" max="5" step=".1" value="2">
+    <label for="gear">減速比<select id="gear"><option value="10">10 : 1</option><option value="15">15 : 1</option><option value="20">20 : 1</option></select></label>
+  </fieldset>
+  <div id="specs"></div>
+  <div class="actions"><button id="load">機体を開く</button><button id="save">機体を保存</button></div>
+  <input type="file" accept=".json" id="machineFile" hidden>
+</section>
+<section id="track">
+  <div class="section-title"><select id="course" aria-label="コース"></select><select id="camera" aria-label="カメラ"><option value="chase">追尾</option><option value="orbit">自由視点</option><option value="top">真上</option><option value="side">側面</option></select></div>
+  <div id="scene"><div id="viewport"></div><div id="hud"><span id="phase">READY</span><span id="machineName"></span></div></div>
+  <progress id="progress" value="0" max="1" aria-label="合法進捗"></progress>
+  <div class="metrics"><div>経過時間<b id="time">0.00</b>s</div><div>速度<b id="velocity">0.00</b>m/s</div><div>消費<b id="energy">0</b>J</div><div>スコア<b id="points">—</b>pt</div></div>
+  <p id="feedback" role="status">「試走」で走りを確認。設定を変えて、5 コースの完走を目指そう。</p>
+  <div class="actions"><button id="practice">試走</button><button id="cup">5 コースに挑戦</button><button id="pause" hidden>一時停止</button><button id="abort" hidden>中断</button><label><input type="checkbox" id="fast">高速</label></div>
+</section>
+</div>
+<section id="analysis">
+  <div class="section-title"><h2>走行分析</h2><button id="verify">リプレイ検証</button><button id="download" disabled>結果保存</button></div>
+  <input type="file" id="replayFile" hidden accept=".json">
+  <div id="splits">走行ごとの速度変化・進捗・エネルギーを比較できます。</div>
+  <details><summary>計測データ</summary><pre id="stats">走行待機中</pre></details>
+</section>
+<section id="records">
+  <div class="section-title"><h2>順位表</h2><span>この端末 · LOCAL</span></div>
+  <p>完走数、平均得点、平均進捗の順に比較。全完走の同点時は総時間、総消費の少ない順です。主催者は提出機体を基準ブラウザで再計算します。</p>
+  <div id="board"></div>
+</section>
+<footer>FORGE ARENA &nbsp; / &nbsp; OPEN 1.4.1 <a href="diagnostics.html">旧版・検証ツール</a></footer>
+</main>
+<dialog id="editor"><div class="section-title"><h2>機体と制御式</h2><button id="cancel">閉じる</button></div>
+<p>controller の statements は上から実行します。outputs は各モーターへの指令です。機体の構造やセンサーも JSON で変更できます。</p>
+<textarea id="source" aria-label="機体 JSON" spellcheck="false"></textarea><p id="errors" role="alert"></p>
+<div class="actions"><button id="jump">制御式へ移動</button><button id="apply">検証して適用</button></div></dialog>
+<dialog id="guide"><form method="dialog"><button>閉じる</button></form><h2>Terrain Open の遊び方</h2>
+<p>最初は Atlas で練習を試走。左右に振られる時は目標速度を下げ、段差で止まる時は減速比や助走を変えてみよう。走行中にドラッグやピンチで視点を調整できます。</p>
+<h3>設計とプログラミング</h3><p>上限 1,000 cr。減速比が高いほど大きなトルクを出せますが、最高回転数は下がります。プリセットは車輪ごとに角速度を測り、目標周速との差で出力を調整します。操舵ゲインは向きのずれを戻す強さです。</p>
+<p>JSON 編集で自由に設計できます。例えば targetSpeed を「abs(lat) &gt; 0.4 ? 2 : 3」にすると、中央から 40 cm 以上離れた時に減速します。編集前に機体を保存すると元に戻せます。</p>
+<h3>走行と判定</h3><p>3 秒間の整定後にスタート。機体全体が幅 4 m の中で順番にゲートを通り、40 m 地点を越えると完走です。境界違反は累積 1 秒で終了。高速モードでも物理は毎秒 120 tick、制御と得点は同じです。</p>
+<p>合法進捗は最大 40 点。完走すると速さ 30 点、効率 20 点、低価格 10 点を上限に加算します。時間の基準は 15 秒、消費の基準は 1,800 J。5 コースは同じ機体・制御で走ります。異常や中断は順位保留、練習と LAB は順位対象外です。</p>
+<p>「結果保存」で走行の入力と記録を保存できます。「リプレイ検証」で同じ条件を再走し、記録と照合します。</p>
+<a href="https://github.com/rhgrive3/arena/blob/main/FORGE_ARENA_design_v1.4.md">設計書・制御言語仕様</a></dialog>
+<script type="module" src="/src/open.ts"></script>
+</body></html>

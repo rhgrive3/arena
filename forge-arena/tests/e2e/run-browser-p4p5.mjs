@@ -186,7 +186,7 @@ async function run() {
     // 1. Initial `/` (HOME) Load Checks (A-M04)
     // =========================================================================
     console.log(`[P4/P5 E2E] Loading initial HOME at ${preview.browserUrl} ...`);
-    await page.goto(new URL('?fixture=1', preview.browserUrl).href, { waitUntil: 'networkidle' });
+    await page.goto(new URL('diagnostics.html?fixture=1', preview.browserUrl).href, { waitUntil: 'networkidle' });
 
     await page.waitForFunction(
       () => Boolean(window.__FORGE_P4P5_API__ && window.__FORGE_P0_STATE__?.ready === true),
@@ -907,7 +907,7 @@ async function run() {
     const liveErrors = [];
     livePage.on('pageerror', error => liveErrors.push(error.message));
     try {
-      await livePage.goto(preview.browserUrl, { waitUntil: 'networkidle' });
+      await livePage.goto(new URL('diagnostics.html',preview.browserUrl).href, { waitUntil: 'networkidle' });
       await livePage.waitForFunction(() => window.__FORGE_P4P5_API__ && window.__FORGE_P0_STATE__?.ready, null, { timeout: 25000 });
       const liveStatus = await livePage.evaluate(() => window.__FORGE_P4P5_API__.getRuntimeStatus());
       assertE2E(liveStatus.runtimeMode === 'LIVE_P2P3_WORKER', 'Default route must use real worker');
