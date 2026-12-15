@@ -165,7 +165,7 @@ index f2476ac..033cf26 100644
    }
    return [...out];
 diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
-index 848f585..3d73f92 100644
+index 848f585..daf1cfe 100644
 --- a/src/entities/mobs.ts
 +++ b/src/entities/mobs.ts
 @@ -1,5 +1,4 @@
@@ -362,7 +362,7 @@ index 848f585..3d73f92 100644
      // [80-8] Pillager cannot shoot without an intact crossbow (durability > 0)
      if (m.species === 'pillager') {
        const gx = (m as MobX).gear;
-@@ -12534,16 +12518,29 @@ export class MobManager {
+@@ -12534,16 +12518,30 @@ export class MobManager {
        : m.species === 'shulker' ? 'shulker_bullet'
        : m.species === 'breeze' ? 'breeze_wind_charge'
        : 'mob_arrow';
@@ -375,7 +375,8 @@ index 848f585..3d73f92 100644
      const mobArrowDmg = (m.species === 'pillager'
        ? (diff === 'easy' ? (3 + Math.floor(this.rnd() * 2)) : diff === 'hard' ? (this.rnd() < 0.5 ? 4 : 5) : (3 + Math.floor(this.rnd() * 3)))
        : (diff === 'easy' ? 2 : diff === 'hard' ? (this.rnd() < 0.5 ? 4 : 5) : (this.rnd() < 0.5 ? 3 : 4))) + (m.weaponDamage ?? 0); // [157-8]
-+    const isPillagerXbow = kind === 'mob_arrow' && m.species === 'pillager';
++    // CrossbowAttackMob.performCrossbowAttack (Pillager and Piglin share it): power 1.6, inaccuracy 14 - difficulty × 4, base damage 2.0.
++    const isPillagerXbow = kind === 'mob_arrow' && (m.species === 'pillager' || (m.species === 'piglin' && (m as MobX).gear?.weapon === 'crossbow'));
 +    // AbstractSkeleton / Illusioner.performRangedAttack: bow arrows from the eye (-0.1), power 1.6, real arrow gravity.
 +    const isBowArrowMob = kind === 'mob_arrow' && (m.species === 'skeleton' || m.species === 'stray' || m.species === 'bogged' || m.species === 'illusioner' || m.species === 'wither_skeleton');
      const shotDir = targetPos.clone().sub(from).normalize();
@@ -395,7 +396,7 @@ index 848f585..3d73f92 100644
        const diffId = diff === 'easy' ? 1 : diff === 'hard' ? 3 : 2;
        const inaccuracy = 14 - diffId * 4;
        const sigma = 0.0172275 * inaccuracy;
-@@ -12564,11 +12561,30 @@ export class MobManager {
+@@ -12564,11 +12562,30 @@ export class MobManager {
      const mobPunch = kind === 'mob_arrow' ? Math.max(bowEnch ? Math.max(0, Math.floor(bowEnch.punch ?? 0)) : 0, bowPunchExtra) : 0; // [S123-61]
      const finalMobArrowDmg = mobArrowDmg + (mobPower > 0 ? 0.5 * mobPower + 0.5 : 0); // [S123-61]
      const mobPierce = kind === 'mob_arrow' && gxEnch ? Math.max(0, Math.floor(gxEnch.piercing ?? 0)) : 0;
@@ -430,7 +431,7 @@ index 848f585..3d73f92 100644
        this.launchProjectile(
          kind,
          from,
-@@ -12579,7 +12595,7 @@ export class MobManager {
+@@ -12579,7 +12596,7 @@ export class MobManager {
            effect,
            shooter: m.species,
            shooterMob: m,
@@ -439,7 +440,23 @@ index 848f585..3d73f92 100644
            ...(kind === 'blaze_fireball' || kind === 'ghast_fireball' ? { fire: true } : {}),
            ...(kind === 'shulker_bullet' ? { leftOwner: false } : {}), // [EX-10]
          },
-@@ -17893,7 +17909,7 @@ export class MobManager {
+@@ -12597,12 +12614,12 @@ export class MobManager {
+       : kind === 'blaze_fireball' ? 'entity.blaze.shoot'
+       : kind === 'ghast_fireball' ? 'entity.ghast.shoot'
+       : kind === 'breeze_wind_charge' ? 'entity.breeze.shoot' // [157-S6][169-20]
+-      : m.species === 'pillager' ? 'item.crossbow.shoot'
++      : isPillagerXbow ? 'item.crossbow.shoot'
+       : (isSkeletonBowMob || m.species === 'wither_skeleton') ? 'entity.skeleton.shoot' // [S123-201][413-16]
+       : 'bow';
+     this.host.sound(shootSnd, m.group.position);
+-    // [80-8] Consume 1 crossbow durability per shot; at 0 break crossbow and disarm pillager
+-    if (m.species === 'pillager') {
++    // [80-8] Consume 1 crossbow durability per shot; at 0 break crossbow and disarm (mobs' crossbows wear like the pillager's in vanilla)
++    if (isPillagerXbow) {
+       m.crossbowDurability = Math.max(0, (m.crossbowDurability ?? 465) - mobSpread.length); // [S122-128] Vanilla CrossbowItem: Multishot volley consumes 3 durability (1 per arrow)
+       if (m.crossbowDurability <= 0) {
+         const gx = (m as MobX).gear;
+@@ -17893,7 +17910,7 @@ export class MobManager {
        return;
      }
      const isEquineWalk = sp === 'horse' || sp === 'donkey' || sp === 'mule' || sp === 'skeleton_horse' || sp === 'zombie_horse';
@@ -448,7 +465,7 @@ index 848f585..3d73f92 100644
      const maxFallDrop = getMaxFallDistance(sp); // [510-05]
      const searchFromY = m.vy < 0 ? Math.floor(Math.max(prevY, p.y) + 0.5) : Math.floor(p.y + (stepH > 1.05 ? 1.51 : stepH > 0.65 ? 1.01 : 0.01)); // [138-7]
      const searchDepth = m.vy < 0 ? Math.max(4, Math.ceil(Math.max(0, prevY - p.y)) + 6) : Math.max(3, maxFallDrop) + Math.max(0, searchFromY - Math.floor(p.y)); // [138-8][D307-03][510-05]
-@@ -18357,7 +18373,7 @@ export class MobManager {
+@@ -18357,7 +18374,7 @@ export class MobManager {
              } else {
                m.crossbowCharge! -= dt;
                if (m.crossbowCharge! <= 0) {
@@ -457,7 +474,7 @@ index 848f585..3d73f92 100644
                  m.crossbowCharge = 0;
                  m.attack = reloadCd;
                }
-@@ -18419,7 +18435,7 @@ export class MobManager {
+@@ -18419,7 +18436,7 @@ export class MobManager {
              observeSkeletonBowTarget((m as MobX).gear?.skeletonBowVisual, atkEye, this.timeline);
              m.dir = Math.atan2(-(atk.group.position.x - p.x), -(atk.group.position.z - p.z));
              if (m.attack <= 1e-6) {
@@ -466,7 +483,7 @@ index 848f585..3d73f92 100644
                const diff = host.difficulty?.() ?? 'normal';
                m.attack = sp === 'bogged' ? (diff === 'hard' ? 2.5 : 3.5) : ((diff === 'hard' ? 1.0 : 2.0) + Math.min(1, dAtk / 16) * 0.5); // [S123-73] Vanilla Bogged.getHardAttackInterval=2.5s / getAttackInterval=3.5s
              }
-@@ -18608,7 +18624,7 @@ export class MobManager {
+@@ -18608,7 +18625,7 @@ export class MobManager {
                observeSkeletonBowTarget((m as MobX).gear?.skeletonBowVisual, tEye, this.timeline);
                m.dir = Math.atan2(-(skelTarget.group.position.x - p.x), -(skelTarget.group.position.z - p.z));
                if (m.attack <= 1e-6) {
@@ -475,7 +492,7 @@ index 848f585..3d73f92 100644
                  const diff = host.difficulty?.() ?? 'normal';
                  m.attack = sp === 'bogged' ? (diff === 'hard' ? 2.5 : 3.5) : ((diff === 'hard' ? 1.0 : 2.0) + Math.min(1, td / 16) * 0.5);
                }
-@@ -19445,7 +19461,7 @@ export class MobManager {
+@@ -19445,7 +19462,7 @@ export class MobManager {
          return 0;
        }
        if (tDist <= 15 && m.attack <= 0) { // [S122-173] Vanilla Illusioner RangedBowAttackGoal: 15.0m bow attack radius within 18.0m follow range
@@ -484,7 +501,19 @@ index 848f585..3d73f92 100644
          else this.shoot(m);
          m.attack = 2.0;
        }
-@@ -23863,6 +23879,19 @@ export class MobManager {
+@@ -19773,10 +19790,7 @@ export class MobManager {
+             const d = Math.sqrt(bestD2);
+             const hasXbow = (m as MobX).gear?.weapon === 'crossbow';
+             if (hasXbow && d > 3.5 && d <= 16 && m.attack <= 0) {
+-              const from = p.clone().add(new THREE.Vector3(0, 1.4, 0));
+-              const toDir = bp.clone().add(new THREE.Vector3(0, 0.9, 0)).sub(from).normalize();
+-              this.launchProjectile('mob_arrow', from, toDir, 14, undefined, { damage: 4, shooter: 'piglin', shooterMob: m });
+-              host.sound('bow', p);
++              this.shoot(m, bp.clone().add(new THREE.Vector3(0, 0.9, 0)), prey); // same vanilla crossbow shot as against players
+               m.attack = 2.0;
+               return 0;
+             }
+@@ -23863,6 +23877,19 @@ export class MobManager {
          }
        }
        // [39-2 / 69-10] Stuck trident in block: check distance to player body (feet..head) so floor-stuck tridents are retrievable
@@ -504,7 +533,7 @@ index 848f585..3d73f92 100644
        if (p.kind === 'trident' && p.stuck) {
          const clampedY = Math.max(this.host.position.y, Math.min(this.host.position.y + 1.8, p.mesh.position.y));
          const dxp = p.mesh.position.x - this.host.position.x, dyp = p.mesh.position.y - clampedY, dzp = p.mesh.position.z - this.host.position.z;
-@@ -24028,7 +24057,17 @@ export class MobManager {
+@@ -24028,7 +24055,17 @@ export class MobManager {
            } else {
              p.hoverWait = false;
              p.life = Math.max(p.life, 10); // [112-4] never expire while returning in flight
@@ -523,7 +552,7 @@ index 848f585..3d73f92 100644
              p.gravity = 0;
            }
          }
-@@ -24246,11 +24285,8 @@ export class MobManager {
+@@ -24246,11 +24283,8 @@ export class MobManager {
                  ? new THREE.Vector3(hitStand.x, hitStand.y, hitStand.z)
                  : p.mesh.position.clone();
                this.host.sound('item.trident.hit', hitPos);
@@ -537,7 +566,7 @@ index 848f585..3d73f92 100644
              }
              this.scene.remove(p.mesh);
              this.projectiles.splice(i, 1);
-@@ -24349,7 +24385,11 @@ export class MobManager {
+@@ -24349,7 +24383,11 @@ export class MobManager {
            } else {
              // [167-7] Vanilla ThrownTrident: mob-thrown trident scales with difficulty (Easy min(d/2+1,d)=5, Normal 8, Hard 1.5*d=12)
              const projDiff = this.host.difficulty?.() ?? 'normal';
@@ -550,7 +579,7 @@ index 848f585..3d73f92 100644
                ? (projDiff === 'easy' ? Math.min(p.damage / 2 + 1, p.damage) : projDiff === 'hard' ? p.damage * 1.5 : p.damage)
                : p.damage;
              const res = this.host.damage(hitDmg, p.kind === 'trident' ? 'trident' : 'projectile');
-@@ -24529,7 +24569,7 @@ export class MobManager {
+@@ -24529,7 +24567,7 @@ export class MobManager {
                this.ignite(m, 5); // [84-8][106-7][106-13][135-14]
              }
              const isMobSnowOrEgg = p.kind === 'snowball' || p.kind === 'egg';
@@ -559,7 +588,7 @@ index 848f585..3d73f92 100644
              const dealtProj = this.damageMob(m, projDmg, p.v.clone().normalize(), p.kind !== 'shulker_bullet' && p.kind !== 'trident' && !isMobSnowOrEgg && !isSmallFireball, p.kind.includes('fireball') ? 'fireball' : 'projectile', p.shooterMob); // [S123-68][160-09][325-13]
              if (isMobSnowOrEgg) { // [607-20]
                if (projDmg <= 0 && m.hp > 0) { // [607-20]
-@@ -24745,27 +24785,19 @@ export class MobManager {
+@@ -24745,27 +24783,19 @@ export class MobManager {
              const snowDmg = p.kind === 'snowball' ? (m.species === 'blaze' ? 3 : 0) : 0; // [87-S4] Java 1.21.1: snowball deals 3 to Blaze, 0 to Ender Dragon
              m.lastHitKind = p.kind;
              if (p.kind === 'player_arrow') { this.host.achievement?.('shoot_arrow'); this.host.sound('entity.arrow.hit', m.group.position); } // [B-20][205-20][413-19]
@@ -592,7 +621,7 @@ index 848f585..3d73f92 100644
              } else if (p.kind === 'player_arrow') { // [524-14] Vanilla AbstractArrow.onHitEntity: ceil(|v_bpt| * baseDamage) + crit bonus
                const bpt = p.v.length() / 20; // [524-14]
                const baseD = p.arrowBaseDamage ?? 2.0; // [524-14]
-@@ -24778,9 +24810,17 @@ export class MobManager {
+@@ -24778,9 +24808,17 @@ export class MobManager {
              // [106-13][135-14] Vanilla AbstractArrow.onHitEntity: ignite Flame arrow target before hurt() so one-shot kills drop cooked meat.
              const arrowHitLit = isFlameAtSegT(segProjT(m.group.position.x, m.group.position.y + cyOff, m.group.position.z));
              if (arrowHitLit) { p.flame = true; this.ignite(m, 5, 'player'); } // [393-18]
@@ -612,7 +641,7 @@ index 848f585..3d73f92 100644
              if ((p.kind === 'snowball' || p.kind === 'egg') && snowDmg === 0) { // [S131-129][607-20]
                m.hurtTimer = 0.24; // [607-20]
                this.setHurtTint(m, true); // [607-20]
-@@ -24826,14 +24866,14 @@ export class MobManager {
+@@ -24826,14 +24864,14 @@ export class MobManager {
            // [39-20 / 39-3] Trident bounces backward slightly after hitting a mob (or returns with Loyalty)
            if (p.kind === 'trident' && !p.shooterMob) {
              (p.hit ??= new Set()).add(m);
@@ -629,7 +658,7 @@ index 848f585..3d73f92 100644
                p.bounced = true;
                p.life = Math.max(p.life, 60);
              }
-@@ -25233,17 +25273,7 @@ export class MobManager {
+@@ -25233,17 +25271,7 @@ export class MobManager {
                }
              }
              this.mobExplode(explodePos, 1, { kind: 'mob', fire: !hadPortalNear, ghastFireball: true }, !hadPortalNear); // [119-9]
@@ -648,7 +677,7 @@ index 848f585..3d73f92 100644
            } else if (p.kind === 'blaze_fireball') {
              const bx = fireballHitBlock ? fireballHitBlock[0] : Math.floor(p.mesh.position.x);
              const by = fireballHitBlock ? fireballHitBlock[1] : Math.floor(p.mesh.position.y);
-@@ -25310,10 +25340,11 @@ export class MobManager {
+@@ -25310,10 +25338,11 @@ export class MobManager {
            }
            this.noise(p.mesh.position.x, p.mesh.position.y, p.mesh.position.z, 1, 10, ((p as { shooterMob?: Mob }).shooterMob ? 'mob:' + (p as { shooterMob?: Mob }).shooterMob!.id : 'player'), true); // [140-10][392-07]
            if ((p.loyalty ?? 0) > 0) {
@@ -663,7 +692,7 @@ index 848f585..3d73f92 100644
              p.life = Math.max(p.life, 60);
            } else {
              p.stuck = true;
-@@ -25619,6 +25650,17 @@ export class MobManager {
+@@ -25619,6 +25648,17 @@ export class MobManager {
            const sp = spikes[i];
            if (t % 40 === 0) setTargets(new THREE.Vector3(sp.x, sp.h + 1, sp.z));
            else {
@@ -681,7 +710,7 @@ index 848f585..3d73f92 100644
              if (this.host.setBlock) {
                const rSq = sp.r * sp.r;
                const baseY = Math.max(0, END_ISLAND_Y - 12);
-@@ -25646,42 +25688,15 @@ export class MobManager {
+@@ -25646,42 +25686,15 @@ export class MobManager {
              if (!this.crystals.some(c => Math.abs(c.pos.x - (sp.x + 0.5)) < 1 && Math.abs(c.pos.z - (sp.z + 0.5)) < 1)) {
                this.spawnCrystal(sp.x, sp.h + 1, sp.z);
              }
@@ -727,7 +756,7 @@ index 848f585..3d73f92 100644
            this.scene.remove(c.group);
            const b = r.beams.get(c); if (b) this.disposeCrystalBeam(b);
          }
-@@ -25756,9 +25771,8 @@ export function mobXpDrop(species: string, baby = false, rng: () => number = Mat
+@@ -25756,9 +25769,8 @@ export function mobXpDrop(species: string, baby = false, rng: () => number = Mat
    if (species === 'slime' || species === 'magma_cube') return baby ? 1 : 4;
    if (species === 'endermite') return 3;
    if (species === 'bat' || species === 'villager' || species === 'wandering_trader' || species === 'iron_golem' || species === 'snow_golem' || species === 'allay' || species === 'tadpole') return 0;
