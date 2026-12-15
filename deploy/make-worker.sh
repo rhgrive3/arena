@@ -2,7 +2,8 @@
 # Usage: make-worker.sh <worker-name>
 # Run in a project root after `npm run build` has produced dist/index.html.
 # Writes worker.js (serves dist/index.html and every other file under dist/)
-# and wrangler.jsonc. Single-file (vite-plugin-singlefile) builds need no asset upload.
+# and wrangler.jsonc. Works for single-file builds and split builds whose dist/
+# carries extra assets (e.g. game-data/*.js chunks, served as text/javascript).
 # Optional server API: if the project has worker/api.ts, it must export handleApi(request, env, ctx);
 # requests under /api/ go to it, its other exports (e.g. Durable Object classes) are re-exported,
 # and worker/wrangler.json (bindings, migrations) is merged into wrangler.jsonc.
@@ -12,13 +13,18 @@ test -f dist/index.html || { echo "::error::dist/index.html not found" >&2; exit
 
 imports=$(mktemp)
 entries=$(mktemp)
-exts=$(mktemp)
+text_exts=$(mktemp)
+data_exts=$(mktemp)
 i=0
 while IFS= read -r f; do
   rel=${f#dist/}
   ext=$(printf '%s' "${rel##*.}" | tr '[:upper:]' '[:lower:]')
-  case "$ext" in js|mjs) echo "::error::JavaScript file in dist/ ($rel): this generator expects a single-file build" >&2; exit 1 ;; esac
-  echo "$ext" >> "$exts"
+  # JS/CSS/text assets (e.g. split game-data chunks) import as Text;
+  # binary assets import as Data (ArrayBuffer).
+  case "$ext" in
+    js|mjs|css|txt|json|svg) echo "$ext" >> "$text_exts" ;;
+    *) echo "$ext" >> "$data_exts" ;;
+  esac
   case "$ext" in
     jpg|jpeg) ct=image/jpeg ;;
     png) ct=image/png ;;
@@ -80,16 +86,23 @@ JS
 } > worker.js
 rm -f "$imports" "$entries"
 
-globs=$(sort -u "$exts" | awk 'NF{printf "%s\"**/*.%s\"", (n++ ? ", " : ""), $0}')
-rm -f "$exts"
+# Scope asset globs to dist/ so "**/*.js" never matches worker.js itself.
+# Both dist/*.ext and dist/**/*.ext: "**" alone does not match direct children.
+text_globs=$(sort -u "$text_exts" | awk 'NF{printf ", \"**/dist/*.%s\", \"**/dist/**/*.%s\"", $0, $0}')
+data_globs=$(sort -u "$data_exts" | awk 'NF{printf "%s\"**/dist/*.%s\", \"**/dist/**/*.%s\"", (n++ ? ", " : ""), $0, $0}')
+rm -f "$text_exts" "$data_exts"
+data_rule=""
+if [ -n "$data_globs" ]; then
+  data_rule=",
+    { \"type\": \"Data\", \"globs\": [$data_globs], \"fallthrough\": false }"
+fi
 cat > wrangler.jsonc <<JSON
 {
   "name": "$name",
   "main": "worker.js",
   "compatibility_date": "2026-11-01",
   "rules": [
-    { "type": "Text", "globs": ["**/*.html"], "fallthrough": false },
-    { "type": "Data", "globs": [$globs], "fallthrough": false }
+    { "type": "Text", "globs": ["**/*.html"$text_globs], "fallthrough": false }$data_rule
   ]
 }
 JSON
