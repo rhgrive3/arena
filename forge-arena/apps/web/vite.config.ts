@@ -93,11 +93,27 @@ export default defineConfig(({command})=>({
       output: {
         manualChunks(id) {
           if (/\/web-worker\/src\/v14-(contract|physics-profile)\.ts$/.test(id)) return 'v14-shared';
+          if (/\/web-worker\/src\/(protocol|p1-validate-handler|p3-headless-handler)\.ts$/.test(id)) return 'legacy-shared';
           return undefined;
         },
       },
     },
-    plugins: () => [forgeRapierGlue(packages), wasm()],
+    plugins: () => [forgeRapierGlue(packages), wasm(), {
+      name: 'forge-worker-entry-isolation',
+      generateBundle(_options, bundle) {
+        // Check emitted chunks: even an acyclic source graph can produce a
+        // lazy chunk that evaluates its own worker bootstrap twice on WebKit.
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== 'chunk') continue;
+          for (const name of [...chunk.imports, ...chunk.dynamicImports]) {
+            const target = bundle[name];
+            if (target?.type === 'chunk' && target.isEntry) {
+              this.error('Worker chunk ' + chunk.fileName + ' imports its entry ' + name);
+            }
+          }
+        }
+      },
+    }],
   },
   optimizeDeps: {
     exclude: ['@dimforge/rapier3d-deterministic'],

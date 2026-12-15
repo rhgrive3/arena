@@ -1,7 +1,6 @@
 import type {V14CourseRun} from './v14-course-runner';
 import type {V14EngineIdentity,V14Result,V14ReplayRecord} from './v14-contract';
 import {resolveV14PhysicsProfile} from './v14-physics-profile';
-import {OPEN_COURSES,OPEN_SEED} from './open-cup';
 
 export type GridRequest =
   | {type:'grid';machines:string[];course:string;fast:boolean}
@@ -43,9 +42,11 @@ export function gridHandler(ctx:DedicatedWorkerGlobalScope,engine:V14EngineIdent
     started=true;
     try{
       if(msg.machines.length<2||msg.machines.length>4)throw Error('2〜4 台を選択してください');
+      // Import the cup data only with the lazy runner. Static imports here
+      // can make the runner import the Worker entry and register twice on WebKit.
+      const {V14CourseRun,OPEN_COURSES,OPEN_SEED}=await import('./v14-course-runner');
       const official=OPEN_COURSES.some(c=>c.id===msg.course);
       if(!official&&msg.course!=='practice-01'&&msg.course!=='lab-flat')throw Error('対象外のコース');
-      const {V14CourseRun}=await import('./v14-course-runner');
       const profile=resolveV14PhysicsProfile('v14-open');
       for(const machine of msg.machines){
         runs.push(new V14CourseRun(machine,msg.course,official?OPEN_SEED:undefined,profile,engine));

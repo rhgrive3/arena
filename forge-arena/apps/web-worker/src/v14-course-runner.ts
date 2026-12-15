@@ -1,4 +1,5 @@
 import {OPEN_RULES,OPEN_SCORING} from './open-cup';
+export {OPEN_COURSES,OPEN_SEED} from './open-cup';
 import {forgeEngineWasmSha256} from '@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.js';
 /** Real v1.4 local candidate run. No v1.3 state digest, replay codec, or commit manifest. */
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
