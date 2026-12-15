@@ -241,7 +241,7 @@ export function skyline(scene:T.Scene){
   return ()=>{removeCliffs();sky.removeFromParent();g.dispose();m.dispose();};
 }
 
-export function canyon(scene:T.Scene,c:CourseData,height:(c:CourseData,s:number)=>number){
+export function canyon(scene:T.Scene,c:CourseData,height:(c:CourseData,s:number)=>number,laneWidth=c.widthM){
   const b=new Batch(),edge=c.widthM/2,length=c.runoutM;
   let state=817;
   const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
@@ -295,7 +295,7 @@ export function canyon(scene:T.Scene,c:CourseData,height:(c:CourseData,s:number)
       b.shape(plane,0xfeb531,o.xM,y,-o.sM+side*(depth/2-.018),width,.036,1,-Math.PI/2);
       b.shape(plane,0xffcd36,o.xM+side*(width/2-.016),y,-o.sM,.032,depth,1,-Math.PI/2);
     }
-    if(o.type==='box'&&o.widthM>=c.widthM){
+    if(o.type==='box'&&o.widthM>=laneWidth){
       const count=Math.ceil(width/.17),dx=width/count;
       for(let i=0;i<count;i++){
         b.shape(plane,i%2?black:0xffc018,o.xM-width/2+(i+.5)*dx,y-o.heightM/2,-o.sM+depth/2+.001,dx,o.heightM*.82,.002);
@@ -380,7 +380,7 @@ export function parallelTrack(scene:T.Scene,course:T.Group,data:CourseData,cars:
   const offsets=cars.map((_,i)=>(i-(cars.length-1)/2)*width);
   const outer={...data,widthM:width*cars.length,gates:[],
     obstacles:offsets.flatMap(x=>data.obstacles.map(o=>({...o,xM:o.xM+x})))};
-  const removeScenery=canyon(scene,outer,sampleCourseTerrainHeight);
+  const removeScenery=canyon(scene,outer,sampleCourseTerrainHeight,width);
   const paint=new Batch();
   const lanes=cars.map(({ir,color,painted},i)=>{
     const road=course.clone(),x=offsets[i]!;

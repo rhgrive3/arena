@@ -63,7 +63,7 @@ export function setupGrid(names:Record<string,string>,garage:()=>Choice,save:(s:
       if(lane===undefined&&(list.length<2||list.length>4))throw Error('2〜4ファイルを選択してください');
       const loaded=await Promise.all(list.map(async f=>{
         if(f.size>524288)throw Error(f.name+' が512 KiBを超えています');
-        const raw=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());
+        const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer());
         try{parse(raw);}catch(e){throw Error(f.name+' · '+String(e));}
         return {raw,painted:false};
       }));
@@ -101,7 +101,7 @@ export function setupGrid(names:Record<string,string>,garage:()=>Choice,save:(s:
     finish(cars:Entrant[],records:GridRecord[]){
       const ranked=gridOrder(records.map(r=>({...r.result,tick:r.result.ticks})));
       const top=ranked.filter(({lane,rank})=>rank===1&&records[lane]!.result.reason==='FINISHED');
-      el('winner').textContent=top.length===0?'全車未完走':top.length>1?'同着優勝！':'優勝 · '+cars[top[0]!.lane]!.name;
+      el('winner').textContent=names[records[0]!.result.courseId]+' · '+(top.length===0?'全車未完走':top.length>1?'同着優勝！':'優勝 · '+cars[top[0]!.lane]!.name);
       const list=el('classification');list.replaceChildren();
       for(const {lane,rank} of ranked){
         const car=cars[lane]!,{result:r,replay}=records[lane]!;

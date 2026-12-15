@@ -117,20 +117,20 @@ btn('download').onclick=()=>{
 };
 
 let stageName='',phaseLabel='',sessionIsCup=false,failed=false;
-function busy(active:boolean){
+function busy(active:boolean,parallel=false){
   view?.setMoving?.(active);
   if(active)drawer.close();
   document.body.classList.toggle('racing',active);
-  document.body.classList.toggle('finished',!active&&finishes.length>0);
+  document.body.classList.toggle('finished',!active&&!parallel&&finishes.length>0);
   if(!active){
     delete document.body.dataset.lamps;
-    if(finishes.length>0&&finishes.every(f=>f.result.reason==='FINISHED')&&
+    if(!parallel&&finishes.length>0&&finishes.every(f=>f.result.reason==='FINISHED')&&
       (finishes.length===5||!sessionIsCup)&&!failed){
       el('finishRibbon').textContent=finishes.length===5?'CUP CLEAR!':'FINISH!';
       document.body.classList.add('victory');
     }
     el('countdown').textContent='';
-    if(finishes.length===5)el('phase').textContent='CUP  ·  '+finishes.filter(f=>f.result.reason==='FINISHED').length+' / 5 完走';
+    if(!parallel&&finishes.length===5)el('phase').textContent='CUP  ·  '+finishes.filter(f=>f.result.reason==='FINISHED').length+' / 5 完走';
   }
   for(const b of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-panel],#help')))b.disabled=active;
 
@@ -145,7 +145,7 @@ function control(){
   if(!session)return;
   const stop=paused||document.hidden;
   view?.setMoving?.(!stop);
-  el('phase').textContent=stop?'PAUSED':phaseLabel;
+  if(session instanceof OpenSession)el('phase').textContent=stop?'PAUSED':phaseLabel;
   document.body.classList.toggle('paused',stop);
   session.control(stop?'pause':'resume');
 }
@@ -282,10 +282,11 @@ async function raceGrid(cars:Entrant[],id:string){
   if(session||!view){el('gridError').textContent='コースを準備中です';return;}
   const current=session=new GridSession();
   const viewport=view;
-  reset();busy(true);
+  // Keep the last OPEN splits, telemetry and downloadable replay across a sprint.
+  document.body.classList.remove('victory');
+  busy(true,true);
   course.value=id;preview();
   document.body.classList.add('grid-racing');
-  el('gridResults').hidden=true;
   el('liveGrid').hidden=false;
   el('gridTime').textContent='GRID · 準備中';
   feedback.textContent=names[id]+' · 順位をタップして追走';
@@ -323,7 +324,7 @@ async function raceGrid(cars:Entrant[],id:string){
     panel('grid');
   }catch(e){showError(e);}
   finally{
-    session=null;busy(false);document.body.classList.remove('grid-racing');
+    session=null;busy(false,true);document.body.classList.remove('grid-racing');
     el('liveGrid').hidden=true;positions.replaceChildren();btn('wide').onclick=null;
     viewport.stopGrid?.();preview();
   }

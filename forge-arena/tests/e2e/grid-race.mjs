@@ -8,6 +8,13 @@ export async function checkGrid(p){
   assert.equal(await p.locator('.slot').count(),4);
   await p.setInputFiles('#gridFiles',{name:'one.json',mimeType:'application/json',buffer:Buffer.from('{}')});
   await p.waitForFunction(()=>document.querySelector('#gridError').textContent.includes('2〜4'));
+  const atlas=await fs.readFile('fixtures/open/Atlas.json');
+  await p.setInputFiles('#gridFiles',[
+    {name:'valid.json',mimeType:'application/json',buffer:atlas},
+    {name:'bom.json',mimeType:'application/json',buffer:Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),atlas])},
+  ]);
+  await p.waitForFunction(()=>document.querySelector('#gridError').textContent.includes('BOM'));
+  assert.equal(await p.locator('.slot').count(),4);
   await p.setInputFiles('#gridFiles',['fixtures/open/Atlas.json','fixtures/open/Kestrel.json']);
   await p.waitForFunction(()=>document.querySelectorAll('.slot').length===2);
   await p.locator('.slot input:not([hidden])').first().fill('Team A');
