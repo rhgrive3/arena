@@ -18,6 +18,7 @@ export class V14CourseRun {
   private readonly evaluator:CourseRulesEvaluator;
   private readonly envIds:ReadonlySet<string>;
   private readonly machineIds:ReadonlySet<string>;
+  private readonly machineColliderIds:readonly string[];
   private readonly obstacleIds:ReadonlySet<string>;
   private readonly courseId:string;
   private readonly courseHash:string;
@@ -50,6 +51,7 @@ export class V14CourseRun {
     }
     this.envIds=new Set(env.colliders.map(c=>c.id));
     this.machineIds=new Set(ids);
+    this.machineColliderIds=ids;
     this.obstacleIds=new Set(course.labMode==='contact-step'?course.obstacles.map(o=>o.id):[]);
     this.rootIndex=assembled.ir.bodies.findIndex(b=>b.bodyId===assembled.ir.rootBodyId);
     if(this.rootIndex<0)throw new Error('Missing root body');
@@ -77,8 +79,15 @@ export class V14CourseRun {
       const external=read.activeContacts.filter(c=>c.solverContactCount>0&&
         ((this.machineIds.has(c.colliderA)&&this.envIds.has(c.colliderB))||
          (this.machineIds.has(c.colliderB)&&this.envIds.has(c.colliderA))));
+      const activeNow=external.length>0?new Set<string>():null;
+      if(activeNow){
+        for(let i=0;i<external.length;i++){
+          const c=external[i]!;
+          activeNow.add(this.machineIds.has(c.colliderA)?c.colliderA:c.colliderB);
+        }
+      }
       return {...read,vmTag4Payload:new Uint8Array(0),
-        contactsEnd:contact.latchedContact.map((latchedContact,i)=>({latchedContact,contactNow:contact.contactNow[i]??false})),
+        contactsEnd:this.machineColliderIds.map((id,i)=>({latchedContact:contact.latchedContact[i]??false,contactNow:activeNow!==null&&activeNow.has(id)})),
         contactAnomalies:external.filter(c=>!Number.isFinite(c.totalNormalImpulse)||!Number.isFinite(c.maxPenetrationM)).length,
         constraintAnomalies:0,hasExternalContact:external.length>0,
         touchedStepCollider:external.some(c=>this.obstacleIds.has(c.colliderA)||this.obstacleIds.has(c.colliderB)),

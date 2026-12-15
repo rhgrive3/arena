@@ -76,7 +76,10 @@ export interface OuterTickEvaluationResult {
   readonly terminationReason: TerminationReason | null;
   readonly terminationDetail: string | null;
   readonly newlyConfirmedGateIndices: readonly number[];
+  /** First/last 2-slot projection for legacy compatibility; inspect `allSweeps` for every physical substep. */
   readonly sweeps: readonly [SweptIntervalEvaluation | null, SweptIntervalEvaluation | null];
+  /** Complete list of swept-interval evaluations across every physical substep in this outer tick. */
+  readonly allSweeps: readonly SweptIntervalEvaluation[];
 }
 
 interface EvaluatorInternalState {
@@ -664,7 +667,7 @@ export class CourseRulesEvaluator {
       }
 
       const tickIsLegal = !tickEnvelopeViolated && !tickOutOfBounds && !tickFellBelowPlane;
-      return this.buildResult(0, tickIsLegal, [], [sweep0, single ? null : sweep1]);
+      return this.buildResult(0, tickIsLegal, [], [sweep0, single ? null : sweep1], sweeps);
     }
 
     // 4. COMPETITION PHASE (phase === 1)
@@ -859,7 +862,7 @@ export class CourseRulesEvaluator {
       }
     }
 
-    return this.buildResult(1, tickIsLegal, newlyConfirmedGateIndices, [sweep0, single ? null : sweep1]);
+    return this.buildResult(1, tickIsLegal, newlyConfirmedGateIndices, [sweep0, single ? null : sweep1], sweeps);
   }
 
   private buildResult(
@@ -867,6 +870,7 @@ export class CourseRulesEvaluator {
     tickIsLegal: boolean,
     newlyConfirmedGateIndices: readonly number[],
     sweeps: readonly [SweptIntervalEvaluation | null, SweptIntervalEvaluation | null],
+    allSweeps: readonly SweptIntervalEvaluation[] = [],
   ): OuterTickEvaluationResult {
     return {
       phase,
@@ -885,6 +889,7 @@ export class CourseRulesEvaluator {
       terminationDetail: this.state.terminationDetail,
       newlyConfirmedGateIndices,
       sweeps,
+      allSweeps,
     };
   }
 }

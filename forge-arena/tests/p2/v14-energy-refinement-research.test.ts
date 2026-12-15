@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {beforeAll,describe,expect,it,vi} from 'vitest';
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
 import {RapierPhysicsAdapter} from '@forge-arena/physics-rapier';
-import {V14PhysicsSimulation,createFlatAsphaltEnvironment} from '@forge-arena/sim-core';
+import {V14PhysicsSimulation,createFlatAsphaltEnvironment,predictWithLocalInertia} from '@forge-arena/sim-core';
 import {V14CourseRun} from '../../apps/web-worker/src/v14-course-runner';
 import {CourseRulesEvaluator} from '@forge-arena/telemetry';
 import {createP2CourseEnvironment,resolveCourseForRun} from '../../apps/web-worker/src/p2p3-course-environment';
@@ -185,4 +185,53 @@ describe.skipIf(process.env.FORGE_ENERGY_REFINEMENT_RESEARCH!=='1')('small-machi
     };
     expect(run('auto-batched')).toEqual(run('auto'));
   },180000);
+});
+
+describe('v14 refinement review regression guards',()=>{
+  it('rejects non-finite or non-positive dt in predictWithLocalInertia',()=>{
+    const motor={actuatorId:'m0',sku:'M200' as const,ratio:10 as const,ktNmPerA:0.05,keVsPerRad:0.05,resistanceOhm:0.5,vNominalV:24,pRatedW:200,tauMaxNm:5,efficiency:0.9,iMaxA:100};
+    for(const badDt of [0,-1/120,Number.NaN,Number.POSITIVE_INFINITY,Number.NEGATIVE_INFINITY]){
+      expect(()=>predictWithLocalInertia(motor,1,0.5,1,badDt)).toThrow(RangeError);
+    }
+    expect(Number.isFinite(predictWithLocalInertia(motor,1,0.5,1,1/240).motorSpeedRadS)).toBe(true);
+  });
+
+  it('does not bump topologyVersion on failed create/remove and restores event-collider state on restoreCheckpoint',()=>{
+    const adapter=new RapierPhysicsAdapter({substepDt:1/240,internalSubsteps:1},true);
+    try{
+      adapter.createBody({id:'b0',type:'dynamic'});
+      adapter.createCollider({id:'c0',bodyId:'b0',shape:{kind:'box',halfExtents:[0.5,0.5,0.5]},frictionMu:0.5,activeEvents:'none'});
+      const cp=adapter.takeCheckpoint();
+      const restore=adapter.captureV14Refinement();
+      expect(()=>adapter.createBody({id:'b0',type:'dynamic'})).toThrow();
+      expect(()=>adapter.removeBody('missing')).toThrow();
+      expect(()=>adapter.createCollider({id:'c0',bodyId:'b0',shape:{kind:'box',halfExtents:[0.5,0.5,0.5]},frictionMu:0.5})).toThrow();
+      expect(()=>adapter.removeCollider('missing')).toThrow();
+      expect(()=>adapter.removeJoint('missing')).toThrow();
+      expect(()=>restore()).not.toThrow();
+
+      // Add an active-event collider, then restore the no-event checkpoint and verify event-collider flag resets.
+      adapter.createCollider({id:'c_ev',bodyId:'b0',shape:{kind:'box',halfExtents:[0.1,0.1,0.1]},frictionMu:0.5,activeEvents:'collision'});
+      expect((adapter as unknown as {hasActiveEventColliders:boolean}).hasActiveEventColliders).toBe(true);
+      adapter.restoreCheckpoint(cp);
+      expect((adapter as unknown as {hasActiveEventColliders:boolean}).hasActiveEventColliders).toBe(false);
+    }finally{adapter.dispose();}
+  });
+
+  it('exposes allSweeps across all physical substeps in CourseRulesEvaluator',()=>{
+    const bundle=resolveCourseForRun('practice-01');
+    const evaluator=new CourseRulesEvaluator(bundle.course,[{colliderIndex:0,bodyIndex:0,localPosition:[0,0,0],localRotation:[0,0,0,1],shape:{kind:'box',halfExtents:[0.2,0.2,0.2]}}]);
+    const mkBody=(z:number)=>[{bodyIndex:0,massKg:1,position:[0,0.5,z] as const,rotation:[0,0,0,1] as const,linvel:[0,0,0] as const,angvel:[0,0,0] as const,isSleeping:false}];
+    const mkSub=(z0:number,z1:number)=>({
+      bodiesStart:mkBody(z0),bodiesEnd:mkBody(z1),jointsEnd:[],
+      powerEnd:{batteryRemainingJ:100,cumulativeEnergyJ:0,actuators:[]},
+      vmTag4Payload:new Uint8Array(0),contactsEnd:[{latchedContact:true,contactNow:true}],
+      contactAnomalies:0,constraintAnomalies:0,hasExternalContact:true,touchedStepCollider:false,
+      landingPreRelSpeedMps:null,landingImpulseNs:null,solverTrialCount:1,numericalFailureReason:null,vmErrorReason:null,
+    });
+    const res=evaluator.evaluateOuterTick(0,[mkSub(0,-0.01),mkSub(-0.01,-0.02),mkSub(-0.02,-0.03),mkSub(-0.03,-0.04)],'v14-candidate');
+    expect(res.allSweeps.length).toBe(4);
+    expect(res.sweeps[0]).toBe(res.allSweeps[0]);
+    expect(res.sweeps[1]).toBe(res.allSweeps[3]);
+  });
 });

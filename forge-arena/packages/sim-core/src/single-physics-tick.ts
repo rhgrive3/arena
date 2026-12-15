@@ -103,6 +103,8 @@ export function predictWithLocalInertia(motor: MotorElectricalParams, jointSpeed
   command: number, inverseEffectiveInertia: number, dt=DRIVE_TICK_DT): LocalPrediction {
   if (!Number.isFinite(inverseEffectiveInertia) || inverseEffectiveInertia < 0)
     throw new RangeError('Invalid local inverse inertia');
+  if (!Number.isFinite(dt) || dt <= 0)
+    throw new RangeError('Invalid prediction dt');
   const base = predictFromStartSpeed(motor.ratio, jointSpeed, command);
   if (command === 0) return {...base,maxCurrentA:0};
   const s = Math.sign(command), w = base.motorSpeedRadS;

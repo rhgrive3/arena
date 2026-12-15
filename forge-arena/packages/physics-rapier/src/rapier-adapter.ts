@@ -861,8 +861,6 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   createBody(spec: RigidBodySpec): string {
     this.assertNotDisposed();
-    this.fixedReadback=null;
-    this.topologyVersion++;
     this.assertValidId(spec.id, 'body.id');
     if (this.bodyRecords.has(spec.id)) {
       throw new Error(`Duplicate rigid-body id: "${spec.id}"`);
@@ -974,13 +972,13 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     this.bodyIdsCache = null;
     this.bodyRecords.set(spec.id, record);
     this.handleToBodyId.set(body.handle, spec.id);
+    this.fixedReadback = null;
+    this.topologyVersion++;
     return spec.id;
   }
 
   removeBody(bodyId: string): void {
     this.assertNotDisposed();
-    this.fixedReadback=null;
-    this.topologyVersion++;
     const record = this.bodyRecords.get(bodyId);
     if (!record) {
       throw new Error(`Unknown rigid-body id: "${bodyId}"`);
@@ -1027,6 +1025,8 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     this.bodyRecords.delete(bodyId);
     this.bodyOrder = this.bodyOrder.filter((id) => id !== bodyId);
     this.bodyIdsCache = null;
+    this.fixedReadback = null;
+    this.topologyVersion++;
   }
 
   setBodyPose(bodyId: string, pose: BodyPoseSpec): void;
@@ -1115,8 +1115,6 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   createCollider(spec: ColliderSpec): string {
     this.assertNotDisposed();
-    this.fixedReadback=null;
-    this.topologyVersion++;
     this.assertValidId(spec.id, 'collider.id');
     if (this.colliderRecords.has(spec.id)) {
       throw new Error(`Duplicate collider id: "${spec.id}"`);
@@ -1267,7 +1265,6 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     const activeEvents = resolveActiveEvents(spec.activeEvents);
     if (activeEvents !== RAPIER.ActiveEvents.NONE) {
       desc.setActiveEvents(activeEvents);
-      this.hasActiveEventColliders = true;
     }
     if (spec.contactForceEventThreshold !== undefined) {
       desc.setContactForceEventThreshold(
@@ -1306,13 +1303,16 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     this.colliderRecords.set(spec.id, colRecord);
     this.handleToColliderId.set(collider.handle, spec.id);
     bodyRecord.colliderIds.push(spec.id);
+    if (activeEvents !== RAPIER.ActiveEvents.NONE) {
+      this.hasActiveEventColliders = true;
+    }
+    this.fixedReadback = null;
+    this.topologyVersion++;
     return spec.id;
   }
 
   removeCollider(colliderId: string, wakeUp = true): void {
     this.assertNotDisposed();
-    this.fixedReadback=null;
-    this.topologyVersion++;
     const record = this.colliderRecords.get(colliderId);
     if (!record) {
       throw new Error(`Unknown collider id: "${colliderId}"`);
@@ -1334,6 +1334,8 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     if (bodyRecord) {
       bodyRecord.colliderIds = bodyRecord.colliderIds.filter((id) => id !== colliderId);
     }
+    this.fixedReadback = null;
+    this.topologyVersion++;
   }
 
   private removeExclusionEntriesForHandle(handle: number): void {
@@ -1395,8 +1397,6 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
 
   createJoint(spec: JointSpec): string {
     this.assertNotDisposed();
-    this.fixedReadback=null;
-    this.topologyVersion++;
     this.assertValidId(spec.id, 'joint.id');
     if (this.jointRecords.has(spec.id)) {
       throw new Error(`Duplicate joint id: "${spec.id}"`);
@@ -1568,13 +1568,13 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     this.jointIdsCache = null;
     this.jointRecords.set(spec.id, record);
     this.handleToJointId.set(joint.handle, spec.id);
+    this.fixedReadback = null;
+    this.topologyVersion++;
     return spec.id;
   }
 
   removeJoint(jointId: string, wakeUp = true): void {
     this.assertNotDisposed();
-    this.fixedReadback=null;
-    this.topologyVersion++;
     const record = this.jointRecords.get(jointId);
     if (!record) {
       throw new Error(`Unknown joint id: "${jointId}"`);
@@ -1589,6 +1589,8 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     this.jointRecords.delete(jointId);
     this.jointOrder = this.jointOrder.filter((id) => id !== jointId);
     this.jointIdsCache = null;
+    this.fixedReadback = null;
+    this.topologyVersion++;
   }
 
   /**
@@ -2817,12 +2819,16 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       const nextColliderOrder = [...meta.colliderOrder];
       const nextColliderRecords = new Map<string, ColliderRecord>();
       const nextHandleToColliderId = new Map<number, string>();
+      let nextHasActiveEventColliders = false;
       for (const r of meta.colliderRecords) {
         const liveCollider = restoredWorld.getCollider(r.handle);
         if (!liveCollider || !liveCollider.isValid()) {
           throw new Error(
             `Restored collider handle ${r.handle} for "${r.id}" is invalid after checkpoint restore`,
           );
+        }
+        if (!nextHasActiveEventColliders && liveCollider.activeEvents() !== RAPIER.ActiveEvents.NONE) {
+          nextHasActiveEventColliders = true;
         }
         nextColliderRecords.set(r.id, {
           id: r.id,
@@ -2949,7 +2955,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
       this.handleToJointId = nextHandleToJointId;
 
       this.excludedColliderPairs = nextExcludedColliderPairs;
-      this.hasActiveEventColliders = true;
+      this.hasActiveEventColliders = nextHasActiveEventColliders;
       this.colliderExclusionCounts = nextColliderExclusionCounts;
       this.topologyVersion++;
     } catch (err) {
