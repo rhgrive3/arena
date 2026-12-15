@@ -453,7 +453,7 @@ export async function mountArenaViewport(
   // Gate text is rasterized only once. Start loading the face before painting,
   // and keep the canvas fallback usable if the font is unavailable.
   if(art&&document.fonts)await document.fonts.load('88px "Arena Timing"').catch(()=>[]);
-  const artwork=art ? {paintAsphalt:art.paintAsphalt,paintGate:art.paintGate} : undefined;
+  const artwork=art ? {paintAsphalt:art.createAsphaltPainter(),paintGate:art.paintGate} : undefined;
   const removeSky=art?.skyline(engine.scene);
   let removeCanyon=art?.canyon(engine.scene,courseData,renderMod.sampleCourseTerrainHeight);
   let removePaint:(()=>void)|undefined;

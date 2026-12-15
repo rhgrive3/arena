@@ -59,18 +59,22 @@ class Batch {
   }
 }
 
-function paint(width:number,height:number,draw:(g:CanvasRenderingContext2D)=>void){
+function paintCanvas(width:number,height:number,draw:(g:CanvasRenderingContext2D)=>void){
   const canvas=document.createElement('canvas');
   canvas.width=width;canvas.height=height;
   draw(canvas.getContext('2d')!);
+  return canvas;
+}
+
+function texture(canvas:HTMLCanvasElement){
   const map=new T.CanvasTexture(canvas);
   map.colorSpace=T.SRGBColorSpace;
   return map;
 }
 
 /** A four-metre tile on the existing terrain UVs. Wear marks are paint only. */
-export function paintAsphalt(){
-  const map=paint(512,512,g=>{
+export function createAsphaltPainter(){
+  const tile=paintCanvas(512,512,g=>{
     const pixels=g.createImageData(512,512);
     let state=337;
     for(let x=0;x<512;x++){
@@ -104,14 +108,18 @@ export function paintAsphalt(){
       g.beginPath();g.moveTo(x,y+29);g.lineTo(x,y);g.lineTo(x+75,y);g.lineTo(x+75,y+29);g.stroke();
     }
   });
-  map.wrapS=map.wrapT=T.RepeatWrapping;
-  map.repeat.set(.5,.5);
-  map.anisotropy=4;
-  return map;
+  // The viewport retains the pixels. Each course owns its GPU resource.
+  return ()=>{
+    const map=texture(tile);
+    map.wrapS=map.wrapT=T.RepeatWrapping;
+    map.repeat.set(.5,.5);
+    map.anisotropy=4;
+    return map;
+  };
 }
 
 export function paintGate(gate:CourseData['gates'][number]){
-  return paint(768,128,g=>{
+  return texture(paintCanvas(768,128,g=>{
     g.fillStyle='#0c1837';g.fillRect(0,0,768,128);
     g.fillStyle=gate.isGoal?'#ffb80d':'#28dcff';
     g.fillRect(0,0,768,7);g.fillRect(0,121,768,7);
@@ -122,18 +130,22 @@ export function paintGate(gate:CourseData['gates'][number]){
     g.textAlign='center';
     g.transform(1,0,-.18,1,12,0);
     g.font='88px "Arena Timing",sans-serif';
-    if(gate.isGoal)g.fillText('FINISH',384,96);
-    else{
-      g.fillStyle='#ffdb18';g.fillText('0'+(gate.index+1),260,96);
+    const number=String(gate.index+1).padStart(2,'0');
+    if(gate.isGoal){
+      g.fillText('FINISH',384,96,266);
+      g.fillStyle='#ffdb18';g.font='48px "Arena Timing",sans-serif';
+      g.fillText(number,194,82,74);g.fillText(gate.sM+' M',563,82,94);
+    }else{
+      g.fillStyle='#ffdb18';g.fillText(number,260,96);
       g.font='66px "Arena Timing",sans-serif';
       g.fillStyle='white';g.fillText(gate.sM+' M',485,88);
     }
-  });
+  }));
 }
 
 /** Striations, fractures and granular noise share one tiling map. No per-frame noise shader. */
 function sandstone(){
-  const map=paint(256,256,g=>{
+  const map=texture(paintCanvas(256,256,g=>{
     const image=g.createImageData(256,256);
     let seed=55;
     const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -154,7 +166,7 @@ function sandstone(){
       for(let k=0;k<5;k++)g.lineTo(x+=rand()*6-3,y+=rand()*10);
       g.stroke();
     }
-  });
+  }));
   map.wrapS=map.wrapT=T.RepeatWrapping;
   return map;
 }
@@ -276,7 +288,7 @@ export function canyon(scene:T.Scene,c:CourseData,height:(c:CourseData,s:number)
       b.shape(plane,0xfeb531,o.xM,y,-o.sM+side*(depth/2-.018),width,.036,1,-Math.PI/2);
       b.shape(plane,0xffcd36,o.xM+side*(width/2-.016),y,-o.sM,.032,depth,1,-Math.PI/2);
     }
-    if(o.type==='box'){
+    if(o.type==='box'&&o.widthM>=c.widthM){
       const count=Math.ceil(width/.17),dx=width/count;
       for(let i=0;i<count;i++){
         b.shape(plane,i%2?black:0xffc018,o.xM-width/2+(i+.5)*dx,y-o.heightM/2,-o.sM+depth/2+.001,dx,o.heightM*.82,.002);
