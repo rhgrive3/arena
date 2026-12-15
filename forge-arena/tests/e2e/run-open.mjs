@@ -15,9 +15,18 @@ try{
   // Inspect the original HTML. Vite adds preload tags at runtime for import().
   assert.doesNotMatch(await page.text(),/<link[^>]*three-vendor[^>]*>/i);
   await p.waitForSelector('#viewport canvas');
-  for(const {width,height} of REQUIRED_VIEWPORTS){
+  assert.deepEqual(await p.evaluate(async()=>{
+    await document.fonts.ready;
+    return Array.from(document.fonts).filter(f=>f.status==='loaded').map(f=>f.family).sort();
+  }),['Arena Display','Arena Timing']);
+  for(const {width,height} of [{width:320,height:568},...REQUIRED_VIEWPORTS]){
+
     await p.setViewportSize({width,height});
-    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&
+      [...document.querySelectorAll('nav button,#cup,#practice,#customize')].every(b=>{
+        const r=b.getBoundingClientRect();
+        return r.left>=0&&r.right<=innerWidth&&r.height>=44&&b.scrollWidth<=b.clientWidth;
+      })),'overflow or clipped touch control at '+width);
     if(width===390||width===1280)await p.screenshot({path:'/tmp/forge-'+width+'.png',fullPage:true});
   }
   // Exercise all controls and both dialogs at the compact layout.

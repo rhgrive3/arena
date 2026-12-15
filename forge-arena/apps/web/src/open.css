@@ -1,3 +1,6 @@
+/* The display faces are already heavy. Keep browser faux bold off the counters. */
+@font-face{font-family:"Arena Display";src:url(/fonts/display.woff2) format("woff2");font-weight:400 1000;font-display:swap}
+@font-face{font-family:"Arena Timing";src:url(/fonts/timing.woff2) format("woff2");font-weight:400 1000;font-display:swap}
 :root{color-scheme:dark;font:16px/1.55 system-ui,"Noto Sans JP",sans-serif;color:var(--ink);background:var(--bg);accent-color:var(--hot)}
 *{box-sizing:border-box}
 body,h1,h2,p{margin:0}body{min-height:100dvh}
@@ -13,7 +16,7 @@ h1{display:flex;gap:6px;align-items:center}
 em,output{color:var(--hot)}
 footer,#hud,.section-title span{font:700 .83rem/1.5 ui-monospace,monospace;letter-spacing:.07em;color:var(--dim);padding:22px 0}
 section,dialog{min-width:0}
-h2{font-size:1.15rem;letter-spacing:.04em;margin-right:auto}
+h2{font-family:var(--heavy);font-size:1.15rem;letter-spacing:.04em;margin-right:auto}
 .section-title{margin-bottom:14px;flex-wrap:wrap}
 fieldset{margin:0;padding:0;min-width:0;border:0}
 legend,small,p,#splits,#specs,summary{color:var(--dim);font-size:.91rem}
@@ -28,8 +31,8 @@ small{display:block;font-weight:400}
   linear-gradient(90deg,#46f4ff,var(--hot) var(--fill),#0b1736 var(--fill)) center/100% 10px no-repeat}
 .adjust input::-webkit-slider-thumb{appearance:none;width:22px;height:26px;border-radius:7px;border:3px solid white;background:var(--hot);box-shadow:0 3px #de6d00,0 5px #0b1736}
 .adjust input::-moz-range-thumb{width:16px;height:20px;border-radius:7px;border:3px solid white;background:var(--hot);box-shadow:0 3px #de6d00,0 5px #0b1736}
-.adjust button{font:900 1.35rem/1 var(--heavy);min-height:44px;padding:0}
-#drawer output{font:italic 900 1.1rem var(--heavy)}
+.adjust button{font:900 1.35rem/1 var(--timing);min-height:44px;padding:0}
+#drawer output{font:italic 900 1.1rem var(--timing)}
 #drawer #hint{font-size:.88rem;line-height:1.45;margin:13px 0 12px;min-height:0}
 label{font-size:.94rem;font-weight:600}output,.metrics,#specs,#splits{font-variant-numeric:tabular-nums}
 #specs{margin:16px 0;border-top:1px solid var(--edge);padding-top:14px;overflow-wrap:anywhere}
@@ -45,7 +48,7 @@ dialog::backdrop{background:#040609c9}
 dialog p{margin:12px auto;font-size:1rem}
 textarea{display:block;width:100%;height:50dvh;font:1rem/1.5 monospace;background:#0b1118;padding:10px;border:1px solid #495565}
 #errors{color:#ffa789;overflow-wrap:anywhere}form{float:right}
-:root{--hot:#ffda22;--ink:#fff;--bg:#111931;--dim:#c2d6ef;--panel:#1d2d4b;--edge:#435b79;--pad:clamp(18px,3vw,64px);--heavy:"Arial Black","DejaVu Sans",sans-serif}
+:root{--hot:#ffda22;--ink:#fff;--bg:#111931;--dim:#c2d6ef;--panel:#1d2d4b;--edge:#435b79;--pad:clamp(18px,3vw,64px);--timing:"Arena Timing",var(--heavy);--heavy:"Arena Display","Arial Black","DejaVu Sans",sans-serif}
 body{overflow:hidden;background:#69b9ed}
 #scene,#viewport,#scene:after{position:fixed;inset:0}
 #scene:after{content:"";pointer-events:none;background:linear-gradient(#1026547d,transparent 26%,transparent 61%,#08133230 74%,#06132ade)}
@@ -53,10 +56,11 @@ canvas{display:block;touch-action:none}
 .fa-context-loss-overlay{position:absolute;inset:20%;background:var(--bg);padding:20px;z-index:1}
 header,main{width:auto;padding:0;margin:0;border:0;background:none}
 header{position:fixed;inset:var(--pad) var(--pad) auto;z-index:2;pointer-events:none}
-h1{font:italic 1000 clamp(23px,2.8vw,48px)/.96 var(--heavy);letter-spacing:-.075em;transform:skew(-6deg);filter:drop-shadow(0 4px 0 #0c183e) drop-shadow(0 0 4px #18295680);-webkit-text-stroke:1px}
+h1{font:1000 clamp(23px,2.8vw,48px)/1.1 var(--heavy);letter-spacing:-.045em;transform:skew(-12deg);filter:drop-shadow(0 4px 0 #0c183e) drop-shadow(0 0 4px #18295680)}
+h1 em{font-style:normal}
 h1 svg{width:1.24em;fill:var(--hot);margin-right:.08em}
 nav{pointer-events:auto;gap:10px}
-button,select{border:none;border-radius:16px;min-height:46px;padding:8px 19px;background:#2d4569;font-weight:900;transition:scale .15s,box-shadow .15s,filter .15s;letter-spacing:.015em}
+button,select{font-family:var(--heavy);border:none;border-radius:16px;min-height:46px;padding:8px 19px;background:#2d4569;font-weight:900;transition:scale .15s,box-shadow .15s,filter .15s;letter-spacing:.015em}
 button:enabled:hover,select:enabled:hover{scale:1.04;filter:brightness(1.09)}
 button:active:enabled{scale:.95}
 :focus-visible{outline:4px solid #5ef7ff;outline-offset:4px}
@@ -66,7 +70,7 @@ nav button,.start button,#customize,#turbo{display:inline-flex;align-items:cente
 #location,#cameraBar,#dock,#hud,#dial,#countdown{position:fixed;z-index:1}
 #location,#cameraBar{top:calc(var(--pad) + 66px)}
 #location{left:var(--pad);border-radius:18px;background:#0c1e42ed;color:white;border-left:6px solid var(--hot);padding:10px 12px 4px 16px;box-shadow:0 5px 12px #05173335}
-#location span{font:italic 900 .84rem var(--heavy);color:var(--hot);letter-spacing:.1em;display:block}
+#location span{font:italic 900 .84rem var(--timing);color:var(--hot);letter-spacing:.1em;display:block}
 select{appearance:none;padding-right:33px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 15px) 52%,calc(100% - 10px) 52%;background-size:5px 5px;background-repeat:no-repeat}
 #course{padding:1px 32px 4px 0;color:white;background-color:transparent;font-size:clamp(16px,1.36vw,23px);border-radius:0;max-width:26vw;min-height:44px}
 option{background:#142443;color:white}
@@ -100,10 +104,10 @@ option{background:#142443;color:white}
 progress{display:block;width:100%;height:8px;border:none;margin:8px 0;border-radius:10px;overflow:hidden}
 progress::-webkit-progress-bar{background:#425980}progress::-webkit-progress-value{background:var(--hot)}
 .metrics{grid-template-columns:repeat(3,1fr);letter-spacing:0;font-size:.72rem}
-.metrics b{display:block;font:italic 900 1.15rem var(--heavy)}
+.metrics b{display:block;font:italic 900 1.15rem var(--timing)}
 .racing #countdown{display:block;left:50%;top:29%;transform:translate(-50%,-50%) skew(-7deg);font:1000 clamp(56px,8vw,115px) var(--heavy);color:#ffdf12;-webkit-text-stroke:3px #12234a;filter:drop-shadow(0 6px 0 #12234a)}
 .racing #dial{display:grid;place-content:center;text-align:center;bottom:var(--pad);left:var(--pad);width:clamp(140px,14vw,210px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#0b1d42f2 61%,transparent 62%),conic-gradient(from 225deg,#ffde28 var(--speed,0deg),#fff9 0 270deg,transparent 0);text-shadow:0 3px #0a1942}
-#dial b{font:italic 900 clamp(31px,3.5vw,56px)/1 var(--heavy);letter-spacing:-.06em}
+#dial b{font:italic 900 clamp(31px,3.5vw,56px)/1 var(--timing);letter-spacing:-.015em}
 #dial small{font-weight:900;color:#ffde28}
 dialog{background:linear-gradient(145deg,#233d68,#101a36 76%);border:2px solid #7496c0;color:white;box-shadow:0 12px 60px #06102a99;border-radius:26px;padding:24px;width:min(94vw,690px)}
 dialog::backdrop{background:#03112b88}
@@ -125,7 +129,10 @@ dialog::backdrop{background:#03112b88}
 #drawer #specs{margin:10px 0 2px;padding-top:9px}
 #drawer #board .row:first-child b{color:var(--hot);font-size:1.18rem}
 #drawer .row b{font-weight:900}
-.metrics{white-space:nowrap}
+.metrics{white-space:nowrap;font-family:var(--timing)}
+#turbo,.pilot small,#dial small,#records .row b{font-family:var(--timing)}
+#drawer label:not(.skin){font-family:var(--heavy);font-size:.88rem}
+#drawer .actions button,.start button,nav button{letter-spacing:0}
 #drawer>.section-title span{color:var(--hot);font:italic 900 .9rem var(--heavy);padding:0}
 #drawer small{color:inherit}
 #drawer #models button{border:2px solid #5774a1;border-radius:18px}
@@ -152,7 +159,7 @@ footer{padding:16px 0 0;font-size:.8rem}
 @media(max-width:600px){
 :root{--pad:14px}
 nav{gap:6px}nav button{width:44px;padding:0;min-height:44px}nav span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-h1{font-size:clamp(16px,5.05vw,24px);gap:3px}h1 svg{margin-right:0}
+h1{font-size:clamp(13px,4.4vw,24px);gap:3px}h1 svg{margin-right:0}
 #help{width:44px}
 #location,#cameraBar{top:72px}
 #location{padding:8px 8px 0 10px;border-left-width:4px}
@@ -212,7 +219,7 @@ nav button svg.badge{transform:rotate(-9deg)}
 #feedback:empty{display:none}
 .pilot{display:flex;align-items:center;gap:12px;min-width:0;margin-bottom:17px;transform:skewX(-6deg)}
 .pilot>div{min-width:0}
-.pilot strong{display:grid;place-items:center;background:linear-gradient(#fff253,#ffae0e);color:#151f44;box-shadow:inset 0 0 0 3px #fffbaf,0 4px #c75804,0 6px #132142;border-radius:15px;min-width:1.65em;height:1.55em;font:1000 clamp(24px,2.6vw,42px) var(--heavy);letter-spacing:-.07em}
+.pilot strong{display:grid;place-items:center;background:linear-gradient(#fff253,#ffae0e);color:#151f44;box-shadow:inset 0 0 0 3px #fffbaf,0 4px #c75804,0 6px #132142;border-radius:15px;min-width:1.65em;height:1.55em;font:1000 clamp(24px,2.6vw,42px) var(--timing);letter-spacing:-.07em}
 #machineName{font-size:clamp(25px,2.6vw,45px);line-height:1.1;margin:0;letter-spacing:-.045em}
 .pilot small{margin-top:3px;color:white;text-shadow:0 2px 4px #091638;font-weight:800;font-size:.9rem}
 .start .actions{gap:24px}
@@ -221,7 +228,7 @@ nav button svg.badge{transform:rotate(-9deg)}
  position:relative;isolation:isolate;overflow:visible;min-height:82px;gap:7px;
  border:3px solid var(--halo);background:linear-gradient(175deg,var(--edge-hue),var(--base) 66%);
  color:white;border-radius:25px;box-shadow:inset 0 4px 0 #ffffff65,inset 0 -5px 0 #142c671d,0 6px var(--floor),0 9px #0c183d,0 12px 17px #05123785;
- font:950 clamp(18px,1.6vw,27px)/1.15 system-ui,sans-serif;text-shadow:0 2px 1px #0b155b60;
+ font:950 clamp(18px,1.6vw,27px)/1.15 var(--heavy);text-shadow:0 2px 1px #0b155b60;
  padding:9px 26px 9px 64px;transform:skewX(-6deg);margin-left:15px;white-space:nowrap;
 }
 #customize:before,#practice:before,#cup:before{content:"";position:absolute;z-index:-1;inset:3px;border-radius:19px;opacity:.19;background:repeating-conic-gradient(white 0 25%,transparent 0 50%) 0 0/26px 26px;mask-image:linear-gradient(90deg,transparent 30%,black)}
@@ -229,7 +236,7 @@ nav button svg.badge{transform:rotate(-9deg)}
 #cup{--base:#ffbe05;--floor:#e57500;--edge-hue:#fff664;--halo:#fffac9;color:#152040;text-shadow:0 2px #fff682;font-size:clamp(22px,2.05vw,36px);padding-left:78px}
 #cup i{color:#e26708;filter:drop-shadow(0 2px 0 #ffff9b);margin-left:7px}
 #customize span,#practice span,#cup span{text-align:left}
-#customize small,#practice small,#cup small{font:italic 1000 .52em var(--heavy);color:inherit;letter-spacing:.07em;opacity:.9;margin-bottom:3px}
+#customize small,#practice small,#cup small{font:italic 1000 .56em var(--timing);color:inherit;letter-spacing:.07em;opacity:.9;margin-bottom:3px}
 #customize svg.badge,#practice svg.badge,#cup svg.badge{position:absolute;left:-26px;top:50%;height:84px;transform:translateY(-56%) rotate(-12deg);filter:drop-shadow(1px 3px 0 #16214566)}
 #cup svg.badge{height:96px}
 #customize:hover svg,#practice:hover svg,#cup:hover svg{transform:translateY(-61%) rotate(4deg) scale(1.06)}
@@ -240,8 +247,8 @@ body:not(.racing) #feedback:not(:empty){position:fixed;bottom:calc(var(--pad) + 
 #models button[data-model=Kestrel] .car{color:#01e6cc;transform:scaleX(1.06)}
 #models button[data-model=Swift] .car{color:#ff2750;transform:scale(.85)}
 #models [aria-pressed=true] .car{filter:drop-shadow(1px 4px 0 #934b1e44)}
-#models button{font:italic 900 1.14rem var(--heavy)}
-#models button small{font:800 .84rem system-ui}
+#models button{font:italic 900 1.14rem var(--timing)}
+#models button small{font:800 .8rem var(--heavy)}
 legend{position:absolute;clip-path:inset(50%)}
 #dial svg,#dial i{position:absolute;width:100%;height:100%;inset:0}
 #dial i{transform:rotate(calc(225deg + var(--speed,0deg)));transition:transform .1s linear}
@@ -293,7 +300,7 @@ nav button svg.badge{height:36px}
 #customize svg.badge,#practice svg.badge,#cup svg.badge{height:54px;left:-17px}
 #customize svg.badge{height:48px;left:-11px}
 #cup svg.badge{height:60px}
-#cup{flex:1.45}
+#cup{flex:1.6}
 #turbo{position:static;display:flex;flex-direction:column;gap:2px;font-size:.73rem;padding:7px 6px;border-radius:14px}
 #machineName{font-size:1.39rem}
 .pilot strong{font-size:20px}
@@ -317,4 +324,14 @@ body[data-lamps]:not([data-lamps=""]):not(.paused) #lights{top:23%}
 #turbo{left:auto;right:0;bottom:90px}
 .pilot{margin:0 0 10px}
 #location,#cameraBar{top:76px}
+}
+
+@media(max-width:359px){
+header{inset-inline:10px;gap:4px}
+nav{gap:4px}
+h1{font-size:4.1vw}
+#practice,#cup{font-size:13px;padding-right:5px;padding-left:32px}
+#cup svg.badge{height:51px}
+#practice svg.badge{height:48px}
+#cup small,#practice small{font-size:8px}
 }
