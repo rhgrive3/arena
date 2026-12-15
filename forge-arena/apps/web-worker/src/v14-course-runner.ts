@@ -178,6 +178,9 @@ export interface V14ReplayVerification {
 export function verifyV14Replay(record:V14ReplayRecord,engine:V14EngineIdentity=loadedEngineIdentity()):V14ReplayVerification {
   if(record.replayFormat!=='forge-v14-replay-1')throw new RangeError('Unknown v1.4 replay format');
   const profile=resolveRecordedV14PhysicsProfile(record.physicsProfile,record.physicsVersion);
+  // The replay schema requires an explicit calibration field, including null for single-step.
+  // An absent field must not be treated as equivalent to the registered null calibration.
+  if(!Object.hasOwn(record,'physicsCalibration'))throw new RangeError('Missing v1.4 replay physicsCalibration');
   if(!sameV14Calibration(profile.calibration,record.physicsCalibration))throw new RangeError('v1.4 replay calibration does not match '+profile.physicsVersion);
   if(record.rulesetVersion!==V14_RESULT_IDENTITY.rulesetVersion||record.catalogVersion!==V14_RESULT_IDENTITY.catalogVersion||record.engineVersion!==V14_RESULT_IDENTITY.engineVersion)
     throw new RangeError('Unsupported v1.4 replay ruleset/catalog/engine version');
