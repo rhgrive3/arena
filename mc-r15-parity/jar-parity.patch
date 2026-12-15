@@ -1,0 +1,830 @@
+diff --git a/src/entities/behaviors.ts b/src/entities/behaviors.ts
+index bcda9b1..ef72b82 100644
+--- a/src/entities/behaviors.ts
++++ b/src/entities/behaviors.ts
+@@ -2030,9 +2030,10 @@ export class MobBehaviors {
+ // Nothing here draws: behaviours only set the flags documented in game/events.ts and emit events through `host.emit`.
+ import type { MobManager } from './mobs';
+ import { exposure as explosionExposure, explosionDamage as explosionDamageWithExp, explosionImpact as explosionImpactWithExp, mobExplosionResistance } from '../systems/explosion'; // [477-09]
++import { mobEyeHeight, mobHitbox } from '../systems/combatRules';
+ import {
+-  mobArmor, damageAfterArmor, INFESTED_CHANCE, infestedCount, OOZING_SLIMES, weavingCount, cobwebSpots, windKnockback, windBurstMultiplier,
+-  WIND_CHARGED_RADIUS, creeperRadius, MOB_HEADS, EFFECTS_121, // [71-B-5][216-3]
++  mobArmor, damageAfterArmor, INFESTED_CHANCE, infestedCount, OOZING_SLIMES, weavingCount, cobwebSpots, windBurstMultiplier,
++  windChargedRadius, creeperRadius, MOB_HEADS, EFFECTS_121, // [71-B-5][216-3]
+ } from '../systems/combat121';
+ 
+ const idSet = (names: string[]) => new Set(names.map(n => (ID as Record<string, number | undefined>)[n]).filter((v): v is number => v !== undefined));
+@@ -3378,9 +3379,10 @@ export class Behaviors {
+   windBurst(x: number, y: number, z: number, radius: number, source: 'mace' | 'wind_charged' | 'wind_charge', exclude?: Mob | null, pushPlayer = false, power?: number, level?: number): number {
+     const h = this.host;
+     const isBreeze = exclude?.species === 'breeze' || (source === 'wind_charge' && radius >= 2.5);
+-    const reach = source === 'wind_charge' ? radius * 2 : radius;
+-    // [DQ-15][A311] Vanilla 1.21.1 Wind Burst enchantment uses windBurstMultiplier (1.2 / 1.75 / 2.2 for I/II/III) instead of hardcoded 1.
+-    const kbPower = power ?? (source === 'mace' ? windBurstMultiplier(level ?? 1) : source === 'wind_charge' ? (isBreeze ? 0.66 : 1.22) : 1);
++    // Vanilla Explosion.explode: entities within 2 × radius of the centre are pushed.
++    const reach = radius * 2;
++    // Knockback multiplier: Wind Burst lookup 1.2 / 1.75 / 2.2; WindCharge 1.22; BreezeWindCharge / Wind Charged use the default 1.0.
++    const kbPower = power ?? (source === 'mace' ? windBurstMultiplier(level ?? 1) : source === 'wind_charge' && !isBreeze ? 1.22 : 1);
+     let n = 0;
+     const expGetBlock = (bx: number, by: number, bz: number) => h.getBlock(bx, by, bz); // [544-20]
+     const expGetState = h.getState ? (bx: number, by: number, bz: number) => h.getState!(bx, by, bz) : h.getCell ? (bx: number, by: number, bz: number) => ((h.getCell!(bx, by, bz) >>> 12) & 15) : undefined; // [544-20]
+@@ -3402,25 +3404,33 @@ export class Behaviors {
+     } // [600-17][600-18]
+     for (const o of this.mgr.mobs) {
+       if (o === exclude || o.species === 'dragon' || o.species === 'ender_dragon' || o.species === 'shulker') continue; // [S121-133] Vanilla EnderDragon alias immune to wind knockback
+-      const q = o.group.position, k = windKnockback(ex, ey, ez, q.x, q.y + 0.5, q.z, reach, kbPower);
+-      if (!k) continue;
+-      const oDim = o as { width?: number; height?: number }; const hw = (oDim.width ?? 0.6) / 2, mh = oDim.height ?? 1.8; // [544-20]
++      const q = o.group.position;
++      const dist = Math.hypot(q.x - ex, q.y - ey, q.z - ez) / reach; // Explosion.explode: feet distance / (2r)
++      if (dist > 1) continue;
++      const eyeY = q.y + mobEyeHeight(o.species, o.group.scale.y, !!(o as { sitting?: boolean }).sitting, o.size);
++      let dx = q.x - ex, dy = eyeY - ey, dz = q.z - ez;
++      const dl = Math.hypot(dx, dy, dz);
++      if (dl === 0) continue;
++      dx /= dl; dy /= dl; dz /= dl;
++      const [ow, mh] = mobHitbox(o.species, o.group.scale.y, !!(o as { sitting?: boolean }).sitting, o.size), hw = ow / 2; // [544-20]
+       const exp = explosionExposure(expGetBlock, ex, ey, ez, { minX: q.x - hw, minY: q.y, minZ: q.z - hw, maxX: q.x + hw, maxY: q.y + mh, maxZ: q.z + hw }, expGetState); // [544-20] Vanilla Explosion.getSeenPercent occlusion
+-      if (exp <= 0) continue; // [544-20]
+-      const strength = exp * (1 - mobExplosionResistance(o));
+-      if (strength <= 0) continue;
++      // (1 − d) × seenPercent × multiplier × (1 − explosion_knockback_resistance), blocks/tick → blocks/second
++      const kb = (1 - dist) * exp * kbPower * (1 - mobExplosionResistance(o)) * 20;
++      if (kb <= 0) continue;
+       // Feed the collision-aware velocity path instead of teleporting through blocks.
+-      this.mgr.pushMace(o, k[0] * 20 * strength, (4 + k[1] * 3) * strength, k[2] * 20 * strength);
++      this.mgr.pushMace(o, dx * kb, dy * kb, dz * kb);
+       n++;
+     }
+     if (pushPlayer) {
+-      const k = windKnockback(ex, ey, ez, h.position.x, h.position.y + 0.5, h.position.z, reach, kbPower);
+-      if (k) {
+-        const pExp = explosionExposure(expGetBlock, ex, ey, ez, { minX: h.position.x - 0.3, minY: h.position.y, minZ: h.position.z - 0.3, maxX: h.position.x + 0.3, maxY: h.position.y + 1.8, maxZ: h.position.z + 0.3 }, expGetState); // [544-20]
++      const pp = h.position, dist = Math.hypot(pp.x - ex, pp.y - ey, pp.z - ez) / reach;
++      if (dist <= 1) {
++        let dx = pp.x - ex, dy = pp.y + 1.62 - ey, dz = pp.z - ez;
++        const dl = Math.hypot(dx, dy, dz);
++        const pExp = dl === 0 ? 0 : explosionExposure(expGetBlock, ex, ey, ez, { minX: pp.x - 0.3, minY: pp.y, minZ: pp.z - 0.3, maxX: pp.x + 0.3, maxY: pp.y + 1.8, maxZ: pp.z + 0.3 }, expGetState); // [544-20]
+         if (pExp > 0) { // [544-20]
+-          // [153-16][B-6][208-18] Vanilla 1.21.1 player wind_charge burst: jump + foot-shot launches ~8.5-9.5 blocks (achieves who_needs_rockets >=8m in 1 shot)
+-          const vyBoost = (source === 'wind_charge' && !isBreeze) ? (14.5 + k[1] * 5.2) : (6 + k[1] * 4); // [153-16][B-6][208-18]
+-          h.knockPlayer?.(k[0] * 4 * pExp, vyBoost * pExp, k[2] * 4 * pExp, source === 'wind_charge' && !isBreeze, source === 'wind_charge' || source === 'wind_charged' || source === 'mace'); // [153-16][186-11][544-20]
++          dx /= dl; dy /= dl; dz /= dl;
++          const kb = (1 - dist) * pExp * kbPower * 20;
++          h.knockPlayer?.(dx * kb, dy * kb, dz * kb, source === 'wind_charge' && !isBreeze, true); // explosion knockback: scaled by explosion_knockback_resistance only
+           if (source === 'wind_charge' && !isBreeze) (h as unknown as { onWindChargeLaunch?: (y: number) => void }).onWindChargeLaunch?.(h.position.y);
+         } // [544-20]
+       }
+@@ -3546,7 +3556,8 @@ export class Behaviors {
+       m.fx = undefined;
+       if (fx.oozing && m.species !== 'slime') this.ooze(p, m.id); // [151-18]
+       if (fx.wind_charged) {
+-        this.windBurst(p.x, p.y + 0.5, p.z, WIND_CHARGED_RADIUS, 'wind_charged', m, true);
++        // WindChargedMobEffect.onMobRemoved: burst at mid-height, radius 3 + rand × 2.
++        this.windBurst(p.x, p.y + mobHitbox(m.species, m.group.scale.y, false, m.size)[1] / 2, p.z, windChargedRadius(() => this.rnd()), 'wind_charged', m, true);
+         h.emit?.('effect_trigger', { effect: 'wind_charged', entity: m.id, x: p.x, y: p.y, z: p.z, count: 1 });
+       }
+       if (fx.weaving) this.weave(p, m.id);
+diff --git a/src/entities/mobLoot.ts b/src/entities/mobLoot.ts
+index f2476ac..033cf26 100644
+--- a/src/entities/mobLoot.ts
++++ b/src/entities/mobLoot.ts
+@@ -3,7 +3,7 @@
+ //
+ // Entry rules (the same functions vanilla uses):
+ //   • `n: [min, max]`  set_count uniform(min, max); a negative min means "clamped at 0" (e.g. [-1, 1] = 1/3 chance of one).
+-//   • `loot`           looting_enchant: + uniform(0, loot × level) to the count (vanilla 1 per level).
++//   • `loot`           enchanted_count_increase: + round(level × uniform_float(lootMin ?? 0, loot)) to the count.
+ //   • `p` / `pl`       random_chance_with_enchanted_bonus: base chance, + `pl` per Looting level.
+ //   • `player`         killed_by_player condition (rare drops, blaze rods, breeze rods …).
+ //   • `cook`           furnace_smelt when the mob dies on fire.
+@@ -12,7 +12,7 @@ export interface LootEntry {
+   item: string;
+   n?: [number, number];
+   loot?: number;
+-  /** Optional minimum bonus per Looting level (e.g. Breeze Rod: +1..+2 per Looting level). */
++  /** Lower bound of the per-level Looting value (Breeze Rod: uniform(1, 2)); 0 by default. */
+   lootMin?: number;
+   p?: number;
+   pl?: number;
+@@ -24,6 +24,9 @@ export interface LootEntry {
+ export interface LootChoice { choice: [string, number][]; p?: number; pl?: number; pFn?: (looting: number) => number; player?: boolean; rolls?: [number, number]; n?: [number, number]; loot?: number; cook?: Record<string, string> } // [79-10][79-11]
+ type Table = (LootEntry | LootChoice)[];
+ 
++/** Stray / Bogged tipped arrow: count uniform(0,1), + round(level × U(0,1)), limit 1 → P(≥1) = 1 − 1/(4·level) with Looting. */
++const tippedArrowChance = (l: number) => (l <= 0 ? 0.5 : 1 - 1 / (4 * l));
++
+ const ZOMBIE_RARE: LootChoice = { choice: [['iron_ingot', 1], ['carrot', 1], ['potato', 1]], p: 0.025, pl: 0.01, player: true, cook: { potato: 'baked_potato' } }; // [S123-41]
+ 
+ export const MOB_LOOT: Record<string, Table> = {
+@@ -33,7 +36,7 @@ export const MOB_LOOT: Record<string, Table> = {
+   pig: [{ item: 'porkchop', n: [1, 3], loot: 1, cook: 'cooked_porkchop' }],
+   sheep: [{ item: 'mutton', n: [1, 2], loot: 1, cook: 'cooked_mutton' }],      // + 1 wool of its colour while unsheared (added by the caller)
+   chicken: [{ item: 'raw_chicken', n: [1, 1], loot: 1, cook: 'cooked_chicken' }, { item: 'feather', n: [0, 2], loot: 1 }],
+-  rabbit: [{ item: 'rabbit_hide', n: [0, 1], loot: 1 }, { item: 'rabbit', n: [0, 1], loot: 1, cook: 'cooked_rabbit' }, { item: 'rabbit_foot', p: 0.1, pl: 0.03, player: true }],
++  rabbit: [{ item: 'rabbit_hide', n: [0, 1], loot: 1 }, { item: 'rabbit', n: [1, 1], loot: 1, cook: 'cooked_rabbit' }, { item: 'rabbit_foot', p: 0.1, pl: 0.03, player: true }],
+   horse: [{ item: 'leather', n: [0, 2], loot: 1 }], donkey: [{ item: 'leather', n: [0, 2], loot: 1 }], mule: [{ item: 'leather', n: [0, 2], loot: 1 }],
+   llama: [{ item: 'leather', n: [0, 2], loot: 1 }],
+   trader_llama: [{ item: 'leather', n: [0, 2], loot: 1 }],
+@@ -61,8 +64,8 @@ export const MOB_LOOT: Record<string, Table> = {
+   zombie_villager: [{ item: 'rotten_flesh', n: [0, 2], loot: 1 }, ZOMBIE_RARE],
+   drowned: [{ item: 'rotten_flesh', n: [0, 2], loot: 1 }, { item: 'copper_ingot', p: 0.11, pl: 0.02, player: true }, { item: 'trident', p: 0.085, pl: 0.01, player: true }, { item: 'fishing_rod', p: 0.085, pl: 0.01, player: true }, { item: 'nautilus_shell', p: 0.03 }],
+   skeleton: [{ item: 'bone', n: [0, 2], loot: 1 }, { item: 'arrow', n: [0, 2], loot: 1 }],
+-  stray: [{ item: 'bone', n: [0, 2], loot: 1 }, { item: 'arrow', n: [0, 2], loot: 1 }, { item: 'tipped_arrow_slowness', p: 0.5, pFn: (l: number) => (2 * l + 1) / (2 * l + 2), player: true }],
+-  bogged: [{ item: 'bone', n: [0, 2], loot: 1 }, { item: 'arrow', n: [0, 2], loot: 1 }, { item: 'tipped_arrow_poison', p: 0.5, pFn: (l: number) => (2 * l + 1) / (2 * l + 2), player: true }], // [83-15]
++  stray: [{ item: 'bone', n: [0, 2], loot: 1 }, { item: 'arrow', n: [0, 2], loot: 1 }, { item: 'tipped_arrow_slowness', p: 0.5, pFn: tippedArrowChance, player: true }],
++  bogged: [{ item: 'bone', n: [0, 2], loot: 1 }, { item: 'arrow', n: [0, 2], loot: 1 }, { item: 'tipped_arrow_poison', p: 0.5, pFn: tippedArrowChance, player: true }], // [83-15]
+   wither_skeleton: [{ item: 'coal', n: [-1, 1], loot: 1 }, { item: 'bone', n: [0, 2], loot: 1 }, { item: 'wither_skeleton_skull', p: 0.025, pl: 0.01, player: true }],
+   creeper: [{ item: 'gunpowder', n: [0, 2], loot: 1 }],
+   spider: [{ item: 'string', n: [0, 2], loot: 1 }, { item: 'spider_eye', n: [-1, 1], loot: 1, player: true }],
+@@ -113,6 +116,8 @@ export interface LootContext {
+ }
+ 
+ const uni = (rng: () => number, a: number, b: number) => a + Math.floor(rng() * (b - a + 1));
++/** EnchantedCountIncreaseFunction: stack.grow(Math.round(level × uniform_float(min, max))). */
++const lootingBonus = (rng: () => number, level: number, min: number, max: number) => Math.round(level * (min + rng() * (max - min)));
+ 
+ /** Rolls the vanilla loot of a dying mob. Returns merged [item, count] pairs (count ≥ 1). */
+ export function rollMobLoot(ctx: LootContext): [string, number][] {
+@@ -141,14 +146,14 @@ export function rollMobLoot(ctx: LootContext): [string, number][] {
+         let x = rng() * total, pick = e.choice[e.choice.length - 1][0];
+         for (const [item, w] of e.choice) { x -= w; if (x < 0) { pick = item; break; } }
+         let n = e.n ? Math.max(0, uni(rng, e.n[0], e.n[1])) : 1;
+-        if (e.loot && looting) n += uni(rng, 0, e.loot * looting);
++        if (e.loot && looting) n += lootingBonus(rng, looting, 0, e.loot);
+         const outItem = ctx.onFire && e.cook?.[pick] ? e.cook[pick] : pick; // [79-10][79-11]
+         add(outItem, n);
+       }
+       continue;
+     }
+     let n = e.n ? uni(rng, e.n[0], e.n[1]) : 1;
+-    if (e.loot && looting) n += uni(rng, (e.lootMin ?? 0) * looting, e.loot * looting);
++    if (e.loot && looting) n += lootingBonus(rng, looting, e.lootMin ?? 0, e.loot);
+     add(ctx.onFire && e.cook ? e.cook : e.item, Math.max(0, n));
+   }
+   return [...out];
+diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
+index 848f585..2ca9529 100644
+--- a/src/entities/mobs.ts
++++ b/src/entities/mobs.ts
+@@ -1,5 +1,4 @@
+ import { syncWornSkullPose } from '../render/wornSkullPose';
+-import { explosionDamage } from '../systems/explosion';
+ import { attachHorseArmor3D, detachHorseArmor3D, parseHorseArmorTier, isHorseArmor, horseArmorPoints, horseArmorToughness, applyDinnerboneFlip, animateEquippedMobHead, syncGlowOutline, syncEntityFireOverlay, disposeEntityFireInstances, teamColorToHex, attachMobArmor3D, type HorseArmorAttachment } from "../render/entities3d"; // [499-13] // [329-11][396-07][396-15][537-16]
+ import { rollPiglinBarter, ominousBottleStack, SUSPICIOUS_STEW_FLOWERS, craftSuspiciousStew, COMPOST_CHANCE } from '../systems/vanillaPlus';
+ import { createOminousBannerStack } from '../systems/banners';
+@@ -1538,7 +1537,7 @@ const AQUATIC_PATH_MOBS = new Set(['drowned', 'guardian', 'elder_guardian', 'axo
+ const FLYING_PATH_MOBS = new Set(['bee', 'blaze', 'ghast', 'phantom', 'allay']); // [510-19]
+ 
+ const PERSISTENT_SPECIES = new Set<string>(['villager', 'iron_golem', 'wither', 'dragon', 'ender_dragon', 'warden', 'piglin_brute', 'elder_guardian', 'shulker']);
+-const STEP_HEIGHT_1M = new Set<string>(['enderman', 'drowned', 'frog', 'turtle', 'axolotl', 'goat', 'llama', 'trader_llama', 'iron_golem', 'ravager', 'warden', 'sniffer', 'strider']); // [D772-19]
++const STEP_HEIGHT_1M = new Set<string>(['enderman', 'drowned', 'frog', 'turtle', 'axolotl', 'llama', 'trader_llama', 'iron_golem', 'ravager']); // [D772-19] Vanilla JE 1.21.1 createAttributes STEP_HEIGHT 1.0
+ 
+ /** Scoped to one use gesture; distinct items still get their own hand attempt. */
+ export interface MobUseFeedback {
+@@ -1657,7 +1656,7 @@ export class MobManager {
+   /** The mob (or projectile) whose attack is currently being resolved — lets the host work out the shield arc / axe / piercing. */
+   attacker: Mob | null = null;
+   /** 作業B: set around host.explode() calls so the engine knows the explosion kind (drop decay rule) and whether mob damage is handled here. */
+-  explosionCtx: { kind: 'mob' | 'block'; mobsHandled?: boolean; dangerousSkull?: boolean; fire?: boolean; exclude?: Mob; ignoreMob?: Mob; ghastFireball?: boolean; attackerMob?: Mob; attacker?: Mob } | null = null; // [119-9]
++  explosionCtx: { kind: 'mob' | 'block'; noBlocks?: boolean; mobsHandled?: boolean; dangerousSkull?: boolean; fire?: boolean; exclude?: Mob; ignoreMob?: Mob; ghastFireball?: boolean; attackerMob?: Mob; attacker?: Mob } | null = null; // [119-9]
+   private _witchAppliedFx: Record<string, number> = {};
+   attackProj: Projectile | null = null;
+   beh!: MobBehaviors;
+@@ -5064,8 +5063,8 @@ export class MobManager {
+     if (sp === 'camel') return 1.55;
+     if (
+       sp === 'horse' || sp === 'donkey' || sp === 'mule' || sp === 'skeleton_horse' || sp === 'zombie_horse'
+-      || sp === 'llama' || sp === 'trader_llama' || sp === 'strider' || sp === 'iron_golem'
+-      || sp === 'ravager' || sp === 'sniffer' || sp === 'warden'
++      || sp === 'llama' || sp === 'trader_llama' || sp === 'iron_golem' || sp === 'ravager'
++      || sp === 'enderman' || sp === 'drowned' || sp === 'frog' || sp === 'turtle' || sp === 'axolotl'
+     ) return 1.05;
+     return 0.6;
+   }
+@@ -8089,16 +8088,17 @@ export class MobManager {
+     const dragonFirstKill = (m.species === 'dragon' || m.species === 'ender_dragon') && !this.host.dragonDefeated;
+     // [119-5][120-17] Vanilla LivingEntity.dropExperience: only drop XP when killed by player/tamed wolf (or dragon)
+     const xpEligible = killedByPlayer || m.species === 'dragon' || m.species === 'ender_dragon';
+-    let gearBonusXp = 0; // [145-18][S123-72][172-20] Vanilla Mob.getBaseExperienceReward: +1..3 XP per naturally-equipped armor/weapon piece with dropChance > 0 (including babies)
+-    if (allowLoot && xpEligible && !m.dragonDeath && !dragonFirstKill) {
++    let gearBonusXp = 0; // [145-18][S123-72][172-20] Vanilla Mob.getBaseExperienceReward: +1..3 XP per equipped piece whose drop chance is ≤ 1 (natural gear, even 0 % ones; picked-up items use 2.0)
++    // Piglin and Hoglin override getBaseExperienceReward to return xpReward alone.
++    if (allowLoot && xpEligible && !m.dragonDeath && !dragonFirstKill && m.species !== 'piglin' && m.species !== 'hoglin') {
+       const deadGear = (m as MobX).gear;
+       if (deadGear) {
+         for (let gi = 0; gi < deadGear.armor.length; gi++) {
+           const ap = deadGear.armor[gi];
+-          const isZeroDropHalloween = gi === 0 && (ap === 'carved_pumpkin' || ap === 'jack_o_lantern') && (Boolean(deadGear.naturalArmor?.[gi]) || Boolean(deadGear.halloweenHead));
+-          if (ap && deadGear.naturalArmor?.[gi] && !isZeroDropHalloween) gearBonusXp += 1 + Math.floor(this.rnd() * 3);
++          const isHalloweenHead = gi === 0 && (ap === 'carved_pumpkin' || ap === 'jack_o_lantern') && Boolean(deadGear.halloweenHead); // drop chance 0 ≤ 1: still counts
++          if (ap && (deadGear.naturalArmor?.[gi] || isHalloweenHead)) gearBonusXp += 1 + Math.floor(this.rnd() * 3);
+         }
+-        if (deadGear.weapon && deadGear.naturalWeapon && m.species !== 'vex') gearBonusXp += 1 + Math.floor(this.rnd() * 3); // [253-17]
++        if (deadGear.weapon && deadGear.naturalWeapon) gearBonusXp += 1 + Math.floor(this.rnd() * 3); // [253-17] Vex's iron sword has drop chance 0, which still counts
+       }
+     }
+     const rawBaseXp = m.dragonDeath ? 0 : dragonFirstKill ? 12000 : (m.species === 'slime' || m.species === 'magma_cube') ? (m.size ?? 1) : mobXpDrop(m.species, m.baby, () => this.rnd()); // [626-03]
+@@ -12534,7 +12534,7 @@ export class MobManager {
+       : m.species === 'shulker' ? 'shulker_bullet'
+       : m.species === 'breeze' ? 'breeze_wind_charge'
+       : 'mob_arrow';
+-    const effect: [string, number] | undefined = arrowEffect(m.species);   // 作業B: Stray 30 s Slowness, Bogged 4 s Poison (未確認)
++    const effect: [string, number] | undefined = arrowEffect(m.species);   // Stray 30 s Slowness, Bogged 5 s Poison (Stray/Bogged.getArrow)
+     const diff = this.host.difficulty?.() ?? 'normal';
+     // [80-9] Vanilla 1.21.1 Pillager crossbow arrow damage: Easy 3..4, Normal 3..5, Hard 4..5
+     const bowPunchExtra = (m as unknown as { bowEnch?: Record<string, number> }).bowEnch?.punch ?? 0; // [157-8]
+@@ -12567,6 +12567,13 @@ export class MobManager {
+     const mobSpread = kind === 'mob_arrow' && (gxEnch?.multishot ?? 0) > 0 ? [-Math.PI / 18, 0, Math.PI / 18] : [0];
+     const isSkeletonBowMob = m.species === 'skeleton' || m.species === 'stray' || m.species === 'bogged' || m.species === 'illusioner'; // [413-16]
+     const projSpeed = (kind === 'mob_arrow' && isSkeletonBowMob) ? 32 : (kind === 'mob_arrow' || kind === 'breeze_wind_charge') ? 14 : kind === 'dragon_fireball' ? 12 : 9; // [413-16]
++    // ProjectileUtil.getMobArrow → AbstractArrow.setBaseDamageFromMob(1.0): base = 2 + triangle(difficultyId × 0.11, 0.57425);
++    // Power adds 0.5 per level (power.json) at hit time; the hit deals ceil(speed × base), scaled by difficulty only against players.
++    const arrowPower = Math.max(mobPower, Math.floor((m as unknown as { bowEnch?: Record<string, number> }).bowEnch?.power ?? 0));
++    const diffIdArrow = diff === 'peaceful' ? 0 : diff === 'easy' ? 1 : diff === 'hard' ? 3 : 2;
++    const mobArrowBase = kind === 'mob_arrow' && isSkeletonBowMob
++      ? 2 + diffIdArrow * 0.11 + 0.57425 * (this.rnd() - this.rnd()) + (arrowPower > 0 ? 0.5 * arrowPower : 0)
++      : undefined;
+     for (const yawOff of mobSpread) {
+       const dir = yawOff === 0 ? shotDir : shotDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), yawOff).normalize();
+       this.launchProjectile(
+@@ -12579,7 +12586,7 @@ export class MobManager {
+           effect,
+           shooter: m.species,
+           shooterMob: m,
+-          ...(kind === 'mob_arrow' ? { damage: finalMobArrowDmg, ...(mobPierce > 0 ? { pierce: mobPierce } : {}), ...(mobPunch > 0 ? { punch: mobPunch } : {}), ...(m.species === 'wither_skeleton' || mobFlame ? { fire: true, flame: true } : {}) } : kind === 'blaze_fireball' ? { damage: 5 } : {}), // [84-8][S122-39][S123-61]
++          ...(kind === 'mob_arrow' ? { damage: finalMobArrowDmg, ...(mobArrowBase !== undefined ? { arrowBaseDamage: mobArrowBase } : {}), ...(mobPierce > 0 ? { pierce: mobPierce } : {}), ...(mobPunch > 0 ? { punch: mobPunch } : {}), ...(m.species === 'wither_skeleton' || mobFlame ? { fire: true, flame: true } : {}) } : kind === 'blaze_fireball' ? { damage: 5 } : {}), // [84-8][S122-39][S123-61]
+           ...(kind === 'blaze_fireball' || kind === 'ghast_fireball' ? { fire: true } : {}),
+           ...(kind === 'shulker_bullet' ? { leftOwner: false } : {}), // [EX-10]
+         },
+@@ -17893,7 +17900,7 @@ export class MobManager {
+       return;
+     }
+     const isEquineWalk = sp === 'horse' || sp === 'donkey' || sp === 'mule' || sp === 'skeleton_horse' || sp === 'zombie_horse';
+-    const stepH = this.vanillaStepHeight(sp); // Vanilla Java 1.21.1 Attributes.STEP_HEIGHT
++    const stepH = ridden ? Math.max(1.05, this.vanillaStepHeight(sp)) : this.vanillaStepHeight(sp); // Vanilla Java 1.21.1 Attributes.STEP_HEIGHT; LivingEntity.maxUpStep: at least 1.0 while a player controls it
+     const maxFallDrop = getMaxFallDistance(sp); // [510-05]
+     const searchFromY = m.vy < 0 ? Math.floor(Math.max(prevY, p.y) + 0.5) : Math.floor(p.y + (stepH > 1.05 ? 1.51 : stepH > 0.65 ? 1.01 : 0.01)); // [138-7]
+     const searchDepth = m.vy < 0 ? Math.max(4, Math.ceil(Math.max(0, prevY - p.y)) + 6) : Math.max(3, maxFallDrop) + Math.max(0, searchFromY - Math.floor(p.y)); // [138-8][D307-03][510-05]
+@@ -24349,7 +24356,11 @@ export class MobManager {
+           } else {
+             // [167-7] Vanilla ThrownTrident: mob-thrown trident scales with difficulty (Easy min(d/2+1,d)=5, Normal 8, Hard 1.5*d=12)
+             const projDiff = this.host.difficulty?.() ?? 'normal';
+-            const hitDmg = (p.kind === 'trident' && p.shooterMob)
++            // Skeleton-family arrows: AbstractArrow.onHitEntity ceil(speed × base), then Player.hurt difficulty scaling (arrow: when_caused_by_living_non_player).
++            const rawArrow = p.kind === 'mob_arrow' && p.arrowBaseDamage !== undefined ? Math.ceil(Math.max(0, (p.v.length() / 20) * p.arrowBaseDamage)) : undefined;
++            const hitDmg = rawArrow !== undefined
++              ? (projDiff === 'peaceful' ? 0 : projDiff === 'easy' ? Math.min(rawArrow / 2 + 1, rawArrow) : projDiff === 'hard' ? rawArrow * 1.5 : rawArrow)
++              : (p.kind === 'trident' && p.shooterMob)
+               ? (projDiff === 'easy' ? Math.min(p.damage / 2 + 1, p.damage) : projDiff === 'hard' ? p.damage * 1.5 : p.damage)
+               : p.damage;
+             const res = this.host.damage(hitDmg, p.kind === 'trident' ? 'trident' : 'projectile');
+@@ -24529,7 +24540,7 @@ export class MobManager {
+               this.ignite(m, 5); // [84-8][106-7][106-13][135-14]
+             }
+             const isMobSnowOrEgg = p.kind === 'snowball' || p.kind === 'egg';
+-            const projDmg = p.kind === 'snowball' ? (m.species === 'blaze' ? 3 : 0) : p.damage; // [160-09] Vanilla Snowball.onHitEntity: 3 dmg to Blaze, 0 to other mobs
++            const projDmg = p.kind === 'snowball' ? (m.species === 'blaze' ? 3 : 0) : p.kind === 'mob_arrow' && p.arrowBaseDamage !== undefined ? Math.ceil(Math.max(0, (p.v.length() / 20) * p.arrowBaseDamage)) : p.damage; // [160-09] Vanilla Snowball.onHitEntity: 3 dmg to Blaze, 0 to other mobs
+             const dealtProj = this.damageMob(m, projDmg, p.v.clone().normalize(), p.kind !== 'shulker_bullet' && p.kind !== 'trident' && !isMobSnowOrEgg && !isSmallFireball, p.kind.includes('fireball') ? 'fireball' : 'projectile', p.shooterMob); // [S123-68][160-09][325-13]
+             if (isMobSnowOrEgg) { // [607-20]
+               if (projDmg <= 0 && m.hp > 0) { // [607-20]
+@@ -25233,17 +25244,7 @@ export class MobManager {
+               }
+             }
+             this.mobExplode(explodePos, 1, { kind: 'mob', fire: !hadPortalNear, ghastFireball: true }, !hadPortalNear); // [119-9]
+-            if (ID.fire !== undefined && !hadPortalNear && this.allowMobGriefing()) { // [119-S9][113-2]
+-              const tryLight = this.host.tryLightNetherPortal;
+-              const px0 = Math.floor(prevX), py0 = Math.floor(prevY), pz0 = Math.floor(prevZ);
+-              const candidates: [number, number, number][] = [[fx, fy, fz], [px0, py0, pz0], [bx, by + 1, bz]];
+-              for (const [cx, cy, cz] of candidates) {
+-                if (this.host.getBlock(cx, cy, cz) === 0) {
+-                  if (!tryLight?.(cx, cy, cz)) this.host.setBlock?.(cx, cy, cz, fireIdAt(cx, cy, cz), 0);
+-                  break;
+-                }
+-              }
+-            }
++            // LargeFireball.onHit: the explosion (fire = mobGriefing) is the only fire source; it lights 1 in 3 reached air cells.
+           } else if (p.kind === 'blaze_fireball') {
+             const bx = fireballHitBlock ? fireballHitBlock[0] : Math.floor(p.mesh.position.x);
+             const by = fireballHitBlock ? fireballHitBlock[1] : Math.floor(p.mesh.position.y);
+@@ -25619,6 +25620,17 @@ export class MobManager {
+           const sp = spikes[i];
+           if (t % 40 === 0) setTargets(new THREE.Vector3(sp.x, sp.h + 1, sp.z));
+           else {
++            // DragonRespawnAnimation.SUMMONING_PILLARS: remove every block in the 21³ cube around the spike top, explode there
++            // (power 5, ExplosionInteraction.BLOCK, no source), then place the spike again (END_SPIKE with crystal_invulnerable).
++            if (this.host.setBlock) {
++              for (let y = sp.h - 10; y <= sp.h + 10; y++) for (let dx = -10; dx <= 10; dx++) for (let dz = -10; dz <= 10; dz++) {
++                if (this.host.getBlock(sp.x + dx, y, sp.z + dz) !== 0) this.host.setBlock(sp.x + dx, y, sp.z + dz, 0, 0);
++              }
++              this.invalidateBlockCache();
++            }
++            const spPos = new THREE.Vector3(sp.x + 0.5, sp.h, sp.z + 0.5);
++            this.explosionCtx = { kind: 'block' };
++            try { this.host.explode(spPos, 5, false); } finally { this.explosionCtx = null; this.invalidateBlockCache(); }
+             if (this.host.setBlock) {
+               const rSq = sp.r * sp.r;
+               const baseY = Math.max(0, END_ISLAND_Y - 12);
+@@ -25646,42 +25658,15 @@ export class MobManager {
+             if (!this.crystals.some(c => Math.abs(c.pos.x - (sp.x + 0.5)) < 1 && Math.abs(c.pos.z - (sp.z + 0.5)) < 1)) {
+               this.spawnCrystal(sp.x, sp.h + 1, sp.z);
+             }
+-            const spPos = new THREE.Vector3(sp.x + 0.5, sp.h, sp.z + 0.5);
+-            this.host.particles.burst(spPos, '#ffffff', 40, 4);
+-            this.host.sound('explosion', spPos);
+-            // [S121-153] Vanilla DragonRespawnAnimation.SUMMONING_PILLARS: power-5 explosion with ExplosionInteraction.NONE (entity damage, no block destruction)
+-            for (const o of [...this.mobs]) {
+-              if (o.hp <= 0 || o.species === 'dragon' || o.species === 'ender_dragon' || !this.mobs.includes(o)) continue;
+-              const d = o.group.position.distanceTo(spPos);
+-              const dmg = explosionDamage(5, d);
+-              if (dmg > 0) this.damageMob(o, dmg, undefined, false, 'explosion');
+-            }
+-            if (!this.host.dead && !this.host.isCreative?.() && !this.host.isSpectator?.()) {
+-              const dp = this.host.position.distanceTo(spPos);
+-              const pDmg = explosionDamage(5, dp);
+-              if (pDmg > 0) this.host.damage(pDmg, 'explosion');
+-            }
+           }
+         } else if (t % 40 === 0) stage('dragon');
+       }
+     } else if (r.stage === 'dragon') {
+       if (t >= 100) {
+         for (const c of r.crystals) {
+-          const epos = c.pos.clone().add(new THREE.Vector3(0, 1, 0));
+-          this.host.particles.burst(epos, '#ffffff', 30, 3);
+-          this.host.sound('explosion', c.pos);
+-          // [S121-148] Vanilla DragonRespawnAnimation.SUMMONING_DRAGON: power-6 explosion with ExplosionInteraction.NONE (entity damage, no block destruction)
+-          for (const o of [...this.mobs]) {
+-            if (o.hp <= 0 || o.species === 'dragon' || o.species === 'ender_dragon' || !this.mobs.includes(o)) continue;
+-            const d = o.group.position.distanceTo(epos);
+-            const dmg = explosionDamage(6, d);
+-            if (dmg > 0) this.damageMob(o, dmg, undefined, false, 'explosion');
+-          }
+-          if (!this.host.dead && !this.host.isCreative?.() && !this.host.isSpectator?.()) {
+-            const dp = this.host.position.distanceTo(epos);
+-            const pDmg = explosionDamage(6, dp);
+-            if (pDmg > 0) this.host.damage(pDmg, 'explosion');
+-          }
++          // DragonRespawnAnimation.SUMMONING_DRAGON: level.explode(crystal, crystal position, 6, ExplosionInteraction.NONE)
++          this.explosionCtx = { kind: 'block', noBlocks: true };
++          try { this.host.explode(c.pos.clone(), 6, false); } finally { this.explosionCtx = null; this.invalidateBlockCache(); }
+           this.scene.remove(c.group);
+           const b = r.beams.get(c); if (b) this.disposeCrystalBeam(b);
+         }
+@@ -25756,9 +25741,8 @@ export function mobXpDrop(species: string, baby = false, rng: () => number = Mat
+   if (species === 'slime' || species === 'magma_cube') return baby ? 1 : 4;
+   if (species === 'endermite') return 3;
+   if (species === 'bat' || species === 'villager' || species === 'wandering_trader' || species === 'iron_golem' || species === 'snow_golem' || species === 'allay' || species === 'tadpole') return 0;
+-  if (species === 'fox') return baby ? 0 : 1 + Math.floor(rng() * 2); // [99-2] Strider drops 1..3 XP like passive animals
+   if (species === 'strider' || passive.has(species)) return baby ? 0 : 1 + Math.floor(rng() * 3);
+-  if (species === 'hoglin') return 5; // [502-20] Vanilla JE 1.21.1 Hoglin: adult and baby hoglins both drop 5 XP
++  if (species === 'hoglin') return baby ? 3 : 5; // [502-20] Hoglin.ageBoundaryReached: xpReward 3 while a baby, 5 as an adult (babies still drop: shouldDropExperience = true)
+   if (baby && (species === 'zombie' || species === 'husk' || (species as string) === 'drowned' || species === 'zombie_villager' || (species as string) === 'zombified_piglin')) return 12; // [502-20] Vanilla JE 1.21.1: baby piglin drops 5 XP (only zombie family gets 2.5x -> 12)
+   return 5;
+ }
+diff --git a/src/game/engine.ts b/src/game/engine.ts
+index 10602d0..001fea4 100644
+--- a/src/game/engine.ts
++++ b/src/game/engine.ts
+@@ -3140,7 +3140,7 @@ export class Engine {
+       sound: (k, p, v, pitch) => this.audio?.play(k, p, v, pitch),
+       registerFrostedIce: (fx: number, fy: number, fz: number) => { const a = this as unknown as { _frost?: Map<string, number> }; (a._frost ??= new Map()).set(`${this.dimension}:${fx},${fy},${fz}`, this.elapsed + 3 + Math.random() * 3); }, // [S131-108][S131-168]
+       afterBreak: (bx, by, bz, def, st) => this.afterBreak(bx, by, bz, def, st), // [S132-117]
+-      explode: (p, r, fire) => this.explode(p, r, fire ?? false, false, this.mobs.explosionCtx?.kind === 'block' ? true : this.gamerules.mobGriefing !== false),
++      explode: (p, r, fire) => this.explode(p, r, fire ?? false, false, this.mobs.explosionCtx?.noBlocks ? false : this.mobs.explosionCtx?.kind === 'block' ? true : this.gamerules.mobGriefing !== false),
+       addLingeringCloud: (at, effects, color, radius, durationSec) => this.w121?.addLingeringCloud(at, effects, color, radius, durationSec), // [123-4][123-06]
+       ejectMobFromVehicle: (mobId: number) => this.vehicles?.ejectPassenger(mobId),
+       getArmorStands: () => this.armorStandMgr ? this.armorStandMgr.stands : [], // [138-10]
+@@ -3242,9 +3242,16 @@ export class Engine {
+       effect: (id, sec, amp = 0, potency = 1) => { SV.addEffect(this, id, sec, amp, false, potency); }, // [EN-6]
+       knockPlayer: (vx, vy, vz, fromWindCharge?: boolean, ignoreKbr?: boolean) => { // [186-11]
+         if (this.meta.mode === 'spectator' || (this.meta.mode === 'creative' && this.flying)) return; // Vanilla JE 1.21.1: flying Creative & Spectator players ignore explosion/wind knockback
++        if (fromWindCharge || ignoreKbr) {
++          // Wind bursts are explosions: Explosion.explode scales the whole vector by (1 − explosion_knockback_resistance); knockback_resistance is not used.
++          const bp = this.armor.reduce((sum, s) => sum + (s?.ench?.blast_protection ?? 0), 0);
++          const exRes = Math.max(0, Math.min(1, this.getAttributeValue('generic.explosion_knockback_resistance') + 0.15 * bp));
++          this.velocity.x += vx * (1 - exRes); this.velocity.y += vy * (1 - exRes); this.velocity.z += vz * (1 - exRes);
++          return;
++        }
+         const netheritePieces = this.armor.filter(a => a?.name.startsWith('netherite_')).length;
+         const attrKbRes = this.getAttributeValue('generic.knockback_resistance'); // [504-16]
+-        const kbScale = (fromWindCharge || ignoreKbr) ? 1 : Math.max(0, 1 - Math.min(1, netheritePieces * 0.1 + attrKbRes)); // [186-11][504-16]
++        const kbScale = Math.max(0, 1 - Math.min(1, netheritePieces * 0.1 + attrKbRes)); // [186-11][504-16]
+         this.velocity.x += vx * kbScale;
+         this.velocity.y += vy; // [186-11] Vanilla LivingEntity.knockback: do not damp vy when kbr < 1.0
+         this.velocity.z += vz * kbScale;
+@@ -11062,8 +11069,8 @@ export class Engine {
+     const soulSpeed = this.armor[3]?.ench?.soul_speed ?? 0;
+     const onSoulBlock = below === 'soul_sand' || below === 'soul_soil' || feetName === 'soul_sand' || feetName === 'soul_soil';
+     const soulSpeedMult = soulSpeed > 0 && onSoulBlock ? 1 + (0.3 + 0.105 * soulSpeed) : 1;
+-    const feetBlockSpeed = PP.blockSpeedFactorOf(feetName, 0, body.vy);
+-    const rawBlockSpeed = feetBlockSpeed !== 1 ? feetBlockSpeed : PP.blockSpeedFactorOf(below, 0, body.vy);
++    const feetBlockSpeed = PP.blockSpeedFactorOf(feetName, 0, body.vy, !!input.crouch, this.grounded);
++    const rawBlockSpeed = feetBlockSpeed !== 1 ? feetBlockSpeed : PP.blockSpeedFactorOf(below, 0, body.vy, !!input.crouch, this.grounded);
+     const effectiveBlockSpeed = (soulSpeed > 0 && onSoulBlock && (feetName === 'soul_sand' || (feetBlockSpeed === 1 && below === 'soul_sand'))) ? 1 : rawBlockSpeed;
+     const inBerryPre = feetName === 'sweet_berry_bush' || (blockById(this.getBlock(pos.x, pos.y + 0.5, pos.z))?.name ?? '') === 'sweet_berry_bush';
+     const baseStuck = Math.min(1, SV.speedFactor(this, 'stuck'));
+@@ -29223,7 +29230,7 @@ const tdef = blockById(t.id);
+     this.particles.fx?.spawn('flash', p.x, p.y, p.z);
+     const get = (x: number, y: number, z: number) => this.getBlock(x, y, z); // [477-07] Preserve waterlogged solid block geometry for exposure shielding (resistance>=100 handled via isWaterlogged arg)
+     const getSt = (x: number, y: number, z: number) => blockState(this.getCell(x, y, z)); // [477-07] Pass block state for accurate AABB exposure (e.g. upper/lower slabs, stairs)
+-    const list = shouldBreakBlocks ? EX.explosionBlocks(get, p.x, p.y, p.z, power, Math.random, (x, y, z) => this.gameplay.isWaterlogged(x, y, z), !!mctx?.dangerousSkull) : [];
++    const list = shouldBreakBlocks || fire ? EX.explosionBlocks(get, p.x, p.y, p.z, power, Math.random, (x, y, z) => this.gameplay.isWaterlogged(x, y, z), !!mctx?.dangerousSkull) : [];
+     // --- entities -------------------------------------------------------------------------------------------------------
+     for (let i = this.particles.drops.length - 1; i >= 0; i--) {
+       const d = this.particles.drops[i];
+@@ -29233,14 +29240,17 @@ const tdef = blockById(t.id);
+       const exp = EX.exposure(get, p.x, p.y, p.z, entityBoxAt(dp.x, dp.y, dp.z, 0.25, 0.25), getSt); // [477-07]
+       if (exp <= 0) continue;
+       const impact = (1 - dist / (2 * power)) * exp;
+-      const inv = dist > 1e-4 ? 1 / dist : 0;
+-      const kb = impact * 10;
+-      d.vx += (dp.x - p.x) * inv * kb;
+-      d.vy += ((dp.y - p.y) * inv + 0.35) * kb;
+-      d.vz += (dp.z - p.z) * inv * kb;
++      // Explosion.explode: push along the unit vector to the item's eye (0.85 × 0.25 above its feet) by impact blocks/tick.
++      const ex = dp.x - p.x, ey = dp.y + 0.2125 - p.y, ez = dp.z - p.z, el = Math.hypot(ex, ey, ez);
++      if (el > 0) {
++        const kb = impact * 20 / el;
++        d.vx += ex * kb;
++        d.vy += ey * kb;
++        d.vz += ez * kb;
++      }
+       if (d.name === 'nether_star') continue; // [399-07] Vanilla JE 1.21.1: ExperienceOrb (hp=5) takes explosion damage; only nether_star is blast-immune
+-      const itemDmg = Math.floor((impact * impact + impact) * 7 * power + 1);
+-      d.hp = (d.hp ?? 5) - itemDmg; // [399-07]
++      const itemDmg = Math.fround((impact * impact + impact) * 7 * power + 1); // ExplosionDamageCalculator.getEntityDamageAmount (float, no rounding)
++      d.hp = Math.trunc(Math.fround((d.hp ?? 5) - itemDmg)); // [399-07] ItemEntity.hurt: health = (int)((float)health - amount)
+       if (d.hp <= 0) { // [399-07]
+         (this.particles as unknown as { releaseDrop?: (drop: typeof d) => void }).releaseDrop?.(d);
+         this.particles.drops.splice(i, 1);
+@@ -29248,10 +29258,7 @@ const tdef = blockById(t.id);
+     }
+     if (this.meta.mode !== 'spectator') {
+       const pos = this.position;
+-      // [119-9] For ghast fireball explosions, measure distance to player's vertical body capsule and apply vanilla power-1 scaling (max Easy 9 / Normal 17 / Hard 25)
+-      const d = mctx?.ghastFireball
+-        ? Math.hypot(pos.x - p.x, Math.max(pos.y, Math.min(pos.y + 1.8, p.y)) - p.y, pos.z - p.z)
+-        : pos.distanceTo(p);
++      const d = pos.distanceTo(p); // Explosion.explode: distance from the entity position (feet) to the centre, for every explosion
+       if (d <= 2 * power) {
+         const exp = EX.exposure(get, p.x, p.y, p.z, entityBoxAt(pos.x, pos.y, pos.z, 0.6, 1.8), getSt); // [477-07]
+         const rawDmg = EX.explosionDamage(power, d, exp); // [477-01][477-02][544-07][544-09] Vanilla formula (power=1 ghast fireball: max raw 15 -> Easy 8.5 / Normal 15 / Hard 22.5)
+@@ -29271,7 +29278,7 @@ const tdef = blockById(t.id);
+       if (d > 2 * power || m.hp <= 0) continue;
+       const [w, h] = mobHitbox(m.species, m.group.scale.y);
+       const exp = EX.exposure(get, p.x, p.y, p.z, entityBoxAt(q.x, q.y, q.z, w, h), getSt), impact = EX.explosionImpact(power, d, exp); // [477-07]
+-      const dir = new THREE.Vector3(q.x - p.x, q.y + h * 0.85 - p.y, q.z - p.z);
++      const dir = new THREE.Vector3(q.x - p.x, q.y + CR.mobEyeHeight(m.species, m.group.scale.y, !!(m as { sitting?: boolean }).sitting, m.size) - p.y, q.z - p.z); // Explosion.explode: towards getEyeY()
+       if (!(this.suppressDragonExplosionDamage && (m.species === 'dragon' || m.species === 'ender_dragon')) && impact > 0 && dir.lengthSq() > 1e-9) { dir.normalize().multiplyScalar(impact * 20 * (1 - EX.mobExplosionResistance(m))); if (m.species !== 'shulker') this.mobs.pushMace(m, dir.x, dir.y, dir.z); } // [477-18]
+       if (!(this.suppressDragonExplosionDamage && (m.species === 'dragon' || m.species === 'ender_dragon'))) this.mobs.damageMob(m, EX.explosionDamage(power, d, exp), undefined, false, 'explosion'); // [S121-155]
+     }
+@@ -29359,7 +29366,6 @@ const tdef = blockById(t.id);
+     // --- blocks ---------------------------------------------------------------------------------------------------------
+     if (shouldBreakBlocks) {
+       const chance = EX.dropChance(kind, power, this.gamerules as unknown as EX.DropRules), pick = resolve('diamond_pickaxe');
+-      const destroyedBlocks: [number, number, number][] = []; // [544-18]
+       for (const [x, y, z] of list) {
+         if (this.gameplay?.isWaterlogged(x, y, z)) continue;
+         const cell = this.getCell(x, y, z), id = blockId(cell);
+@@ -29368,7 +29374,6 @@ const tdef = blockById(t.id);
+         const def = blockById(id), st = blockState(cell); if (!def) continue;
+         if (preserveRails && (def.name.endsWith('rail') || (blockById(this.getBlock(x, y + 1, z))?.name.endsWith('rail') ?? false))) continue;
+         this.setBlock(x, y, z, 0);
+-        destroyedBlocks.push([x, y, z]); // [544-18]
+         if (id === ID.portal || id === ID.obsidian) this.shatterAdjacentPortal(x, y, z);
+         this.afterBreak(x, y, z, def, st, null, def.name === 'decorated_pot' ? undefined : pick); // [477-16] Explosions drop decorated_pot intact (100%, never shattered as tool-mined)
+         if (this.gamerules.doTileDrops !== false && INFESTED_BLOCKS.has(def.name)) { // [143-6]
+@@ -29378,26 +29383,20 @@ const tdef = blockById(t.id);
+           for (const drop of SV.drops(this, def, pick, null, st)) this.particles.drop(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), drop.name, drop.count, resolve(drop.name)?.color ?? def.color);
+         }
+       }
+-      if (power >= 1 && ID.portal !== undefined) {
+-        const ex = Math.floor(p.x), ey = Math.floor(p.y), ez = Math.floor(p.z);
+-        const r = Math.min(2, Math.max(1, Math.ceil(power)));
+-        for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+-          const px = ex + dx, py = ey + dy, pz = ez + dz;
+-          if (this.getBlock(px, py, pz) === ID.portal && Math.hypot(px + 0.5 - p.x, py + 0.5 - p.y, pz + 0.5 - p.z) <= power + 0.85) {
+-            this.shatterAdjacentPortal(px, py, pz);
+-          }
++      // Nether portal blocks (blast resistance 0) are in toBlow like any block the rays reach; breaking one updates the rest.
++    }
++    // Explosion.finalizeExplosion: the fire pass walks every position in toBlow (air cells the rays reached included), whether
++    // or not any block was destroyed, and lights 1 in 3 air cells standing on a solid-render block.
++    if (fire && ID.fire !== undefined) {
++      for (const [x, y, z] of list) {
++        if (Math.random() >= 1 / 3) continue;
++        const belowId = this.getBlock(x, y - 1, z);
++        const belowDef = blockById(belowId);
++        if (this.getBlock(x, y, z) === 0 && belowDef && belowDef.solid && !belowDef.transparent && belowDef.shape === 'cube') {
++          const fireBlockId = (belowId === ID.soul_sand || belowId === ID.soul_soil) ? (ID.soul_fire ?? ID.fire) : ID.fire; // BaseFireBlock.getState
++          if (!this.tryLightNetherPortal(x, y, z)) this.setBlock(x, y, z, fireBlockId);
+         }
+       }
+-      if (fire && ID.fire !== undefined && destroyedBlocks.length > 0) { // [544-15][544-18] Vanilla ServerExplosion: no fire when 0 blocks destroyed
+-        for (const [x, y, z] of destroyedBlocks) { // [544-15][544-18]
+-          const belowId = this.getBlock(x, y - 1, z); // [544-15]
+-          const belowDef = blockById(belowId); // [544-15]
+-          if (this.getBlock(x, y, z) === 0 && belowDef && belowDef.solid && !belowDef.transparent && belowDef.shape === 'cube' && Math.random() < 1 / 3) { // [544-15]
+-            const fireBlockId = (belowId === ID.soul_sand || belowId === ID.soul_soil) ? (ID.soul_fire ?? ID.fire) : ID.fire; // [544-15]
+-            if (!this.tryLightNetherPortal(x, y, z)) this.setBlock(x, y, z, fireBlockId); // [544-15]
+-          } // [544-15]
+-        } // [544-15]
+-      }
+     }
+   }
+ 
+diff --git a/src/game/playerPhysics.ts b/src/game/playerPhysics.ts
+index 82d6e0b..8ee2b5a 100644
+--- a/src/game/playerPhysics.ts
++++ b/src/game/playerPhysics.ts
+@@ -77,10 +77,11 @@ export function slipperinessOf(name: string): number {
+   }
+ }
+ /** Block.getSpeedFactor — multiplies the horizontal velocity after every move. */
+-export const blockSpeedFactorOf = (name: string, soulSpeed = 0, vy = 0) => {
++export const blockSpeedFactorOf = (name: string, soulSpeed = 0, vy = 0, steppingCarefully = false, onGround = true) => {
+   if (name === 'soul_sand') return soulSpeed > 0 ? 1 : 0.4;
+   if (name === 'honey_block') return 0.4;
+-  if (name === 'slime_block') return Math.min(1, 0.4 + Math.abs(vy) * 0.2);
++  // SlimeBlock.stepOn (on ground only): |Δy| < 0.1 blocks/tick and not sneaking → horizontal × (0.4 + |Δy| × 0.2); otherwise unchanged.
++  if (name === 'slime_block') { const ay = Math.abs(vy); return onGround && ay < 0.1 && !steppingCarefully ? 0.4 + ay * 0.2 : 1; }
+   // [S129-6] Vanilla 1.21.1 SweetBerryBushBlock has speedFactor=1.0 (only applies makeStuckInBlock 0.8/0.75/0.8, avoiding double slowdown)
+   return 1;
+ };
+diff --git a/src/game/survival.ts b/src/game/survival.ts
+index be913de..dca5d81 100644
+--- a/src/game/survival.ts
++++ b/src/game/survival.ts
+@@ -38,7 +38,7 @@ import {
+ } from '../systems/magic';
+ import { SMITHING, STONECUT } from '../systems/crafting';
+ import {  } from '../entities/physics'; // [S124-8]
+-import { smashDamage, windBurstVelocity, windBurstMultiplier, WIND_BURST_RADIUS, cobwebSpeedFactor } from '../systems/combat121';
++import { smashDamage, windBurstMultiplier, WIND_BURST_RADIUS, cobwebSpeedFactor } from '../systems/combat121';
+ import * as CR from '../systems/combatRules';
+ import * as V from './vanilla';
+ import { recordFoodEaten, type AdvancementProgressState } from './advancements';
+@@ -1196,12 +1196,14 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
+       a.fallTop = e.position.y;                                                    // a landed smash cancels the fall damage
+       const wb = lvl(held, 'wind_burst'), at = m.group.position;
+       const wbMult = wb ? windBurstMultiplier(wb) : 0;
+-      // Java MaceItem: a landed smash stops the fall (vy = 0.01 b/tick); Wind Burst I/II/III launches ~7/14/21 blocks. [153-7]
+-      e.velocity.y = wb ? Math.max(e.velocity.y, windBurstVelocity(wb)) : 0.2; // [153-7]
++      // Java MaceItem: a landed smash stops the fall (vy = 0.01 b/tick). [153-7]
++      e.velocity.y = 0.2; // [153-7]
+       if (wb) {
+         a.windFloor = e.position.y; a.windFloorAt = e.elapsed;
+         e.grounded = false;
+-        e.mobs.behaviors?.windBurst(at.x, at.y + 0.5, at.z, WIND_BURST_RADIUS, 'mace', m, false, wbMult, wb); // [B-20][208-20]
++        // wind_burst.json post_attack "explode" (affected: attacker): radius 3.5 burst at the attacker's feet, attacker included;
++        // the explosion knockback itself launches the player (+1.2 / 1.75 / 2.2 b/tick straight up) and pushes the target away. [B-20][208-20]
++        e.mobs.behaviors?.windBurst(e.position.x, e.position.y, e.position.z, WIND_BURST_RADIUS, 'mace', null, true, wbMult, wb);
+       }
+       const dealt = typeof e.mobs.lastHitDamage === 'number' ? e.mobs.lastHitDamage : dmg;
+       if (dealt >= 100) e.achievement?.('overoverkill'); // [99-9][B-6][208-18] Java 1.21.1: 50 hearts = 100 HP
+@@ -1478,8 +1480,9 @@ export function completeEat(e: Engine, held: Stack, def: ReturnType<typeof resol
+   }
+   if (name === 'ominous_bottle') {
+     const ampVal = ominousBottleAmplifier(held);
+-    delete e.effects.bad_omen; // [S122-142] Vanilla OminousBottleItem.finishUsingItem: removeEffect(BAD_OMEN) before applying new amplifier
+-    addEffect(e, 'bad_omen', OMINOUS_BOTTLE_DURATION, ampVal);
++    // OminousBottleItem.finishUsingItem (1.21.1): addEffect(new MobEffectInstance(BAD_OMEN, 120000, amplifier, ambient false,
++    // visible false, showIcon true)) — merged with any current Bad Omen like every addEffect (no removeEffect first), no particles.
++    addEffect(e, 'bad_omen', OMINOUS_BOTTLE_DURATION, ampVal, true);
+     recordUsed(e, name, 1); // [241-18]
+     e.audio?.play('item.ominous_bottle.dispose');
+     e.audio?.play('event.mob_effect.bad_omen');
+diff --git a/src/game/world121.ts b/src/game/world121.ts
+index c086fd7..8bf28ff 100644
+--- a/src/game/world121.ts
++++ b/src/game/world121.ts
+@@ -29,7 +29,7 @@ import { DEFAULT_SHERDS } from '../systems/pots';
+ import { BeaconSystem, beaconRange, BEACON_PAYMENT, isBeaconSkyBlocking, type BeaconSave } from '../systems/beacon'; // [546-08]
+ import { BrushSession, BRUSH_STROKES, resolveBrushLootStack, positionSeed, potInsert } from '../systems/archaeology';
+ import { EXPLORER_MAPS, searchStructure, type SearchJob } from '../systems/explorerMap';
+-import { ominousEquipment, INFESTED_CHANCE, WIND_CHARGED_RADIUS } from '../systems/combat121';
++import { ominousEquipment, INFESTED_CHANCE, windChargedRadius } from '../systems/combat121';
+ import { tickTurtleEgg, campfireBelow, HIVE_MAX_HONEY } from '../entities/behaviors';
+ import { CROPS, maxStage } from '../systems/farming';
+ import type { Mob, Species } from '../entities/mobs';
+@@ -1404,7 +1404,7 @@ export class World121 {
+     const e = this.e, p = e.position.clone(), b = e.mobs.behaviors;
+     if (SV.has(e, 'oozing')) b.ooze(p, 'player');
+     if (SV.has(e, 'wind_charged')) {
+-      b.windBurst(p.x, p.y + 0.5, p.z, WIND_CHARGED_RADIUS, 'wind_charged');
++      b.windBurst(p.x, p.y + 0.9, p.z, windChargedRadius(), 'wind_charged'); // WindChargedMobEffect: mid-height, radius 3 + rand × 2
+       this.events.emit('effect_trigger', { effect: 'wind_charged', entity: 'player', x: p.x, y: p.y, z: p.z, count: 1 });
+     }
+     if (SV.has(e, 'weaving')) b.weave(p, 'player');
+diff --git a/src/systems/combat121.ts b/src/systems/combat121.ts
+index 6d9b0e4..885f501 100644
+--- a/src/systems/combat121.ts
++++ b/src/systems/combat121.ts
+@@ -50,27 +50,22 @@ export function ominousEquipment(rng: () => number, ranged: boolean): OminousGea
+   let armor = 0, toughness = 0;
+   const armorPieces: string[] = [];
+   const armorEnch: Record<string, number>[] = [];
+-  // [157-8][524-20] Vanilla JE 1.21.1 equipment/trial_chamber: helmet & chestplate each independently 50% (0 pieces = 25%), fixed high-level (IV) enchant table
+-  const OMINOUS_ARMOR_ENCHANTS: readonly Record<string, number>[] = [ // [524-20]
+-    { protection: 4 }, // [524-20]
+-    { protection: 4 }, // [524-20]
+-    { projectile_protection: 4 }, // [524-20]
+-    { fire_protection: 4 }, // [524-20]
+-  ]; // [524-20]
++  // [157-8][524-20] Vanilla JE 1.21.1 equipment/trial_chamber: helmet & chestplate each independently 50% (0 pieces = 25%);
++  // set_enchantments gives every piece Protection IV, Projectile Protection IV and Fire Protection IV together.
++  const OMINOUS_ARMOR_ENCHANTS = { protection: 4, projectile_protection: 4, fire_protection: 4 } as const;
+   for (let i = 0; i < pts.length; i++) { // [524-20]
+     if (rng() >= 0.5) { // [524-20]
+       armor += pts[i]; // [524-20]
+       if (set === 'diamond') toughness += 2; // [524-20]
+       armorPieces.push(slotNames[i]); // [524-20]
+-      const pick = OMINOUS_ARMOR_ENCHANTS[Math.floor(rng() * OMINOUS_ARMOR_ENCHANTS.length)] ?? { protection: 4 }; // [524-20]
+-      armorEnch.push({ ...pick }); // [524-20]
++      armorEnch.push({ ...OMINOUS_ARMOR_ENCHANTS }); // [524-20]
+     } // [524-20]
+   } // [524-20]
+   if (ranged) {
+     // [157-8] Vanilla ominous ranged bow: plain (2/4), Power I (1/4 -> +1.5 arrow dmg), Punch I (1/4 -> knockback)
+     const b = rng() * 4;
+     if (b < 2) return { armor, toughness, weapon: 0, weaponName: 'bow', armorPieces, armorEnch };
+-    if (b < 3) return { armor, toughness, weapon: 1.5, weaponName: 'bow_power_1', armorPieces, armorEnch, bowEnch: { power: 1 } };
++    if (b < 3) return { armor, toughness, weapon: 0, weaponName: 'bow_power_1', armorPieces, armorEnch, bowEnch: { power: 1 } }; // Power is applied to the arrow's base damage
+     return { armor, toughness, weapon: 0, weaponName: 'bow_punch_1', armorPieces, armorEnch, bowEnch: { punch: 1 } };
+   }
+   const w = rng() * 7;
+@@ -84,30 +79,11 @@ export function ominousEquipment(rng: () => number, ranged: boolean): OminousGea
+ export const ominousArmorSet = (rng: () => number) => ominousEquipment(rng, false).armor;
+ export const mobArmor = (species: string, bonus = 0, size = 0, closed = false) => (species === 'magma_cube' ? 3 * size : species === 'shulker' ? (closed ? 20 : 0) : MOB_ARMOR[species] ?? 0) + bonus;
+ 
+-/** Wind Burst (minecraft.wiki "Wind Burst"): a landed smash launches the attacker ≈ 7 blocks per level (I 7, II 14, III 21);
+- *  the blast's knockback multiplier is 1.2 / 1.75 / 2.2 (JE 1.21.1 wind_burst.json lookup), fallback 1.5 + 0.35 × (level − 1). */
+-export const PLAYER_GRAVITY = 24;
+-export const WIND_BURST_HEIGHT = 7;
++/** Wind Burst (JE 1.21.1 wind_burst.json): post_attack "explode" at the attacker, radius 3.5, knockback multiplier
++ *  1.2 / 1.75 / 2.2 (lookup), fallback 1.5 + 0.35 × (level − 1). The launch comes from the explosion knockback itself. */
+ export const WIND_BURST_RADIUS = 3.5;
+ const WIND_BURST_KNOCKBACK_LOOKUP = [1.2, 1.75, 2.2] as const;
+ export const windBurstMultiplier = (level: number) => (level <= 0 ? 0 : WIND_BURST_KNOCKBACK_LOOKUP[level - 1] ?? (1.5 + 0.35 * (level - 1)));
+-/** Peak height of a jump starting at `v` blocks/tick under the player's vanilla motion (y += vy; vy = (vy − 0.08) × 0.98). */
+-function apex(v: number) { let y = 0, top = 0; for (let i = 0; i < 400 && v > -0.5; i++) { y += v; if (y > top) top = y; v = (v - 0.08) * 0.98; } return top; }
+-/** Launch speed in blocks/second that reaches 7 × level blocks with the real player physics (`gravity` kept for old callers). */
+-export const windBurstVelocity = (level: number, _gravity = PLAYER_GRAVITY) => {
+-  if (level <= 0) return 0;
+-  const h = WIND_BURST_HEIGHT * level;
+-  let lo = 0, hi = 10;
+-  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (apex(mid) < h) lo = mid; else hi = mid; }
+-  return hi * 20;
+-};
+-/** Displacement applied to something at (tx,ty,tz) by a wind burst at (cx,cy,cz); null when out of range. */
+-export function windKnockback(cx: number, cy: number, cz: number, tx: number, ty: number, tz: number, radius = WIND_BURST_RADIUS, power = 1): [number, number, number] | null {
+-  const dx = tx - cx, dy = ty - cy, dz = tz - cz, d = Math.hypot(dx, dy, dz);
+-  if (d > radius) return null;
+-  const f = (1 - d / radius) * 2.2 * power + 0.6 * power, h = Math.hypot(dx, dz) || 1;
+-  return [(dx / h) * f, 0.5 * f, (dz / h) * f];
+-}
+ 
+ // ---- Status effects ----------------------------------------------------------------------------------------------------
+ export const EFFECTS_121 = ['wind_charged', 'infested', 'oozing', 'weaving'] as const;
+@@ -122,7 +98,8 @@ export const weavingCount = (rng: () => number) => 2 + Math.floor(rng() * 2);
+ export const COBWEB_SLOW = 0.25;
+ export const COBWEB_SLOW_WEAVING = 0.5;
+ export const cobwebSpeedFactor = (inWeb: boolean, weaving: boolean) => (!inWeb ? 1 : weaving ? COBWEB_SLOW_WEAVING : COBWEB_SLOW);
+-export const WIND_CHARGED_RADIUS = 3.5; // [D767-16]
++/** WindChargedMobEffect.onMobRemoved: explosion radius 3.0 + nextFloat() × 2.0. */
++export const windChargedRadius = (rnd: () => number = Math.random) => 3 + rnd() * 2; // [D767-16]
+ 
+ /** Picks up to `count` free cells around (x,y,z) (the cell itself first, then a shuffled 3×3×2 neighbourhood) for cobwebs. */
+ export function cobwebSpots(isFree: (x: number, y: number, z: number) => boolean, x: number, y: number, z: number, count: number, rng: () => number): [number, number, number][] {
+diff --git a/src/systems/combatRules.ts b/src/systems/combatRules.ts
+index b5288a3..82d1139 100644
+--- a/src/systems/combatRules.ts
++++ b/src/systems/combatRules.ts
+@@ -314,9 +314,9 @@ export function meleeEffect(species: string, difficulty: string, localDifficulty
+     default: return null;                                                                                        // spider, witch, stray, bogged …: none
+   }
+ }
+-/** Arrow effects (tipped arrows shot by mobs). 未確認: Stray 30 s Slowness, Bogged 4 s Poison. */
++/** Arrow custom effects (applied at full duration by Arrow.doPostHurtEffects): Stray.getArrow Slowness 600 t (30 s), Bogged.getArrow Poison 100 t (5 s). */
+ export function arrowEffect(species: string): [string, number] | undefined {
+-  return species === 'stray' ? ['slowness', 30] : species === 'bogged' ? ['poison', 4] : undefined;
++  return species === 'stray' ? ['slowness', 30] : species === 'bogged' ? ['poison', 5] : undefined;
+ }
+ /** Fire Aspect: 80 fire ticks (4 s) per level (Wiki Fire Aspect). */
+ export const fireAspectSeconds = (level: number) => 4 * level;
+@@ -330,11 +330,11 @@ export const FREEZE_IMMUNE = new Set(['wither', 'dragon', 'ender_dragon', 'stray
+ /** [503-18] Vanilla JE 1.21.1 generic.follow_range base attribute per species (default Mob base = 16). */
+ export const FOLLOW_RANGE: Record<string, number> = { // [503-18]
+   ghast: 100, enderman: 64, phantom: 64, // [503-18]
+-  blaze: 48, villager: 48, wandering_trader: 48, bee: 48, allay: 48, // [503-18]
++  blaze: 48, villager: 48, bee: 48, allay: 48, // [503-18] (wandering_trader: Mob default 16)
+   wither: 40, llama: 40, trader_llama: 40, // [503-18]
+   zombie: 35, husk: 35, drowned: 35, zombie_villager: 35, zombified_piglin: 35, // [503-18]
+   pillager: 32, ravager: 32, fox: 32, // [503-18]
+-  breeze: 24, illusioner: 18, vindicator: 12, evoker: 12, // [503-18]
++  breeze: 24, polar_bear: 20, illusioner: 18, vindicator: 12, evoker: 12, // [503-18] PolarBear.createAttributes follow_range 20
+ }; // [503-18]
+ export function mobFollowRange(species: string): number { // [503-18]
+   return FOLLOW_RANGE[species] ?? 16; // [503-18]
+@@ -356,6 +356,7 @@ const MOB_BASE_ATTACK_DAMAGE: Record<string, number> = { // [503-07]
+   hoglin: 6, zoglin: 6, blaze: 6, guardian: 6, elder_guardian: 8, // [503-07]
+   vindicator: 5, ravager: 12, vex: 4, warden: 30, iron_golem: 15, // [503-07]
+   wolf: 4, polar_bear: 6, panda: 6, bee: 2, fox: 2, dolphin: 3, goat: 2, axolotl: 2, cat: 3, ocelot: 3, // [503-07]
++  breeze: 3, frog: 10, parrot: 3, pillager: 5, rabbit: 3, // Vanilla JE 1.21.1 Breeze/Frog/Parrot/Pillager/Rabbit.createAttributes
+   slime: 2, magma_cube: 4, giant: 50, // [503-07]
+ }; // [503-07]
+ export function mobBaseAttackDamage(species: string): number { // [503-07]
+@@ -371,12 +372,13 @@ const MOB_BASE_MOVEMENT_SPEED: Record<string, number> = { // [503-19]
+   wolf: 0.30, cat: 0.30, ocelot: 0.30, fox: 0.30, rabbit: 0.30, bee: 0.30, elder_guardian: 0.30, // [503-19]
+   piglin: 0.35, piglin_brute: 0.35, vindicator: 0.35, pillager: 0.35, // [503-19]
+   slime: 0.40, magma_cube: 0.40, // [503-19][D04-01]
+-  villager: 0.50, wandering_trader: 0.50, evoker: 0.50, illusioner: 0.50, guardian: 0.50, giant: 0.50, // [503-19]
++  villager: 0.50, evoker: 0.50, illusioner: 0.50, guardian: 0.50, giant: 0.50, // [503-19]
+   wither: 0.60, breeze: 0.63, vex: 0.70, phantom: 0.70, ghast: 0.70, bat: 0.70, // [503-19]
++  wandering_trader: 0.70, shulker: 0.70, dragon: 0.70, ender_dragon: 0.70, // Vanilla JE 1.21.1: Mob.createMobAttributes default movement_speed 0.7 (no override)
+   squid: 0.70, glow_squid: 0.70, fish: 0.70, cod: 0.70, salmon: 0.70, tropical_fish: 0.70, pufferfish: 0.70, // [503-19]
+   dolphin: 1.20, axolotl: 1.0, frog: 1.0, tadpole: 1.0, // [503-19]
+   horse: 0.225, donkey: 0.175, mule: 0.175, llama: 0.175, trader_llama: 0.175, strider: 0.175, // [503-19]
+-  panda: 0.15, armadillo: 0.14, allay: 0.10, camel: 0.09, sniffer: 0.09, shulker: 0.0, // [503-19]
++  panda: 0.15, armadillo: 0.14, allay: 0.10, camel: 0.09, sniffer: 0.10, // [503-19] Vanilla JE 1.21.1 Sniffer.createAttributes movement_speed 0.1
+ }; // [503-19]
+ const BABY_ZOMBIE_SPEED_SPECIES = new Set(['zombie', 'zombie_villager', 'husk', 'drowned', 'zombified_piglin']); // [503-19]
+ export function mobBaseMovementSpeed(species: string, baby = false): number { // [503-19]
+@@ -387,7 +389,8 @@ export function mobBaseMovementSpeed(species: string, baby = false): number { //
+ const MOB_BASE_STEP_HEIGHT: Record<string, number> = { // [503-20]
+   camel: 1.5, // [503-20]
+   horse: 1.0, donkey: 1.0, mule: 1.0, skeleton_horse: 1.0, zombie_horse: 1.0, // [503-20]
+-  llama: 1.0, trader_llama: 1.0, iron_golem: 1.0, ravager: 1.0, warden: 1.0, sniffer: 1.0, strider: 1.0, // [503-20]
++  llama: 1.0, trader_llama: 1.0, iron_golem: 1.0, ravager: 1.0, // [503-20]
++  enderman: 1.0, drowned: 1.0, frog: 1.0, turtle: 1.0, axolotl: 1.0, // Vanilla JE 1.21.1 createAttributes STEP_HEIGHT 1.0 (warden/sniffer/strider keep the 0.6 default)
+ }; // [503-20]
+ export function mobBaseStepHeight(species: string): number { // [503-20]
+   return MOB_BASE_STEP_HEIGHT[species] ?? 0.6; // [503-20]
+@@ -395,7 +398,7 @@ export function mobBaseStepHeight(species: string): number { // [503-20]
+ /** [503-20] Vanilla JE 1.21.1 EntityType base generic.safe_fall_distance attribute. */
+ const MOB_BASE_SAFE_FALL_DISTANCE: Record<string, number> = { // [503-20]
+   // A110: goat/frog subtract species-specific fall damage; their base safe-fall attribute remains 3.
+-  camel: 6, horse: 6, donkey: 6, mule: 6, skeleton_horse: 6, zombie_horse: 6, // [503-20]
++  camel: 6, horse: 6, donkey: 6, mule: 6, skeleton_horse: 6, zombie_horse: 6, llama: 6, trader_llama: 6, // [503-20] AbstractHorse.createBaseHorseAttributes (llamas included)
+   fox: 5, // [503-20]
+ }; // [503-20]
+ export function mobBaseSafeFallDistance(species: string): number { // [503-20]
+diff --git a/src/systems/crafting.ts b/src/systems/crafting.ts
+index ee0328f..958c096 100644
+--- a/src/systems/crafting.ts
++++ b/src/systems/crafting.ts
+@@ -242,7 +242,7 @@ export const SMELTING: Record<string, { result: string; time: number; xp?: numbe
+ export const FUEL: Record<string, number> = {
+   lava_bucket: 1000,
+   coal_block: 800,
+-  dried_kelp_block: 200,
++  dried_kelp_block: 200.05, // AbstractFurnaceBlockEntity.getFuel: 4001 ticks
+   blaze_rod: 120,
+   coal: 80,
+   charcoal: 80,
+@@ -851,7 +851,7 @@ for (const name of [...Object.keys(BLOCK_IDS), ...Object.keys(ITEM_IDS)]) {
+   if (name.endsWith('_banner') && !name.endsWith('_wall_banner') && !FUEL[name]) FUEL[name] = 15;
+ }
+ if (_res('ominous_banner') && !FUEL['ominous_banner']) FUEL['ominous_banner'] = 15;
+-Object.assign(FUEL, { coal_block: 800, bookshelf: 15, chiseled_bookshelf: 15, bowl: 5, bamboo: 2.5, bamboo_block: 15, stripped_bamboo_block: 15, bamboo_mosaic: 15, bamboo_mosaic_slab: 7.5, bamboo_mosaic_stairs: 15, mangrove_roots: 15, daylight_detector: 15, ladder: 15, barrel: 15, loom: 15, lectern: 15, smithing_table: 15, cartography_table: 15, fletching_table: 15, beehive: 15, bee_nest: 15, boat: 60, bamboo_raft: 60, bamboo_chest_raft: 60, azalea: 5, flowering_azalea: 5, red_mushroom_block: 15, brown_mushroom_block: 15, mushroom_stem: 15 }); // [70-18][DR-3][D286-3][483-19]
++Object.assign(FUEL, { coal_block: 800, bookshelf: 15, chiseled_bookshelf: 15, bowl: 5, bamboo: 2.5, bamboo_block: 15, stripped_bamboo_block: 15, bamboo_mosaic: 15, bamboo_mosaic_slab: 7.5, bamboo_mosaic_stairs: 15, mangrove_roots: 15, daylight_detector: 15, ladder: 15, barrel: 15, loom: 15, lectern: 15, smithing_table: 15, cartography_table: 15, fletching_table: 15, boat: 60, bamboo_raft: 60, bamboo_chest_raft: 60, azalea: 5, flowering_azalea: 5 }); // [70-18][DR-3][D286-3][483-19] (beehives, bee nests and mushroom blocks are not furnace fuel in JE 1.21.1)
+ 
+ const BLAST_INPUTS = new Set(['iron_ore', 'deepslate_iron_ore', 'raw_iron', 'copper_ore', 'deepslate_copper_ore', 'raw_copper', 'gold_ore', 'deepslate_gold_ore', 'nether_gold_ore', 'raw_gold', 'diamond_ore', 'deepslate_diamond_ore', 'emerald_ore', 'deepslate_emerald_ore', 'coal_ore', 'deepslate_coal_ore', 'lapis_ore', 'deepslate_lapis_ore', 'redstone_ore', 'deepslate_redstone_ore', 'nether_quartz_ore', 'ancient_debris', 'iron_pickaxe', 'iron_axe', 'iron_shovel', 'iron_sword', 'iron_hoe', 'iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots', 'chainmail_helmet', 'chainmail_chestplate', 'chainmail_leggings', 'chainmail_boots', 'iron_horse_armor', 'golden_pickaxe', 'golden_axe', 'golden_shovel', 'golden_sword', 'golden_hoe', 'golden_helmet', 'golden_chestplate', 'golden_leggings', 'golden_boots', 'golden_horse_armor']);
+ const SMOKER_INPUTS = new Set(['kelp', 'potato', 'beef', 'porkchop', 'mutton', 'raw_chicken', 'rabbit', 'raw_cod', 'raw_salmon']);
+diff --git a/src/systems/explosion.ts b/src/systems/explosion.ts
+index d64a98a..c0ec5e0 100644
+--- a/src/systems/explosion.ts
++++ b/src/systems/explosion.ts
+@@ -138,7 +138,7 @@ export function explosionBlocks(getBlock: (x: number, y: number, z: number) => n
+   return out;
+ }
+ 
+-/** True when the segment a→b crosses a collidable block (full-cube approximation of the collision shape). */
++/** True when the segment a→b crosses a block's collision shape (ClipContext.Block.COLLIDER). */
+ export function segmentBlocked(getBlock: (x: number, y: number, z: number) => number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, getState?: (x: number, y: number, z: number) => number): boolean { // [477-07]
+   const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz);
+   if (len < 1e-9) return false;
+@@ -201,7 +201,7 @@ export function explosionImpact(power: number, dist: number, exp: number): numbe
+ export function explosionDamage(power: number, dist: number, exp = 1): number {
+   if (dist / (2 * power) > 1) return 0;
+   const i = explosionImpact(power, dist, exp);
+-  return Math.floor((i * i + i) / 2 * 7 * (2 * power) + 1); // [477-01] Vanilla Java integer truncation
++  return Math.fround((i * i + i) / 2 * 7 * (2 * power) + 1); // [477-01] ExplosionDamageCalculator.getEntityDamageAmount (1.21.1): a float, not truncated
+ }
+ /** Player damage per difficulty (Wiki Explosion › Damage). */
+ export function scaleForDifficulty(dmg: number, difficulty: string): number {
+diff --git a/src/systems/vanillaPlus.ts b/src/systems/vanillaPlus.ts
+index 6b6ffde..78542d3 100644
+--- a/src/systems/vanillaPlus.ts
++++ b/src/systems/vanillaPlus.ts
+@@ -1367,7 +1367,7 @@ export const COMPOST_CHANCE: Record<string, number> = {
+   glow_berries: 0.3, pink_petals: 0.3, pitcher_pod: 0.3, torchflower_seeds: 0.3, small_dripleaf: 0.3, // [483-03] Removed non-JE 1.21.1 pale_oak_leaves & pale_oak_sapling
+   azalea: 0.65, big_dripleaf: 0.65, spore_blossom: 0.65, carved_pumpkin: 0.65, sea_pickle: 0.65, crimson_fungus: 0.65, warped_fungus: 0.65, crimson_roots: 0.65, warped_roots: 0.65, nether_sprouts: 0.5, weeping_vines: 0.5, twisting_vines: 0.5,
+   flowering_azalea: 0.85, torchflower: 0.85, pitcher_plant: 0.85, nether_wart_block: 0.85, warped_wart_block: 0.85,
+-  dried_kelp_block: 0.5, glow_lichen: 0.5, large_fern: 0.65, shroomlight: 0.85, mushroom_stem: 0.65,
++  dried_kelp_block: 0.5, glow_lichen: 0.5, large_fern: 0.65, shroomlight: 0.65, mushroom_stem: 0.65,
+   azalea_leaves: 0.3, flowering_azalea_leaves: 0.5, mangrove_roots: 0.3, cocoa_beans: 0.65,
+   blue_orchid: 0.65, allium: 0.65, azure_bluet: 0.65, red_tulip: 0.65, orange_tulip: 0.65, white_tulip: 0.65, pink_tulip: 0.65, oxeye_daisy: 0.65, cornflower: 0.65, lily_of_the_valley: 0.65, wither_rose: 0.65,
+   sunflower: 0.65, lilac: 0.65, rose_bush: 0.65, peony: 0.65,
