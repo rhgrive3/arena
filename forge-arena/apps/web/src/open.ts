@@ -12,9 +12,23 @@ const input=(id:string)=>el<HTMLInputElement>(id);
 const select=(id:string)=>el<HTMLSelectElement>(id);
 const course=select('course'),feedback=el('feedback'),source=el<HTMLTextAreaElement>('source');
 const editor=el<HTMLDialogElement>('editor'),progress=el<HTMLProgressElement>('progress');
+const drawer=el<HTMLDialogElement>('drawer');
+function panel(id:string){
+  for(const name of ['garage','records','analysis'])el(name).hidden=id!==name;
+  if(!drawer.open)drawer.showModal();
+  drawer.scrollTop=0;
+}
+document.querySelectorAll<HTMLButtonElement>('[data-panel]').forEach(b=>b.onclick=()=>panel(b.dataset.panel!));
+btn('back').onclick=()=>drawer.close();
+drawer.onclick=e=>{
+  const r=drawer.getBoundingClientRect();
+  if(e.target===drawer&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))drawer.close();
+};
+let wantsPaint=true;
+input('skin').onchange=()=>{wantsPaint=input('skin').checked;view?.setLivery?.(wantsPaint&&!!tuning);};
 const names:Record<string,string>={'practice-01':'練習区間',hill:'急坂',grip:'低摩擦',step:'段差',offset:'千鳥岩',mixed:'複合',
   'lab-flat':'平地','lab-hill':'坂道','lab-contact-step':'段差接触','lab-endurance':'600 秒耐久'};
-for(const id of courses)course.add(new Option(names[id]+' · '+id.toUpperCase(),id));
+for(const id of courses)course.add(new Option((id.startsWith('lab-')?'LAB · ':'')+names[id],id));
 const hints={Atlas:'大径タイヤとアルミの車体。まずは直進性を確かめよう。',Kestrel:'幅広の軽い樹脂製シャシー。岩場の通り方が鍵。',Swift:'小径タイヤと小型モーター。失速しない速度を探そう。'};
 let view:ArenaViewportController|undefined,session:OpenSession|null=null,paused=false;
 type Tuning={model:Frame;speed:string;gear:string;steer:string};
@@ -32,6 +46,8 @@ function preview(){
   view?.updatePlaybackFrame(0,0,[],{machineIr:ir,courseId:course.value,progress:0});
 }
 function reset(){
+  document.body.classList.remove('finished');
+  el('countdown').textContent='';
   finishes.length=0;
   btn('download').disabled=true;
   el('splits').textContent='走行後に速度・進捗・消費を表示します。';
@@ -44,15 +60,18 @@ function apply(raw:string,custom=true){
   const result=validateAndAssembleMachineV14(raw);
   if(!result.ok)throw Error(result.errors.slice(0,4).map(e=>e.path+' '+e.message).join(' / '));
   tuning=custom?undefined:{model,speed:input('speed').value,steer:input('steer').value,gear:select('gear').value};
+  input('skin').disabled=custom;
+  view?.setLivery?.(!custom&&wantsPaint);
   machine=raw;ir=result.ir;root=ir.bodies.findIndex(b=>b.isRoot);
   const m=JSON.parse(raw);
   el('machineName').textContent=m.name;
   el('specs').textContent=ir.metrics.totalMassKg.toFixed(2)+' kg · '+ir.metrics.totalCostCr+' / 1000 cr · '+m.parts.length+' パーツ';
+  input('skin').checked=!custom&&wantsPaint;
   el('hint').textContent=custom?'カスタム機体。ベース機体を選ぶと設定が置き換わります。':hints[model];
   for(const b of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-model]')))b.setAttribute('aria-pressed',String(!custom&&b.dataset.model===model));
   input('speed').disabled=input('steer').disabled=select('gear').disabled=custom;
   reset();preview();
-  feedback.textContent='検証済み · '+m.name+'　試走で動きを確認しましょう。';
+  feedback.textContent=custom?'カスタム機体 · 検証済み':'試走で練習　/　5 コースの合計成績で勝負';
 }
 function tune(){
   el('speedValue').textContent=input('speed').value+' m/s';
@@ -78,6 +97,15 @@ btn('download').onclick=()=>{
 };
 
 function busy(active:boolean){
+  if(active)drawer.close();
+  document.body.classList.toggle('racing',active);
+  document.body.classList.toggle('finished',!active&&finishes.length>0);
+  if(!active){
+    el('countdown').textContent='';
+    if(finishes.length===5)el('phase').textContent='CUP  ·  '+finishes.filter(f=>f.result.reason==='FINISHED').length+' / 5 完走';
+  }
+  for(const b of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-panel],#help')))b.disabled=active;
+
   for(const id of ['practice','cup'])btn(id).hidden=active;
   for(const id of ['abort','pause'])btn(id).hidden=!active;
   for(const id of ['edit','load','verify','download'])btn(id).disabled=active||(id==='download'&&!finishes.length);
@@ -100,10 +128,12 @@ function update(m:Update){
     view.updatePlaybackFrame(m.tick,m.tick/120,[],{physicalPlayback:true,bodyPoses:poses,bodyPos:poses[root]!.position,machineIr:ir,progress:m.progress});
   }else{
     const t=m.telemetry;
+    el('countdown').textContent=t.phase==='SETTLING'?String(Math.max(1,Math.ceil(3-t.tick/120))):t.tick<70?'GO!':'';
     el('phase').textContent=t.phase==='SETTLING'?'整定中 '+(3-t.tick/120).toFixed(1)+' s':'RUNNING';
     if(t.phase==='COMPETITION'){
       el('time').textContent=(t.tick/120).toFixed(2);
       el('velocity').textContent=t.speedMps.toFixed(2);
+      el('dial').style.setProperty('--speed',Math.min(270,t.speedMps*32)+'deg');
       el('energy').textContent=t.energyJ.toFixed(0);
       progress.value=t.progress;history.push(t.speedMps);
     }
@@ -116,7 +146,7 @@ function row(parent:HTMLElement,title:string,summary:string){
 function finish(f:Finish){
   const r=f.result;
   finishes.push(f);
-  el('phase').textContent=r.reason;
+  el('phase').textContent=({FINISHED:'FINISH!',OUT_OF_BOUNDS:'コースアウト',TIME_LIMIT:'タイムアップ'} as Record<string,string>)[r.reason]??r.reason;
   el('points').textContent=r.score?.toFixed(2)??'—';
   el('time').textContent=r.timeS.toFixed(2);
   el('energy').textContent=r.energyJ.toFixed(0);progress.value=r.progress;
@@ -143,7 +173,7 @@ function renderBoard(){
         select('gear').value=item.tuning.gear;
         tune();
       }else apply(item.machine);
-      el('garage').scrollIntoView();
+      panel('garage');
     };
     line.append(b);
   }
@@ -156,6 +186,8 @@ async function race(id:string,replay?:V14ReplayRecord[],results?:unknown[]){
     const {entry}=await current.race({machine,course:id,realtime:!input('fast').checked,replay,results,
       onStart:(name,i)=>{
         history=[];frames=bytes=0;course.value=name;preview();
+        el('countdown').textContent='';
+        el('dial').style.setProperty('--speed','0deg');
         el('time').textContent=el('velocity').textContent='0.00';
         el('energy').textContent='0';
         progress.value=0;el('phase').textContent='準備中';el('points').textContent='—';
@@ -165,6 +197,10 @@ async function race(id:string,replay?:V14ReplayRecord[],results?:unknown[]){
       board.set(entry.entryId,{entry,name:JSON.parse(machine).name,machine,
         tuning:tuning??board.get(entry.entryId)?.tuning});
       renderBoard();
+      el('points').textContent=entry.meanScore.toFixed(2);
+      el('time').textContent=entry.allFinished?entry.totalTimeS.toFixed(2):'—';
+      el('energy').textContent=entry.allFinished?entry.totalEnergyJ.toFixed(0):'—';
+      progress.value=entry.meanProgress;
       feedback.textContent=entry.finishedCount+'/5 完走 · 平均 '+entry.meanScore.toFixed(3)+' pt · 端末順位表に登録しました。';
     }else if(entry)feedback.textContent='順位保留 · '+entry.holdReasons.join(', ');
     else{
@@ -199,4 +235,4 @@ load('verify','replayFile',17*1024*1024,s=>{
   void race(runs.length===5?'cup':runs[0].courseId,runs,file.results);
 });
 tune();
-void mountArenaViewport(el('viewport'),'standard',ir!,undefined,true).then(v=>{view=v;preview();}).catch(showError);
+void mountArenaViewport(el('viewport'),'standard',ir!,undefined,true).then(v=>{view=v;view.setLivery?.(input('skin').checked&&!!tuning);preview();}).catch(showError);

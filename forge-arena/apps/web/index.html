@@ -7,10 +7,22 @@
 </head>
 <body>
 <header><h1><svg viewBox="0 0 44 36" aria-hidden="true"><path d="M2 34 17 2h26l-4 8H23L12 34zm15 0 9-19h11l-4 8h-3l-5 11z"/></svg> FORGE <em>ARENA</em></h1>
-<nav><a href="#garage">ガレージ</a><a href="#records">順位表</a><button id="help">競技ガイド</button></nav></header>
+<nav><button data-panel="records"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v6a5 5 0 0 1-10 0z M7 5H3v2q0 5 6 5m8-7h4v2q0 5-6 5M12 14v6m-5 1h10"/></svg><span>順位表</span></button><button data-panel="analysis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19v-6m5 6V7m5 12V3m5 16V9"/></svg><span>走行記録</span></button><button id="help" aria-label="競技ガイド">?</button></nav></header>
 <main>
-<div class="season"><span>01 &nbsp; / &nbsp; TERRAIN OPEN</span><span>40 M &nbsp; · &nbsp; 5 COURSES</span></div>
-<div class="layout">
+<div id="scene"><div id="viewport"></div></div>
+<div id="location"><span>CANYON RUN</span><select id="course" aria-label="コース"></select></div>
+<div id="cameraBar"><select id="camera" aria-label="カメラ"><option value="chase">追走カメラ</option><option value="orbit">自由視点</option><option value="top">真上</option><option value="side">側面</option></select></div>
+<div id="hud"><span id="phase">READY</span>
+<progress id="progress" value="0" max="1" aria-label="合法進捗"></progress>
+<div class="metrics"><div>TIME <b id="time">0.00</b> s</div><div>ENERGY <b id="energy">0</b> J</div><div>SCORE <b id="points">—</b> pt</div></div></div>
+<div id="countdown" aria-live="off"></div>
+<div id="dial"><b id="velocity">0.00</b><small>m/s</small></div>
+<div id="dock"><div id="entry"><span id="machineName"></span>
+<button data-panel="garage" id="customize"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-3l3-6h12l3 6v7H3z M4 18v2m16-2v2M4 10h16M6 14h2m8 0h2"/></svg><span>ガレージ</span></button></div>
+<div class="start"><p id="feedback" role="status"></p>
+<div class="actions"><label id="turbo"><input type="checkbox" id="fast">高速</label><button id="practice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l15 9-15 9z"/></svg><span>試走</span></button><button id="cup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V4m0 1c7-5 9 4 17-1v10c-8 5-10-4-17 1M10 4v10m5-9v10M4 10c7-5 10 4 17-1"/></svg><span>5 コースに挑戦</span><i>❯❯</i></button><button id="pause" hidden>一時停止</button><button id="abort" hidden>中断</button></div></div></div>
+</main>
+<dialog id="drawer"><div class="section-title"><span>FORGE &nbsp; / &nbsp; TERRAIN OPEN</span><button id="back">コースへ　×</button></div>
 <section id="garage">
   <div class="section-title"><h2>機体設計</h2><button id="edit">JSON 編集</button></div>
   <fieldset id="tuning">
@@ -24,18 +36,10 @@
     <label for="gear">減速比<select id="gear"><option value="10">10 : 1</option><option value="15">15 : 1</option><option value="20">20 : 1</option></select></label>
   </fieldset>
   <div id="specs"></div>
+  <label class="skin"><input type="checkbox" id="skin" checked>レース外装を表示（標準機のみ・判定に影響なし）</label>
   <div class="actions"><button id="load">機体を開く</button><button id="save">機体を保存</button></div>
   <input type="file" accept=".json" id="machineFile" hidden>
 </section>
-<section id="track">
-  <div class="section-title"><select id="course" aria-label="コース"></select><select id="camera" aria-label="カメラ"><option value="chase">追尾</option><option value="orbit">自由視点</option><option value="top">真上</option><option value="side">側面</option></select></div>
-  <div id="scene"><div id="viewport"></div><div id="hud"><span id="phase">READY</span><span id="machineName"></span></div></div>
-  <progress id="progress" value="0" max="1" aria-label="合法進捗"></progress>
-  <div class="metrics"><div>経過時間<b id="time">0.00</b>s</div><div>速度<b id="velocity">0.00</b>m/s</div><div>消費<b id="energy">0</b>J</div><div>スコア<b id="points">—</b>pt</div></div>
-  <p id="feedback" role="status">「試走」で走りを確認。設定を変えて、5 コースの完走を目指そう。</p>
-  <div class="actions"><button id="practice">試走</button><button id="cup">5 コースに挑戦</button><button id="pause" hidden>一時停止</button><button id="abort" hidden>中断</button><label><input type="checkbox" id="fast">高速</label></div>
-</section>
-</div>
 <section id="analysis">
   <div class="section-title"><h2>走行分析</h2><button id="verify">リプレイ検証</button><button id="download" disabled>結果保存</button></div>
   <input type="file" id="replayFile" hidden accept=".json">
@@ -48,13 +52,13 @@
   <div id="board"></div>
 </section>
 <footer>FORGE ARENA &nbsp; / &nbsp; OPEN 1.4.1 <a href="diagnostics.html">旧版・検証ツール</a></footer>
-</main>
+</dialog>
 <dialog id="editor"><div class="section-title"><h2>機体と制御式</h2><button id="cancel">閉じる</button></div>
 <p>controller の statements は上から実行します。outputs は各モーターへの指令です。機体の構造やセンサーも JSON で変更できます。</p>
 <textarea id="source" aria-label="機体 JSON" spellcheck="false"></textarea><p id="errors" role="alert"></p>
 <div class="actions"><button id="jump">制御式へ移動</button><button id="apply">検証して適用</button></div></dialog>
 <dialog id="guide"><form method="dialog"><button>閉じる</button></form><h2>Terrain Open の遊び方</h2>
-<p>最初は Atlas で練習を試走。左右に振られる時は目標速度を下げ、段差で止まる時は減速比や助走を変えてみよう。走行中にドラッグやピンチで視点を調整できます。</p>
+<p>「試走」で今のコースを練習。「5 コースに挑戦」は同じ機体で急坂、段差、低摩擦、千鳥岩、複合の順に走ります。ガレージから機体を選び、目標速度や操舵を調整できます。左右に振られる時は目標速度を下げ、段差で止まる時は減速比や助走を変えてみよう。走行中にドラッグやピンチで視点を調整できます。</p>
 <h3>設計とプログラミング</h3><p>上限 1,000 cr。減速比が高いほど大きなトルクを出せますが、最高回転数は下がります。プリセットは車輪ごとに角速度を測り、目標周速との差で出力を調整します。操舵ゲインは向きのずれを戻す強さです。</p>
 <p>JSON 編集で自由に設計できます。例えば targetSpeed を「abs(lat) &gt; 0.4 ? 2 : 3」にすると、中央から 40 cm 以上離れた時に減速します。編集前に機体を保存すると元に戻せます。</p>
 <h3>走行と判定</h3><p>3 秒間の整定後にスタート。機体全体が幅 4 m の中で順番にゲートを通り、40 m 地点を越えると完走です。境界違反は累積 1 秒で終了。高速モードでも物理は毎秒 120 tick、制御と得点は同じです。</p>

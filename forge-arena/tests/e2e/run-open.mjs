@@ -20,7 +20,12 @@ try{
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
     if(width===390||width===1280)await p.screenshot({path:'/tmp/forge-'+width+'.png',fullPage:true});
   }
+  // Exercise all controls and both dialogs at the compact layout.
+  await p.setViewportSize({width:390,height:844});
   assert.deepEqual(earlyWasm,[],'Initial UI must not load a physics engine before racing');
+  await p.click('#customize');
+  await p.uncheck('#skin');
+  await p.check('#skin');
   await p.click('[data-model=Swift]');
   await p.selectOption('#gear','15');
   await p.click('#edit');
@@ -31,6 +36,7 @@ try{
   assert(await p.textContent('#errors'));
   m.controller.statements[0]='targetSpeed = 3.1';
   await p.fill('#source',JSON.stringify(m));await p.click('#apply');
+  await p.click('#back');
   await p.click('#fast');
   await p.selectOption('#course','lab-flat');
   await p.click('#practice');
@@ -42,6 +48,7 @@ try{
   await wait();
   console.log((await p.textContent('#stats')).slice(0,680));
   assert.match(await p.textContent('#splits'),/FINISHED/);
+  await p.click('[data-panel=analysis]');
   const download=p.waitForEvent('download');
   await p.click('#download');
   const replay=JSON.parse(await fs.readFile(await (await download).path(),'utf8'));
@@ -55,15 +62,20 @@ try{
   replay.runs[0].expected.energyJ++;
   await verify();
   assert.match(await p.textContent('#feedback'),/一致しません/);
+  await p.click('#customize');
   await p.click('[data-model=Atlas]');
   await p.selectOption('#gear','10');
+  await p.click('#back');
   await p.click('#cup');await wait();
   assert.match(await p.textContent('#board'),/4\/5 完走/);
   assert.equal(await p.locator('#splits .row').count(),5);
   assert.deepEqual(errors,[]);
+  await p.click('[data-panel=records]');
   await p.screenshot({path:'/tmp/forge-ranking.png',fullPage:true});
+  await p.click('#back');await p.click('#customize');
   await p.selectOption('#gear','15');
   await p.click('[data-model=Swift]');
+  await p.click('#back');await p.click('[data-panel=records]');
   await p.click('#board button');
   assert.equal(await p.inputValue('#gear'),'10');
   assert.equal(await p.getAttribute('[data-model=Atlas]','aria-pressed'),'true');

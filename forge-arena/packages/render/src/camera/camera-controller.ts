@@ -21,6 +21,7 @@ export type Vec3Like =
   | { readonly x: number; readonly y: number; readonly z: number };
 
 export interface CameraControllerOptions {
+  chasePolar?: number;
   /** Vertical field of view in degrees (used when creating a default camera). Default: 45. */
   fov?: number;
   /** Near clip plane in meters. Default: 0.05. */
@@ -154,6 +155,7 @@ export class CameraController {
   private readonly dampingFactor: number;
 
   private mode: CameraMode;
+  private readonly chasePolar: number;
   private reducedMotion: boolean;
   private reducedMotionOverridden = false;
   private reducedMotionMediaQuery: MediaQueryList | null = null;
@@ -252,6 +254,7 @@ export class CameraController {
       Math.PI - 0.01,
     );
     this.dampingFactor = Math.max(0.1, options.dampingFactor ?? DEFAULT_DAMPING);
+    this.chasePolar = options.chasePolar ?? DEFAULT_CHASE_POLAR;
     this.mode = options.initialMode ?? 'orbit';
     this.onPickCallback = options.onPick;
     this.onModeChangeCallback = options.onModeChange;
@@ -330,7 +333,7 @@ export class CameraController {
 
     if (mode === 'chase') {
       this.followAzimuthOffset = 0;
-      this.desiredPolar = clamp(DEFAULT_CHASE_POLAR, this.minPolarAngle, this.maxPolarAngle);
+      this.desiredPolar = clamp(this.chasePolar, this.minPolarAngle, this.maxPolarAngle);
     } else if (mode === 'side') {
       this.followAzimuthOffset = 0;
       this.desiredPolar = clamp(DEFAULT_SIDE_POLAR, this.minPolarAngle, this.maxPolarAngle);
@@ -456,7 +459,7 @@ export class CameraController {
 
     switch (this.mode) {
       case 'chase':
-        this.desiredPolar = clamp(DEFAULT_CHASE_POLAR, this.minPolarAngle, this.maxPolarAngle);
+        this.desiredPolar = clamp(this.chasePolar, this.minPolarAngle, this.maxPolarAngle);
         break;
       case 'side':
         this.desiredPolar = clamp(DEFAULT_SIDE_POLAR, this.minPolarAngle, this.maxPolarAngle);

@@ -349,6 +349,7 @@ export interface ArenaPlaybackFrameOptions {
 }
 
 export interface ArenaViewportController {
+  setLivery?(enabled:boolean):void;
   setMachine(ir: MachineIR | null): void;
   setCourse(courseId: string, seed?: number): void;
   setCameraMode(mode: ArenaCameraMode): void;
@@ -429,13 +430,22 @@ export async function mountArenaViewport(
     },
   });
 
+  const art=open?await import('./race-art'):null;
+  const removeSky=art?.skyline(engine.scene);
+  let removeCanyon=art?.canyon(engine.scene,courseData,renderMod.sampleCourseTerrainHeight);
+  let removePaint:(()=>void)|undefined;
+  let paintEnabled=open;
+  const updateCanyon=()=>{
+    removeCanyon?.();
+    removeCanyon=art?.canyon(engine.scene,courseData,renderMod.sampleCourseTerrainHeight);
+  };
   if(open){
-    engine.getLighting().hemisphereLight.intensity=1.25;
-    const {GridHelper,Fog}=await import('three');
-    const grid=new GridHelper(100,100,0x406075,0x334e61);
-    grid.position.set(0,-0.55,-20);
-    engine.scene.add(grid);
-    engine.scene.fog=new Fog(0x23384b,9,45);
+    const lights=engine.getLighting();
+    lights.hemisphereLight.intensity=2.1;
+    lights.hemisphereLight.groundColor.set(0xffc894);
+    lights.keyLight.intensity=3.05;
+    const cam=engine.getCamera() as THREE.PerspectiveCamera;
+    cam.fov=54;cam.near=.035;cam.updateProjectionMatrix();
   }
   leakStats.mountCount += 1;
   leakStats.activeViewports += 1;
@@ -444,6 +454,7 @@ export async function mountArenaViewport(
   engine.scene.add(courseView.group);
 
   const rebuildMachine = (ir: MachineIR | null): void => {
+    removePaint?.();removePaint=undefined;
     if (machineView) {
       engine.scene.remove(machineView.getGroup());
       machineView.dispose();
@@ -452,6 +463,7 @@ export async function mountArenaViewport(
     currentIr = ir;
     if (!ir) return;
     machineView = new renderMod.MachineSceneView(ir);
+    if(paintEnabled)removePaint=art?.livery(machineView.getGroup(),ir);
     machineView.setShowCom(false);
     machineView.setShowAxes(false);
     engine.scene.add(machineView.getGroup());
@@ -466,11 +478,12 @@ export async function mountArenaViewport(
       canvas,
       {
         initialMode: 'chase',
+        chasePolar:open?1.47:undefined,
         reducedMotion,
       },
     );
     cameraCtrl.setFollowTarget([0, 0.35, -2.0], [0, 0, -1]);
-    cameraCtrl.resetView(open?0.82:2.5, [0, 0.35, -2.0]);
+    cameraCtrl.resetView(open?0.57:2.5, [0, 0.35, -2.0]);
   }
 
   // Stop issuing identical draws while the designer is reading or editing.
@@ -505,6 +518,12 @@ export async function mountArenaViewport(
   };
 
   return {
+    setLivery(enabled:boolean){
+      if(disposed||!art||enabled===paintEnabled)return;
+      paintEnabled=enabled;removePaint?.();
+      removePaint=enabled&&machineView&&currentIr?art.livery(machineView.getGroup(),currentIr):undefined;
+      wake();
+    },
     setMachine(ir: MachineIR | null): void {
       if (disposed) return;
       rebuildMachine(ir);
@@ -517,7 +536,7 @@ export async function mountArenaViewport(
         engine.scene.remove(courseView.group);
         courseView.dispose();
       }
-      courseData = canonicalRenderCourse(courseId, seed);
+      courseData = canonicalRenderCourse(courseId, seed);updateCanyon();
       currentCourseKey = courseId + ':' + (seed ?? (courseData.kind === 'competition' ? 101 : 'fixed'));
       courseView = new renderMod.CourseSceneView(courseData);
       engine.scene.add(courseView.group);
@@ -549,7 +568,7 @@ export async function mountArenaViewport(
         if (key !== currentCourseKey) {
           const next = canonicalRenderCourse(options.courseId, options.courseSeed);
           if (courseView) { engine.scene.remove(courseView.group); courseView.dispose(); }
-          courseData = next; currentCourseKey = key;
+          courseData = next; currentCourseKey = key;updateCanyon();
           courseView = new renderMod.CourseSceneView(courseData); engine.scene.add(courseView.group);
         }
       }
@@ -571,7 +590,10 @@ export async function mountArenaViewport(
         const prog = clamp01(options?.progress ?? 0);
         s = startS + prog * spanM;
         px = 0;
-        py = renderMod.sampleCourseTerrainHeight(courseData, s) + 0.25;
+        py = renderMod.sampleCourseTerrainHeight(courseData, s) + (open&&currentIr
+          ? Math.max(...currentIr.bodies.flatMap(b=>b.colliders.map(c=>
+            (c.shape.kind==='box'?c.shape.size[1]/2:c.shape.radius)-c.worldPosition[1])),0)
+          : .25);
         pz = -s;
       }
 
@@ -595,7 +617,7 @@ export async function mountArenaViewport(
       const gateIdx = courseData.gates.findIndex((g) => s < g.sM);
       courseView?.highlightGate(gateIdx === -1 ? courseData.gates.length : gateIdx);
 
-      cameraCtrl?.setFollowTarget([px, py, pz], open&&!options?.physicalPlayback?[0.55,0,-0.84]:[0,0,-1]);
+      cameraCtrl?.setFollowTarget([px, py+(open ? .175 : 0), pz], open&&!options?.physicalPlayback?[0.22,0,-0.975]:[0,0,-1]);
       engine.updateShadowTarget({ x: px, y: py, z: pz });
 
       const activeIds = new Set(ghosts.map((g) => g.runId));
@@ -667,6 +689,7 @@ export async function mountArenaViewport(
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      removePaint?.();removeCanyon?.();removeSky?.();
       events.abort();resize?.disconnect();window.clearTimeout(idleTimer);
       cameraCtrl?.dispose();
       cameraCtrl = null;
