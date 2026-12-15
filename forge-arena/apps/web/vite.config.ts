@@ -93,7 +93,7 @@ export default defineConfig(({command})=>({
       output: {
         manualChunks(id) {
           if (/\/web-worker\/src\/v14-(contract|physics-profile)\.ts$/.test(id)) return 'v14-shared';
-          if (/\/web-worker\/src\/(protocol|p1-validate-handler|p3-headless-handler)\.ts$/.test(id)) return 'legacy-shared';
+          if (/\/web-worker\/src\/protocol\.ts$/.test(id)) return 'legacy-shared';
           return undefined;
         },
       },
