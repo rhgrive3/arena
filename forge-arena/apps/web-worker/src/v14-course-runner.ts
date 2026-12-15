@@ -78,7 +78,7 @@ export class V14CourseRun {
     this.obstacleIds=new Set(course.labMode==='contact-step'?course.obstacles.map(o=>o.id):[]);
     this.rootIndex=assembled.ir.bodies.findIndex(b=>b.bodyId===assembled.ir.rootBodyId);
     if(this.rootIndex<0)throw new Error('Missing root body');
-    this.evaluator=new CourseRulesEvaluator(course,colliders);
+    this.evaluator=new CourseRulesEvaluator(course,colliders,undefined,true);
     this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks,solverIterations:calibration?.solverIterations,physicsStepsPerTick:calibration?.physicsStepsPerTick,adaptiveRefine:calibration?.adaptiveRefine,extendedRefine:calibration?.extendedRefine,acceleration:calibration?.acceleration,internalPgsIterations:calibration?.internalPgsIterations,contactNaturalFrequency:calibration?.contactNaturalFrequency,contactSpeedUncertaintyRadS:calibration?.contactSpeedUncertaintyRadS,maxCcdSubsteps:calibration?.maxCcdSubsteps,externalContactsOnly:calibration?.externalContactsOnly??(assembled.ir.metrics.colliderCount>=32)});
   }
   refinementStats(){return this.sim.refinementStats();}

@@ -179,7 +179,7 @@ function rotateLocalXAxis(q: ReadonlyQuat): Vec3 {
 function computeColliderWorldSupportFromPose(
   pose: BodyPose,
   collider: EvaluatorColliderSpec,
-  transform = computeColliderWorldTransform(pose, collider),
+  transform: {center: ReadonlyVec3; worldRot: Quat} = computeColliderWorldTransform(pose, collider),
 ): ColliderWorldSupport {
   const { center, worldRot } = transform;
   const cx = center[0];
@@ -334,7 +334,7 @@ function computeColliderMaxDistanceFromPose(
   pose: BodyPose,
   collider: EvaluatorColliderSpec,
   point: ReadonlyVec3,
-  transform = computeColliderWorldTransform(pose, collider),
+  transform: {center: ReadonlyVec3; worldRot: Quat} = computeColliderWorldTransform(pose, collider),
 ): number {
   const { center, worldRot } = transform;
   const cx = center[0];
@@ -424,7 +424,14 @@ function computeColliderMaxDistanceFromPose(
  * Preserve the reference arithmetic (including the additional normalization in
  * quatRotateVec3); only remove duplicate computations. */
 function measureColliderPose(pose: BodyPose, collider: EvaluatorColliderSpec, point: ReadonlyVec3): {support:ColliderWorldSupport;distance:number} {
-  const transform=computeColliderWorldTransform(pose,collider);
+  const p = collider.localPosition;
+  const q = collider.localRotation;
+  // Centered, aligned wheel colliders need neither a rotated offset nor
+  // a Hamilton product. Preserve both normalizations of the reference path.
+  const transform = p[0] === 0 && p[1] === 0 && p[2] === 0 &&
+    q[0] === 0 && q[1] === 0 && q[2] === 0 && q[3] === 1
+    ? {center: pose.position, worldRot: quatNormalize(quatNormalize(pose.rotation))}
+    : computeColliderWorldTransform(pose,collider);
   const shape=collider.shape;
   if(shape.kind!=='box'&&shape.kind!=='convex')return {support:computeColliderWorldSupportFromPose(pose,collider,transform),distance:computeColliderMaxDistanceFromPose(pose,collider,point,transform)};
   const {center,worldRot}=transform;
@@ -436,7 +443,10 @@ function measureColliderPose(pose: BodyPose, collider: EvaluatorColliderSpec, po
   if(isBox){
     hx=shape.halfExtents[0];hy=shape.halfExtents[1];hz=shape.halfExtents[2];
     if(!Number.isFinite(hx)||!Number.isFinite(hy)||!Number.isFinite(hz)||hx<0||hy<0||hz<0)throw new RangeError('Invalid box halfExtents');
-    count=BOX_SIGNS.length;
+    // Each of the first four corners has an opposite among the last
+    // four. Rotation is odd, including IEEE round-to-nearest (modulo -0).
+    // Still translate both corners separately before subtracting the COM.
+    count=BOX_SIGNS.length/2;
   }else{
     count=shape.vertices.length;
     if(count===0)throw new RangeError('Convex collider has no vertices');
@@ -454,16 +464,21 @@ function measureColliderPose(pose: BodyPose, collider: EvaluatorColliderSpec, po
     if(!Number.isFinite(rvx)||!Number.isFinite(rvy)||!Number.isFinite(rvz))throw new RangeError('Non-finite collider vertex');
     const vx=normalizeZero(rvx),vy=normalizeZero(rvy),vz=normalizeZero(rvz);
     const tx=2*(qy*vz-qz*vy),ty=2*(qz*vx-qx*vz),tz=2*(qx*vy-qy*vx);
-    const x=cx+normalizeZero(vx+qw*tx+(qy*tz-qz*ty));
-    const y=cy+normalizeZero(vy+qw*ty+(qz*tx-qx*tz));
-    const z=cz+normalizeZero(vz+qw*tz+(qx*ty-qy*tx));
-    const vs=-z;
-    if(x<minX)minX=x;if(x>maxX)maxX=x;
-    if(y<minY)minY=y;if(y>maxY)maxY=y;
-    if(vs<minS)minS=vs;if(vs>maxS)maxS=vs;
-    const dx=x-px,dy=y-py,dz=z-pz;
-    const distSq=dx*dx+dy*dy+dz*dz;
-    if(distSq>maxDistSq)maxDistSq=distSq;
+    const rx=normalizeZero(vx+qw*tx+(qy*tz-qz*ty));
+    const ry=normalizeZero(vy+qw*ty+(qz*tx-qx*tz));
+    const rz=normalizeZero(vz+qw*tz+(qx*ty-qy*tx));
+    for(let side=0;side<(isBox?2:1);side++){
+      const x=side===0?cx+rx:cx-rx;
+      const y=side===0?cy+ry:cy-ry;
+      const z=side===0?cz+rz:cz-rz;
+      const vs=-z;
+      if(x<minX)minX=x;if(x>maxX)maxX=x;
+      if(y<minY)minY=y;if(y>maxY)maxY=y;
+      if(vs<minS)minS=vs;if(vs>maxS)maxS=vs;
+      const dx=x-px,dy=y-py,dz=z-pz;
+      const distSq=dx*dx+dy*dy+dz*dz;
+      if(distSq>maxDistSq)maxDistSq=distSq;
+    }
   }
   return {support:{minX:normalizeZero(minX),maxX:normalizeZero(maxX),minY:normalizeZero(minY),maxY:normalizeZero(maxY),minS:normalizeZero(minS),maxS:normalizeZero(maxS)},distance:normalizeZero(Math.sqrt(maxDistSq))};
 }
