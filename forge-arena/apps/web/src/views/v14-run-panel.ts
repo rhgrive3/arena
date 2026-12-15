@@ -23,7 +23,8 @@ declare const __FORGE_V14_PHYSICS_DEFAULT__:string|undefined;
  */
 export function selectV14PhysicsProfile(search:string):V14PhysicsProfileId {
   const requested=new URLSearchParams(search).get(V14_PHYSICS_QUERY_FLAG);
-  if(requested!==null)return resolveV14PhysicsProfile(requested).id;
+  // An empty value (?forgeV14Physics=) is treated as absent, so it can never override a build-wide rollback.
+  if(requested!==null&&requested!=='')return resolveV14PhysicsProfile(requested).id;
   return resolveV14PhysicsProfile(typeof __FORGE_V14_PHYSICS_DEFAULT__==='string'?__FORGE_V14_PHYSICS_DEFAULT__:undefined).id;
 }
 function button(label:string):HTMLButtonElement{

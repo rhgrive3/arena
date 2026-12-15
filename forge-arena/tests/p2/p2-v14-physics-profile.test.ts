@@ -18,7 +18,7 @@ import {V14CourseRun,verifyV14Replay} from '../../apps/web-worker/src/v14-course
 import {buildDefaultV14PhysicsProfile} from '../../apps/web-worker/src/v14-worker-runtime';
 import {selectV14PhysicsProfile} from '../../apps/web/src/views/v14-run-panel';
 import {V14_DEFAULT_PHYSICS_PROFILE,V14_PHYSICS_PROFILES,V14_PHYSICS_REFINED,V14_PHYSICS_SINGLE_STEP,
-  V14_PHYSICS_BUILD_FLAG,V14_PHYSICS_QUERY_FLAG,resolveRecordedV14PhysicsProfile,resolveV14PhysicsProfile} from '../../apps/web-worker/src/v14-physics-profile';
+  V14_PHYSICS_BUILD_FLAG,V14_PHYSICS_QUERY_FLAG,resolveRecordedV14PhysicsProfile,resolveV14PhysicsProfile,sameV14Calibration} from '../../apps/web-worker/src/v14-physics-profile';
 import type {V14ReplayRecord} from '../../apps/web-worker/src/v14-contract';
 import type {V14Calibration} from '../../apps/web-worker/src/v14-physics-profile';
 
@@ -41,7 +41,6 @@ describe('v1.4 physics profile registry and rollback flag',()=>{
   it('defaults to the verified refined profile and keeps the single-step rollback available',()=>{
     expect(V14_DEFAULT_PHYSICS_PROFILE).toBe(V14_PHYSICS_REFINED);
     expect(resolveV14PhysicsProfile()).toBe(V14_PHYSICS_REFINED);
-    expect(resolveV14PhysicsProfile('')).toBe(V14_PHYSICS_REFINED);
     expect(resolveV14PhysicsProfile('v14-single-step')).toBe(V14_PHYSICS_SINGLE_STEP);
     expect(V14_PHYSICS_REFINED.calibration).toEqual(PR14_RESEARCH_PROFILE);
     expect(V14_PHYSICS_SINGLE_STEP.calibration).toBeUndefined();
@@ -51,7 +50,8 @@ describe('v1.4 physics profile registry and rollback flag',()=>{
     expect(V14_PHYSICS_QUERY_FLAG).toBe('forgeV14Physics');
   });
   it('rejects unknown profiles and version mismatches instead of silently defaulting',()=>{
-    for(const bad of ['v14','legacy','V14-REFINED','v14-refined ','custom'])expect(()=>resolveV14PhysicsProfile(bad)).toThrow(RangeError);
+    for(const bad of ['','v14','legacy','V14-REFINED','v14-refined ','custom'])expect(()=>resolveV14PhysicsProfile(bad)).toThrow(RangeError);
+    for(const bad of [undefined,null,'',42])expect(()=>resolveRecordedV14PhysicsProfile(bad,'1.4.0-refine.1')).toThrow(/Unknown recorded/);
     expect(resolveRecordedV14PhysicsProfile('v14-refined','1.4.0-refine.1')).toBe(V14_PHYSICS_REFINED);
     expect(()=>resolveRecordedV14PhysicsProfile('v14-refined','1.4.0-single.1')).toThrow(/version mismatch/);
   });
@@ -60,6 +60,15 @@ describe('v1.4 physics profile registry and rollback flag',()=>{
     expect(selectV14PhysicsProfile('')).toBe('v14-refined');
     expect(selectV14PhysicsProfile('?forgeV14Physics=v14-single-step')).toBe('v14-single-step');
     expect(selectV14PhysicsProfile('?x=1&forgeV14Physics=v14-refined')).toBe('v14-refined');
+    // Review finding (PR #15): an empty value must not override the build default/rollback.
+    const g=globalThis as {__FORGE_V14_PHYSICS_DEFAULT__?:string};
+    g.__FORGE_V14_PHYSICS_DEFAULT__='v14-single-step';
+    try{
+      expect(selectV14PhysicsProfile('?forgeV14Physics=')).toBe('v14-single-step');
+      expect(selectV14PhysicsProfile('')).toBe('v14-single-step');
+      expect(buildDefaultV14PhysicsProfile()).toBe(V14_PHYSICS_SINGLE_STEP);
+      expect(selectV14PhysicsProfile('?forgeV14Physics=v14-refined')).toBe('v14-refined');
+    }finally{delete g.__FORGE_V14_PHYSICS_DEFAULT__;}
     expect(()=>selectV14PhysicsProfile('?forgeV14Physics=bogus')).toThrow(RangeError);
   });
 });
@@ -86,6 +95,9 @@ describe('v1.4 physics paths match the pre-activation baseline 9dfe54b9 exactly'
     expect(()=>new V14CourseRun(raw,'practice-01',undefined,forged)).toThrow(/Unregistered calibration/);
     expect(()=>new V14CourseRun(raw,'practice-01',undefined,{...V14_PHYSICS_REFINED,physicsVersion:'1.4.0-refine.2'})).toThrow(/version mismatch/);
     expect(()=>new V14CourseRun(raw,'practice-01',undefined,{...V14_PHYSICS_SINGLE_STEP,id:'v14-refined'})).toThrow(/version mismatch/);
+    // Key order is irrelevant: same key set and identical values are the same registered profile.
+    const reordered={...V14_PHYSICS_REFINED,calibration:Object.fromEntries(Object.entries(V14_PHYSICS_REFINED.calibration!).reverse()) as unknown as V14Calibration};
+    const r2=new V14CourseRun(raw,'practice-01',undefined,reordered);try{r2.abort();expect(r2.result().physicsVersion).toBe('1.4.0-refine.1');}finally{r2.dispose();}
     const cloned=new V14CourseRun(raw,'practice-01',undefined,JSON.parse(JSON.stringify(V14_PHYSICS_REFINED)));
     try{cloned.abort();expect(cloned.result().physicsVersion).toBe('1.4.0-refine.1');}finally{cloned.dispose();}
   });
@@ -128,6 +140,22 @@ describe('v1.4 replay records keep and enforce the physics version',()=>{
     expect(()=>verifyV14Replay({...replay,physicsVersion:'1.4.0-refine.1'})).toThrow(/version mismatch/);
     expect(()=>verifyV14Replay({...replay,physicsProfile:'v14-refined'})).toThrow(/version mismatch/);
     expect(()=>verifyV14Replay({...replay,physicsCalibration:{solverIterations:16}})).toThrow(/calibration/);
+    // Review findings (PR #15): identity fields are validated; a missing profile id is never defaulted.
+    expect(()=>verifyV14Replay({...replay,physicsProfile:undefined as never})).toThrow(/Unknown recorded/);
+    expect(()=>verifyV14Replay({...replay,physicsProfile:'' as never})).toThrow(/Unknown recorded/);
+    expect(()=>verifyV14Replay({...replay,rulesetVersion:'terrain-open-2' as never})).toThrow(/ruleset/);
+    expect(()=>verifyV14Replay({...replay,catalogVersion:'ground-9' as never})).toThrow(/ruleset/);
+    expect(()=>verifyV14Replay({...replay,engineVersion:'0.22.0' as never})).toThrow(/ruleset/);
+    expect(()=>verifyV14Replay({...replay,engineVariant:replay.engineVariant==='scalar'?'deterministic-simd128':'scalar'})).toThrow(/engine identity/);
+    expect(()=>verifyV14Replay({...replay,engineWasmSha256:'0'.repeat(64)})).toThrow(/engine identity/);
+    // A naturally terminated run must have ended at exactly the recorded outer tick count.
+    const extra=verifyV14Replay({...replay,outerTicks:replay.outerTicks+1});
+    expect(extra.ok).toBe(false);expect(extra.mismatches).toEqual(['outerTicks']);
+    // Same calibration in another key order is accepted.
+    const reordered=Object.fromEntries(Object.entries(V14_PHYSICS_REFINED.calibration!).reverse()) as unknown as V14Calibration;
+    expect(sameV14Calibration(reordered,V14_PHYSICS_REFINED.calibration)).toBe(true);
+    expect(sameV14Calibration({...reordered,maxCcdSubsteps:3},V14_PHYSICS_REFINED.calibration)).toBe(false);
+    expect(sameV14Calibration(null,undefined)).toBe(true);expect(sameV14Calibration(null,{solverIterations:16})).toBe(false);
     const tampered=verifyV14Replay({...replay,expected:{...replay.expected,ticks:replay.expected.ticks+1}});
     expect(tampered.ok).toBe(false);expect(tampered.mismatches).toEqual(['ticks']);
   },180000);

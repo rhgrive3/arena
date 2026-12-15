@@ -62,16 +62,27 @@ export const V14_PHYSICS_QUERY_FLAG='forgeV14Physics';
 export function isV14PhysicsProfileId(id:unknown):id is V14PhysicsProfileId {
   return V14_PHYSICS_PROFILES.some(p=>p.id===id);
 }
-/** Resolve a profile id. Absent → default. Unknown values are rejected, never silently defaulted. */
+/**
+ * Resolve a profile id. Only undefined/null (absent) selects the default; every other value,
+ * including the empty string, must name a registered profile (never silently defaulted).
+ */
 export function resolveV14PhysicsProfile(id?:string|null):V14PhysicsProfile {
-  if(id===undefined||id===null||id==='')return V14_DEFAULT_PHYSICS_PROFILE;
+  if(id===undefined||id===null)return V14_DEFAULT_PHYSICS_PROFILE;
   const profile=V14_PHYSICS_PROFILES.find(p=>p.id===id);
-  if(!profile)throw new RangeError('Unknown v1.4 physics profile: '+id);
+  if(!profile)throw new RangeError('Unknown v1.4 physics profile: '+JSON.stringify(id));
   return profile;
 }
-/** Resolve the profile a recorded run used; the version string must match exactly. */
-export function resolveRecordedV14PhysicsProfile(id:string,physicsVersion:string):V14PhysicsProfile {
+/** Resolve the profile a recorded run used: a registered id is required and the version must match exactly. */
+export function resolveRecordedV14PhysicsProfile(id:unknown,physicsVersion:unknown):V14PhysicsProfile {
+  if(!isV14PhysicsProfileId(id))throw new RangeError('Unknown recorded v1.4 physics profile: '+JSON.stringify(id));
   const profile=resolveV14PhysicsProfile(id);
-  if(profile.physicsVersion!==physicsVersion)throw new RangeError('v1.4 physics version mismatch: recorded '+physicsVersion+', available '+profile.physicsVersion);
+  if(profile.physicsVersion!==physicsVersion)throw new RangeError('v1.4 physics version mismatch: recorded '+String(physicsVersion)+', available '+profile.physicsVersion);
   return profile;
+}
+/** Order-insensitive exact equality of calibrations (same key set, identical values). */
+export function sameV14Calibration(a:V14Calibration|null|undefined,b:V14Calibration|null|undefined):boolean {
+  if(a==null||b==null)return a==null&&b==null;
+  const ka=Object.keys(a).sort(),kb=Object.keys(b).sort();
+  if(ka.length!==kb.length||ka.some((k,i)=>k!==kb[i]))return false;
+  return ka.every(k=>Object.is((a as unknown as Record<string,unknown>)[k],(b as unknown as Record<string,unknown>)[k]));
 }

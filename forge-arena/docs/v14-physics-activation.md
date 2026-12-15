@@ -25,7 +25,8 @@ requires a new version string (and new goldens).
 | one page load, no rebuild | append `?forgeV14Physics=v14-single-step` to the app URL | the ARENA v1.4 panel sends `physicsProfile` in the worker `start` request |
 | programmatic | `V14WorkerRequest.start.physicsProfile` / `new V14CourseRun(machine, course, seed, V14_PHYSICS_SINGLE_STEP)` | per run |
 
-Unset means `v14-refined`. Unknown values fail the build (`Unknown FORGE_V14_PHYSICS_PROFILE`)
+Unset means `v14-refined`. An empty query value (`?forgeV14Physics=`) counts as unset, so it can
+never override a build-wide rollback. Unknown values fail the build (`Unknown FORGE_V14_PHYSICS_PROFILE`)
 or the run (`Unknown v1.4 physics profile`); they never silently fall back to another profile.
 The active profile is shown in the panel (`#forge-v14-physics`).
 
@@ -40,7 +41,10 @@ The active profile is shown in the panel (`#forge-v14-physics`).
   identity, the executed outer tick count and the expected outcome.
 - `verifyV14Replay(record)` re-simulates under the **recorded** profile (never the
   current default) and refuses a record whose physics version or calibration is not
-  available in the running build. A rollback therefore cannot silently re-score older
+  available in the running build (a missing or empty profile id is rejected, calibrations are
+  compared key-order-independently), checks the ruleset/catalog/engine versions and that the
+  recorded engine variant/hash pair is known, and requires a naturally terminated run to end at
+  exactly the recorded outer tick count. A rollback therefore cannot silently re-score older
   replays under different physics.
 - `resultVersion`, `rulesetVersion` (`terrain-open-1-v14-candidate`) and `calibrated:false`
   are unchanged: official scoring still requires a separate contract decision.

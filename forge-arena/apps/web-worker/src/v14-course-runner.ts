@@ -6,7 +6,7 @@ import {CourseRulesEvaluator,computeCompetitionScore,PROVISIONAL_SCORING_CONFIG_
   type EvaluatorColliderSpec,type SubstepOutcome} from '@forge-arena/telemetry';
 import {createP2CourseEnvironment,resolveCourseForRun} from './p2p3-course-environment';
 import {V14_SCALAR_ENGINE,V14_SIMD_ENGINE,V14_LEGACY_SCALAR_ENGINE,type V14EngineIdentity,type V14ReplayRecord,type V14Result,type V14ResultReason,type V14Telemetry} from './v14-contract';
-import {V14_CUSTOM_PHYSICS_ID,V14_CUSTOM_PHYSICS_VERSION,V14_DEFAULT_PHYSICS_PROFILE,resolveRecordedV14PhysicsProfile,
+import {V14_CUSTOM_PHYSICS_ID,V14_CUSTOM_PHYSICS_VERSION,V14_DEFAULT_PHYSICS_PROFILE,resolveRecordedV14PhysicsProfile,sameV14Calibration,
   type V14Calibration,type V14PhysicsProfile,type V14PhysicsProfileId} from './v14-physics-profile';
 
 export function loadedEngineIdentity():V14EngineIdentity {
@@ -46,7 +46,7 @@ export class V14CourseRun {
     const claimed='physicsVersion' in selected&&'id' in selected?selected as V14PhysicsProfile:null;
     // A profile object must be a registered one, field for field; it can never relabel other physics as official.
     const profile=claimed?resolveRecordedV14PhysicsProfile(claimed.id,claimed.physicsVersion):null;
-    if(claimed&&profile&&JSON.stringify(claimed.calibration??null)!==JSON.stringify(profile.calibration??null))throw new RangeError('Unregistered calibration for v1.4 physics '+profile.physicsVersion);
+    if(claimed&&profile&&!sameV14Calibration(claimed.calibration,profile.calibration))throw new RangeError('Unregistered calibration for v1.4 physics '+profile.physicsVersion);
     const calibration:V14Calibration|undefined=profile?profile.calibration:selected as V14Calibration;
     this.physicsId=profile?profile.id:V14_CUSTOM_PHYSICS_ID;
     this.physicsVersion=profile?profile.physicsVersion:V14_CUSTOM_PHYSICS_VERSION;
@@ -178,13 +178,22 @@ export interface V14ReplayVerification {
 export function verifyV14Replay(record:V14ReplayRecord,engine:V14EngineIdentity=loadedEngineIdentity()):V14ReplayVerification {
   if(record.replayFormat!=='forge-v14-replay-1')throw new RangeError('Unknown v1.4 replay format');
   const profile=resolveRecordedV14PhysicsProfile(record.physicsProfile,record.physicsVersion);
-  if(JSON.stringify(profile.calibration??null)!==JSON.stringify(record.physicsCalibration))throw new RangeError('v1.4 replay calibration does not match '+profile.physicsVersion);
+  if(!sameV14Calibration(profile.calibration,record.physicsCalibration))throw new RangeError('v1.4 replay calibration does not match '+profile.physicsVersion);
+  if(record.rulesetVersion!=='terrain-open-1-v14-candidate'||record.catalogVersion!=='ground-1.2'||record.engineVersion!=='0.21.0')
+    throw new RangeError('Unsupported v1.4 replay ruleset/catalog/engine version');
+  // Recorded engine must be a known variant/hash pair. Scalar and SIMD are verified bit-identical
+  // (cross-engine/architecture parity gates), so a record may be re-simulated on either.
+  if(![V14_LEGACY_SCALAR_ENGINE,V14_SCALAR_ENGINE,V14_SIMD_ENGINE].some(x=>x.engineVariant===record.engineVariant&&x.engineWasmSha256===record.engineWasmSha256))
+    throw new RangeError('Unknown v1.4 replay engine identity');
   if(!Number.isSafeInteger(record.outerTicks)||record.outerTicks<0)throw new RangeError('Invalid replay outer tick count');
   const run=new V14CourseRun(record.machineJson,record.courseId,record.seed??undefined,profile,engine);
   try{
-    for(let i=0;i<record.outerTicks&&!run.done;i++)run.step();
+    let executed=0;
+    for(;executed<record.outerTicks&&!run.done;executed++)run.step();
     if(!run.done)run.abort();
     const result=run.result(),e=record.expected,mismatches:string[]=[];
+    // A naturally terminated run must have ended at exactly the recorded outer tick count.
+    if(executed!==record.outerTicks)mismatches.push('outerTicks');
     if(result.machineHash!==record.machineHash)mismatches.push('machineHash');
     if(result.courseHash!==record.courseHash)mismatches.push('courseHash');
     if(result.reason!==e.reason)mismatches.push('reason');
