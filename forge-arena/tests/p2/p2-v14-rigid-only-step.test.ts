@@ -46,3 +46,16 @@ it('measures identical v1.4 physics outputs, with the same WASM kernels in both 
     const report=[false,true,true,false,false,true,true,false].map(x=>run(x,false));console.log('RIGID_ONLY_BENCH '+JSON.stringify({fixture,old,fast,report}));
   }
 },90000);
+it('drains events enabled after a probe obtains a live collider',()=>{
+  const a=new RapierPhysicsAdapter({substepDt:1/120,internalSubsteps:1});
+  try{
+    a.createBody({id:'floor',type:'fixed'});
+    a.createCollider({id:'base',bodyId:'floor',shape:{kind:'box',halfExtents:[1,.1,1]},frictionMu:.5});
+    a.createBody({id:'ball',type:'dynamic',translation:[0,.29,0]});
+    a.createCollider({id:'wheel',bodyId:'ball',shape:{kind:'sphere',radius:.2},frictionMu:.5,density:10});
+    a.getRapierCollider('wheel').setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+    a.stepSubstep();
+    expect(a.drainContactEvents().length).toBeGreaterThan(0);
+    expect(a.drainContactEvents()).toEqual([]);
+  }finally{a.dispose();}
+});

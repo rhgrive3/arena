@@ -30,6 +30,7 @@ assert(expectedDefault in versions,'unknown FORGE_V14_PHYSICS_PROFILE '+expected
 const browsers=Object.entries({chromium,firefox,webkit}).filter(([name])=>!process.env.FORGE_V14_BROWSERS||process.env.FORGE_V14_BROWSERS.split(',').includes(name));
 assert(browsers.length>0,'no browsers selected');
 const assertPhysics=(name,probe,id)=>{
+  assert.equal(probe.poseTick,probe.result.ticks,name+' terminal snapshot tick');
   assert.equal(probe.result.physicsProfile,id,name+' physics profile');
   assert.equal(probe.result.physicsVersion,versions[id],name+' physics version');
   assert.equal(probe.replay?.replayFormat,'forge-v14-replay-1',name+' replay missing');

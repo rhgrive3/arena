@@ -698,6 +698,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   private substepCount = 0;
   private topologyVersion = 0;
   private hasActiveEventColliders = false;
+  private colliderExposed = false;
   // Opt-in internal v1.4 mode only. The general adapter API and legacy probes
   // continue to use fresh public Rapier getters; topology mutations disable it.
   private fixedReadback: {indices:Map<string,number>;ids:readonly string[];handles:number[];joints:readonly JointRecord[];staticFields?:StaticBodyFields[];batch?:BodyBatchRead;facades?:KinematicBody[]} | null = null;
@@ -1378,8 +1379,8 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
     if (colliderIdA === colliderIdB) {
       throw new RangeError(`Cannot exclude collider "${colliderIdA}" against itself`);
     }
-    const cA = this.getRapierCollider(colliderIdA);
-    const cB = this.getRapierCollider(colliderIdB);
+    const cA = this.lookupCollider(colliderIdA);
+    const cB = this.lookupCollider(colliderIdB);
     const alreadyExcluded = this.excludedColliderPairs.has(cA.handle, cB.handle);
 
     if (excluded && !alreadyExcluded) {
@@ -2247,7 +2248,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   }
 
   private collectSubstepEventsFromQueue(): void {
-    if (!this.hasActiveEventColliders && !this.worldExposed) return;
+    if (!this.hasActiveEventColliders && !this.worldExposed && !this.colliderExposed) return;
     this.eventQueue.drainCollisionEvents((handle1, handle2, started) => {
       let colliderA = this.handleToColliderId.get(handle1) ?? null;
       let colliderB = this.handleToColliderId.get(handle2) ?? null;
@@ -3045,6 +3046,13 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   }
 
   getRapierCollider(colliderId: string): RAPIER.Collider {
+    const collider = this.lookupCollider(colliderId);
+    // The caller can enable contact events at any time, without exposing the whole world.
+    this.colliderExposed = true;
+    return collider;
+  }
+
+  private lookupCollider(colliderId: string): RAPIER.Collider {
     this.assertNotDisposed();
     this.fixedReadback=null;
     const record = this.colliderRecords.get(colliderId);

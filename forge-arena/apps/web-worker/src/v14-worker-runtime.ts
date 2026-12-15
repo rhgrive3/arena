@@ -36,7 +36,13 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
     a.bodyCount=runner.bodyCount;a.buffer=new ArrayBuffer(a.bodyCount*28);
     let deadline=performance.now();
     const snapshot=()=>{
-      if(!runner||a.inFlight||a.buffer===null)return;
+      if(!runner)return;
+      // Intermediate frames may be dropped. The terminal pose must precede result
+      // even if the main thread is still holding the previous transfer.
+      if(a.inFlight||a.buffer===null){
+        if(!runner.done)return;
+        a.buffer=new ArrayBuffer(a.bodyCount*28);
+      }
       runner.writePoses(a.buffer);
       if (!new Float32Array(a.buffer).every(Number.isFinite)) return;
       const buffer=a.buffer;a.buffer=null;a.inFlight=true;
@@ -44,7 +50,7 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
     };
     snapshot();
     while(!runner.done){
-      if(a.aborted){runner.abort();break;}
+      if(a.aborted){runner.abort();snapshot();break;}
       if(a.paused){await sleep(16);deadline=performance.now();continue;}
       const chunk=msg.realtime?2:16;
       const start=performance.now();

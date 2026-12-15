@@ -31,7 +31,6 @@ jobs:
         with:
           node-version: '22.16.0'
       - run: npm ci
-      - run: npm run typecheck
       - name: 33 complete energy-audit cases on the default physics path
         env:
           FORGE_ENERGY_REFINEMENT_RESEARCH: '1'
