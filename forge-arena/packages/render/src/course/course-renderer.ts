@@ -28,6 +28,9 @@ export interface CourseSceneOptions {
   readonly showFallPlane?: boolean;
   /** Disable procedural canvas PBR textures even when `document` exists (default: false). */
   readonly disableProceduralTextures?: boolean;
+  /** Optional OPEN artwork. This view owns and disposes the returned maps. */
+  readonly paintAsphalt?: () => THREE.CanvasTexture;
+  readonly paintGate?: (gate: CourseGate) => THREE.CanvasTexture;
 }
 
 export interface CourseSceneStats {
@@ -326,13 +329,13 @@ export class CourseSceneView {
     const maxChunkLengthM = Math.max(1, options.maxChunkLengthM ?? 8);
     const useProceduralTextures = !(options.disableProceduralTextures ?? false);
 
-    this.initSurfaceMaterials(useProceduralTextures);
+    this.initSurfaceMaterials(useProceduralTextures, options.paintAsphalt);
     this.buildTerrainChunks(maxChunkLengthM);
     this.buildObstacles();
     this.buildBoundaryLines();
     this.buildStartLine(useProceduralTextures);
     this.buildRunoutMarkings();
-    this.buildGates(useProceduralTextures);
+    this.buildGates(useProceduralTextures, options.paintGate);
     this.buildFallPlaneGrid(options.showFallPlane ?? false);
 
     // Highlight gate 0 as initial active target when gates exist
@@ -356,11 +359,13 @@ export class CourseSceneView {
     return tex;
   }
 
-  private initSurfaceMaterials(useProceduralTextures: boolean): void {
+  private initSurfaceMaterials(useProceduralTextures: boolean, paint?: CourseSceneOptions['paintAsphalt']): void {
     const materialIds: readonly TerrainMaterialId[] = ['asphalt', 'rock', 'gravel', 'wet'];
     for (const id of materialIds) {
       const spec = SURFACE_STYLES[id];
-      const map = useProceduralTextures ? createProceduralSurfaceTexture(id) : null;
+      const map = useProceduralTextures
+        ? (id==='asphalt' && paint ? paint() : createProceduralSurfaceTexture(id))
+        : null;
       if (map) {
         this.trackTexture(map);
       }
@@ -772,7 +777,7 @@ export class CourseSceneView {
   // 6. Intermediate Gate Arches & Distinct GOAL Arch (Spec 8.2 & 11)
   // --------------------------------------------------------------------------
 
-  private buildGates(useProceduralTextures: boolean): void {
+  private buildGates(useProceduralTextures: boolean, paint?: CourseSceneOptions['paintGate']): void {
     const gatesGroup = new THREE.Group();
     gatesGroup.name = 'course-gates';
 
@@ -840,8 +845,8 @@ export class CourseSceneView {
     const goalThresholdGeom = this.trackGeometry(new THREE.PlaneGeometry(this.course.widthM, 0.42));
     goalThresholdGeom.rotateX(-Math.PI / 2);
 
-    const plaqueGeom = this.trackGeometry(new THREE.PlaneGeometry(1.1, 0.28));
-    const goalPlaqueGeom = this.trackGeometry(new THREE.PlaneGeometry(1.8, 0.45));
+    const plaqueGeom = this.trackGeometry(new THREE.PlaneGeometry(...(paint ? [1.92, 0.32] : [1.1, 0.28])));
+    const goalPlaqueGeom = this.trackGeometry(new THREE.PlaneGeometry(...(paint ? [this.course.widthM + 0.48, 0.7] : [1.8, 0.45])));
     const clearedBadgeGeom = this.trackGeometry(new THREE.BoxGeometry(0.24, 0.24, 0.24));
 
     for (const gate of this.course.gates) {
@@ -904,12 +909,13 @@ export class CourseSceneView {
       const label = isGoal ? 'GOAL' : `G${gate.index + 1}`;
       const sublabel = `${gate.sM}m`;
       const plaqueTex = useProceduralTextures
-        ? createPlaqueTexture(label, sublabel, isGoal)
+        ? (paint ? paint(gate) : createPlaqueTexture(label, sublabel, isGoal))
         : null;
       if (plaqueTex) {
         this.trackTexture(plaqueTex);
       }
       const plaqueMat = this.trackMaterial(
+        paint && plaqueTex ? new THREE.MeshBasicMaterial({map:plaqueTex, toneMapped:false}) :
         new THREE.MeshStandardMaterial({
           color: plaqueTex ? 0xffffff : isGoal ? 0xf97316 : 0x475569,
           map: plaqueTex,

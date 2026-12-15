@@ -450,6 +450,10 @@ export async function mountArenaViewport(
   });
 
   const art=open?await import('./race-art'):null;
+  // Gate text is rasterized only once. Start loading the face before painting,
+  // and keep the canvas fallback usable if the font is unavailable.
+  if(art&&document.fonts)await document.fonts.load('88px "Arena Timing"').catch(()=>[]);
+  const artwork=art ? {paintAsphalt:art.paintAsphalt,paintGate:art.paintGate} : undefined;
   const removeSky=art?.skyline(engine.scene);
   let removeCanyon=art?.canyon(engine.scene,courseData,renderMod.sampleCourseTerrainHeight);
   let removePaint:(()=>void)|undefined;
@@ -460,16 +464,17 @@ export async function mountArenaViewport(
   };
   if(open){
     const lights=engine.getLighting();
-    lights.hemisphereLight.intensity=2.1;
+    lights.hemisphereLight.intensity=1.75;
     lights.hemisphereLight.groundColor.set(0xffc894);
     lights.keyLight.intensity=3.05;
+    lights.keyLight.color.set(0xffe5c5);
     const cam=engine.getCamera() as THREE.PerspectiveCamera;
     cam.fov=54;cam.near=.035;cam.updateProjectionMatrix();
   }
   leakStats.mountCount += 1;
   leakStats.activeViewports += 1;
 
-  courseView = new renderMod.CourseSceneView(courseData);
+  courseView = new renderMod.CourseSceneView(courseData,artwork);
   engine.scene.add(courseView.group);
 
   const rebuildMachine = (ir: MachineIR | null): void => {
@@ -574,7 +579,7 @@ export async function mountArenaViewport(
       }
       courseData = canonicalRenderCourse(courseId, seed);updateCanyon();
       currentCourseKey = courseId + ':' + (seed ?? (courseData.kind === 'competition' ? 101 : 'fixed'));
-      courseView = new renderMod.CourseSceneView(courseData);
+      courseView = new renderMod.CourseSceneView(courseData,artwork);
       engine.scene.add(courseView.group);
       engine.renderOnce();
     },
@@ -605,7 +610,7 @@ export async function mountArenaViewport(
           const next = canonicalRenderCourse(options.courseId, options.courseSeed);
           if (courseView) { engine.scene.remove(courseView.group); courseView.dispose(); }
           courseData = next; currentCourseKey = key;updateCanyon();
-          courseView = new renderMod.CourseSceneView(courseData); engine.scene.add(courseView.group);
+          courseView = new renderMod.CourseSceneView(courseData,artwork); engine.scene.add(courseView.group);
         }
       }
       if (options?.machineIr && options.machineIr !== currentIr) rebuildMachine(options.machineIr);

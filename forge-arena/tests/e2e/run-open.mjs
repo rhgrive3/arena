@@ -20,7 +20,6 @@ try{
     return Array.from(document.fonts).filter(f=>f.status==='loaded').map(f=>f.family).sort();
   }),['Arena Display','Arena Timing']);
   for(const {width,height} of [{width:320,height:568},...REQUIRED_VIEWPORTS]){
-
     await p.setViewportSize({width,height});
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&
       [...document.querySelectorAll('nav button,#cup,#practice,#customize')].every(b=>{
