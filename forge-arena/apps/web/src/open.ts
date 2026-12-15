@@ -46,7 +46,8 @@ function preview(){
   view?.updatePlaybackFrame(0,0,[],{machineIr:ir,courseId:course.value,progress:0});
 }
 function reset(){
-  document.body.classList.remove('finished');
+  document.body.classList.remove('finished','victory');
+  delete document.body.dataset.lamps;
   el('countdown').textContent='';
   finishes.length=0;
   btn('download').disabled=true;
@@ -64,14 +65,16 @@ function apply(raw:string,custom=true){
   view?.setLivery?.(!custom&&wantsPaint);
   machine=raw;ir=result.ir;root=ir.bodies.findIndex(b=>b.isRoot);
   const m=JSON.parse(raw);
-  el('machineName').textContent=m.name;
+  el('machineName').textContent=custom?m.name:model.toUpperCase();
+  el('number').textContent=custom?'✦':({Atlas:'01',Kestrel:'02',Swift:'03'})[model];
+  el('tuningInfo').textContent=custom?'CUSTOM':input('speed').value+' m/s　·　'+select('gear').value+' : 1';
   el('specs').textContent=ir.metrics.totalMassKg.toFixed(2)+' kg · '+ir.metrics.totalCostCr+' / 1000 cr · '+m.parts.length+' パーツ';
   input('skin').checked=!custom&&wantsPaint;
   el('hint').textContent=custom?'カスタム機体。ベース機体を選ぶと設定が置き換わります。':hints[model];
   for(const b of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-model]')))b.setAttribute('aria-pressed',String(!custom&&b.dataset.model===model));
   input('speed').disabled=input('steer').disabled=select('gear').disabled=custom;
   reset();preview();
-  feedback.textContent=custom?'カスタム機体 · 検証済み':'試走で練習　/　5 コースの合計成績で勝負';
+  feedback.textContent=custom?'カスタム機体 · 検証済み':'';
 }
 function tune(){
   el('speedValue').textContent=input('speed').value+' m/s';
@@ -96,11 +99,19 @@ btn('download').onclick=()=>{
     results:runs.map(f=>f.result)},null,2),'forge-open.json');
 };
 
+let stageName='',phaseLabel='',sessionIsCup=false,failed=false;
 function busy(active:boolean){
+  view?.setMoving?.(active);
   if(active)drawer.close();
   document.body.classList.toggle('racing',active);
   document.body.classList.toggle('finished',!active&&finishes.length>0);
   if(!active){
+    delete document.body.dataset.lamps;
+    if(finishes.length>0&&finishes.every(f=>f.result.reason==='FINISHED')&&
+      (finishes.length===5||!sessionIsCup)&&!failed){
+      el('finishRibbon').textContent=finishes.length===5?'CUP CLEAR!':'FINISH!';
+      document.body.classList.add('victory');
+    }
     el('countdown').textContent='';
     if(finishes.length===5)el('phase').textContent='CUP  ·  '+finishes.filter(f=>f.result.reason==='FINISHED').length+' / 5 完走';
   }
@@ -110,10 +121,16 @@ function busy(active:boolean){
   for(const id of ['abort','pause'])btn(id).hidden=!active;
   for(const id of ['edit','load','verify','download'])btn(id).disabled=active||(id==='download'&&!finishes.length);
   course.disabled=el<HTMLFieldSetElement>('tuning').disabled=input('fast').disabled=active;
+  document.body.classList.remove('paused');
   paused=false;btn('pause').textContent='一時停止';
 }
 function control(){
-  session?.control(paused||document.hidden?'pause':'resume');
+  if(!session)return;
+  const stop=paused||document.hidden;
+  view?.setMoving?.(!stop);
+  el('phase').textContent=stop?'PAUSED':phaseLabel;
+  document.body.classList.toggle('paused',stop);
+  session.control(stop?'pause':'resume');
 }
 document.addEventListener('visibilitychange',control);
 btn('pause').onclick=()=>{paused=!paused;btn('pause').textContent=paused?'再開':'一時停止';control();};
@@ -128,9 +145,12 @@ function update(m:Update){
     view.updatePlaybackFrame(m.tick,m.tick/120,[],{physicalPlayback:true,bodyPoses:poses,bodyPos:poses[root]!.position,machineIr:ir,progress:m.progress});
   }else{
     const t=m.telemetry;
+    document.body.dataset.lamps=t.phase==='SETTLING'?String(Math.min(3,1+Math.floor(t.tick/120))):t.tick<70?'go':'';
     el('countdown').textContent=t.phase==='SETTLING'?String(Math.max(1,Math.ceil(3-t.tick/120))):t.tick<70?'GO!':'';
-    el('phase').textContent=t.phase==='SETTLING'?'整定中 '+(3-t.tick/120).toFixed(1)+' s':'RUNNING';
+    phaseLabel=t.phase==='SETTLING'?'整定中 '+(3-t.tick/120).toFixed(1)+' s':'RUNNING';
+    if(!paused)el('phase').textContent=phaseLabel;
     if(t.phase==='COMPETITION'){
+      if(feedback.textContent!==stageName)feedback.textContent=stageName;
       el('time').textContent=(t.tick/120).toFixed(2);
       el('velocity').textContent=t.speedMps.toFixed(2);
       el('dial').style.setProperty('--speed',Math.min(270,t.speedMps*32)+'deg');
@@ -181,6 +201,7 @@ function renderBoard(){
 async function race(id:string,replay?:V14ReplayRecord[],results?:unknown[]){
   if(session)return;
   const current=session=new OpenSession();
+  sessionIsCup=id==='cup';failed=false;
   reset();busy(true);el('splits').replaceChildren();
   try{
     const {entry}=await current.race({machine,course:id,realtime:!input('fast').checked,replay,results,
@@ -191,7 +212,9 @@ async function race(id:string,replay?:V14ReplayRecord[],results?:unknown[]){
         el('time').textContent=el('velocity').textContent='0.00';
         el('energy').textContent='0';
         progress.value=0;el('phase').textContent='準備中';el('points').textContent='—';
-        feedback.textContent=(replay?'照合中 · ':'')+(id==='cup'?(i+1)+' / 5 · ':'')+names[name]+' · 3 秒間の整定後にスタート';
+        phaseLabel='準備中';
+        stageName=(replay?'照合中 · ':'')+(id==='cup'?(i+1)+' / 5 · ':'')+names[name];
+        feedback.textContent=stageName+' · 3 秒間の整定後にスタート';
       },onUpdate:update,onFinish:finish});
     if(entry?.status==='RANKED'){
       board.set(entry.entryId,{entry,name:JSON.parse(machine).name,machine,
@@ -210,7 +233,7 @@ async function race(id:string,replay?:V14ReplayRecord[],results?:unknown[]){
         r.reason==='TIME_LIMIT'?'制限時間に到達しました。':r.reason+' · 計測データで原因を確認してください。';
     }
     if(replay)feedback.textContent='リプレイ一致 · '+feedback.textContent;
-  }catch(e){showError(e);}
+  }catch(e){failed=true;showError(e);}
   finally{session=null;busy(false);}
 }
 btn('practice').onclick=()=>void race(course.value);

@@ -40,7 +40,9 @@ try{
   await p.click('#fast');
   await p.selectOption('#course','lab-flat');
   await p.click('#practice');
-  await p.click('#pause');await p.click('#pause');
+  await p.click('#pause');
+  assert.equal(await p.textContent('#phase'),'PAUSED');
+  await p.click('#pause');
   const wait=async()=>{
     await p.waitForSelector('#practice:visible',{timeout:240000});
     console.log(await p.textContent('#feedback'));
@@ -48,6 +50,7 @@ try{
   await wait();
   console.log((await p.textContent('#stats')).slice(0,680));
   assert.match(await p.textContent('#splits'),/FINISHED/);
+  assert(await p.locator('body.victory').count());
   await p.click('[data-panel=analysis]');
   const download=p.waitForEvent('download');
   await p.click('#download');
@@ -62,6 +65,7 @@ try{
   replay.runs[0].expected.energyJ++;
   await verify();
   assert.match(await p.textContent('#feedback'),/一致しません/);
+  assert.equal(await p.locator('body.victory').count(),0);
   await p.click('#customize');
   await p.click('[data-model=Atlas]');
   await p.selectOption('#gear','10');

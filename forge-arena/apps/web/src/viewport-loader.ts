@@ -350,6 +350,7 @@ export interface ArenaPlaybackFrameOptions {
 
 export interface ArenaViewportController {
   setLivery?(enabled:boolean):void;
+  setMoving?(moving:boolean):void;
   setMachine(ir: MachineIR | null): void;
   setCourse(courseId: string, seed?: number): void;
   setCameraMode(mode: ArenaCameraMode): void;
@@ -389,6 +390,23 @@ export async function mountArenaViewport(
   const ghostViews = new Map<string, InstanceType<typeof renderMod.MachineSceneView>>();
   let disposed = false;
 
+  // Limit fill rate only while following a live car, after a sustained
+  // deficit. The DOM controls and readouts always remain at native resolution.
+  let moving=false,slowFrames=0,fastFrames=0;
+  const budget=(dt:number)=>{
+    if(!moving||dt<=0)return;
+    slowFrames=dt>1000/30?slowFrames+1:0;
+    fastFrames=dt<1000/55?fastFrames+1:0;
+    if(slowFrames<6&&fastFrames<90)return;
+    const renderer=engine.getRenderer();
+    if(renderer){
+      const full=Math.min(window.devicePixelRatio||1,1.5);
+      const ratio=renderer.getPixelRatio();
+      const next=slowFrames>=6?Math.max(full*.75,ratio*.85):Math.min(full,ratio*1.1);
+      if(Math.abs(next-ratio)>.001)renderer.setPixelRatio(next);
+    }
+    slowFrames=fastFrames=0;
+  };
   const engine = new renderMod.ViewportEngine({
     container: hostEl,
     qualityPreset: initialQuality,
@@ -412,6 +430,7 @@ export async function mountArenaViewport(
       onAnnounce?.(`ARENA 3Dビューポートエラー: ${err.code}`, 'assertive');
     },
     onFrame: (dtMs) => {
+      budget(dtMs);
       cameraCtrl?.update(dtMs / 1000);
     },
     onHudPerfUpdate: (snap) => {
@@ -483,7 +502,11 @@ export async function mountArenaViewport(
       },
     );
     cameraCtrl.setFollowTarget([0, 0.35, -2.0], [0, 0, -1]);
-    cameraCtrl.resetView(open?0.57:2.5, [0, 0.35, -2.0]);
+    cameraCtrl.resetView(open?0.66:2.5, [0, 0.35, -2.0]);
+    if(open){
+      cameraCtrl.setReducedMotion(true);
+      cameraCtrl.setReducedMotion(reducedMotion);
+    }
   }
 
   // Stop issuing identical draws while the designer is reading or editing.
@@ -498,7 +521,15 @@ export async function mountArenaViewport(
     }
   };
   const events=new AbortController();
-  const resize=open?new ResizeObserver(wake):null;
+  let portrait=hostEl.clientHeight>hostEl.clientWidth;
+  const resize=open?new ResizeObserver(()=>{
+    const next=hostEl.clientHeight>hostEl.clientWidth;
+    if(next!==portrait&&cameraCtrl?.getMode()==='chase'){
+      cameraCtrl.resize(hostEl.clientWidth,hostEl.clientHeight);
+      cameraCtrl.resetView(.66);
+    }
+    portrait=next;wake();
+  }):null;
   if(open){
     resize?.observe(hostEl);
     for(const type of ['pointerdown','pointermove','wheel','webglcontextrestored']){
@@ -518,6 +549,11 @@ export async function mountArenaViewport(
   };
 
   return {
+    setMoving(active:boolean){
+      if(disposed||!open||moving===active)return;
+      moving=active;slowFrames=fastFrames=0;
+      if(!active){engine.resize();wake();}
+    },
     setLivery(enabled:boolean){
       if(disposed||!art||enabled===paintEnabled)return;
       paintEnabled=enabled;removePaint?.();
@@ -617,7 +653,7 @@ export async function mountArenaViewport(
       const gateIdx = courseData.gates.findIndex((g) => s < g.sM);
       courseView?.highlightGate(gateIdx === -1 ? courseData.gates.length : gateIdx);
 
-      cameraCtrl?.setFollowTarget([px, py+(open ? .175 : 0), pz], open&&!options?.physicalPlayback?[0.22,0,-0.975]:[0,0,-1]);
+      cameraCtrl?.setFollowTarget([px, py+(open ? .175 : 0), pz], open&&!options?.physicalPlayback?[0.33,0,-0.944]:[0,0,-1]);
       engine.updateShadowTarget({ x: px, y: py, z: pz });
 
       const activeIds = new Set(ghosts.map((g) => g.runId));
