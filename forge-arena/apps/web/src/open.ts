@@ -15,6 +15,7 @@ const editor=el<HTMLDialogElement>('editor'),progress=el<HTMLProgressElement>('p
 const drawer=el<HTMLDialogElement>('drawer');
 function panel(id:string){
   for(const name of ['garage','records','analysis'])el(name).hidden=id!==name;
+  el('panelName').textContent=id==='garage'?'GARAGE':id==='records'?'RANKING':'RACE LOG';
   if(!drawer.open)drawer.showModal();
   drawer.scrollTop=0;
 }
@@ -73,6 +74,12 @@ function apply(raw:string,custom=true){
   el('hint').textContent=custom?'カスタム機体。ベース機体を選ぶと設定が置き換わります。':hints[model];
   for(const b of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-model]')))b.setAttribute('aria-pressed',String(!custom&&b.dataset.model===model));
   input('speed').disabled=input('steer').disabled=select('gear').disabled=custom;
+  for(const key of ['speed','steer']){
+    const slider=input(key),min=Number(slider.min),max=Number(slider.max);
+    slider.style.setProperty('--fill',100*(slider.valueAsNumber-min)/(max-min)+'%');
+    document.querySelector<HTMLButtonElement>('[data-minus='+key+']')!.disabled=custom||slider.valueAsNumber<=min;
+    document.querySelector<HTMLButtonElement>('[data-plus='+key+']')!.disabled=custom||slider.valueAsNumber>=max;
+  }
   reset();preview();
   feedback.textContent=custom?'カスタム機体 · 検証済み':'';
 }
@@ -84,6 +91,13 @@ function tune(){
 }
 document.querySelectorAll<HTMLButtonElement>('[data-model]').forEach(b=>b.onclick=()=>{model=b.dataset.model as Frame;tune();});
 for(const id of ['speed','steer','gear'])el(id).oninput=tune;
+document.querySelectorAll<HTMLButtonElement>('.adjust button').forEach(b=>{
+  b.onclick=()=>{
+    if(b.dataset.plus)input(b.dataset.plus).stepUp();
+    else input(b.dataset.minus!).stepDown();
+    tune();
+  };
+});
 course.onchange=()=>{reset();preview();feedback.textContent='試走 · '+names[course.value];};
 select('camera').onchange=()=>view?.setCameraMode(select('camera').value as ArenaCameraMode);
 btn('help').onclick=()=>el<HTMLDialogElement>('guide').showModal();

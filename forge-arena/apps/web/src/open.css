@@ -22,7 +22,15 @@ legend{padding:0 0 8px}
 #models button{padding:10px 2px;font-size:1rem}
 small{display:block;font-weight:400}
 #hint{margin:10px 0 18px;min-height:3.1em}
-input[type=range]{width:100%;margin:0 0 12px;height:32px;cursor:pointer}
+.adjust{display:grid;grid-template-columns:44px 1fr 44px;gap:12px;align-items:center;margin:0 0 10px}
+.adjust input{appearance:none;width:100%;min-width:0;height:44px;cursor:pointer;margin:0;background:
+  repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),#12245599 0 10%) center/100% 10px no-repeat,
+  linear-gradient(90deg,#46f4ff,var(--hot) var(--fill),#0b1736 var(--fill)) center/100% 10px no-repeat}
+.adjust input::-webkit-slider-thumb{appearance:none;width:22px;height:26px;border-radius:7px;border:3px solid white;background:var(--hot);box-shadow:0 3px #de6d00,0 5px #0b1736}
+.adjust input::-moz-range-thumb{width:16px;height:20px;border-radius:7px;border:3px solid white;background:var(--hot);box-shadow:0 3px #de6d00,0 5px #0b1736}
+.adjust button{font:900 1.35rem/1 var(--heavy);min-height:44px;padding:0}
+#drawer output{font:italic 900 1.1rem var(--heavy)}
+#drawer #hint{font-size:.88rem;line-height:1.45;margin:13px 0 12px;min-height:0}
 label{font-size:.94rem;font-weight:600}output,.metrics,#specs,#splits{font-variant-numeric:tabular-nums}
 #specs{margin:16px 0;border-top:1px solid var(--edge);padding-top:14px;overflow-wrap:anywhere}
 .actions{flex-wrap:wrap}
@@ -99,11 +107,29 @@ progress::-webkit-progress-bar{background:#425980}progress::-webkit-progress-val
 #dial small{font-weight:900;color:#ffde28}
 dialog{background:linear-gradient(145deg,#233d68,#101a36 76%);border:2px solid #7496c0;color:white;box-shadow:0 12px 60px #06102a99;border-radius:26px;padding:24px;width:min(94vw,690px)}
 dialog::backdrop{background:#03112b88}
-#drawer>.section-title{justify-content:space-between}
+#drawer{--inset:clamp(14px,3vw,22px);padding:var(--inset);border:3px solid #def6ff;box-shadow:0 6px #5361be,0 10px #121c46,0 20px 56px #040f3190}
+#drawer>.section-title{justify-content:space-between;background:
+  linear-gradient(110deg,#632ad8 26%,transparent 85%),
+  repeating-conic-gradient(#ffffff24 0 25%,transparent 0 50%) 0 0/28px 28px,#3349bb;
+  padding:8px var(--inset) 11px;margin:calc(-1 * var(--inset)) calc(-1 * var(--inset)) 14px;border-bottom:3px solid #99adff}
+#drawer #panelName{font-size:clamp(1.2rem,5.6vw,1.8rem);letter-spacing:-.04em;color:white;text-shadow:0 3px #212072}
+#drawer button:not([data-model]),#pause{border:2px solid #9bcfff;background:linear-gradient(#368ef9,#214cdc);box-shadow:inset 0 2px #ffffff45,0 3px #10247c,0 5px #0c163d;text-shadow:0 2px #123b99}
+#drawer :is(#back,#edit,#load,.adjust button){color:#142b60;background:linear-gradient(white 40%,#b7dbff);border-color:white;text-shadow:none;box-shadow:0 3px #6d91cb,0 5px #0c163d}
+#drawer .actions button{display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;padding:6px;font-size:clamp(.8rem,3vw,1rem)}
+#drawer #back{font-size:.85rem;min-height:44px}
+#drawer button:active:enabled{translate:0 3px;box-shadow:0 1px #0c163d}
+#drawer #models button{background:linear-gradient(155deg,#40669e,#21355d 60%);box-shadow:inset 0 3px #ffffff33,0 4px #0a1333}
+#drawer #models button[aria-pressed=true]{background:linear-gradient(#fffa79,#ffbf0e);box-shadow:inset 0 4px #ffffff55,0 4px #de6d00,0 6px #101e44}
+#drawer .skin{font-size:.85rem;min-height:44px;margin:0 0 8px}
+#drawer .skin small{color:var(--dim);font-size:.75rem}
+#drawer #specs{margin:10px 0 2px;padding-top:9px}
+#drawer #board .row:first-child b{color:var(--hot);font-size:1.18rem}
+#drawer .row b{font-weight:900}
+.metrics{white-space:nowrap}
 #drawer>.section-title span{color:var(--hot);font:italic 900 .9rem var(--heavy);padding:0}
 #drawer small{color:inherit}
 #drawer #models button{border:2px solid #5774a1;border-radius:18px}
-#drawer #models button[aria-pressed=true]{background:var(--hot);color:#132247;border-color:#fff5a3}
+#drawer #models button[aria-pressed=true]{color:#132247;border-color:#fff5a3}
 #drawer label{gap:10px}
 .skin{justify-content:flex-start;margin:8px 0 16px}
 footer{padding:16px 0 0;font-size:.8rem}
@@ -280,7 +306,8 @@ body:not(.racing) #feedback:not(:empty){max-width:92vw;bottom:177px;padding:6px 
 .racing #feedback{font-size:.83rem}
 #models button .car{height:45px}
 #drawer>.section-title{margin-bottom:8px}
-#drawer #hint{min-height:0}
+.metrics{font-size:clamp(.56rem,2.5vw,.72rem)}
+.metrics b{font-size:clamp(.77rem,3.6vw,1rem)}
 body[data-lamps]:not([data-lamps=""]):not(.paused) #lights{top:23%}
 .racing #countdown{top:37%}
 .victory #finishRibbon{top:40%}

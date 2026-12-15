@@ -104,7 +104,7 @@
 <div id="cameraBar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7H7L9 4H15L18 7H22V20H2ZM16 13A4 4 0 1 0 8 13A4 4 0 1 0 16 13" fill="white" fill-rule="evenodd"/></svg><select id="camera" aria-label="カメラ"><option value="chase">追走カメラ</option><option value="orbit">自由視点</option><option value="top">真上</option><option value="side">側面</option></select></div>
 <div id="hud"><span id="phase">READY</span>
 <progress id="progress" value="0" max="1" aria-label="合法進捗"></progress>
-<div class="metrics"><div>TIME <b id="time">0.00</b> s</div><div>ENERGY <b id="energy">0</b> J</div><div>SCORE <b id="points">—</b> pt</div></div></div>
+<div class="metrics"><div>TIME / s<b id="time">0.00</b></div><div>ENERGY / J<b id="energy">0</b></div><div>SCORE / pt<b id="points">—</b></div></div></div>
 <div id="lights" aria-hidden="true"><i></i><i></i><i></i></div>
 <div id="countdown" aria-live="off"></div>
 <div id="finishRibbon" aria-hidden="true">FINISH!</div>
@@ -117,7 +117,7 @@
 <div class="start"><p id="feedback" role="status"></p>
 <div class="actions"><label id="turbo"><input type="checkbox" id="fast">高速</label><button id="practice"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#timer"/></svg><span><small>FREE RUN</small>試走</span></button><button id="cup"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#trophy"/></svg><span><small>5 COURSE CUP</small>カップに挑戦</span><i>❯❯</i></button><button id="pause" hidden>一時停止</button><button id="abort" hidden>中断</button></div></div></div>
 </main>
-<dialog id="drawer"><div class="section-title"><span>FORGE &nbsp; / &nbsp; TERRAIN OPEN</span><button id="back">コースへ　×</button></div>
+<dialog id="drawer"><div class="section-title"><span id="panelName"></span><button id="back">コースへ　×</button></div>
 <section id="garage">
   <div class="section-title"><h2>機体を選ぶ</h2><button id="edit">JSON 編集</button></div>
   <fieldset id="tuning">
@@ -125,14 +125,18 @@
     <div id="models"><button data-model="Atlas" aria-pressed="true"><svg class="car" aria-hidden="true" viewBox="0 0 140 78"><use href="#buggy"/></svg>Atlas<small>安定型</small></button><button data-model="Kestrel"><svg class="car" aria-hidden="true" viewBox="0 0 140 78"><use href="#buggy"/></svg>Kestrel<small>ワイド</small></button><button data-model="Swift"><svg class="car" aria-hidden="true" viewBox="0 0 140 78"><use href="#buggy"/></svg>Swift<small>軽量型</small></button></div>
     <p id="hint"></p>
     <label for="speed">目標速度 <output id="speedValue"></output></label>
-    <input id="speed" type="range" min="1.5" max="7" step=".1" value="3">
+    <div class="adjust"><button data-minus="speed" aria-label="目標速度を下げる">−</button>
+      <input id="speed" type="range" min="1.5" max="7" step=".1" value="3">
+      <button data-plus="speed" aria-label="目標速度を上げる">+</button></div>
     <label for="steer">操舵ゲイン <output id="steerValue"></output></label>
-    <input id="steer" type="range" min="0" max="5" step=".1" value="2">
+    <div class="adjust"><button data-minus="steer" aria-label="操舵ゲインを下げる">−</button>
+      <input id="steer" type="range" min="0" max="5" step=".1" value="2">
+      <button data-plus="steer" aria-label="操舵ゲインを上げる">+</button></div>
     <label for="gear">減速比<select id="gear"><option value="10">10 : 1</option><option value="15">15 : 1</option><option value="20">20 : 1</option></select></label>
   </fieldset>
   <div id="specs"></div>
-  <label class="skin"><input type="checkbox" id="skin" checked>レース外装を表示（標準機のみ・判定に影響なし）</label>
-  <div class="actions"><button id="load">機体を開く</button><button id="save">機体を保存</button></div>
+  <label class="skin"><input type="checkbox" id="skin" checked>レース外装 <small>標準機のみ・判定は共通</small></label>
+  <div class="actions"><button id="load"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h7l3 3h7v3M3 19l3-8h16l-3 8Z"/></svg>機体を開く</button><button id="save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5"/></svg>機体を保存</button></div>
   <input type="file" accept=".json" id="machineFile" hidden>
 </section>
 <section id="analysis">
@@ -142,11 +146,11 @@
   <details><summary>計測データ</summary><pre id="stats">走行待機中</pre></details>
 </section>
 <section id="records">
-  <div class="section-title"><h2>順位表</h2><span>この端末 · LOCAL</span></div>
+  <div class="section-title"><h2>順位表</h2><span>このページ内</span></div>
   <p>完走数、平均得点、平均進捗の順に比較。全完走の同点時は総時間、総消費の少ない順です。主催者は提出機体を基準ブラウザで再計算します。</p>
   <div id="board"></div>
 </section>
-<footer>FORGE ARENA &nbsp; / &nbsp; OPEN 1.4.1 <a href="diagnostics.html">旧版・検証ツール</a></footer>
+<footer>OPEN 1.4.1 <a href="diagnostics.html">旧版・検証ツール</a></footer>
 </dialog>
 <dialog id="editor"><div class="section-title"><h2>機体と制御式</h2><button id="cancel">閉じる</button></div>
 <p>controller の statements は上から実行します。outputs は各モーターへの指令です。機体の構造やセンサーも JSON で変更できます。</p>

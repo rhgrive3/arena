@@ -87,6 +87,16 @@ export default defineConfig(({command})=>({
   },
   worker: {
     format: 'es',
+    // The lazy runner must never import its side-effectful worker entry back.
+    // WebKit can evaluate that entry twice and attach two transfer handlers.
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (/\/web-worker\/src\/v14-(contract|physics-profile)\.ts$/.test(id)) return 'v14-shared';
+          return undefined;
+        },
+      },
+    },
     plugins: () => [forgeRapierGlue(packages), wasm()],
   },
   optimizeDeps: {
