@@ -24,6 +24,13 @@ try{
   await p.setViewportSize({width:390,height:844});
   assert.deepEqual(earlyWasm,[],'Initial UI must not load a physics engine before racing');
   await p.click('#customize');
+  for(const [id,step] of [['speed','2.9'],['steer','1.9']]){
+    const initial=await p.inputValue('#'+id);
+    await p.click('[data-minus='+id+']');
+    assert.equal(await p.inputValue('#'+id),step);
+    await p.click('[data-plus='+id+']');
+    assert.equal(await p.inputValue('#'+id),initial);
+  }
   await p.uncheck('#skin');
   await p.check('#skin');
   await p.click('[data-model=Swift]');
@@ -36,6 +43,8 @@ try{
   assert(await p.textContent('#errors'));
   m.controller.statements[0]='targetSpeed = 3.1';
   await p.fill('#source',JSON.stringify(m));await p.click('#apply');
+  assert(await p.isDisabled('[data-plus=speed]'));
+  assert(await p.isDisabled('[data-minus=steer]'));
   await p.click('#back');
   await p.click('#fast');
   await p.selectOption('#course','lab-flat');
