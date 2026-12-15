@@ -74,6 +74,17 @@ try{
       await page.evaluate(()=>{const validate=WebAssembly.validate.bind(WebAssembly);WebAssembly.validate=bytes=>bytes instanceof Uint8Array&&bytes.length===43?false:validate(bytes);});
       const fallback=await run('auto');
       assert.equal(fallback.result.engineVariant,'scalar');assert.deepEqual(comparable(fallback),comparable(a));
+      // A single practice run cannot detect detached-buffer failures at the course boundary.
+      // The official runner replays all five courses and compares every result field and input.
+      if(name==='webkit'&&expectedDefault==='v14-refined'){
+        await page.goto(new URL('official.html',url).href);
+        await page.waitForFunction(()=>typeof globalThis.adjudicate==='function');
+        const atlas=await fs.readFile('fixtures/open/Atlas.json','utf8');
+        const cup=await page.evaluate(machine=>globalThis.adjudicate([machine]),atlas);
+        assert.equal(cup.ranked[0].finishedCount,4);
+        assert.deepEqual(cup.results[0].results.map(r=>r.ticks),[1903,1976,1849,1230,1947]);
+        console.log('OPEN WebKit five-course replay matched');
+      }
       reports.push({name,defaultPhysics:s.result.physicsVersion,scalar:a.timing,simd:s.timing,reason:s.result.reason,ticks:s.result.ticks,
         rollbackPhysics:rs.result.physicsVersion,rollbackReason:rs.result.reason,rollbackTicks:rs.result.ticks,parity:true});
       console.log('V14_BROWSER '+JSON.stringify(reports.at(-1)));
