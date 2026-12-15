@@ -119,3 +119,22 @@ describe('v1.4 single-step drive accounting', () => {
     expect(d.outputTorqueNm).toBeCloseTo(motor.ratio*motor.ktNmPerA*d.currentA,10);
   });
 });
+
+it('reserves computer energy for every remaining microstep before allocating motor energy',()=>{
+  for(const n of [2,4,8,16]){
+    const dt=DRIVE_TICK_DT/n;
+    let battery=createInitialBatteryLedger(true,2*DRIVE_TICK_DT,1000);
+    let previous=audit;
+    for(let i=0;i<n;i++){
+      const plan=planSingleDriveTick(battery,[request({command:1})],0,dt,2*dt*(n-i-1));
+      expect(plan.motorCapJ).toBeLessThanOrEqual(1e-15);
+      expect(Math.abs(plan.drives[0]!.currentA)).toBeLessThanOrEqual(1e-12);
+      const out=settleSingleDriveTick(plan,displacement(0),previous,limits);
+      expect(out.reason).toBe('OK');
+      battery=out.ledger!;previous=out.audit;
+    }
+    expect(battery.cumulativeComputerEnergyJ).toBeCloseTo(2*DRIVE_TICK_DT,14);
+    expect(battery.cumulativeMotorBusEnergyJ).toBeLessThanOrEqual(1e-15);
+    expect(battery.remainingJ).toBeLessThanOrEqual(1e-15);
+  }
+});

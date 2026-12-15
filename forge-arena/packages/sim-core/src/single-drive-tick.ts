@@ -30,6 +30,7 @@ export interface PlannedDrive {
 }
 
 export interface DriveTickPlan {
+  readonly dt: number;
   readonly initialLedger: BatteryLedgerState;
   readonly computerEnergyJ: number;
   readonly controlPowered: boolean;
@@ -92,7 +93,11 @@ export function planSingleDriveTick(
   ledger: BatteryLedgerState,
   requests: readonly DriveRequest[],
   headroomFraction = 0,
+  dt = DRIVE_TICK_DT,
+  futureComputerReserveJ = 0,
 ): DriveTickPlan {
+  nonnegative(futureComputerReserveJ, 'future computer reserve');
+  if(![1,2,4,8,16].some(n=>dt===DRIVE_TICK_DT/n)) throw new RangeError('Unsupported drive dt');
   if (!Number.isFinite(headroomFraction)||headroomFraction<0||headroomFraction>=1) throw new RangeError('Invalid allocation headroom');
   nonnegative(ledger.remainingJ, 'remainingJ');
   nonnegative(ledger.maxDischargeW, 'maxDischargeW');
@@ -104,7 +109,7 @@ export function planSingleDriveTick(
       throw new RangeError('Duplicate drive actuator');
     }
   }
-  const reserve = reserveComputerEnergyForOuterTick(ledger, DRIVE_TICK_DT);
+  const reserve = reserveComputerEnergyForOuterTick(ledger, dt);
   const motors = ordered.map(r => r.motor);
   const commands = ordered.map(r => {
     const u = finite(r.command, 'command');
@@ -130,10 +135,13 @@ export function planSingleDriveTick(
     if((r.speedUncertaintyRadS??0)===0)return speeds[i]!;
     return commands[i]!>=0?bounds[i]![1]:bounds[i]![0];
   });
-  const trueCap=computeSubstepPowerCap(ledger.maxDischargeW,reserve.motorEnergyRemainingJ,DRIVE_TICK_DT,ledger.hasBattery&&reserve.powerAvailable).pCapW;
+  // Never allocate the computer's energy for the remaining microsteps
+  // of the already-reserved 120Hz outer tick to the motors.
+  const motorRemainingJ=Math.max(0,reserve.motorEnergyRemainingJ-futureComputerReserveJ);
+  const trueCap=computeSubstepPowerCap(ledger.maxDischargeW,motorRemainingJ,dt,ledger.hasBattery&&reserve.powerAvailable).pCapW;
   const allocation = allocateBatteryBudget(
     motors, commands, budgetSpeeds, intervals, ledger.maxDischargeW,
-    Math.min(reserve.motorEnergyRemainingJ,trueCap*DRIVE_TICK_DT*(1-headroomFraction)), DRIVE_TICK_DT, ledger.hasBattery && reserve.powerAvailable,
+    Math.min(motorRemainingJ,trueCap*dt*(1-headroomFraction)), dt, ledger.hasBattery && reserve.powerAvailable,
   );
   const drives = ordered.map((r, i): PlannedDrive => {
     const currentA = allocation.currentsA[i]!;
@@ -149,10 +157,11 @@ export function planSingleDriveTick(
     });
   });
   return Object.freeze({
+    dt,
     initialLedger: Object.freeze({ ...ledger }),
     computerEnergyJ: reserve.computerEnergyReservedJ,
     controlPowered: reserve.powerAvailable,
-    motorCapJ: trueCap * DRIVE_TICK_DT,
+    motorCapJ: trueCap * dt,
     lambda: allocation.lambda,
     drives: Object.freeze(drives),
   });
@@ -189,14 +198,14 @@ export function settleSingleDriveTick(
     const m = drive.motor;
     const theta = deltaByActuator.get(m.actuatorId);
     if (theta === undefined || !Number.isFinite(theta)) return numericalFailure();
-    const wMotor = m.ratio * theta / DRIVE_TICK_DT;
+    const wMotor = m.ratio * theta / plan.dt;
     const motorWork = m.ktNmPerA * drive.currentA * m.ratio * theta;
     const outputWork = drive.outputTorqueNm * theta;
     const loss = motorWork - outputWork;
-    const cu = m.resistanceOhm * drive.currentA ** 2 * DRIVE_TICK_DT;
+    const cu = m.resistanceOhm * drive.currentA ** 2 * plan.dt;
     const net = motorWork + cu;
     const voltage = drive.currentA === 0 ? 0 : m.resistanceOhm * drive.currentA + m.keVsPerRad * wMotor;
-    const shaftPower = motorWork / DRIVE_TICK_DT;
+    const shaftPower = motorWork / plan.dt;
     if (![motorWork, outputWork, loss, cu, net, voltage, shaftPower].every(Number.isFinite)) {
       return numericalFailure();
     }

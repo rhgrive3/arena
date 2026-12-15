@@ -115,8 +115,10 @@ jobs:
           retention-days: 14
   compare-architectures:
     needs: [verify, verify-arm64]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # The comparison consumes platform-neutral JSON. Use the independent ARM64
+    # runner pool after repeated x64 runner failures before any step was started.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -171,6 +173,7 @@ jobs:
                           for entry in islice(differences(json.loads(x),json.loads(y)),12):
                               print('FIELD',repr(entry),flush=True)
                           break
+                  assert trace == reference_trace, (arch,mode,'cross-architecture full trace mismatch')
                   assert current == reference, (arch,mode,'cross-architecture state mismatch')
                   print('ARCH_PARITY',arch,mode,True)
           PY

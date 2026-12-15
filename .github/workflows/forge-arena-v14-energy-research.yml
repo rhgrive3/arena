@@ -1,0 +1,74 @@
+name: Experimental v1.4 energy refinement matrix
+on:
+  pull_request:
+    paths:
+      - 'forge-arena/**'
+      - '.github/workflows/forge-arena-v14-energy-research.yml'
+permissions:
+  contents: read
+concurrency:
+  group: forge-v14-energy-research-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  matrix:
+    if: github.head_ref == 'research/v14-energy-substep-refinement'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        engine: [scalar, simd]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - run: npm run typecheck
+      - name: 33 complete energy-audit cases
+        env:
+          FORGE_ENERGY_REFINEMENT_RESEARCH: '1'
+          FORGE_V14_ENGINE_TEST: ${{ matrix.engine }}
+          FORGE_ENERGY_REFINEMENT_OUTPUT: /tmp/energy-refinement.json
+        run: npx --no-install vitest run tests/p2/v14-energy-refinement-research.test.ts tests/p2/p2-v14-swept-geometry-equivalence.test.ts --maxWorkers=1 --minWorkers=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: energy-${{ matrix.os }}-${{ matrix.engine }}
+          path: /tmp/energy-refinement.json
+          if-no-files-found: warn
+  parity:
+    needs: matrix
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: energy-*
+          path: /tmp/energy
+      - name: Require all 33 cases and exact cross-engine and cross-architecture parity
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          reference=None
+          for os in ('ubuntu-24.04','ubuntu-24.04-arm'):
+              for engine in ('scalar','simd'):
+                  d=json.loads((Path('/tmp/energy')/f'energy-{os}-{engine}'/'energy-refinement.json').read_text())
+                  assert d['engineVariant']==('scalar' if engine=='scalar' else 'deterministic-simd128')
+                  assert len(d['rows'])==33
+                  rows=sorted(d['rows'],key=lambda x:(x['label'],x['course'],x.get('seed',-1)))
+                  if reference is None: reference=rows
+                  assert rows==reference,(os,engine,'divergence')
+                  print(os,engine,'33/33 parity')
+          PY
+      - name: Require untrimmed competition-tick SIMD mean <= 1.50ms and P95 <= 3.00ms on both architectures
+        run: python3 forge-arena/scripts/check-v14-refinement-performance.py --self-test /tmp/energy

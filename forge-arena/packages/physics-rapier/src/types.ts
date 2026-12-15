@@ -19,7 +19,7 @@ export type MutableQuat = [number, number, number, number];
 
 export type RigidBodyKind = 'dynamic' | 'fixed' | 'kinematic';
 
-export type ContactReadbackMode = 'reference' | 'numeric' | 'wasm' | 'auto';
+export type ContactReadbackMode = 'reference' | 'numeric' | 'wasm' | 'auto' | 'auto-batched';
 /** Optional readback projection only; does not alter collision or solver eligibility. */
 export interface ExternalContactSelection {
   readonly machine: ReadonlySet<string>;
@@ -397,6 +397,8 @@ export interface PhysicsAdapter {
 
   /** Returns engine version, solver parameters, and world counters. */
   getEngineMetadata(): EngineMetadata;
+  /** Optional minimal clock for audited v1.4 steps; reads actual native dt. */
+  getV14StepClock?(): {readonly configuredDt:number;readonly actualDt:number;readonly internalSubsteps:number;readonly substepCount:number};
 
   /** Releases all WASM resources. Idempotent. */
   dispose(): void;

@@ -265,6 +265,10 @@ export class Float64Controller {
 
   reset():void {this.state=new Map(this.initialState);}
   snapshot():ReadonlyMap<string,number>{return new Map(this.state);}
+  restoreSnapshot(snapshot:ReadonlyMap<string,number>):void{
+    if(snapshot.size!==this.initialState.size||[...this.initialState.keys()].some(k=>!Number.isFinite(snapshot.get(k))))return numerical('Invalid controller snapshot');
+    this.state=new Map([...this.initialState.keys()].map(k=>[k,zero(snapshot.get(k)!)]));
+  }
 
   step(tick:number,powered:boolean,sensorValues:ReadonlyMap<string,number>):ExprStep{
     if(!Number.isSafeInteger(tick)||tick<0)return numerical('Invalid tick');
