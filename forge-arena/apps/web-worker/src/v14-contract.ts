@@ -1,5 +1,6 @@
 import type { V14EnergyAudit,V14ControllerDiagnostics } from '@forge-arena/sim-core';
 import type { LabRunMetrics } from '@forge-arena/telemetry';
+import type { V14Calibration,V14PhysicsProfileId } from './v14-physics-profile';
 
 export type V14EngineVariant='scalar'|'deterministic-simd128';
 export interface V14EngineIdentity {readonly engineVariant:V14EngineVariant;readonly engineWasmSha256:string}
@@ -16,6 +17,11 @@ export interface V14Result extends V14EngineIdentity {
   readonly rulesetVersion:'terrain-open-1-v14-candidate';
   readonly catalogVersion:'ground-1.2';
   readonly engineVersion:'0.21.0';
+  /** Physics profile that produced this result (see v14-physics-profile.ts); 'custom' is never official. */
+  readonly physicsProfile:V14PhysicsProfileId|'custom';
+  readonly physicsVersion:string;
+  /** Exact calibration passed to the simulation; null means the built-in single-step defaults. */
+  readonly physicsCalibration:V14Calibration|null;
   readonly courseId:string;
   readonly machineHash:string;
   readonly courseHash:string;
@@ -31,6 +37,30 @@ export interface V14Result extends V14EngineIdentity {
   readonly reason:V14ResultReason;
   readonly detail:string|null;
   readonly labMetrics?:LabRunMetrics;
+}
+/**
+ * Deterministic v1.4 input replay: the complete inputs plus the physics and
+ * engine identity. Re-simulation under the recorded physics profile (never the
+ * current default) must reproduce `expected` exactly.
+ */
+export interface V14ReplayRecord {
+  readonly replayFormat:'forge-v14-replay-1';
+  readonly physicsProfile:V14PhysicsProfileId;
+  readonly physicsVersion:string;
+  readonly physicsCalibration:V14Calibration|null;
+  readonly engineVariant:V14EngineVariant;
+  readonly engineWasmSha256:string;
+  readonly engineVersion:'0.21.0';
+  readonly rulesetVersion:'terrain-open-1-v14-candidate';
+  readonly catalogVersion:'ground-1.2';
+  readonly machineJson:string;
+  readonly machineHash:string;
+  readonly courseId:string;
+  readonly seed:number|null;
+  readonly courseHash:string;
+  /** Outer ticks executed (settling + competition); HOST_ABORT replays abort after exactly this many. */
+  readonly outerTicks:number;
+  readonly expected:{readonly reason:V14ResultReason;readonly ticks:number;readonly progress:number;readonly energyJ:number;readonly score:number|null};
 }
 export interface V14Telemetry {
   readonly phase:'SETTLING'|'COMPETITION';
@@ -49,11 +79,13 @@ export interface V14Timing {
   readonly realTimeFactor:number|null;
 }
 export type V14WorkerRequest =
-  | {readonly type:'start';readonly runId:string;readonly machineJson:string;readonly courseId:string;readonly seed?:number;readonly realtime:boolean}
+  | {readonly type:'start';readonly runId:string;readonly machineJson:string;readonly courseId:string;readonly seed?:number;readonly realtime:boolean;
+     /** Rollback flag: omitted → the build default (FORGE_V14_PHYSICS_PROFILE, else v14-refined). */
+     readonly physicsProfile?:V14PhysicsProfileId}
   | {readonly type:'pause'|'resume'|'abort';readonly runId:string}
   | {readonly type:'recycle';readonly runId:string;readonly buffer:ArrayBuffer};
 export type V14WorkerResponse =
   | {readonly type:'snapshot';readonly runId:string;readonly tick:number;readonly progress:number;readonly bodyCount:number;readonly buffer:ArrayBuffer}
   | {readonly type:'telemetry';readonly runId:string;readonly telemetry:V14Telemetry}
-  | {readonly type:'result';readonly runId:string;readonly result:V14Result;readonly timing:V14Timing}
+  | {readonly type:'result';readonly runId:string;readonly result:V14Result;readonly timing:V14Timing;readonly replay:V14ReplayRecord|null}
   | {readonly type:'error';readonly runId:string;readonly message:string};

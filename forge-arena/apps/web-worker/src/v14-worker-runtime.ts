@@ -1,6 +1,12 @@
 /** Dedicated candidate worker: wall-clock pacing and transferable poses only; physics dt is immutable. */
 import type {V14WorkerRequest,V14WorkerResponse,V14Timing,V14EngineIdentity} from './v14-contract';
 import type {V14CourseRun} from './v14-course-runner';
+import {resolveV14PhysicsProfile,type V14PhysicsProfile} from './v14-physics-profile';
+/** Build-wide default from FORGE_V14_PHYSICS_PROFILE (vite define); absent → registry default. */
+declare const __FORGE_V14_PHYSICS_DEFAULT__:string|undefined;
+export function buildDefaultV14PhysicsProfile():V14PhysicsProfile {
+  return resolveV14PhysicsProfile(typeof __FORGE_V14_PHYSICS_DEFAULT__==='string'?__FORGE_V14_PHYSICS_DEFAULT__:undefined);
+}
 export function startV14Worker(engine:V14EngineIdentity):void {
 const ctx=self as unknown as DedicatedWorkerGlobalScope;
 type Active={id:string;paused:boolean;aborted:boolean;buffer:ArrayBuffer|null;inFlight:boolean;bodyCount:number};
@@ -17,7 +23,9 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
   try{
     // Register message listeners before asynchronous WASM/module evaluation.
     const {V14CourseRun}=await import('./v14-course-runner');
-    runner=new V14CourseRun(msg.machineJson,msg.courseId,msg.seed,undefined,engine);
+    // Explicit per-run selection (rollback flag) wins; unknown ids are rejected, never defaulted.
+    const physics=msg.physicsProfile===undefined?buildDefaultV14PhysicsProfile():resolveV14PhysicsProfile(msg.physicsProfile);
+    runner=new V14CourseRun(msg.machineJson,msg.courseId,msg.seed,physics,engine);
     a.bodyCount=runner.bodyCount;a.buffer=new ArrayBuffer(a.bodyCount*28);
     let deadline=performance.now();
     const snapshot=()=>{
@@ -64,7 +72,7 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
       p95TickMs:times.length?ordered[Math.max(0,Math.ceil(0.95*times.length)-1)]!:null,
       // Wall time includes the fixed settling period; compare against all executed phase ticks.
       realTimeFactor:activeWallMs>0?totalSteps*1000/120/activeWallMs:null};
-    send({type:'result',runId:a.id,result,timing});
+    send({type:'result',runId:a.id,result,timing,replay:runner.replayRecord()});
   }catch(err){send({type:'error',runId:a.id,message:err instanceof Error?err.message:String(err)});}
   finally{runner?.dispose();if(active===a)active=null;}
 }

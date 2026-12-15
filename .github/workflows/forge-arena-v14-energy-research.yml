@@ -1,4 +1,4 @@
-name: Experimental v1.4 energy refinement matrix
+name: FORGE ARENA v1.4 default physics energy matrix
 on:
   pull_request:
     paths:
@@ -10,8 +10,9 @@ concurrency:
   group: forge-v14-energy-research-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
+  # v1.4 refined physics is the default path (docs/v14-physics-activation.md), so this
+  # gate runs on every forge-arena pull request, not only on the former research branch.
   matrix:
-    if: github.head_ref == 'research/v14-energy-substep-refinement'
     strategy:
       fail-fast: false
       matrix:
@@ -31,7 +32,7 @@ jobs:
           node-version: '22.16.0'
       - run: npm ci
       - run: npm run typecheck
-      - name: 33 complete energy-audit cases
+      - name: 33 complete energy-audit cases on the default physics path
         env:
           FORGE_ENERGY_REFINEMENT_RESEARCH: '1'
           FORGE_V14_ENGINE_TEST: ${{ matrix.engine }}
