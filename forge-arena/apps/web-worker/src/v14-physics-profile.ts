@@ -21,6 +21,7 @@ export interface V14Calibration {
   readonly solverIterations:number;
   readonly physicsStepsPerTick?:1|2|4|8|16;
   readonly adaptiveRefine?:boolean;
+  readonly extendedRefine?:boolean;
   readonly acceleration?:V14AccelerationMode;
   readonly internalPgsIterations?:number;
   readonly contactNaturalFrequency?:number;
@@ -30,7 +31,7 @@ export interface V14Calibration {
   readonly externalContactsOnly?:boolean;
 }
 
-export type V14PhysicsProfileId='v14-refined'|'v14-single-step';
+export type V14PhysicsProfileId='v14-open'|'v14-refined'|'v14-single-step';
 export interface V14PhysicsProfile {
   readonly id:V14PhysicsProfileId;
   /** Immutable identity. Any change to the physics a profile selects requires a new version string. */
@@ -52,7 +53,11 @@ export const V14_PHYSICS_SINGLE_STEP:V14PhysicsProfile=Object.freeze({
   physicsVersion:'1.4.0-single.1',
   calibration:undefined,
 });
-export const V14_PHYSICS_PROFILES:readonly V14PhysicsProfile[]=Object.freeze([V14_PHYSICS_REFINED,V14_PHYSICS_SINGLE_STEP]);
+export const OPEN_PHYSICS:V14PhysicsProfile=Object.freeze({
+  id:'v14-open',physicsVersion:'1.4.0-open.1',
+  calibration:Object.freeze({...V14_PHYSICS_REFINED.calibration!,extendedRefine:true}),
+});
+export const V14_PHYSICS_PROFILES:readonly V14PhysicsProfile[]=Object.freeze([V14_PHYSICS_REFINED,V14_PHYSICS_SINGLE_STEP,OPEN_PHYSICS]);
 export const V14_DEFAULT_PHYSICS_PROFILE:V14PhysicsProfile=V14_PHYSICS_REFINED;
 
 /** Build-time environment variable and URL query parameter names of the rollback flag. */

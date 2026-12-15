@@ -11,6 +11,8 @@ import { compareUtf16CodeUnits } from '@forge-arena/protocol';
 import { isAnomalousReason, isNormalCompetitionReason } from './scoring';
 import type { RunResult } from './types';
 
+type RankingInput = Pick<RunResult, 'rulesetHash'|'courseHash'|'reason'|'score'|'progress'|'energyJ'|'ticks'|'dtNumerator'|'dtDenominator'>;
+
 export type HoldReason =
   | 'RULESET_MISMATCH'
   | 'MISSING_COURSE'
@@ -89,7 +91,7 @@ export function evaluateTournamentEntry(
   entryId: string,
   expectedCourseHashes: readonly string[],
   expectedRulesetHash: string,
-  results: readonly RunResult[],
+  results: readonly RankingInput[],
 ): TournamentEntryEvaluation {
   if (typeof entryId !== 'string' || entryId.length === 0) {
     throw new RangeError('entryId must be a non-empty string');
@@ -118,7 +120,7 @@ export function evaluateTournamentEntry(
   const mismatchedRulesetCourseHashes: string[] = [];
   const unexpectedCourseHashes: string[] = [];
   const duplicateCourseHashes: string[] = [];
-  const byCourse = new Map<string, RunResult>();
+  const byCourse = new Map<string, RankingInput>();
 
   for (let i = 0; i < results.length; i++) {
     const res = results[i]!;

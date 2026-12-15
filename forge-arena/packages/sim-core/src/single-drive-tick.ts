@@ -97,7 +97,7 @@ export function planSingleDriveTick(
   futureComputerReserveJ = 0,
 ): DriveTickPlan {
   nonnegative(futureComputerReserveJ, 'future computer reserve');
-  if(![1,2,4,8,16].some(n=>dt===DRIVE_TICK_DT/n)) throw new RangeError('Unsupported drive dt');
+  if(![1,2,4,8,16,32,64].some(n=>dt===DRIVE_TICK_DT/n)) throw new RangeError('Unsupported drive dt');
   if (!Number.isFinite(headroomFraction)||headroomFraction<0||headroomFraction>=1) throw new RangeError('Invalid allocation headroom');
   nonnegative(ledger.remainingJ, 'remainingJ');
   nonnegative(ledger.maxDischargeW, 'maxDischargeW');

@@ -1,3 +1,4 @@
+import {OPEN_RULES,OPEN_SCORING} from './open-cup';
 import {forgeEngineWasmSha256} from '@dimforge/rapier3d-deterministic/rapier_wasm3d_bg.js';
 /** Real v1.4 local candidate run. No v1.3 state digest, replay codec, or commit manifest. */
 import {validateAndAssembleMachineV14} from '@forge-arena/assembly';
@@ -79,7 +80,7 @@ export class V14CourseRun {
     this.rootIndex=assembled.ir.bodies.findIndex(b=>b.bodyId===assembled.ir.rootBodyId);
     if(this.rootIndex<0)throw new Error('Missing root body');
     this.evaluator=new CourseRulesEvaluator(course,colliders);
-    this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks,solverIterations:calibration?.solverIterations,physicsStepsPerTick:calibration?.physicsStepsPerTick,adaptiveRefine:calibration?.adaptiveRefine,acceleration:calibration?.acceleration,internalPgsIterations:calibration?.internalPgsIterations,contactNaturalFrequency:calibration?.contactNaturalFrequency,contactSpeedUncertaintyRadS:calibration?.contactSpeedUncertaintyRadS,maxCcdSubsteps:calibration?.maxCcdSubsteps,externalContactsOnly:calibration?.externalContactsOnly??(assembled.ir.metrics.colliderCount>=32)});
+    this.sim=new V14PhysicsSimulation(assembled,env,{settlingTicks:course.limits.settlingTicks,maxCompetitionTicks:course.limits.maxRunTicks,solverIterations:calibration?.solverIterations,physicsStepsPerTick:calibration?.physicsStepsPerTick,adaptiveRefine:calibration?.adaptiveRefine,extendedRefine:calibration?.extendedRefine,acceleration:calibration?.acceleration,internalPgsIterations:calibration?.internalPgsIterations,contactNaturalFrequency:calibration?.contactNaturalFrequency,contactSpeedUncertaintyRadS:calibration?.contactSpeedUncertaintyRadS,maxCcdSubsteps:calibration?.maxCcdSubsteps,externalContactsOnly:calibration?.externalContactsOnly??(assembled.ir.metrics.colliderCount>=32)});
   }
   refinementStats(){return this.sim.refinementStats();}
   get done():boolean{return this.reason!==null;}
@@ -142,11 +143,13 @@ export class V14CourseRun {
   result():V14Result{
     if(this.reason===null)throw new Error('Run is not complete');
     const battery=this.sim.getBattery(),metrics=this.sim.machine.ir.metrics;
+    const open=this.physicsId==='v14-open';
     const score=this.reason==='SIM_ENERGY_ANOMALY'?null:
       computeCompetitionScore({reason:this.reason,progress:this.progress,ticks:this.tick,
-        energyJ:battery.cumulativeEnergyJ,costCr:metrics.totalCostCr,isLab:this.lab},PROVISIONAL_SCORING_CONFIG_V1)?.score??null;
-    return {resultVersion:'1.4-candidate',provenance:'local',calibrated:false,
+        energyJ:battery.cumulativeEnergyJ,costCr:metrics.totalCostCr,isLab:this.lab},open?OPEN_SCORING:PROVISIONAL_SCORING_CONFIG_V1)?.score??null;
+    return {resultVersion:open?'1.4-open':'1.4-candidate',provenance:'local',calibrated:open&&!this.lab,
       ...V14_RESULT_IDENTITY,...this.engine,
+      rulesetVersion:open?OPEN_RULES:V14_RESULT_IDENTITY.rulesetVersion,
       physicsProfile:this.physicsId,physicsVersion:this.physicsVersion,physicsCalibration:this.physicsCalibration,
       courseId:this.courseId,machineHash:this.sim.machine.machineHash,courseHash:this.courseHash,
       ticks:this.tick,timeS:this.tick/120,progress:this.progress,energyJ:battery.cumulativeEnergyJ,
@@ -182,12 +185,14 @@ export function verifyV14Replay(record:V14ReplayRecord,engine:V14EngineIdentity=
   // An absent field must not be treated as equivalent to the registered null calibration.
   if(!Object.hasOwn(record,'physicsCalibration'))throw new RangeError('Missing v1.4 replay physicsCalibration');
   if(!sameV14Calibration(profile.calibration,record.physicsCalibration))throw new RangeError('v1.4 replay calibration does not match '+profile.physicsVersion);
-  if(record.rulesetVersion!==V14_RESULT_IDENTITY.rulesetVersion||record.catalogVersion!==V14_RESULT_IDENTITY.catalogVersion||record.engineVersion!==V14_RESULT_IDENTITY.engineVersion)
+  if(record.rulesetVersion!==(profile.id==='v14-open'?OPEN_RULES:V14_RESULT_IDENTITY.rulesetVersion)||record.catalogVersion!==V14_RESULT_IDENTITY.catalogVersion||record.engineVersion!==V14_RESULT_IDENTITY.engineVersion)
     throw new RangeError('Unsupported v1.4 replay ruleset/catalog/engine version');
   // Recorded engine must be a known variant/hash pair. Scalar and SIMD are verified bit-identical
   // (cross-engine/architecture parity gates), so a record may be re-simulated on either.
   if(![V14_LEGACY_SCALAR_ENGINE,V14_SCALAR_ENGINE,V14_SIMD_ENGINE].some(x=>x.engineVariant===record.engineVariant&&x.engineWasmSha256===record.engineWasmSha256))
     throw new RangeError('Unknown v1.4 replay engine identity');
+  if(profile.id==='v14-open'&&(record.engineVariant!==engine.engineVariant||record.engineWasmSha256!==engine.engineWasmSha256))
+    throw new RangeError('OPEN replay engine identity mismatch');
   if(!Number.isSafeInteger(record.outerTicks)||record.outerTicks<0)throw new RangeError('Invalid replay outer tick count');
   const run=new V14CourseRun(record.machineJson,record.courseId,record.seed??undefined,profile,engine);
   try{

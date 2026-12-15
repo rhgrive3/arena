@@ -67,7 +67,7 @@ async function run(msg:Extract<V14WorkerRequest,{type:'start'}>):Promise<void>{
           send({type:'telemetry',runId:a.id,telemetry:runner.telemetry()});
         }
       }
-      if(msg.realtime||runner.done)snapshot();
+      if(msg.realtime||runner.done||physics.id==='v14-open')snapshot();
       const now=performance.now();
       let delay=0;
       if(msg.realtime){

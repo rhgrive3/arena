@@ -13,10 +13,10 @@ export const V14_SIMD_ENGINE:V14EngineIdentity={engineVariant:'deterministic-sim
 export const V14_RESULT_IDENTITY={rulesetVersion:'terrain-open-1-v14-candidate',catalogVersion:'ground-1.2',engineVersion:'0.21.0'} as const;
 export type V14ResultReason = 'FINISHED'|'TIME_LIMIT'|'OUT_OF_BOUNDS'|'ENVELOPE_LIMIT'|'INVALID_DESIGN'|'SIM_ENERGY_ANOMALY'|'SIM_NUMERICAL_FAILURE'|'HOST_ABORT';
 export interface V14Result extends V14EngineIdentity {
-  readonly resultVersion:'1.4-candidate';
+  readonly resultVersion:'1.4-candidate'|'1.4-open';
   readonly provenance:'local';
-  readonly calibrated:false;
-  readonly rulesetVersion:'terrain-open-1-v14-candidate';
+  readonly calibrated:boolean;
+  readonly rulesetVersion:typeof V14_RESULT_IDENTITY.rulesetVersion|'terrain-open-1-v14.1';
   readonly catalogVersion:'ground-1.2';
   readonly engineVersion:'0.21.0';
   /** Physics profile that produced this result (see v14-physics-profile.ts); 'custom' is never official. */
@@ -53,7 +53,7 @@ export interface V14ReplayRecord {
   readonly engineVariant:V14EngineVariant;
   readonly engineWasmSha256:string;
   readonly engineVersion:'0.21.0';
-  readonly rulesetVersion:'terrain-open-1-v14-candidate';
+  readonly rulesetVersion:typeof V14_RESULT_IDENTITY.rulesetVersion|'terrain-open-1-v14.1';
   readonly catalogVersion:'ground-1.2';
   readonly machineJson:string;
   readonly machineHash:string;

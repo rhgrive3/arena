@@ -2218,7 +2218,7 @@ export class RapierPhysicsAdapter implements PhysicsAdapter {
   /** Experimental v1.4 deterministic refinement; use base dt at checkpoint boundaries. */
   setV14RefinementDt(dt:number):void {
     this.assertNotDisposed();
-    if(!this.deterministicAngles||![1,2,4,8].some(n=>dt===this.config.substepDt/n))throw Error('Invalid v1.4 refinement dt');
+    if(!this.deterministicAngles||![1,2,4,8,16,32].some(n=>dt===this.config.substepDt/n))throw Error('Invalid v1.4 refinement dt');
     if(dt!==this.effectiveSubstepDt){this.world.timestep=dt;this.effectiveSubstepDt=dt;}
   }
   stepSubstep(): void {

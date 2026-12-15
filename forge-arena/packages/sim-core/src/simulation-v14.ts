@@ -49,6 +49,7 @@ export interface V14SimulationOptions {
   /** Experimental calibration only, not the live default. */
   readonly physicsStepsPerTick?:1|2|4|8|16;
   readonly adaptiveRefine?:boolean;
+  readonly extendedRefine?:boolean;
   readonly maxCompetitionTicks?: number;
   readonly limits?: SinglePhysicsLimits;
   readonly manualControlMode?: boolean;
@@ -118,6 +119,7 @@ export class V14PhysicsSimulation {
   private readonly physicsStepsPerTick:1|2|4|8|16;
   private dt:number;
   private readonly adaptiveRefine:boolean;
+  private readonly extendedRefine:boolean;
   private refinementAttempts=0;
   private refinementAccepted=0;
   private preferredSteps:2|4|8=2;
@@ -158,6 +160,7 @@ export class V14PhysicsSimulation {
     if(![1,2,4,8,16].includes(this.physicsStepsPerTick))throw new RangeError('Invalid physics steps');
     this.dt=DRIVE_TICK_DT/this.physicsStepsPerTick;
     this.adaptiveRefine=options.adaptiveRefine===true;
+    this.extendedRefine=this.adaptiveRefine && options.extendedRefine===true;
     if(this.adaptiveRefine&&this.physicsStepsPerTick!==2)throw Error('Refinement starts at 240Hz');
     this.settlingTicks=options.settlingTicks ?? SIM_SETTLING_TICKS;
     this.maxTicks=options.maxCompetitionTicks ?? SIM_DEFAULT_MAX_TICKS;
@@ -426,6 +429,9 @@ export class V14PhysicsSimulation {
       if(cp)rollbackOnError=()=>{restore();restoreControl();};
       let lastFailure:{reason:V14StopReason;detail:string}|null=null;
       const counts=this.adaptiveRefine?(this.preferredSteps===8?[8,16]:this.preferredSteps===4?[4,8,16]:[2,4,8,16]):[this.physicsStepsPerTick];
+      // OPEN permits two final halvings for impulsive contact or work reversal.
+      // Identical checkpoint, commands, outer-tick sum and cumulative limits.
+      if(this.extendedRefine)counts.push(32,64);
       let acceptedSteps:number=this.physicsStepsPerTick,acceptedResidual=0;
       for(let ci=0;ci<counts.length;ci++){
         const n=counts[ci]!;

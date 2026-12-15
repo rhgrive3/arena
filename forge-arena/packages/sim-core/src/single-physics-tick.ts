@@ -145,7 +145,7 @@ export function stepV14PhysicsTick(p: SinglePhysicsTickParams): SinglePhysicsTic
   const reader=p.readback??new TickReadback(p.adapter);
   const acceleration=p.acceleration??'auto';
   const dt=p.dt??DRIVE_TICK_DT;
-  if(dt!==DRIVE_TICK_DT&&dt!==DRIVE_TICK_DT/2&&dt!==DRIVE_TICK_DT/4&&dt!==DRIVE_TICK_DT/8&&dt!==DRIVE_TICK_DT/16)return result('SIM_NUMERICAL_FAILURE');
+  if(dt!==DRIVE_TICK_DT&&dt!==DRIVE_TICK_DT/2&&dt!==DRIVE_TICK_DT/4&&dt!==DRIVE_TICK_DT/8&&dt!==DRIVE_TICK_DT/16&&dt!==DRIVE_TICK_DT/32&&dt!==DRIVE_TICK_DT/64)return result('SIM_NUMERICAL_FAILURE');
   try {
     const clock=()=>{
       if(p.adapter.getV14StepClock)return p.adapter.getV14StepClock();
