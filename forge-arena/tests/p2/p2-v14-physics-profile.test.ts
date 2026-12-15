@@ -145,6 +145,10 @@ describe('v1.4 replay records keep and enforce the physics version',()=>{
     expect(()=>verifyV14Replay({...replay,physicsVersion:'1.4.0-refine.1'})).toThrow(/version mismatch/);
     expect(()=>verifyV14Replay({...replay,physicsProfile:'v14-refined'})).toThrow(/version mismatch/);
     expect(()=>verifyV14Replay({...replay,physicsCalibration:{solverIterations:16}})).toThrow(/calibration/);
+    // The single-step registry uses null, but omission is not a valid replay record.
+    const missingCalibration={...replay} as Record<string,unknown>;
+    delete missingCalibration.physicsCalibration;
+    expect(()=>verifyV14Replay(missingCalibration as unknown as V14ReplayRecord)).toThrow(/Missing.*physicsCalibration/);
     // Review findings (PR #15): identity fields are validated; a missing profile id is never defaulted.
     expect(()=>verifyV14Replay({...replay,physicsProfile:undefined as never})).toThrow(/Unknown recorded/);
     expect(()=>verifyV14Replay({...replay,physicsProfile:'' as never})).toThrow(/Unknown recorded/);
