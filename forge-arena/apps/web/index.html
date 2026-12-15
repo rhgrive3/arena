@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<title>FORGE ARENA · Terrain Open</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/src/open.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+<defs>
+  <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff9a7"/><stop offset=".27" stop-color="#ffde2d"/><stop offset=".66" stop-color="#ffb007"/><stop offset="1" stop-color="#ff7222"/></linearGradient>
+  <linearGradient id="steel" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#cbf2ff"/><stop offset=".56" stop-color="#87b7ec"/><stop offset="1" stop-color="#6386ce"/></linearGradient>
+  <linearGradient id="ocean" x2=".5" y2="1"><stop stop-color="#69ffff"/><stop offset=".6" stop-color="#0dacf8"/><stop offset="1" stop-color="#3451f0"/></linearGradient>
+  <linearGradient id="fire" x2=".4" y2="1"><stop stop-color="#ffcc3a"/><stop offset=".45" stop-color="#ff7935"/><stop offset=".48" stop-color="#ff482a"/><stop offset="1" stop-color="#c42341"/></linearGradient>
+  <path id="star" d="M0-15 4-5 15-5 7 2 10 13 0 7-10 13-7 2-15-5-4-5Z"/>
+  <symbol id="trophy" viewBox="0 0 100 100">
+    <g stroke="#202048" stroke-width="4" stroke-linejoin="round">
+      <path fill="url(#gold)" d="M43 50h14l3 24 9 4H31l9-4z"/>
+      <path fill="url(#gold)" fill-rule="evenodd" d="M8 20H92Q94 56 50 56Q6 56 8 20M17 28Q21 48 50 48Q79 48 83 28Z"/>
+      <path fill="url(#gold)" d="M20 13H80Q79 63 50 64Q21 63 20 13"/>
+      <path fill="#b75709" stroke="none" opacity=".5" d="M70 16H77Q76 60 50 62Q68 55 70 16"/>
+      <path fill="#fff59d" d="M18 10H82V19H18Z"/>
+      <path fill="#344581" d="M31 76H69L75 92H25Z"/>
+      <rect x="38" y="80" width="24" height="7" stroke="none" rx="2" fill="#ffda21"/>
+      <use href="#star" transform="translate(50 38)" fill="#fff9c4" stroke="#db6b0e" stroke-width="2"/>
+      <path fill="none" stroke="white" stroke-linecap="round" d="M29 25L31 35M25 14H40"/>
+    </g>
+  </symbol>
+  <symbol id="timer" viewBox="0 0 100 100">
+    <g stroke="#15204c" stroke-linejoin="round" stroke-width="4">
+      <path fill="url(#steel)" d="M45 25V14H39V6H61V14H55V25M21 40 10 29 21 19 32 30M71 28 80 18 91 29 80 39"/>
+      <circle cx="50" cy="57" r="37" fill="url(#fire)"/>
+      <circle cx="50" cy="57" r="28" fill="#fff"/>
+      <path d="M50 33A24 24 0 0 1 74 57H50Z" fill="#5de2fa" stroke="none"/>
+      <path d="M50 33V39M50 76V81M26 57H31M69 57H74M50 57 64 41" stroke-linecap="round"/>
+      <circle cx="50" cy="57" r="6" fill="#ffe347"/>
+      <path fill="none" d="M21 47Q26 32 42 27" stroke="#fff" stroke-linecap="round"/>
+    </g>
+  </symbol>
+  <symbol id="tools" viewBox="0 0 100 100">
+    <g stroke="#102044" stroke-width="4" stroke-linejoin="round">
+      <path fill="url(#gold)" d="M9 17 18 8 32 16 35 25 80 70 69 80 24 35 16 32Z"/>
+      <path fill="url(#fire)" d="M47 68 67 47 91 71Q98 79 87 89Q77 98 69 90Z"/>
+      <path stroke="#ffbf40" d="M63 64 81 82"/>
+      <path fill="url(#steel)" d="M86 9 69 26 73 36 83 39 96 25Q99 57 68 55L31 92A16 16 0 0 1 9 70L46 33Q44 4 76 6Z"/>
+      <circle cx="22" cy="78" r="6" fill="#304f95"/>
+      <path stroke="#fff" d="M25 62 50 37M54 28Q55 19 64 16"/>
+    </g>
+  </symbol>
+  <symbol id="medal" viewBox="0 0 100 100">
+    <g stroke="#15193d" stroke-width="4" stroke-linejoin="round">
+      <path fill="url(#fire)" d="M9 5H36L62 46H35Z"/>
+      <path fill="url(#ocean)" d="M64 5H91L65 46H38Z"/>
+      <circle cx="50" cy="61" r="33" fill="url(#gold)"/>
+      <circle cx="50" cy="61" r="24" fill="#ffe340" stroke="#da730d" stroke-width="3"/>
+      <path fill="#fff" d="M37 52 47 43H57V77H45V56L41 59Z" stroke-width="3"/>
+      <path d="M24 55Q27 42 39 37" stroke="#fff" fill="none"/>
+    </g>
+  </symbol>
+  <symbol id="logs" viewBox="0 0 100 100">
+    <g stroke="#17224c" stroke-width="4" stroke-linejoin="round">
+      <rect x="17" y="13" width="66" height="80" rx="10" fill="url(#ocean)"/>
+      <rect x="25" y="22" width="50" height="63" rx="5" fill="white"/>
+      <path fill="url(#gold)" d="M34 27V11H43Q50-3 57 11H66V27Z"/>
+      <path d="M34 42H62M34 54H52M34 66H46" stroke="#5375b5" stroke-linecap="round"/>
+      <path fill="url(#fire)" d="M48 78 53 63 85 31 96 43 64 75Z"/>
+    </g>
+  </symbol>
+  <symbol id="buggy" viewBox="0 0 140 78">
+    <ellipse cx="68" cy="67" rx="63" ry="7" fill="#0d163a" opacity=".34"/>
+    <g stroke="#101937" stroke-width="3.2" stroke-linejoin="round">
+      <path d="M22 37 16 16H9V10H40V18H27L31 36" fill="currentColor"/>
+      <path fill="currentColor" d="M15 35 45 25 56 9H88L100 27 130 39 125 54 18 57Z"/>
+      <path fill="url(#ocean)" d="M43 29 56 10H86L100 29Z"/>
+      <path d="M68 11 73 29M17 51H128" stroke-width="5"/>
+      <path d="M48 9H93L88 4H54Z" fill="currentColor"/>
+      <path d="M55 33H91L84 41H63Z" fill="#fff" stroke="none"/>
+      <circle cx="31" cy="49" r="23" fill="#233051"/>
+      <circle cx="109" cy="49" r="23" fill="#233051"/>
+      <circle cx="31" cy="49" r="15" fill="currentColor"/>
+      <circle cx="109" cy="49" r="15" fill="currentColor"/>
+      <circle cx="31" cy="49" r="8" fill="url(#steel)"/>
+      <circle cx="109" cy="49" r="8" fill="url(#steel)"/>
+      <path stroke="#fff" fill="none" d="M14 44Q17 34 28 32M93 44Q96 34 107 32M62 15H67"/>
+    </g>
+  </symbol>
+</defs></svg>
+
+<header><h1><svg viewBox="0 0 44 36" aria-hidden="true"><path d="M2 34 17 2h26l-4 8H23L12 34zm15 0 9-19h11l-4 8h-3l-5 11z"/></svg> FORGE <em>ARENA</em></h1>
+<nav><button data-panel="records"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#medal"/></svg><span>順位表</span></button><button data-panel="analysis"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#logs"/></svg><span>走行記録</span></button><button id="help" aria-label="競技ガイド">?</button></nav></header>
+<main>
+<div id="scene"><div id="viewport"></div></div>
+<div id="location"><svg class="panorama" viewBox="0 0 112 76" aria-hidden="true">
+  <rect width="112" height="76" fill="#40ccff"/>
+  <circle cx="74" cy="24" r="16" fill="#ffef8b"/>
+  <path fill="#fff" d="M0 17H24Q30 3 43 16Q57 14 59 22H0Z"/>
+  <path fill="#c44a32" d="M0 9H17L25 32H33V25H43L48 44H77L86 17H108V7H112V76H0Z"/>
+  <path fill="#ff8c36" d="M0 9H17L21 21H0ZM86 17H112V28H82ZM0 30H25V37H0Z"/>
+  <path fill="#ffc661" d="M0 43H112V76H0Z"/>
+  <path fill="#324063" d="M32 76Q95 59 51 53T70 41Q41 48 70 52T81 76Z"/>
+  <path stroke="#fff" stroke-dasharray="6 5" stroke-width="3" fill="none" d="M55 76Q95 56 63 54T68 41"/>
+  <path stroke="#118377" fill="none" stroke-width="6" stroke-linecap="round" d="M15 63V33M15 50H7V45M16 44H24V38"/>
+</svg><div><span>CANYON RUN</span><select id="course" aria-label="コース"></select></div></div>
+<div id="cameraBar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7H7L9 4H15L18 7H22V20H2ZM16 13A4 4 0 1 0 8 13A4 4 0 1 0 16 13" fill="white" fill-rule="evenodd"/></svg><select id="camera" aria-label="カメラ"><option value="chase">追走カメラ</option><option value="orbit">自由視点</option><option value="top">真上</option><option value="side">側面</option></select></div>
+<div id="hud"><span id="phase">READY</span>
+<progress id="progress" value="0" max="1" aria-label="合法進捗"></progress>
+<div class="metrics"><div>TIME <b id="time">0.00</b> s</div><div>ENERGY <b id="energy">0</b> J</div><div>SCORE <b id="points">—</b> pt</div></div></div>
+<div id="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="countdown" aria-live="off"></div>
+<div id="finishRibbon" aria-hidden="true">FINISH!</div>
+<div id="dial"><svg viewBox="0 0 120 120" aria-hidden="true">
+<circle cx="60" cy="60" r="49" fill="none" stroke="#ecf6ff" stroke-width="5" pathLength="48" stroke-dasharray=".24 .76" transform="rotate(135 60 60)"/>
+<circle cx="60" cy="60" r="49" fill="none" stroke="#ff6642" stroke-width="6" pathLength="48" stroke-dasharray=".5 .5" transform="rotate(0 60 60)" clip-path="inset(0 0 50% 50%)"/>
+</svg><i></i><b id="velocity">0.00</b><small>m/s</small></div>
+<div id="dock"><div id="entry"><div class="pilot"><strong id="number">01</strong><div><span id="machineName"></span><small id="tuningInfo"></small></div></div>
+<button data-panel="garage" id="customize"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#tools"/></svg><span><small>GARAGE</small>ガレージ</span></button></div>
+<div class="start"><p id="feedback" role="status"></p>
+<div class="actions"><label id="turbo"><input type="checkbox" id="fast">高速</label><button id="practice"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#timer"/></svg><span><small>FREE RUN</small>試走</span></button><button id="cup"><svg class="badge" viewBox="0 0 100 100" aria-hidden="true"><use href="#trophy"/></svg><span><small>5 COURSE CUP</small>カップに挑戦</span><i>❯❯</i></button><button id="pause" hidden>一時停止</button><button id="abort" hidden>中断</button></div></div></div>
+</main>
+<dialog id="drawer"><div class="section-title"><span>FORGE &nbsp; / &nbsp; TERRAIN OPEN</span><button id="back">コースへ　×</button></div>
+<section id="garage">
+  <div class="section-title"><h2>機体を選ぶ</h2><button id="edit">JSON 編集</button></div>
+  <fieldset id="tuning">
+    <legend>ベース機体</legend>
+    <div id="models"><button data-model="Atlas" aria-pressed="true"><svg class="car" aria-hidden="true" viewBox="0 0 140 78"><use href="#buggy"/></svg>Atlas<small>安定型</small></button><button data-model="Kestrel"><svg class="car" aria-hidden="true" viewBox="0 0 140 78"><use href="#buggy"/></svg>Kestrel<small>ワイド</small></button><button data-model="Swift"><svg class="car" aria-hidden="true" viewBox="0 0 140 78"><use href="#buggy"/></svg>Swift<small>軽量型</small></button></div>
+    <p id="hint"></p>
+    <label for="speed">目標速度 <output id="speedValue"></output></label>
+    <input id="speed" type="range" min="1.5" max="7" step=".1" value="3">
+    <label for="steer">操舵ゲイン <output id="steerValue"></output></label>
+    <input id="steer" type="range" min="0" max="5" step=".1" value="2">
+    <label for="gear">減速比<select id="gear"><option value="10">10 : 1</option><option value="15">15 : 1</option><option value="20">20 : 1</option></select></label>
+  </fieldset>
+  <div id="specs"></div>
+  <label class="skin"><input type="checkbox" id="skin" checked>レース外装を表示（標準機のみ・判定に影響なし）</label>
+  <div class="actions"><button id="load">機体を開く</button><button id="save">機体を保存</button></div>
+  <input type="file" accept=".json" id="machineFile" hidden>
+</section>
+<section id="analysis">
+  <div class="section-title"><h2>走行分析</h2><button id="verify">リプレイ検証</button><button id="download" disabled>結果保存</button></div>
+  <input type="file" id="replayFile" hidden accept=".json">
+  <div id="splits">走行ごとの速度変化・進捗・エネルギーを比較できます。</div>
+  <details><summary>計測データ</summary><pre id="stats">走行待機中</pre></details>
+</section>
+<section id="records">
+  <div class="section-title"><h2>順位表</h2><span>この端末 · LOCAL</span></div>
+  <p>完走数、平均得点、平均進捗の順に比較。全完走の同点時は総時間、総消費の少ない順です。主催者は提出機体を基準ブラウザで再計算します。</p>
+  <div id="board"></div>
+</section>
+<footer>FORGE ARENA &nbsp; / &nbsp; OPEN 1.4.1 <a href="diagnostics.html">旧版・検証ツール</a></footer>
+</dialog>
+<dialog id="editor"><div class="section-title"><h2>機体と制御式</h2><button id="cancel">閉じる</button></div>
+<p>controller の statements は上から実行します。outputs は各モーターへの指令です。機体の構造やセンサーも JSON で変更できます。</p>
+<textarea id="source" aria-label="機体 JSON" spellcheck="false"></textarea><p id="errors" role="alert"></p>
+<div class="actions"><button id="jump">制御式へ移動</button><button id="apply">検証して適用</button></div></dialog>
+<dialog id="guide"><form method="dialog"><button>閉じる</button></form><h2>Terrain Open の遊び方</h2>
+<p>「試走」で今のコースを練習。「カップに挑戦」は同じ機体で急坂、段差、低摩擦、千鳥岩、複合の順に走ります。ガレージから機体を選び、目標速度や操舵を調整できます。左右に振られる時は目標速度を下げ、段差で止まる時は減速比や助走を変えてみよう。走行中にドラッグやピンチで視点を調整できます。</p>
+<h3>設計とプログラミング</h3><p>上限 1,000 cr。減速比が高いほど大きなトルクを出せますが、最高回転数は下がります。プリセットは車輪ごとに角速度を測り、目標周速との差で出力を調整します。操舵ゲインは向きのずれを戻す強さです。</p>
+<p>JSON 編集で自由に設計できます。例えば targetSpeed を「abs(lat) &gt; 0.4 ? 2 : 3」にすると、中央から 40 cm 以上離れた時に減速します。編集前に機体を保存すると元に戻せます。</p>
+<h3>走行と判定</h3><p>3 秒間の整定後にスタート。機体全体が幅 4 m の中で順番にゲートを通り、40 m 地点を越えると完走です。境界違反は累積 1 秒で終了。高速モードでも物理は毎秒 120 tick、制御と得点は同じです。</p>
+<p>合法進捗は最大 40 点。完走すると速さ 30 点、効率 20 点、低価格 10 点を上限に加算します。時間の基準は 15 秒、消費の基準は 1,800 J。5 コースは同じ機体・制御で走ります。異常や中断は順位保留、練習と LAB は順位対象外です。</p>
+<p>「結果保存」で走行の入力と記録を保存できます。「リプレイ検証」で同じ条件を再走し、記録と照合します。</p>
+<a href="https://github.com/rhgrive3/arena/blob/main/FORGE_ARENA_design_v1.4.md">設計書・制御言語仕様</a></dialog>
+<script type="module" src="/src/open.ts"></script>
+</body></html>

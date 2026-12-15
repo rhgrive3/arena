@@ -1,0 +1,46 @@
+{
+  "name": "forge-arena",
+  "version": "0.1.0-p0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
+    "test": "vitest run",
+    "test:physics": "vitest run tests/physics",
+    "test:unit": "vitest run tests/unit",
+    "test:conformance": "vitest run tests/conformance",
+    "test:perf": "vitest run tests/perf",
+    "build": "npm --workspace=apps/web run build",
+    "dev": "npm --workspace=apps/web run dev",
+    "preview": "npm --workspace=apps/web run preview",
+    "build:web": "npm --workspace=apps/web run build",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "e2e": "node tests/e2e/run-browser-p0.mjs",
+    "audit:wasm": "python3 scripts/audit-wasm-determinism.py",
+    "verify:oracle": "python3 tests/physics/oracle/verify_p0_oracle.py --self-test",
+    "e2e:p1": "node tests/e2e/run-browser-p1.mjs",
+    "verify:oracle:p1": "python3 tests/python/verify_p1_oracle.py --self-test",
+    "test:p2": "vitest run tests/p2",
+    "e2e:p2": "node tests/e2e/run-browser-p2.mjs",
+    "verify:oracle:p2": "python3 tests/python/verify_p2_oracle.py --self-test",
+    "e2e:p3": "node tests/e2e/run-browser-p3.mjs",
+    "verify:oracle:p3": "python3 tests/python/verify_p3_oracle.py --self-test",
+    "e2e:p4p5": "node tests/e2e/run-browser-p4p5.mjs",
+    "adjudicate": "node scripts/adjudicate.mjs",
+    "e2e:open": "node tests/e2e/run-open.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-deterministic": "0.21.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.49.1",
+    "typescript": "5.7.3",
+    "vite": "5.4.21",
+    "vite-plugin-wasm": "3.4.1",
+    "vitest": "2.1.9"
+  }
+}

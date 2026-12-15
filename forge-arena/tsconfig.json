@@ -1,0 +1,61 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@forge-arena/math": [
+        "packages/math/src/index.ts"
+      ],
+      "@forge-arena/protocol": [
+        "packages/protocol/src/index.ts"
+      ],
+      "@forge-arena/catalog": [
+        "packages/catalog/src/index.ts"
+      ],
+      "@forge-arena/assembly": [
+        "packages/assembly/src/index.ts"
+      ],
+      "@forge-arena/controller-vm": [
+        "packages/controller-vm/src/index.ts"
+      ],
+      "@forge-arena/physics-rapier": [
+        "packages/physics-rapier/src/index.ts"
+      ],
+      "@forge-arena/physics-probes": [
+        "packages/physics-probes/src/index.ts"
+      ],
+      "@forge-arena/web-worker/open": [
+        "apps/web-worker/src/open.ts"
+      ],
+      "@forge-arena/web-worker": [
+        "apps/web-worker/src/index.ts"
+      ],
+      "@forge-arena/render/interpolation": [
+        "packages/render/src/interpolation/index.ts"
+      ],
+      "@forge-arena/render/course-data": [
+        "packages/render/src/course/course-data.ts"
+      ],
+      "@forge-arena/render": [
+        "packages/render/src/index.ts"
+      ],
+      "@forge-arena/sim-core": [
+        "packages/sim-core/src/index.ts"
+      ],
+      "@forge-arena/tracks": [
+        "packages/tracks/src/index.ts"
+      ],
+      "@forge-arena/replay": [
+        "packages/replay/src/index.ts"
+      ],
+      "@forge-arena/telemetry": [
+        "packages/telemetry/src/index.ts"
+      ]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "apps/*/src/**/*.ts"
+  ]
+}

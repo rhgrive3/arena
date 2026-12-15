@@ -1,0 +1,91 @@
+name: FORGE ARENA integrated P0–P5
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'forge-arena/**'
+      - '.github/workflows/forge-arena-integration.yml'
+  pull_request:
+    paths:
+      - 'forge-arena/**'
+      - '.github/workflows/forge-arena-integration.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-arena-p0-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  p0-verify:
+    name: P0–P5 regression, oracles and Chromium
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: forge-arena
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: forge-arena/package-lock.json
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install pinned P2 oracle dependencies
+        run: |
+          python3 -m pip install --no-cache-dir numpy==1.26.4 scipy==1.13.1
+
+      - name: Install npm dependencies (clean lockfile)
+        run: npm ci
+
+      - name: Typecheck (app + tests)
+        run: npm run typecheck
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Run all Vitest suites
+        run: npm test
+
+      - name: Audit WASM determinism (LEB128 opcode & import check)
+        run: npm run audit:wasm
+
+      - name: Run Python P0 physics oracle self-test
+        run: npm run verify:oracle
+
+      - name: Verify browser P0 report against Python oracle
+        run: python3 tests/physics/oracle/verify_p0_oracle.py --verify docs/p0/browser-p0-report.json
+
+      - name: Run Python oracle verifier unit tests
+        run: python3 -m unittest tests/physics/oracle/test_oracle_verifier.py
+
+      - name: Independent P1–P3 oracles
+        run: |
+          npm run verify:oracle:p1
+          npm run verify:oracle:p2
+          npm run verify:oracle:p3
+
+      - name: Install Playwright Chromium and run browser Web Worker E2E
+        run: |
+          npx playwright-core install --with-deps chromium
+          export CHROMIUM_PATH="$(node -e "import('playwright-core').then(m => console.log(m.chromium.executablePath()))")"
+          node tests/e2e/run-browser-p0.mjs --skip-build
+
+          for phase in p1 p2 p3 p4p5; do
+            node tests/e2e/run-browser-$phase.mjs --skip-build
+          done
+          npm run e2e:open
+          npm run --silent adjudicate -- fixtures/open/Atlas.json > /tmp/official.json
+          node -e "const a=require('/tmp/official.json'); if(a.ranked.length!==1||a.ranked[0].finishedCount!==4)process.exit(1)"

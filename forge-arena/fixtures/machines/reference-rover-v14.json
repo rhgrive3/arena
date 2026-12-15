@@ -1,0 +1,476 @@
+{
+  "schemaVersion": "1.1",
+  "catalogVersion": "ground-1.2",
+  "name": "Reference Rover",
+  "root": "chassis",
+  "parts": [
+    {
+      "id": "chassis",
+      "kind": "box",
+      "pose": {
+        "p": [
+          0,
+          0,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "material": "AL6061",
+      "size": [
+        0.3,
+        0.015,
+        0.64
+      ]
+    },
+    {
+      "id": "battery",
+      "kind": "battery",
+      "pose": {
+        "p": [
+          0,
+          0.0475,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "B50"
+    },
+    {
+      "id": "computer",
+      "kind": "computer",
+      "pose": {
+        "p": [
+          0,
+          0.1025,
+          0
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "C1"
+    },
+    {
+      "id": "motorR",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.2,
+          0,
+          -0.22
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M400",
+      "ratio": 10
+    },
+    {
+      "id": "frontR",
+      "kind": "wheel",
+      "pose": {
+        "p": [
+          0.305,
+          0,
+          -0.22
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "W210"
+    },
+    {
+      "id": "rearMountR",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          0.2,
+          0,
+          0.22
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "M400",
+      "ratio": 10
+    },
+    {
+      "id": "rearR",
+      "kind": "wheel",
+      "pose": {
+        "p": [
+          0.305,
+          0,
+          0.22
+        ],
+        "q": [
+          0,
+          0,
+          0,
+          1
+        ]
+      },
+      "sku": "W210"
+    },
+    {
+      "id": "motorL",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.2,
+          0,
+          -0.22
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M400",
+      "ratio": 10
+    },
+    {
+      "id": "frontL",
+      "kind": "wheel",
+      "pose": {
+        "p": [
+          -0.305,
+          0,
+          -0.22
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "W210"
+    },
+    {
+      "id": "rearMountL",
+      "kind": "motor",
+      "pose": {
+        "p": [
+          -0.2,
+          0,
+          0.22
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "M400",
+      "ratio": 10
+    },
+    {
+      "id": "rearL",
+      "kind": "wheel",
+      "pose": {
+        "p": [
+          -0.305,
+          0,
+          0.22
+        ],
+        "q": [
+          0,
+          1,
+          0,
+          0
+        ]
+      },
+      "sku": "W210"
+    }
+  ],
+  "joints": [
+    {
+      "id": "batteryMount",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "battery",
+      "anchorA": [
+        0,
+        0.0075,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.04,
+        0
+      ]
+    },
+    {
+      "id": "computerMount",
+      "kind": "fixed",
+      "a": "battery",
+      "b": "computer",
+      "anchorA": [
+        0,
+        0.04,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.015,
+        0
+      ]
+    },
+    {
+      "id": "motorMountR",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "motorR",
+      "anchorA": [
+        0.15,
+        0,
+        -0.22
+      ],
+      "anchorB": [
+        -0.05,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "frontAxleR",
+      "kind": "hinge",
+      "a": "motorR",
+      "b": "frontR",
+      "anchorA": [
+        0.05,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.055,
+        0,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": null
+    },
+    {
+      "id": "rearFixR",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "rearMountR",
+      "anchorA": [
+        0.15,
+        0,
+        0.22
+      ],
+      "anchorB": [
+        -0.05,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "rearAxleR",
+      "kind": "hinge",
+      "a": "rearMountR",
+      "b": "rearR",
+      "anchorA": [
+        0.05,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.055,
+        0,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": null
+    },
+    {
+      "id": "motorMountL",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "motorL",
+      "anchorA": [
+        -0.15,
+        0,
+        -0.22
+      ],
+      "anchorB": [
+        -0.05,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "frontAxleL",
+      "kind": "hinge",
+      "a": "motorL",
+      "b": "frontL",
+      "anchorA": [
+        0.05,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.055,
+        0,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": null
+    },
+    {
+      "id": "rearFixL",
+      "kind": "fixed",
+      "a": "chassis",
+      "b": "rearMountL",
+      "anchorA": [
+        -0.15,
+        0,
+        0.22
+      ],
+      "anchorB": [
+        -0.05,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "rearAxleL",
+      "kind": "hinge",
+      "a": "rearMountL",
+      "b": "rearL",
+      "anchorA": [
+        0.05,
+        0,
+        0
+      ],
+      "anchorB": [
+        -0.055,
+        0,
+        0
+      ],
+      "axisA": [
+        1,
+        0,
+        0
+      ],
+      "axisB": [
+        1,
+        0,
+        0
+      ],
+      "limit": null
+    }
+  ],
+  "actuators": [
+    {
+      "id": "driveR",
+      "joint": "frontAxleR",
+      "motor": "motorR"
+    },
+    {
+      "id": "driveL",
+      "joint": "frontAxleL",
+      "motor": "motorL"
+    },
+    {
+      "id": "driveRearR",
+      "joint": "rearAxleR",
+      "motor": "rearMountR"
+    },
+    {
+      "id": "driveRearL",
+      "joint": "rearAxleL",
+      "motor": "rearMountL"
+    }
+  ],
+  "sensors": [
+    {
+      "id": "heading",
+      "kind": "headingError",
+      "target": "chassis"
+    },
+    {
+      "id": "lat",
+      "kind": "lateralError",
+      "target": "chassis"
+    },
+    {
+      "id": "valid",
+      "kind": "headingValid",
+      "target": "chassis"
+    }
+  ],
+  "controller": {
+    "version": "expr-1.0",
+    "state": {},
+    "statements": [
+      "rawSteer = valid != 0 ? (heading * 0.65 + lat * 0.3) : 0",
+      "steer = clamp(rawSteer, -0.25, 0.25)",
+      "rightDrive = -(0.75 + steer)",
+      "leftDrive = 0.75 - steer"
+    ],
+    "outputs": {
+      "driveR": { "mode": "drive", "expr": "rightDrive" },
+      "driveRearR": { "mode": "drive", "expr": "rightDrive" },
+      "driveL": { "mode": "drive", "expr": "leftDrive" },
+      "driveRearL": { "mode": "drive", "expr": "leftDrive" }
+    }
+  }
+}

@@ -1,0 +1,1038 @@
+/*
+ * FORGE ARENA v1.3 — P4/P5 Responsive Layout, Industrial Motorsport Visual System & Accessibility
+ *
+ * Design Language (Section 11):
+ *   "高級な工業デザイン誌とモータースポーツ中継の融合"
+ *   - Dark neutral surfaces (#0d1014 / #141920), crisp 1px hairline borders
+ *   - High-contrast typography with tabular telemetry numerals
+ *   - Calibrated industrial amber / cyan / emerald accents
+ *   - NO excessive neon, NO full-screen gradients, NO generic card spam
+ *   - Mobile portrait (<= 899px): concise top header + 3D viewport center + bottom tabbar + 3-state bottom sheet
+ *   - Landscape / Desktop (>= 900px): 3-column workbench (left rail | 3D viewport | right inspector/telemetry)
+ *   - Touch targets >= 44x44 CSS px, safe-area insets, 100dvh, zero horizontal overflow
+ *   - Non-color-only status badges, reduced-motion support, WebGL context-loss overlay, fixture-mode banner
+ */
+
+:root {
+  /* Core dark neutral palette */
+  --fa-bg-canvas: #0d1014;
+  --fa-bg-surface: #141920;
+  --fa-bg-surface-elevated: #1b222c;
+  --fa-bg-viewport: #090c10;
+
+  /* Hairline & focus borders */
+  --fa-border-hairline: #252e3a;
+  --fa-border-strong: #394657;
+  --fa-border-focus: #e2a83b;
+
+  /* High-contrast text tokens */
+  --fa-text-primary: #f0f3f7;
+  --fa-text-secondary: #a8b3c2;
+  --fa-text-muted: #7f8c9d;
+
+  /* Calibrated industrial accents (amber / cyan / emerald / crimson) */
+  --fa-accent-amber: #d99b2e;
+  --fa-accent-amber-hover: #e5ad47;
+  --fa-accent-amber-ink: #0d1014;
+  --fa-accent-amber-soft: rgba(217, 155, 46, 0.14);
+
+  --fa-accent-cyan: #38a8c7;
+  --fa-accent-cyan-soft: rgba(56, 168, 199, 0.14);
+
+  --fa-accent-emerald: #2ea876;
+  --fa-accent-emerald-soft: rgba(46, 168, 118, 0.15);
+
+  --fa-accent-crimson: #d4525e;
+  --fa-accent-crimson-soft: rgba(212, 82, 94, 0.16);
+
+  /* Typography */
+  --fa-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN",
+    "Noto Sans JP", sans-serif;
+  --fa-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Safe-area insets & layout metrics */
+  --fa-safe-top: env(safe-area-inset-top, 0px);
+  --fa-safe-right: env(safe-area-inset-right, 0px);
+  --fa-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --fa-safe-left: env(safe-area-inset-left, 0px);
+
+  --fa-header-h: 52px;
+  --fa-tabbar-h: 56px;
+  --fa-rail-left-w: 272px;
+  --fa-rail-right-w: 316px;
+  --fa-touch-min: 44px;
+  --fa-radius-sm: 3px;
+  --fa-radius-md: 5px;
+  --fa-transition-fast: 140ms cubic-bezier(0.2, 0, 0, 1);
+  --fa-transition-sheet: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  background-color: var(--fa-bg-canvas);
+  color: var(--fa-text-primary);
+  font-family: var(--fa-font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-size-adjust: 100%;
+}
+
+/* ==========================================================================
+   Accessibility Utilities & Focus Discipline
+   ========================================================================== */
+
+.fa-sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.fa-workbench :focus-visible {
+  outline: 2px solid var(--fa-border-focus);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   Guaranteed >= 44x44 CSS px Interactive Touch Targets
+   ========================================================================== */
+
+.fa-workbench button,
+.fa-workbench [role="tab"],
+.fa-workbench [role="button"],
+.fa-workbench .fa-btn,
+.fa-workbench .fa-tab,
+.fa-workbench .fa-touch-control,
+.fa-workbench .fa-sheet-toggle,
+.fa-workbench .fa-sheet-handle,
+.fa-workbench select,
+.fa-workbench summary {
+  min-width: var(--fa-touch-min);
+  min-height: var(--fa-touch-min);
+}
+
+/* ==========================================================================
+   Workbench Shell (100dvh, Safe Areas, Zero Horizontal Overflow)
+   ========================================================================== */
+
+.fa-workbench {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100vw;
+  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--fa-bg-canvas);
+  color: var(--fa-text-primary);
+}
+
+/* ==========================================================================
+   Concise Top Header
+   ========================================================================== */
+
+.fa-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: calc(var(--fa-header-h) + var(--fa-safe-top));
+  padding-top: var(--fa-safe-top);
+  padding-left: max(12px, var(--fa-safe-left));
+  padding-right: max(12px, var(--fa-safe-right));
+  padding-bottom: 4px;
+  background-color: var(--fa-bg-surface);
+  border-bottom: 1px solid var(--fa-border-hairline);
+  z-index: 30;
+  min-width: 0;
+}
+
+.fa-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.fa-header-mark {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--fa-radius-sm);
+  border: 1px solid var(--fa-accent-amber);
+  background-color: var(--fa-bg-canvas);
+  color: var(--fa-accent-amber);
+  font-family: var(--fa-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.fa-header-titles {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-header-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fa-header-meta {
+  font-family: var(--fa-font-mono);
+  font-size: 11px;
+  color: var(--fa-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fa-header-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Desktop top navigation strip (hidden on mobile portrait where bottom tabbar is active) */
+.fa-desktop-nav {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* ==========================================================================
+   Fixture-Mode Notice Banner (Official vs. Local / Fixture Clarity)
+   ========================================================================== */
+
+.fa-fixture-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px max(12px, var(--fa-safe-right)) 6px max(12px, var(--fa-safe-left));
+  background-color: #1c1810;
+  border-bottom: 1px solid var(--fa-accent-amber);
+  border-left: 4px solid var(--fa-accent-amber);
+  color: #f4d692;
+  font-size: 12px;
+  line-height: 1.4;
+  min-width: 0;
+}
+
+.fa-fixture-banner[hidden] {
+  display: none;
+}
+
+.fa-fixture-banner-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fa-fixture-banner-tag {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: var(--fa-radius-sm);
+  border: 1px solid var(--fa-accent-amber);
+  background-color: var(--fa-accent-amber-soft);
+  color: #f7dc9f;
+  font-family: var(--fa-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fa-fixture-banner-text {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   Main Body: Mobile Portrait First (<= 899px)
+   Center-stage 3D Viewport + Separated Scrollable Bottom Sheet + Bottom Tab Bar
+   ========================================================================== */
+
+.fa-workbench-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* On mobile portrait, left/right rails are hosted inside or mirrored via the bottom sheet */
+.fa-rail-left,
+.fa-rail-right {
+  display: none;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Center-stage 3D Viewport */
+.fa-viewport-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  background-color: var(--fa-bg-viewport);
+  overflow: hidden;
+  /* Prevent browser scroll/zoom from colliding with 3D orbit/pinch/2-finger pan */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fa-viewport-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* Minimal Motorsport Broadcast Telemetry HUD Overlay */
+.fa-hud-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px max(10px, var(--fa-safe-right)) 10px max(10px, var(--fa-safe-left));
+  z-index: 10;
+}
+
+.fa-hud-top-row,
+.fa-hud-bottom-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fa-hud-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  background-color: var(--fa-border-hairline);
+  border: 1px solid var(--fa-border-hairline);
+  border-radius: var(--fa-radius-sm);
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.fa-hud-metric {
+  background-color: rgba(13, 16, 20, 0.86);
+  padding: 5px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.fa-hud-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fa-text-muted);
+  white-space: nowrap;
+}
+
+.fa-hud-value {
+  font-family: var(--fa-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--fa-text-primary);
+  white-space: nowrap;
+}
+
+.fa-hud-unit {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fa-text-secondary);
+  margin-left: 2px;
+}
+
+.fa-viewport-controls {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   WebGL Context-Loss Overlay (Scoped to 3D Viewport Only)
+   ========================================================================== */
+
+.fa-webgl-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background-color: rgba(13, 16, 20, 0.92);
+  pointer-events: auto;
+}
+
+.fa-webgl-overlay[hidden] {
+  display: none;
+}
+
+.fa-context-loss-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  background: rgba(10, 14, 22, 0.88);
+  color: var(--text-primary, #f1f5f9);
+  backdrop-filter: blur(4px);
+}
+
+.fa-context-loss-overlay[hidden] {
+  display: none !important;
+}
+
+.fa-webgl-overlay-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 18px 20px;
+  background-color: var(--fa-bg-surface);
+  border: 1px solid var(--fa-accent-crimson);
+  border-top: 3px solid var(--fa-accent-crimson);
+  border-radius: var(--fa-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fa-webgl-overlay-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fa-text-primary);
+}
+
+.fa-webgl-overlay-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--fa-text-secondary);
+  line-height: 1.5;
+}
+
+.fa-webgl-overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   3-State Mobile Portrait Bottom Sheet ('closed' | 'half' | 'expanded')
+   ========================================================================== */
+
+.fa-bottom-sheet {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  background-color: var(--fa-bg-surface);
+  border-top: 1px solid var(--fa-border-strong);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+  transform: translate3d(0, var(--fa-sheet-drag-offset, 0px), 0);
+  transition: height var(--fa-transition-sheet), transform var(--fa-transition-fast);
+  will-change: height, transform;
+}
+
+.fa-bottom-sheet.is-dragging {
+  transition: none;
+}
+
+.fa-bottom-sheet[data-sheet-state="closed"] {
+  height: var(--fa-touch-min);
+}
+
+.fa-bottom-sheet[data-sheet-state="half"] {
+  height: clamp(220px, 44dvh, 52dvh);
+}
+
+.fa-bottom-sheet[data-sheet-state="expanded"] {
+  height: calc(
+    100dvh - var(--fa-header-h) - var(--fa-tabbar-h) - var(--fa-safe-top) - var(--fa-safe-bottom) -
+      8px
+  );
+}
+
+.fa-sheet-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--fa-touch-min);
+  padding: 0 max(10px, var(--fa-safe-right)) 0 max(10px, var(--fa-safe-left));
+  border-bottom: 1px solid var(--fa-border-hairline);
+  background-color: var(--fa-bg-surface);
+}
+
+.fa-sheet-handle {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: var(--fa-touch-min);
+  min-width: var(--fa-touch-min);
+  padding: 0 8px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  color: var(--fa-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.fa-sheet-handle:active {
+  cursor: grabbing;
+}
+
+.fa-sheet-grip {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--fa-border-strong);
+  flex-shrink: 0;
+}
+
+.fa-sheet-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--fa-touch-min);
+  min-height: var(--fa-touch-min);
+  padding: 0 10px;
+  border-radius: var(--fa-radius-sm);
+  border: 1px solid var(--fa-border-hairline);
+  background-color: var(--fa-bg-surface-elevated);
+  color: var(--fa-text-primary);
+  font-family: var(--fa-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fa-sheet-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px max(12px, var(--fa-safe-right)) 16px max(12px, var(--fa-safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fa-bottom-sheet[data-sheet-state="closed"] .fa-sheet-content {
+  display: none;
+}
+
+/* Mobile (< 768px) docked 3-state summary sheet for ARENA / GARAGE */
+.fa-bottom-sheet.fa-mobile-dock-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-width: 100%;
+  z-index: 40;
+  padding-bottom: var(--fa-safe-bottom);
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.fa-bottom-sheet.fa-mobile-dock-sheet[hidden] {
+  display: none !important;
+}
+
+.fa-bottom-sheet.fa-mobile-dock-sheet[data-sheet-state="closed"] {
+  height: calc(var(--fa-touch-min) + 6px + var(--fa-safe-bottom));
+}
+
+.fa-bottom-sheet.fa-mobile-dock-sheet[data-sheet-state="half"] {
+  height: min(44dvh, 340px);
+}
+
+.fa-bottom-sheet.fa-mobile-dock-sheet[data-sheet-state="expanded"] {
+  height: min(76dvh, calc(100dvh - 80px));
+}
+
+.fa-bottom-sheet.fa-mobile-dock-sheet .fa-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fa-bottom-sheet.fa-mobile-dock-sheet .fa-sheet-actions button {
+  min-width: var(--fa-touch-min);
+  min-height: var(--fa-touch-min);
+}
+
+.fa-has-mobile-sheet {
+  padding-bottom: calc(64px + var(--fa-safe-bottom));
+}
+
+/* ==========================================================================
+   Mobile Portrait Bottom Navigation Tab Bar
+   ========================================================================== */
+
+.fa-tabbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  max-width: 100%;
+  min-height: calc(var(--fa-tabbar-h) + var(--fa-safe-bottom));
+  padding-top: 4px;
+  padding-bottom: max(4px, var(--fa-safe-bottom));
+  padding-left: max(6px, var(--fa-safe-left));
+  padding-right: max(6px, var(--fa-safe-right));
+  gap: 2px;
+  background-color: var(--fa-bg-surface);
+  border-top: 1px solid var(--fa-border-hairline);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  z-index: 30;
+}
+
+.fa-tabbar::-webkit-scrollbar {
+  display: none;
+}
+
+.fa-tab {
+  flex: 1 0 auto;
+  min-width: 52px;
+  min-height: var(--fa-touch-min);
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--fa-radius-sm);
+  background-color: transparent;
+  color: var(--fa-text-secondary);
+  font-family: var(--fa-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--fa-transition-fast), color var(--fa-transition-fast),
+    border-color var(--fa-transition-fast);
+}
+
+.fa-tab:hover {
+  color: var(--fa-text-primary);
+  background-color: var(--fa-bg-surface-elevated);
+}
+
+.fa-tab[aria-selected="true"],
+.fa-tab.is-active {
+  color: var(--fa-accent-amber);
+  background-color: var(--fa-accent-amber-soft);
+  border-color: var(--fa-accent-amber);
+}
+
+/* ==========================================================================
+   Landscape / Desktop 3-Column Workbench (>= 900px)
+   Left: Machine / Queue Rail | Center: 3D Viewport | Right: Inspector / Telemetry
+   ========================================================================== */
+
+@media (min-width: 900px) {
+  .fa-desktop-nav {
+    display: flex;
+  }
+
+  .fa-tabbar,
+  .fa-bottom-sheet,
+  .fa-mobile-only {
+    display: none;
+  }
+
+  .fa-workbench-body {
+    display: grid;
+    grid-template-columns:
+      minmax(216px, var(--fa-rail-left-w))
+      minmax(0, 1fr)
+      minmax(256px, var(--fa-rail-right-w));
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .fa-rail-left,
+  .fa-rail-right {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background-color: var(--fa-bg-surface);
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding: 12px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .fa-rail-left {
+    border-right: 1px solid var(--fa-border-hairline);
+    padding-left: max(12px, var(--fa-safe-left));
+  }
+
+  .fa-rail-right {
+    border-left: 1px solid var(--fa-border-hairline);
+    padding-right: max(12px, var(--fa-safe-right));
+  }
+
+  .fa-desktop-nav .fa-tab {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-width: var(--fa-touch-min);
+    padding: 0 11px;
+    font-size: 12px;
+  }
+}
+
+/* Compact landscape tuning (e.g. 1024x768 iPad landscape) */
+@media (min-width: 900px) and (max-width: 1120px) {
+  :root {
+    --fa-rail-left-w: 224px;
+    --fa-rail-right-w: 264px;
+  }
+}
+
+/* ==========================================================================
+   Industrial Controls, Sections & Telemetry Tables
+   ========================================================================== */
+
+.fa-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--fa-border-hairline);
+  min-width: 0;
+}
+
+.fa-section:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.fa-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fa-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fa-text-secondary);
+}
+
+.fa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--fa-touch-min);
+  min-height: var(--fa-touch-min);
+  padding: 8px 14px;
+  border-radius: var(--fa-radius-sm);
+  border: 1px solid var(--fa-border-strong);
+  background-color: var(--fa-bg-surface-elevated);
+  color: var(--fa-text-primary);
+  font-family: var(--fa-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--fa-transition-fast), border-color var(--fa-transition-fast),
+    opacity var(--fa-transition-fast);
+}
+
+.fa-btn:hover:not(:disabled) {
+  background-color: #232c39;
+  border-color: #4d5d73;
+}
+
+.fa-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fa-btn-primary {
+  background-color: var(--fa-accent-amber);
+  border-color: var(--fa-accent-amber);
+  color: var(--fa-accent-amber-ink);
+}
+
+.fa-btn-primary:hover:not(:disabled) {
+  background-color: var(--fa-accent-amber-hover);
+  border-color: var(--fa-accent-amber-hover);
+}
+
+.fa-btn-cyan {
+  background-color: var(--fa-accent-cyan-soft);
+  border-color: var(--fa-accent-cyan);
+  color: #a6e3f5;
+}
+
+.fa-btn-danger {
+  background-color: var(--fa-accent-crimson-soft);
+  border-color: var(--fa-accent-crimson);
+  color: #ffb2ba;
+}
+
+.fa-btn-ghost {
+  background-color: transparent;
+  border-color: var(--fa-border-hairline);
+  color: var(--fa-text-secondary);
+}
+
+.fa-btn-ghost:hover:not(:disabled) {
+  color: var(--fa-text-primary);
+  border-color: var(--fa-border-strong);
+}
+
+.fa-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fa-mono {
+  font-family: var(--fa-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.fa-kv-list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+
+.fa-kv-row {
+  min-width: 0;
+  padding: 6px 8px;
+  background-color: var(--fa-bg-canvas);
+  border: 1px solid var(--fa-border-hairline);
+  border-radius: var(--fa-radius-sm);
+}
+
+.fa-kv-row dt {
+  font-size: 11px;
+  color: var(--fa-text-muted);
+  margin-bottom: 2px;
+}
+
+.fa-kv-row dd {
+  margin: 0;
+  font-family: var(--fa-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fa-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+   Non-Color-Only Status Badges (Distinct Shape/Glyph + Border + Text Label)
+   ========================================================================== */
+
+.fa-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--fa-radius-sm);
+  border: 1px solid var(--fa-border-strong);
+  background-color: var(--fa-bg-surface-elevated);
+  color: var(--fa-text-primary);
+  font-family: var(--fa-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.fa-status-badge::before {
+  content: "○";
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* Pass / Finished / Official: solid emerald border + checkmark glyph */
+.fa-status-badge--pass,
+.fa-status-badge--finished,
+.fa-status-badge--official {
+  background-color: var(--fa-accent-emerald-soft);
+  border-color: var(--fa-accent-emerald);
+  border-style: solid;
+  color: #8ee5be;
+}
+
+.fa-status-badge--pass::before,
+.fa-status-badge--finished::before,
+.fa-status-badge--official::before {
+  content: "✓";
+}
+
+/* Fail / Error / Invalid: double/thick left bar + crimson + cross glyph */
+.fa-status-badge--fail,
+.fa-status-badge--error,
+.fa-status-badge--invalid {
+  background-color: var(--fa-accent-crimson-soft);
+  border-color: var(--fa-accent-crimson);
+  border-left-width: 3px;
+  color: #ffb2ba;
+}
+
+.fa-status-badge--fail::before,
+.fa-status-badge--error::before,
+.fa-status-badge--invalid::before {
+  content: "✕";
+}
+
+/* Warning / Running / Limit / Fixture: dashed amber border + triangle glyph */
+.fa-status-badge--warn,
+.fa-status-badge--running,
+.fa-status-badge--fixture {
+  background-color: var(--fa-accent-amber-soft);
+  border-color: var(--fa-accent-amber);
+  border-style: dashed;
+  color: #f4d282;
+}
+
+.fa-status-badge--warn::before,
+.fa-status-badge--running::before,
+.fa-status-badge--fixture::before {
+  content: "▲";
+}
+
+/* Info / Local / Replay: cyan border + diamond glyph */
+.fa-status-badge--info,
+.fa-status-badge--local,
+.fa-status-badge--replay {
+  background-color: var(--fa-accent-cyan-soft);
+  border-color: var(--fa-accent-cyan);
+  border-style: solid;
+  color: #96dff2;
+}
+
+.fa-status-badge--info::before,
+.fa-status-badge--local::before,
+.fa-status-badge--replay::before {
+  content: "◆";
+}
+
+/* Neutral / Idle */
+.fa-status-badge--neutral {
+  background-color: var(--fa-bg-surface-elevated);
+  border-color: var(--fa-border-strong);
+  color: var(--fa-text-secondary);
+}
+
+.fa-status-badge--neutral::before {
+  content: "●";
+}
+
+/* ==========================================================================
+   Reduced Motion Preference
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .fa-bottom-sheet {
+    transition: none;
+    will-change: auto;
+  }
+}

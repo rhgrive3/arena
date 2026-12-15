@@ -1,0 +1,203 @@
+name: FORGE ARENA v1.4 SIMD integration gate
+on:
+  pull_request:
+    paths:
+      - 'forge-arena/**'
+      - '.github/workflows/forge-arena-v14-simd-validation.yml'
+permissions:
+  contents: read
+concurrency:
+  group: forge-v14-simd-integration-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  rebuild:
+    strategy:
+      matrix:
+        engine: [scalar, simd]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Reproduce corrected engine from exact source and Cargo lock
+        run: |
+          bash scripts/build-v14-pid-engine.sh vendor/rapier-v14-pid-simd/Cargo.lock "${{ matrix.engine }}"
+      - name: Confirm reproduced package is tracked and unchanged
+        run: |
+          git diff --exit-code -- vendor/rapier-v14-pid-scalar vendor/rapier-v14-pid-simd
+          test -z "$(git ls-files --others --exclude-standard vendor/rapier-v14-pid-scalar vendor/rapier-v14-pid-simd)"
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: npm ci
+      - name: Typecheck and production build
+        run: |
+          npm run typecheck
+          npm run build
+          npm run audit:wasm
+          python3 scripts/generate-reference-assets.py --check
+      - name: Differential regressions on both engines
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in scalar simd; do
+            FORGE_NATIVE_PID_TEST=1 FORGE_V14_ENGINE_TEST="$mode" npx --no-install vitest run tests/p2/p2-v14-{native-pid,wasm-kernels,batched-readback,external-contact-readback,rigid-only-step,course-runner,diagnostics-identity,rapier-bridge,selective-ccd,simulation,single-drive-tick,physics-profile}.test.ts --maxWorkers=2 --minWorkers=1
+          done
+      - name: Recompute OPEN cup and cross-check replay and scoring
+        run: FORGE_V14_ENGINE_TEST=simd npx --no-install vitest run tests/p2/open-calibration.test.ts
+      - name: Integrated performance and complete tick state parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/v14-integrated
+          for mode in scalar simd; do
+            FORGE_V14_ENGINE_TEST="$mode" FORGE_V14_BENCHMARK_OUTPUT="/tmp/v14-integrated/$mode.json" npx --no-install vitest run tests/p2/p2-v14-simd-integration.test.ts --maxWorkers=1 --minWorkers=1
+          done
+          python3 - <<'PY'
+          import json,statistics
+          from pathlib import Path
+          p=Path('/tmp/v14-integrated')
+          a=json.loads((p/'scalar.json').read_text()); b=json.loads((p/'simd.json').read_text())
+          assert a['engine']['engineVariant']=='scalar' and b['engine']['engineVariant']=='deterministic-simd128'
+          for fixture in ('passive','powered','rover'):
+              x=[r for r in a['results'] if r['fixture']==fixture]; y=[r for r in b['results'] if r['fixture']==fixture]
+              assert len(x)==len(y)==4 and all(z['ticks']==240 for z in x+y)
+              assert len({z['hash'] for z in x+y})==1,fixture
+              xm=statistics.median(z['mean'] for z in x);ym=statistics.median(z['mean'] for z in y)
+              xp=statistics.median(z['p95'] for z in x);yp=statistics.median(z['p95'] for z in y)
+              print('INTEGRATED',fixture,'mean',xm,ym,'p95',xp,yp,'reduction',1-ym/xm,'parity',True)
+              if fixture=='powered': assert ym<xm*.95 and yp<=xp*1.05, 'SIMD speedup did not reproduce'
+          for course in (a['course'],b['course']):
+              del course['engineVariant']; del course['engineWasmSha256']
+          assert a['course']==b['course'],'Course parity failed'
+          print('COURSE',a['course']['reason'],a['course']['ticks'])
+          PY
+      - name: Actual scalar and SIMD dedicated workers on Chromium, Firefox and WebKit
+        run: |
+          npx playwright-core install --with-deps chromium firefox webkit
+          FORGE_V14_BROWSER_TEST=1 npm run build
+          FORGE_V14_BROWSER_OUTPUT=/tmp/v14-integrated/browser.json node tests/e2e/run-v14-engine-browser.mjs
+      - name: Build-wide rollback flag FORGE_V14_PHYSICS_PROFILE=v14-single-step selects the previous physics in real workers
+        run: |
+          FORGE_V14_BROWSER_TEST=1 FORGE_V14_PHYSICS_PROFILE=v14-single-step npm run build
+          FORGE_V14_PHYSICS_PROFILE=v14-single-step FORGE_V14_BROWSERS=chromium FORGE_V14_BROWSER_OUTPUT=/tmp/v14-integrated/browser-rollback.json node tests/e2e/run-v14-engine-browser.mjs
+          if FORGE_V14_PHYSICS_PROFILE=bogus npm run build >/tmp/bogus-build.log 2>&1; then echo 'unknown profile must fail the build'; exit 1; fi
+          grep -q 'Unknown FORGE_V14_PHYSICS_PROFILE: bogus' /tmp/bogus-build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v14-integrated-results
+          path: /tmp/v14-integrated/
+          if-no-files-found: warn
+          retention-days: 14
+  verify-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: forge-arena
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Confirm native ARM64 runtime
+        run: node -e "if(process.arch!=='arm64')process.exit(1)"
+      - run: npm ci
+      - name: Run complete integrated state comparison on ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/v14-arm64
+          for mode in scalar simd; do
+            FORGE_V14_ENGINE_TEST="$mode" FORGE_V14_BENCHMARK_OUTPUT="/tmp/v14-arm64/$mode.json" npx --no-install vitest run tests/p2/p2-v14-simd-integration.test.ts --maxWorkers=1 --minWorkers=1
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v14-arm64-results
+          path: /tmp/v14-arm64/
+          if-no-files-found: error
+          retention-days: 14
+  compare-architectures:
+    needs: [verify, verify-arm64]
+    # The comparison consumes platform-neutral JSON. Use the independent ARM64
+    # runner pool after repeated x64 runner failures before any step was started.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: v14-integrated-results
+          path: /tmp/v14-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: v14-arm64-results
+          path: /tmp/v14-arm64
+      - name: Require identical state digests and course outcomes across both architectures and engines
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          def differences(a,b,path='root'):
+              if type(a)!=type(b):
+                  yield (path,a,b)
+              elif isinstance(a,dict):
+                  for k in sorted(a.keys()|b.keys()):
+                      if k not in a or k not in b:
+                          yield (path+'.'+k,a.get(k),b.get(k))
+                      else:
+                          yield from differences(a[k],b[k],path+'.'+k)
+              elif isinstance(a,list):
+                  if len(a)!=len(b):
+                      yield (path+'.length',len(a),len(b))
+                  for i,(x,y) in enumerate(zip(a,b)):
+                      yield from differences(x,y,f'{path}[{i}]')
+              elif a!=b:
+                  yield (path,a,b)
+          from itertools import islice
+          reference = None
+          reference_trace = None
+          for arch in ('x64', 'arm64'):
+              for mode in ('scalar', 'simd'):
+                  d = json.loads((Path('/tmp/v14-'+arch)/(mode+'.json')).read_text())
+                  assert d['engine']['engineVariant'] == ('scalar' if mode=='scalar' else 'deterministic-simd128')
+                  rows = sorted((r['fixture'],r['rep'],r['ticks'],r['hash']) for r in d['results'])
+                  assert [(f,i,t) for f,i,t,_ in rows] == [(f,i,240) for f in ('passive','powered','rover') for i in range(4)]
+                  course = dict(d['course'])
+                  assert course.pop('engineVariant') == d['engine']['engineVariant']
+                  assert course.pop('engineWasmSha256') == d['engine']['engineWasmSha256']
+                  current = (rows, course)
+                  if reference is None:
+                      reference = current
+                      reference_trace = d['roverTrace']
+                  trace=d['roverTrace']
+                  assert len(trace)==len(reference_trace)==600
+                  for i,(x,y) in enumerate(zip(reference_trace,trace)):
+                      if x!=y:
+                          print('FIRST_ROVER_DIVERGENCE',arch,mode,i,flush=True)
+                          for entry in islice(differences(json.loads(x),json.loads(y)),12):
+                              print('FIELD',repr(entry),flush=True)
+                          break
+                  assert trace == reference_trace, (arch,mode,'cross-architecture full trace mismatch')
+                  assert current == reference, (arch,mode,'cross-architecture state mismatch')
+                  print('ARCH_PARITY',arch,mode,True)
+          PY

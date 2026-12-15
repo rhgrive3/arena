@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "1.0",
+  "rulesetId": "forge-arena-p0-physics-config",
+  "phase": "P0",
+  "specReference": "FORGE_ARENA_design_v1.3.md (Sections 2.1, 3.1, 6.1, 6.3, 9)",
+  "engine": {
+    "package": "@dimforge/rapier3d-deterministic",
+    "version": "0.21.0",
+    "license": "Apache-2.0",
+    "wasmFile": "rapier_wasm3d_bg.wasm",
+    "wasmByteSize": 3105893,
+    "wasmSha256": "4e9890fd2df60072f9db06a33e4030221249c1b3687b722b2388c21f09e97551",
+    "relaxedSimdAllowed": false,
+    "relaxedSimdVerifiedAbsent": true
+  },
+  "coordinateSystem": {
+    "handedness": "right-handed",
+    "rightAxis": "+X",
+    "upAxis": "+Y",
+    "forwardAxis": "-Z",
+    "wheelCylinderLocalAxis": "+X",
+    "units": "SI"
+  },
+  "timing": {
+    "outerHz": 120,
+    "dtNumerator": 1,
+    "dtDenominator": 120,
+    "outerDt": 0.008333333333333333,
+    "internalSubsteps": 2,
+    "substepDtNumerator": 1,
+    "substepDtDenominator": 240,
+    "substepDt": 0.004166666666666667,
+    "controlHz": 30,
+    "controlEveryOuterTicks": 4,
+    "snapshotHz": 30,
+    "snapshotEveryOuterTicks": 4,
+    "telemetryHz": 10,
+    "telemetryEveryOuterTicks": 12,
+    "settlingTicks": 360
+  },
+  "world": {
+    "gravity": [0, -9.80665, 0],
+    "lengthUnit": 1.0,
+    "allowSleeping": true
+  },
+  "solver": {
+    "numSolverIterations": 8,
+    "numInternalPgsIterations": 1,
+    "maxCcdSubsteps": 2,
+    "contactNaturalFrequency": 30,
+    "contactErp": 0.037786055356264114,
+    "contactErpNote": "Measured from Rapier 0.21.0 TGS-Soft solver at dt=1/240s and contact_natural_frequency=30Hz; dynamically derived rather than the legacy 0.2 JSDoc comment.",
+    "normalizedAllowedLinearError": 0.001,
+    "normalizedPredictionDistance": 0.02,
+    "warmStartEnabled": true,
+    "worldTimestepSource": "substepDt"
+  },
+  "contact": {
+    "restitution": 0.05,
+    "restitutionMaxAllowed": 0.05,
+    "frictionCombineRule": "Multiply",
+    "frictionCombineRuleRapierEnum": 2,
+    "restitutionCombineRule": "Average",
+    "restitutionCombineRuleRapierEnum": 0,
+    "restitutionCombineNote": "All colliders set restitution=0.05 with CoefficientCombineRule.Average (0) so effective pair restitution is (0.05+0.05)/2 = 0.05 without mixing rules. Friction uses CoefficientCombineRule.Multiply (2) with per-collider value sqrt(mu) so effective pair friction is sqrt(mu_a * mu_b).",
+    "bearingResistanceMaxNm": 0.01,
+    "colliderDensityForExplicitMass": 0
+  },
+  "trimesh": {
+    "trimeshFlags": ["FIX_INTERNAL_EDGES"],
+    "trimeshFlagsBitmask": 144,
+    "winding": "ccw-upward",
+    "sharedBoundaryVerticesRequired": true
+  },
+  "materialFrictionTable": {
+    "rubber": {
+      "mu": 0.95,
+      "colliderFriction": 0.9746794344808963
+    },
+    "metal": {
+      "mu": 0.35,
+      "colliderFriction": 0.5916079783099616
+    },
+    "polymer": {
+      "mu": 0.30,
+      "colliderFriction": 0.5477225575051661
+    },
+    "asphalt": {
+      "mu": 0.85,
+      "colliderFriction": 0.9219544457292888
+    },
+    "gravel": {
+      "mu": 0.55,
+      "colliderFriction": 0.7416198487095663
+    },
+    "wet": {
+      "mu": 0.35,
+      "colliderFriction": 0.5916079783099616
+    },
+    "rock": {
+      "mu": 0.75,
+      "colliderFriction": 0.8660254037844386
+    }
+  }
+}

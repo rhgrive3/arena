@@ -1,0 +1,1286 @@
+{
+  "spec_version": "FORGE_ARENA_design_v1.3",
+  "numpy_version": "2.1.3",
+  "PH01": {
+    "parameters": {
+      "g_std_mps2": 9.80665,
+      "y0_m": 1.0,
+      "v0_mps": 0.0,
+      "t_eval_s": 0.3
+    },
+    "tolerances": {
+      "discrete_pos_m": 0.001,
+      "continuous_vel_mps": 0.001
+    },
+    "continuous": {
+      "y_m": 0.5587007500000001,
+      "v_mps": -2.941995
+    },
+    "semi_implicit_euler": {
+      "60Hz": {
+        "step_hz": 60,
+        "dt_s": 0.016666666666666666,
+        "steps": 18,
+        "y_discrete_m": 0.534184125,
+        "v_discrete_mps": -2.9419950000000004,
+        "pos_err_vs_continuous_m": 0.02451662500000007,
+        "pos_err_vs_continuous_cm": 2.451662500000007,
+        "v_err_vs_continuous_mps": 4.440892098500626e-16,
+        "analytic_half_g_t_dt_m": 0.024516625
+      },
+      "120Hz": {
+        "step_hz": 120,
+        "dt_s": 0.008333333333333333,
+        "steps": 36,
+        "y_discrete_m": 0.5464424375,
+        "v_discrete_mps": -2.941994999999999,
+        "pos_err_vs_continuous_m": 0.01225831250000009,
+        "pos_err_vs_continuous_cm": 1.225831250000009,
+        "v_err_vs_continuous_mps": 8.881784197001252e-16,
+        "analytic_half_g_t_dt_m": 0.0122583125
+      },
+      "240Hz": {
+        "step_hz": 240,
+        "dt_s": 0.004166666666666667,
+        "steps": 72,
+        "y_discrete_m": 0.5525715937500004,
+        "v_discrete_mps": -2.9419949999999973,
+        "pos_err_vs_continuous_m": 0.006129156249999657,
+        "pos_err_vs_continuous_cm": 0.6129156249999657,
+        "v_err_vs_continuous_mps": 2.6645352591003757e-15,
+        "analytic_half_g_t_dt_m": 0.00612915625
+      },
+      "480Hz": {
+        "step_hz": 480,
+        "dt_s": 0.0020833333333333333,
+        "steps": 144,
+        "y_discrete_m": 0.555636171875,
+        "v_discrete_mps": -2.9419950000000066,
+        "pos_err_vs_continuous_m": 0.0030645781250000503,
+        "pos_err_vs_continuous_cm": 0.30645781250000503,
+        "v_err_vs_continuous_mps": 6.661338147750939e-15,
+        "analytic_half_g_t_dt_m": 0.003064578125
+      }
+    },
+    "rapier_tgs_soft_solver": {
+      "iters_4": {
+        "60Hz": {
+          "step_hz": 60,
+          "dt_s": 0.016666666666666666,
+          "num_solver_iterations": 4,
+          "dt_eff_s": 0.004166666666666667,
+          "y_discrete_m": 0.5525715937500001,
+          "v_discrete_mps": -2.941995,
+          "pos_err_vs_continuous_m": 0.00612915624999999,
+          "pos_err_vs_continuous_cm": 0.612915624999999
+        },
+        "120Hz": {
+          "step_hz": 120,
+          "dt_s": 0.008333333333333333,
+          "num_solver_iterations": 4,
+          "dt_eff_s": 0.0020833333333333333,
+          "y_discrete_m": 0.555636171875,
+          "v_discrete_mps": -2.941995,
+          "pos_err_vs_continuous_m": 0.0030645781250000503,
+          "pos_err_vs_continuous_cm": 0.30645781250000503
+        },
+        "240Hz": {
+          "step_hz": 240,
+          "dt_s": 0.004166666666666667,
+          "num_solver_iterations": 4,
+          "dt_eff_s": 0.0010416666666666667,
+          "y_discrete_m": 0.5571684609375,
+          "v_discrete_mps": -2.941995,
+          "pos_err_vs_continuous_m": 0.0015322890625000252,
+          "pos_err_vs_continuous_cm": 0.15322890625000252
+        },
+        "480Hz": {
+          "step_hz": 480,
+          "dt_s": 0.0020833333333333333,
+          "num_solver_iterations": 4,
+          "dt_eff_s": 0.0005208333333333333,
+          "y_discrete_m": 0.5579346054687501,
+          "v_discrete_mps": -2.941995,
+          "pos_err_vs_continuous_m": 0.0007661445312500126,
+          "pos_err_vs_continuous_cm": 0.07661445312500126
+        }
+      },
+      "iters_8": {
+        "60Hz": {
+          "step_hz": 60,
+          "dt_s": 0.016666666666666666,
+          "num_solver_iterations": 8,
+          "dt_eff_s": 0.0020833333333333333,
+          "y_discrete_m": 0.555636171875,
+          "v_discrete_mps": -2.941995,
+          "pos_err_vs_continuous_m": 0.0030645781250000503,
+          "pos_err_vs_continuous_cm": 0.30645781250000503
+        },
+        "120Hz": {
+          "step_hz": 120,
+          "dt_s": 0.008333333333333333,
+          "num_solver_iterations": 8,
+          "dt_eff_s": 0.0010416666666666667,
+          "y_discrete_m": 0.5571684609375,
+          "v_discrete_mps": -2.941995,
+          "pos_err_vs_continuous_m": 0.0015322890625000252,
+          "pos_err_vs_continuous_cm": 0.15322890625000252
+        },
+        "240Hz": {
+          "step_hz": 240,
+          "dt_s": 0.004166666666666667,
+          "num_solver_iterations": 8,
+          "dt_eff_s": 0.0005208333333333333,
+          "y_discrete_m": 0.5579346054687501,
+          "v_discrete_mps": -2.941995,
+          "pos_err_vs_continuous_m": 0.0007661445312500126,
+          "pos_err_vs_continuous_cm": 0.07661445312500126
+        },
+        "480Hz": {
+          "step_hz": 480,
+          "dt_s": 0.0020833333333333333,
+          "num_solver_iterations": 8,
+          "dt_eff_s": 0.00026041666666666666,
+          "y_discrete_m": 0.5583176777343751,
+          "v_discrete_mps": -2.941995,
+          "pos_err_vs_continuous_m": 0.0003830722656249508,
+          "pos_err_vs_continuous_cm": 0.03830722656249508
+        }
+      }
+    },
+    "convergence": {
+      "ratio_60_to_120": 1.999999999999991,
+      "ratio_120_to_240": 2.000000000000127,
+      "ratio_240_to_480": 1.999999999999855,
+      "order_60_to_120": 0.9999999999999934,
+      "order_120_to_240": 1.0000000000000917,
+      "order_240_to_480": 0.9999999999998954
+    },
+    "negative_g_9p5": {
+      "g_wrong_mps2": 9.5,
+      "y_cont_wrong_m": 0.5725,
+      "v_cont_wrong_mps": -2.85,
+      "pos_diff_cont_m": 0.01379924999999993,
+      "pos_diff_cont_mm": 13.79924999999993,
+      "v_diff_mps": 0.09199499999999983,
+      "y_discrete_120Hz_wrong_m": 0.5606250000000004,
+      "pos_diff_discrete_120Hz_mm": 14.182562500000383,
+      "y_discrete_240Hz_wrong_m": 0.5665625000000004,
+      "pos_diff_discrete_240Hz_mm": 13.990906249999991,
+      "exceeds_ph01_pos_tol_1mm": true,
+      "exceeds_ph01_vel_tol_0p001mps": true
+    }
+  },
+  "PH02": {
+    "tolerances": {
+      "rel_mass_com_inertia": 1e-05,
+      "abs_zero_near_si": 1e-08,
+      "rel_frobenius_internal_f64": 1e-10
+    },
+    "cases": {
+      "l_shape_composite": {
+        "name": "l_shape_composite",
+        "total_mass_kg": 4.0,
+        "com_m": [
+          0.08800000000000001,
+          0.05600000000000001,
+          0.020000000000000004
+        ],
+        "inertia_tensor_kgm2": [
+          [
+            0.03202933333333334,
+            -0.025249419986461602,
+            -0.010560000000000002
+          ],
+          [
+            -0.025249419986461602,
+            0.08541066666666668,
+            -0.00672
+          ],
+          [
+            -0.010560000000000002,
+            -0.00672,
+            0.10949333333333335
+          ]
+        ],
+        "principal_inertia_kgm2": [
+          0.020282375569333735,
+          0.09512862866842875,
+          0.11152232909557086
+        ],
+        "principal_axes_Q": [
+          [
+            0.9188022540839106,
+            -0.3880372867400207,
+            -0.07231515739986855
+          ],
+          [
+            0.37030816564960195,
+            0.910819907131837,
+            -0.18242521543245818
+          ],
+          [
+            0.1366538705765472,
+            0.14083380585567795,
+            0.9805567595935757
+          ]
+        ],
+        "principal_quat_xyzw": [
+          0.08280336248984393,
+          -0.05352778123168976,
+          0.1942515111767654,
+          0.9759839805049726
+        ],
+        "trace_kgm2": 0.22693333333333338,
+        "det_kgm2_cubed": 0.0002151750375354386,
+        "rel_frobenius_error": 2.2149378102582872e-16,
+        "orthogonality_error": 3.82623422087747e-16,
+        "det_Q": 0.9999999999999998,
+        "symmetry_error": 0.0,
+        "positive_definite": true,
+        "triangle_inequality_holds": true,
+        "test_torque_nm": [
+          1.0,
+          -0.5,
+          0.75
+        ],
+        "angular_acceleration_radps2": [
+          40.39802512561521,
+          6.967663103306144,
+          11.173519009200383
+        ]
+      },
+      "axisymmetric_cylinder_w140": {
+        "name": "axisymmetric_cylinder_w140",
+        "total_mass_kg": 0.85,
+        "com_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "inertia_tensor_kgm2": [
+          [
+            0.00833,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.004618333333333334,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.004618333333333334
+          ]
+        ],
+        "principal_inertia_kgm2": [
+          0.004618333333333334,
+          0.004618333333333334,
+          0.00833
+        ],
+        "principal_axes_Q": [
+          [
+            0.0,
+            0.0,
+            1.0
+          ],
+          [
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0
+          ]
+        ],
+        "principal_quat_xyzw": [
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "trace_kgm2": 0.017566666666666668,
+        "det_kgm2_cubed": 1.776705931388889e-07,
+        "rel_frobenius_error": 0.0,
+        "orthogonality_error": 0.0,
+        "det_Q": 1.0,
+        "symmetry_error": 0.0,
+        "positive_definite": true,
+        "triangle_inequality_holds": true,
+        "test_torque_nm": [
+          1.0,
+          -0.5,
+          0.75
+        ],
+        "angular_acceleration_radps2": [
+          120.04801920768307,
+          -108.26416456153012,
+          162.3962468422952
+        ]
+      },
+      "solid_sphere": {
+        "name": "solid_sphere",
+        "total_mass_kg": 1.5,
+        "com_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "inertia_tensor_kgm2": [
+          [
+            0.00864,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.00864,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.00864
+          ]
+        ],
+        "principal_inertia_kgm2": [
+          0.00864,
+          0.00864,
+          0.00864
+        ],
+        "principal_axes_Q": [
+          [
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "principal_quat_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "trace_kgm2": 0.02592,
+        "det_kgm2_cubed": 6.449725440000005e-07,
+        "rel_frobenius_error": 0.0,
+        "orthogonality_error": 0.0,
+        "det_Q": 1.0,
+        "symmetry_error": 0.0,
+        "positive_definite": true,
+        "triangle_inequality_holds": true,
+        "test_torque_nm": [
+          1.0,
+          -0.5,
+          0.75
+        ],
+        "angular_acceleration_radps2": [
+          115.74074074074073,
+          -57.87037037037037,
+          86.80555555555556
+        ]
+      },
+      "near_degenerate_box": {
+        "name": "near_degenerate_box",
+        "total_mass_kg": 2.0,
+        "com_m": [
+          0.05,
+          -0.02,
+          0.03
+        ],
+        "inertia_tensor_kgm2": [
+          [
+            0.013333369856708785,
+            -3.112139949688562e-09,
+            1.2636395409478185e-08
+          ],
+          [
+            -3.112139949109862e-09,
+            0.013333360941288279,
+            9.461172590217204e-09
+          ],
+          [
+            1.2636395408517954e-08,
+            9.461172590324783e-09,
+            0.013333362535432946
+          ]
+        ],
+        "principal_inertia_kgm2": [
+          0.013333346666673332,
+          0.013333366666708337,
+          0.013333380000048337
+        ],
+        "principal_axes_Q": [
+          [
+            -0.4533313940757377,
+            -0.4969671201168344,
+            -0.7399421117007251
+          ],
+          [
+            -0.5589964007336689,
+            0.8051169255386532,
+            -0.198266891280391
+          ],
+          [
+            0.6942720440232002,
+            0.3237443709687731,
+            -0.642787609676697
+          ]
+        ],
+        "principal_quat_xyzw": [
+          0.3099755192197869,
+          -0.8516507396361326,
+          -0.03683360849953359,
+          0.42101007166878407
+        ],
+        "trace_kgm2": 0.040000093333430006,
+        "det_kgm2_cubed": 2.3703869630151153e-06,
+        "rel_frobenius_error": 5.34640923171653e-16,
+        "orthogonality_error": 9.11441431282568e-16,
+        "det_Q": 1.0000000000000004,
+        "symmetry_error": 9.60230959720957e-19,
+        "positive_definite": true,
+        "triangle_inequality_holds": true,
+        "test_torque_nm": [
+          1.0,
+          -0.5,
+          0.75
+        ],
+        "angular_acceleration_radps2": [
+          74.99973249423091,
+          -37.49994476121921,
+          56.24983233404754
+        ]
+      }
+    }
+  },
+  "PH04": {
+    "combine_rule": "Multiply (collider friction = sqrt(mu))",
+    "delta_deg": 2.0,
+    "friction_table": {
+      "rubber": 0.95,
+      "metal": 0.35,
+      "polymer": 0.3,
+      "asphalt": 0.85,
+      "gravel": 0.55,
+      "wet": 0.35,
+      "rock": 0.75
+    },
+    "pairs": {
+      "rubber_on_asphalt": {
+        "machine_material": "rubber",
+        "terrain_material": "asphalt",
+        "mu_a": 0.95,
+        "mu_b": 0.85,
+        "collider_friction_a": 0.9746794344808963,
+        "collider_friction_b": 0.9219544457292888,
+        "mu_effective_multiply": 0.8986100377805715,
+        "mu_wrong_average_of_sqrts": 0.9483169401050926,
+        "mu_wrong_average_of_raw": 0.8999999999999999,
+        "critical_angle_rad": 0.7320466358911892,
+        "critical_angle_deg": 41.94318264331523,
+        "hold_angle_deg": 39.94318264331523,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 43.94318264331523,
+        "slide_accel_mps2": 0.46012835008037034,
+        "slide_displacement_1s_m": 0.23006417504018517,
+        "slide_velocity_1s_mps": 0.46012835008037034
+      },
+      "rubber_on_gravel": {
+        "machine_material": "rubber",
+        "terrain_material": "gravel",
+        "mu_a": 0.95,
+        "mu_b": 0.55,
+        "collider_friction_a": 0.9746794344808963,
+        "collider_friction_b": 0.7416198487095663,
+        "mu_effective_multiply": 0.722841614740048,
+        "mu_wrong_average_of_sqrts": 0.8581496415952313,
+        "mu_wrong_average_of_raw": 0.75,
+        "critical_angle_rad": 0.6258919858434419,
+        "critical_angle_deg": 35.86096921989109,
+        "hold_angle_deg": 33.86096921989109,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 37.86096921989109,
+        "slide_accel_mps2": 0.4222974802757162,
+        "slide_displacement_1s_m": 0.2111487401378581,
+        "slide_velocity_1s_mps": 0.4222974802757162
+      },
+      "rubber_on_wet": {
+        "machine_material": "rubber",
+        "terrain_material": "wet",
+        "mu_a": 0.95,
+        "mu_b": 0.35,
+        "collider_friction_a": 0.9746794344808963,
+        "collider_friction_b": 0.5916079783099616,
+        "mu_effective_multiply": 0.5766281297335397,
+        "mu_wrong_average_of_sqrts": 0.783143706395429,
+        "mu_wrong_average_of_raw": 0.6499999999999999,
+        "critical_angle_rad": 0.5230570016489179,
+        "critical_angle_deg": 29.968958639250335,
+        "hold_angle_deg": 27.968958639250335,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 31.968958639250335,
+        "slide_accel_mps2": 0.39506945049392883,
+        "slide_displacement_1s_m": 0.19753472524696442,
+        "slide_velocity_1s_mps": 0.39506945049392883
+      },
+      "rubber_on_rock": {
+        "machine_material": "rubber",
+        "terrain_material": "rock",
+        "mu_a": 0.95,
+        "mu_b": 0.75,
+        "collider_friction_a": 0.9746794344808963,
+        "collider_friction_b": 0.8660254037844386,
+        "mu_effective_multiply": 0.8440971508067066,
+        "mu_wrong_average_of_sqrts": 0.9203524191326675,
+        "mu_wrong_average_of_raw": 0.85,
+        "critical_angle_rad": 0.7010571583742162,
+        "critical_angle_deg": 40.16761637227713,
+        "hold_angle_deg": 38.16761637227713,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 42.16761637227713,
+        "slide_accel_mps2": 0.44787325548737866,
+        "slide_displacement_1s_m": 0.22393662774368933,
+        "slide_velocity_1s_mps": 0.44787325548737866
+      },
+      "metal_on_asphalt": {
+        "machine_material": "metal",
+        "terrain_material": "asphalt",
+        "mu_a": 0.35,
+        "mu_b": 0.85,
+        "collider_friction_a": 0.5916079783099616,
+        "collider_friction_b": 0.9219544457292888,
+        "mu_effective_multiply": 0.5454356057317857,
+        "mu_wrong_average_of_sqrts": 0.7567812120196251,
+        "mu_wrong_average_of_raw": 0.6,
+        "critical_angle_rad": 0.49933212470751676,
+        "critical_angle_deg": 28.609623321040807,
+        "hold_angle_deg": 26.609623321040807,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 30.609623321040807,
+        "slide_accel_mps2": 0.389846395161655,
+        "slide_displacement_1s_m": 0.1949231975808275,
+        "slide_velocity_1s_mps": 0.389846395161655
+      },
+      "metal_on_gravel": {
+        "machine_material": "metal",
+        "terrain_material": "gravel",
+        "mu_a": 0.35,
+        "mu_b": 0.55,
+        "collider_friction_a": 0.5916079783099616,
+        "collider_friction_b": 0.7416198487095663,
+        "mu_effective_multiply": 0.4387482193696061,
+        "mu_wrong_average_of_sqrts": 0.666613913509764,
+        "mu_wrong_average_of_raw": 0.45,
+        "critical_angle_rad": 0.41345764698067283,
+        "critical_angle_deg": 23.689378179402457,
+        "hold_angle_deg": 21.689378179402457,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 25.689378179402457,
+        "slide_accel_mps2": 0.3737395284705882,
+        "slide_displacement_1s_m": 0.1868697642352941,
+        "slide_velocity_1s_mps": 0.3737395284705882
+      },
+      "metal_on_wet": {
+        "machine_material": "metal",
+        "terrain_material": "wet",
+        "mu_a": 0.35,
+        "mu_b": 0.35,
+        "collider_friction_a": 0.5916079783099616,
+        "collider_friction_b": 0.5916079783099616,
+        "mu_effective_multiply": 0.35,
+        "mu_wrong_average_of_sqrts": 0.5916079783099616,
+        "mu_wrong_average_of_raw": 0.35,
+        "critical_angle_rad": 0.33667481938672716,
+        "critical_angle_deg": 19.290046219188735,
+        "hold_angle_deg": 17.290046219188735,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 21.290046219188735,
+        "slide_accel_mps2": 0.36260435374570366,
+        "slide_displacement_1s_m": 0.18130217687285183,
+        "slide_velocity_1s_mps": 0.36260435374570366
+      },
+      "metal_on_rock": {
+        "machine_material": "metal",
+        "terrain_material": "rock",
+        "mu_a": 0.35,
+        "mu_b": 0.75,
+        "collider_friction_a": 0.5916079783099616,
+        "collider_friction_b": 0.8660254037844386,
+        "mu_effective_multiply": 0.5123475382979799,
+        "mu_wrong_average_of_sqrts": 0.7288166910472,
+        "mu_wrong_average_of_raw": 0.55,
+        "critical_angle_rad": 0.4734767751213301,
+        "critical_angle_deg": 27.12822091191699,
+        "hold_angle_deg": 25.12822091191699,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 29.12822091191699,
+        "slide_accel_mps2": 0.38455240595723333,
+        "slide_displacement_1s_m": 0.19227620297861667,
+        "slide_velocity_1s_mps": 0.38455240595723333
+      },
+      "polymer_on_asphalt": {
+        "machine_material": "polymer",
+        "terrain_material": "asphalt",
+        "mu_a": 0.3,
+        "mu_b": 0.85,
+        "collider_friction_a": 0.5477225575051661,
+        "collider_friction_b": 0.9219544457292888,
+        "mu_effective_multiply": 0.5049752469181039,
+        "mu_wrong_average_of_sqrts": 0.7348385016172274,
+        "mu_wrong_average_of_raw": 0.575,
+        "critical_angle_rad": 0.4676198803884429,
+        "critical_angle_deg": 26.792645562670153,
+        "hold_angle_deg": 24.792645562670153,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 28.792645562670153,
+        "slide_accel_mps2": 0.3834084696420701,
+        "slide_displacement_1s_m": 0.19170423482103505,
+        "slide_velocity_1s_mps": 0.3834084696420701
+      },
+      "polymer_on_gravel": {
+        "machine_material": "polymer",
+        "terrain_material": "gravel",
+        "mu_a": 0.3,
+        "mu_b": 0.55,
+        "collider_friction_a": 0.5477225575051661,
+        "collider_friction_b": 0.7416198487095663,
+        "mu_effective_multiply": 0.406201920231798,
+        "mu_wrong_average_of_sqrts": 0.6446712031073663,
+        "mu_wrong_average_of_raw": 0.42500000000000004,
+        "critical_angle_rad": 0.3858413999026424,
+        "critical_angle_deg": 22.10708377584082,
+        "hold_angle_deg": 20.10708377584082,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 24.10708377584082,
+        "slide_accel_mps2": 0.36940502782528656,
+        "slide_displacement_1s_m": 0.18470251391264328,
+        "slide_velocity_1s_mps": 0.36940502782528656
+      },
+      "polymer_on_wet": {
+        "machine_material": "polymer",
+        "terrain_material": "wet",
+        "mu_a": 0.3,
+        "mu_b": 0.35,
+        "collider_friction_a": 0.5477225575051661,
+        "collider_friction_b": 0.5916079783099616,
+        "mu_effective_multiply": 0.324037034920393,
+        "mu_wrong_average_of_sqrts": 0.5696652679075638,
+        "mu_wrong_average_of_raw": 0.32499999999999996,
+        "critical_angle_rad": 0.3133606837131999,
+        "critical_angle_deg": 17.954244642100228,
+        "hold_angle_deg": 15.954244642100228,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 19.954244642100228,
+        "slide_accel_mps2": 0.3597667131751058,
+        "slide_displacement_1s_m": 0.1798833565875529,
+        "slide_velocity_1s_mps": 0.3597667131751058
+      },
+      "polymer_on_rock": {
+        "machine_material": "polymer",
+        "terrain_material": "rock",
+        "mu_a": 0.3,
+        "mu_b": 0.75,
+        "collider_friction_a": 0.5477225575051661,
+        "collider_friction_b": 0.8660254037844386,
+        "mu_effective_multiply": 0.4743416490252569,
+        "mu_wrong_average_of_sqrts": 0.7068739806448023,
+        "mu_wrong_average_of_raw": 0.525,
+        "critical_angle_rad": 0.4429110440736389,
+        "critical_angle_deg": 25.376933525152303,
+        "hold_angle_deg": 23.376933525152303,
+        "hold_accel_mps2": 0.0,
+        "slide_angle_deg": 27.376933525152303,
+        "slide_accel_mps2": 0.37879818011229016,
+        "slide_displacement_1s_m": 0.18939909005614508,
+        "slide_velocity_1s_mps": 0.37879818011229016
+      }
+    }
+  },
+  "PH05": {
+    "tolerances": {
+      "momentum_rel_error": 0.01,
+      "momentum_static_abs_kgmps": 1e-08
+    },
+    "scenarios": {
+      "equal_mass_e0p05": {
+        "m1_kg": 1.0,
+        "v1_before_mps": 2.0,
+        "m2_kg": 1.0,
+        "v2_before_mps": 0.0,
+        "restitution_e": 0.05,
+        "v1_after_mps": 0.95,
+        "v2_after_mps": 1.05,
+        "p_before_kgmps": 2.0,
+        "p_after_kgmps": 2.0,
+        "p_scale_kgmps": 2.0,
+        "ke_before_J": 2.0,
+        "ke_after_J": 1.0025,
+        "ke_dissipated_J": 0.9975
+      },
+      "equal_mass_e1p0": {
+        "m1_kg": 1.0,
+        "v1_before_mps": 2.0,
+        "m2_kg": 1.0,
+        "v2_before_mps": 0.0,
+        "restitution_e": 1.0,
+        "v1_after_mps": 0.0,
+        "v2_after_mps": 2.0,
+        "p_before_kgmps": 2.0,
+        "p_after_kgmps": 2.0,
+        "p_scale_kgmps": 2.0,
+        "ke_before_J": 2.0,
+        "ke_after_J": 2.0,
+        "ke_dissipated_J": 0.0
+      },
+      "mass_ratio_3to1_e0p05": {
+        "m1_kg": 3.0,
+        "v1_before_mps": 2.0,
+        "m2_kg": 1.0,
+        "v2_before_mps": 0.0,
+        "restitution_e": 0.05,
+        "v1_after_mps": 1.475,
+        "v2_after_mps": 1.575,
+        "p_before_kgmps": 6.0,
+        "p_after_kgmps": 6.000000000000001,
+        "p_scale_kgmps": 6.0,
+        "ke_before_J": 6.0,
+        "ke_after_J": 4.50375,
+        "ke_dissipated_J": 1.4962499999999999
+      },
+      "mass_ratio_3to1_e1p0": {
+        "m1_kg": 3.0,
+        "v1_before_mps": 2.0,
+        "m2_kg": 1.0,
+        "v2_before_mps": 0.0,
+        "restitution_e": 1.0,
+        "v1_after_mps": 1.0,
+        "v2_after_mps": 3.0,
+        "p_before_kgmps": 6.0,
+        "p_after_kgmps": 6.0,
+        "p_scale_kgmps": 6.0,
+        "ke_before_J": 6.0,
+        "ke_after_J": 6.0,
+        "ke_dissipated_J": 0.0
+      },
+      "zero_momentum_equal_e0p05": {
+        "m1_kg": 1.0,
+        "v1_before_mps": 2.0,
+        "m2_kg": 1.0,
+        "v2_before_mps": -2.0,
+        "restitution_e": 0.05,
+        "v1_after_mps": -0.1,
+        "v2_after_mps": 0.1,
+        "p_before_kgmps": 0.0,
+        "p_after_kgmps": 0.0,
+        "p_scale_kgmps": 4.0,
+        "ke_before_J": 4.0,
+        "ke_after_J": 0.010000000000000002,
+        "ke_dissipated_J": 3.99
+      },
+      "zero_momentum_equal_e1p0": {
+        "m1_kg": 1.0,
+        "v1_before_mps": 2.0,
+        "m2_kg": 1.0,
+        "v2_before_mps": -2.0,
+        "restitution_e": 1.0,
+        "v1_after_mps": -2.0,
+        "v2_after_mps": 2.0,
+        "p_before_kgmps": 0.0,
+        "p_after_kgmps": 0.0,
+        "p_scale_kgmps": 4.0,
+        "ke_before_J": 4.0,
+        "ke_after_J": 4.0,
+        "ke_dissipated_J": 0.0
+      },
+      "zero_momentum_3to1_e0p05": {
+        "m1_kg": 3.0,
+        "v1_before_mps": 1.0,
+        "m2_kg": 1.0,
+        "v2_before_mps": -3.0,
+        "restitution_e": 0.05,
+        "v1_after_mps": -0.05,
+        "v2_after_mps": 0.15000000000000002,
+        "p_before_kgmps": 0.0,
+        "p_after_kgmps": 0.0,
+        "p_scale_kgmps": 6.0,
+        "ke_before_J": 6.0,
+        "ke_after_J": 0.015000000000000003,
+        "ke_dissipated_J": 5.985
+      },
+      "zero_momentum_3to1_e1p0": {
+        "m1_kg": 3.0,
+        "v1_before_mps": 1.0,
+        "m2_kg": 1.0,
+        "v2_before_mps": -3.0,
+        "restitution_e": 1.0,
+        "v1_after_mps": -1.0,
+        "v2_after_mps": 3.0,
+        "p_before_kgmps": 0.0,
+        "p_after_kgmps": 0.0,
+        "p_scale_kgmps": 6.0,
+        "ke_before_J": 6.0,
+        "ke_after_J": 6.0,
+        "ke_dissipated_J": 0.0
+      }
+    }
+  },
+  "section_6_2": {
+    "m400_ratio20_w090": {
+      "w090_spin_inertia_kgm2": 0.00162,
+      "m400_noload_radps": 628.2722513089005,
+      "m400_rated_knee_radps": 250.0,
+      "operating_points": {
+        "stall_u1": {
+          "u": 1.0,
+          "ratio": 20,
+          "eta": 0.82,
+          "wm_radps": 0.0,
+          "w_joint_radps": 0.0,
+          "local_bounds_A": [
+            0.0,
+            41.88481675392671
+          ],
+          "open_circuit": false,
+          "current_A": 41.88481675392671,
+          "terminal_voltage_V": 14.659685863874346,
+          "tau_motor_nm": 1.6,
+          "p0_mech_W": 0.0,
+          "gear_blend_f": 1.0,
+          "tau_joint_nm": 32.0,
+          "p_cu_W": 614.0182560785067,
+          "e_cu_J": 2.558409400327111,
+          "w_motor_J": 0.0,
+          "w_joint_J": 0.0,
+          "w_gear_J": 0.0,
+          "e_bus_J": 2.558409400327111,
+          "e_dump_J": 0.0
+        },
+        "near_zero_pos_blend": {
+          "u": 1.0,
+          "ratio": 20,
+          "eta": 0.82,
+          "wm_radps": 0.005,
+          "w_joint_radps": 0.00025,
+          "local_bounds_A": [
+            0.0,
+            41.88481675392671
+          ],
+          "open_circuit": false,
+          "current_A": 41.88481675392671,
+          "terminal_voltage_V": 14.659876863874345,
+          "tau_motor_nm": 1.6,
+          "p0_mech_W": 0.008,
+          "gear_blend_f": 0.99856,
+          "tau_joint_nm": 31.95392,
+          "p_cu_W": 614.0182560785067,
+          "e_cu_J": 2.558409400327111,
+          "w_motor_J": 3.3333333333333335e-05,
+          "w_joint_J": 3.328533333333334e-05,
+          "w_gear_J": 4.799999999999683e-08,
+          "e_bus_J": 2.5584427336604447,
+          "e_dump_J": 0.0
+        },
+        "near_zero_neg_blend": {
+          "u": 1.0,
+          "ratio": 20,
+          "eta": 0.82,
+          "wm_radps": -0.005,
+          "w_joint_radps": -0.00025,
+          "local_bounds_A": [
+            0.0,
+            41.88481675392671
+          ],
+          "open_circuit": false,
+          "current_A": 41.88481675392671,
+          "terminal_voltage_V": 14.659494863874347,
+          "tau_motor_nm": 1.6,
+          "p0_mech_W": -0.008,
+          "gear_blend_f": 1.0017560975609756,
+          "tau_joint_nm": 32.05619512195122,
+          "p_cu_W": 614.0182560785067,
+          "e_cu_J": 2.558409400327111,
+          "w_motor_J": -3.3333333333333335e-05,
+          "w_joint_J": -3.339186991869919e-05,
+          "w_gear_J": 5.853658536585343e-08,
+          "e_bus_J": 2.5583760669937776,
+          "e_dump_J": 0.0
+        },
+        "rated_knee_u1": {
+          "u": 1.0,
+          "ratio": 20,
+          "eta": 0.82,
+          "wm_radps": 250.0,
+          "w_joint_radps": 12.5,
+          "local_bounds_A": [
+            0.0,
+            41.28000000000001
+          ],
+          "open_circuit": false,
+          "current_A": 41.28000000000001,
+          "terminal_voltage_V": 23.998,
+          "tau_motor_nm": 1.5768960000000003,
+          "p0_mech_W": 394.22400000000005,
+          "gear_blend_f": 0.82,
+          "tau_joint_nm": 25.861094400000002,
+          "p_cu_W": 596.4134400000003,
+          "e_cu_J": 2.485056000000001,
+          "w_motor_J": 1.6426000000000005,
+          "w_joint_J": 1.3469320000000002,
+          "w_gear_J": 0.29566800000000026,
+          "e_bus_J": 4.127656000000002,
+          "e_dump_J": 0.0
+        },
+        "near_noload_u1": {
+          "u": 1.0,
+          "ratio": 20,
+          "eta": 0.82,
+          "wm_radps": 600.0,
+          "w_joint_radps": 30.0,
+          "local_bounds_A": [
+            0.0,
+            3.0800000000000085
+          ],
+          "open_circuit": false,
+          "current_A": 3.0800000000000085,
+          "terminal_voltage_V": 23.998,
+          "tau_motor_nm": 0.11765600000000032,
+          "p0_mech_W": 70.5936000000002,
+          "gear_blend_f": 0.82,
+          "tau_joint_nm": 1.929558400000005,
+          "p_cu_W": 3.3202400000000183,
+          "e_cu_J": 0.013834333333333408,
+          "w_motor_J": 0.2941400000000008,
+          "w_joint_J": 0.24119480000000063,
+          "w_gear_J": 0.052945200000000164,
+          "e_bus_J": 0.3079743333333342,
+          "e_dump_J": 0.0
+        },
+        "overspeed_fwd_u1": {
+          "u": 1.0,
+          "ratio": 20,
+          "eta": 0.82,
+          "wm_radps": 700.0,
+          "w_joint_radps": 35.0,
+          "local_bounds_A": null,
+          "open_circuit": true,
+          "current_A": 0.0,
+          "terminal_voltage_V": 26.74,
+          "tau_motor_nm": 0.0,
+          "p0_mech_W": 0.0,
+          "gear_blend_f": 1.0,
+          "tau_joint_nm": 0.0,
+          "p_cu_W": 0.0,
+          "e_cu_J": 0.0,
+          "w_motor_J": 0.0,
+          "w_joint_J": 0.0,
+          "w_gear_J": 0.0,
+          "e_bus_J": 0.0,
+          "e_dump_J": 0.0
+        },
+        "overspeed_rev_u_neg1": {
+          "u": -1.0,
+          "ratio": 20,
+          "eta": 0.82,
+          "wm_radps": 700.0,
+          "w_joint_radps": 35.0,
+          "local_bounds_A": [
+            7.834285714285707,
+            14.958115183246075
+          ],
+          "open_circuit": false,
+          "current_A": -14.958115183246075,
+          "terminal_voltage_V": 21.50465968586387,
+          "tau_motor_nm": -0.5714,
+          "p0_mech_W": -399.98,
+          "gear_blend_f": 1.2195121951219512,
+          "tau_joint_nm": -13.93658536585366,
+          "p_cu_W": 78.31082344233987,
+          "e_cu_J": 0.3262950976764161,
+          "w_motor_J": -1.6665833333333335,
+          "w_joint_J": -2.032418699186992,
+          "w_gear_J": 0.3658353658536586,
+          "e_bus_J": 0.0,
+          "e_dump_J": 1.3402882356569175
+        },
+        "reverse_stall_u_neg1": {
+          "u": -1.0,
+          "ratio": 20,
+          "eta": 0.82,
+          "wm_radps": 0.0,
+          "w_joint_radps": 0.0,
+          "local_bounds_A": [
+            0.0,
+            41.88481675392671
+          ],
+          "open_circuit": false,
+          "current_A": -41.88481675392671,
+          "terminal_voltage_V": -14.659685863874346,
+          "tau_motor_nm": -1.6,
+          "p0_mech_W": -0.0,
+          "gear_blend_f": 1.0,
+          "tau_joint_nm": -32.0,
+          "p_cu_W": 614.0182560785067,
+          "e_cu_J": 2.558409400327111,
+          "w_motor_J": -0.0,
+          "w_joint_J": -0.0,
+          "w_gear_J": 0.0,
+          "e_bus_J": 2.558409400327111,
+          "e_dump_J": 0.0
+        }
+      }
+    },
+    "reference_rover_4xM400_r10_u0p75_stall": {
+      "battery_2kw": {
+        "p_battery_max_W": 2000.0,
+        "p_cap_W": 1998.0,
+        "p_guard_W": 0.1,
+        "p_alloc_W": 1997.9,
+        "lambda_bisect_24": 1.0,
+        "lambda_exact": 1.0,
+        "lambda_bisect_err": 0.0,
+        "total_bus_power_W": 1381.54107617664,
+        "total_copper_loss_W": 1381.54107617664,
+        "total_gear_dissipation_J": 0.0,
+        "motors": [
+          {
+            "u": 0.75,
+            "ratio": 10,
+            "eta": 0.87,
+            "wm_radps": 0.0,
+            "w_joint_radps": 0.0,
+            "local_bounds_A": [
+              0.0,
+              31.41361256544503
+            ],
+            "open_circuit": false,
+            "current_A": 31.41361256544503,
+            "terminal_voltage_V": 10.99476439790576,
+            "tau_motor_nm": 1.2,
+            "p0_mech_W": 0.0,
+            "gear_blend_f": 1.0,
+            "tau_joint_nm": 12.0,
+            "p_cu_W": 345.38526904416,
+            "e_cu_J": 1.439105287684,
+            "w_motor_J": 0.0,
+            "w_joint_J": 0.0,
+            "w_gear_J": 0.0,
+            "e_bus_J": 1.439105287684,
+            "e_dump_J": 0.0
+          },
+          {
+            "u": 0.75,
+            "ratio": 10,
+            "eta": 0.87,
+            "wm_radps": 0.0,
+            "w_joint_radps": 0.0,
+            "local_bounds_A": [
+              0.0,
+              31.41361256544503
+            ],
+            "open_circuit": false,
+            "current_A": 31.41361256544503,
+            "terminal_voltage_V": 10.99476439790576,
+            "tau_motor_nm": 1.2,
+            "p0_mech_W": 0.0,
+            "gear_blend_f": 1.0,
+            "tau_joint_nm": 12.0,
+            "p_cu_W": 345.38526904416,
+            "e_cu_J": 1.439105287684,
+            "w_motor_J": 0.0,
+            "w_joint_J": 0.0,
+            "w_gear_J": 0.0,
+            "e_bus_J": 1.439105287684,
+            "e_dump_J": 0.0
+          },
+          {
+            "u": 0.75,
+            "ratio": 10,
+            "eta": 0.87,
+            "wm_radps": 0.0,
+            "w_joint_radps": 0.0,
+            "local_bounds_A": [
+              0.0,
+              31.41361256544503
+            ],
+            "open_circuit": false,
+            "current_A": 31.41361256544503,
+            "terminal_voltage_V": 10.99476439790576,
+            "tau_motor_nm": 1.2,
+            "p0_mech_W": 0.0,
+            "gear_blend_f": 1.0,
+            "tau_joint_nm": 12.0,
+            "p_cu_W": 345.38526904416,
+            "e_cu_J": 1.439105287684,
+            "w_motor_J": 0.0,
+            "w_joint_J": 0.0,
+            "w_gear_J": 0.0,
+            "e_bus_J": 1.439105287684,
+            "e_dump_J": 0.0
+          },
+          {
+            "u": 0.75,
+            "ratio": 10,
+            "eta": 0.87,
+            "wm_radps": 0.0,
+            "w_joint_radps": 0.0,
+            "local_bounds_A": [
+              0.0,
+              31.41361256544503
+            ],
+            "open_circuit": false,
+            "current_A": 31.41361256544503,
+            "terminal_voltage_V": 10.99476439790576,
+            "tau_motor_nm": 1.2,
+            "p0_mech_W": 0.0,
+            "gear_blend_f": 1.0,
+            "tau_joint_nm": 12.0,
+            "p_cu_W": 345.38526904416,
+            "e_cu_J": 1.439105287684,
+            "w_motor_J": 0.0,
+            "w_joint_J": 0.0,
+            "w_gear_J": 0.0,
+            "e_bus_J": 1.439105287684,
+            "e_dump_J": 0.0
+          }
+        ]
+      },
+      "battery_1kw": {
+        "p_battery_max_W": 1000.0,
+        "p_cap_W": 998.0,
+        "p_guard_W": 0.0998,
+        "p_alloc_W": 997.9002,
+        "lambda_bisect_24": 0.8498879075050354,
+        "lambda_exact": 0.8498879150679644,
+        "lambda_bisect_err": 7.562928949766956e-09,
+        "total_bus_power_W": 997.9001822398974,
+        "total_copper_loss_W": 997.9001822398974,
+        "total_gear_dissipation_J": 0.0,
+        "motors": [
+          {
+            "u": 0.75,
+            "ratio": 10,
+            "eta": 0.87,
+            "wm_radps": 0.0,
+            "w_joint_radps": 0.0,
+            "local_bounds_A": [
+              0.0,
+              31.41361256544503
+            ],
+            "open_circuit": false,
+            "current_A": 26.698049450419962,
+            "terminal_voltage_V": 9.344317307646985,
+            "tau_motor_nm": 1.0198654890060426,
+            "p0_mech_W": 0.0,
+            "gear_blend_f": 1.0,
+            "tau_joint_nm": 10.198654890060425,
+            "p_cu_W": 249.47504555997435,
+            "e_cu_J": 1.0394793564998932,
+            "w_motor_J": 0.0,
+            "w_joint_J": 0.0,
+            "w_gear_J": 0.0,
+            "e_bus_J": 1.0394793564998932,
+            "e_dump_J": 0.0
+          },
+          {
+            "u": 0.75,
+            "ratio": 10,
+            "eta": 0.87,
+            "wm_radps": 0.0,
+            "w_joint_radps": 0.0,
+            "local_bounds_A": [
+              0.0,
+              31.41361256544503
+            ],
+            "open_circuit": false,
+            "current_A": 26.698049450419962,
+            "terminal_voltage_V": 9.344317307646985,
+            "tau_motor_nm": 1.0198654890060426,
+            "p0_mech_W": 0.0,
+            "gear_blend_f": 1.0,
+            "tau_joint_nm": 10.198654890060425,
+            "p_cu_W": 249.47504555997435,
+            "e_cu_J": 1.0394793564998932,
+            "w_motor_J": 0.0,
+            "w_joint_J": 0.0,
+            "w_gear_J": 0.0,
+            "e_bus_J": 1.0394793564998932,
+            "e_dump_J": 0.0
+          },
+          {
+            "u": 0.75,
+            "ratio": 10,
+            "eta": 0.87,
+            "wm_radps": 0.0,
+            "w_joint_radps": 0.0,
+            "local_bounds_A": [
+              0.0,
+              31.41361256544503
+            ],
+            "open_circuit": false,
+            "current_A": 26.698049450419962,
+            "terminal_voltage_V": 9.344317307646985,
+            "tau_motor_nm": 1.0198654890060426,
+            "p0_mech_W": 0.0,
+            "gear_blend_f": 1.0,
+            "tau_joint_nm": 10.198654890060425,
+            "p_cu_W": 249.47504555997435,
+            "e_cu_J": 1.0394793564998932,
+            "w_motor_J": 0.0,
+            "w_joint_J": 0.0,
+            "w_gear_J": 0.0,
+            "e_bus_J": 1.0394793564998932,
+            "e_dump_J": 0.0
+          },
+          {
+            "u": 0.75,
+            "ratio": 10,
+            "eta": 0.87,
+            "wm_radps": 0.0,
+            "w_joint_radps": 0.0,
+            "local_bounds_A": [
+              0.0,
+              31.41361256544503
+            ],
+            "open_circuit": false,
+            "current_A": 26.698049450419962,
+            "terminal_voltage_V": 9.344317307646985,
+            "tau_motor_nm": 1.0198654890060426,
+            "p0_mech_W": 0.0,
+            "gear_blend_f": 1.0,
+            "tau_joint_nm": 10.198654890060425,
+            "p_cu_W": 249.47504555997435,
+            "e_cu_J": 1.0394793564998932,
+            "w_motor_J": 0.0,
+            "w_joint_J": 0.0,
+            "w_gear_J": 0.0,
+            "e_bus_J": 1.0394793564998932,
+            "e_dump_J": 0.0
+          }
+        ]
+      },
+      "static_check_sec13": {
+        "mass_kg": 19.226,
+        "slope_deg": 18.43494882292201,
+        "gravity_component_N": 59.622421925455086,
+        "tractive_force_f1_N": 228.57142857142858,
+        "tractive_force_eta0p87_N": 198.85714285714286,
+        "friction_limit_asphalt_N": 160.7319204570071
+      }
+    }
+  }
+}

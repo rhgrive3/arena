@@ -1,0 +1,51 @@
+export type {
+  ActiveContactInfo,
+  ActiveEventsMode,
+  BodyPoseSpec,
+  BodyState,
+  BoxShapeSpec,
+  ColliderShapeSpec,
+  ColliderSpec,
+  CollisionContactEvent,
+  ContactEvent,
+  ContactReadbackMode,
+  ExternalContactSelection,
+  ContactForceEvent,
+  ConvexHullShapeSpec,
+  CylinderXShapeSpec,
+  EngineConfig,
+  EngineIntegrationSnapshot,
+  EngineMetadata,
+  ExplicitMassProperties,
+  FixedJointSpec,
+  JointSpec,
+  JointState,
+  MutableQuat,
+  MutableVec3,
+  PhysicsAdapter,
+  PhysicsCheckpoint,
+  PrismaticJointSpec,
+  Quat,
+  RevoluteJointSpec,
+  RigidBodyKind,
+  RigidBodySpec,
+  SphereShapeSpec,
+  TorquePairRequest,
+  TriMeshFlagsSpec,
+  TriMeshShapeSpec,
+  Vec3,
+} from './types';
+
+export {
+  CYLINDER_X_TO_Y_QUAT,
+  DEFAULT_P0_ENGINE_CONFIG,
+  P0_PHYSICS_CONFIG,
+  P0_WASM_SHA256,
+  RapierPhysicsAdapter,
+  createEmptyBodyState,
+  createEmptyJointState,
+} from './rapier-adapter';
+
+export { isContactBatchAvailable } from './contact-batch';
+
+export { isBodyBatchAvailable } from './body-batch';

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>FORGE ARENA v1.3 — AI機械工学競技プラットフォーム</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="brand-group">
+          <div class="brand-mark" aria-hidden="true">FA</div>
+          <div class="brand-copy">
+            <h1 class="brand-title">FORGE ARENA</h1>
+            <p class="brand-subtitle">AI機械工学競技プラットフォーム (v1.3 P4/P5 + P0/P1検証)</p>
+          </div>
+        </div>
+        <div class="status-cluster">
+          <span id="worker-status-badge" class="badge badge-neutral" role="status" aria-live="polite">
+            INIT
+          </span>
+          <span class="meta-pill">WebGL 非使用</span>
+          <span class="meta-pill">v1.3 P4/P5</span>
+        </div>
+      </header>
+
+      <nav id="fa-primary-nav" class="fa-primary-nav" aria-label="メインナビゲーション"></nav>
+
+      <div id="home-panel" class="fa-home-panel">
+        <section class="panel fa-home-hero" aria-label="FORGE ARENA 概要">
+          <div class="panel-header">
+            <h2 class="panel-title">FORGE ARENA v1.3 — 競技プラットフォーム</h2>
+            <span class="badge badge-neutral">ローカル実行 / P2・P3未接続 (Fixture隔離)</span>
+          </div>
+          <p class="fa-home-copy">
+            共通カタログ (ground-1.1) と固定ルール (terrain-open-1) の下で、JSON機体設計の検証・3D観察・競技比較・テレメトリ解析・AI提出キット出力をブラウザ単体で完結できます。正式競技の採点は主催者ブラウザ再計算で記録され、未接続のP2/P3実物理統合ゲートは <code>NOT_RUN</code> として明示します。
+          </p>
+          <div class="action-row">
+            <button type="button" class="btn btn-primary" data-fa-nav="garage">GARAGE (3D検査・編集)</button>
+            <button type="button" class="btn btn-secondary" data-fa-nav="arena">ARENA (競技・比較)</button>
+            <button type="button" class="btn btn-secondary" data-fa-nav="lab">LAB (試験・手動練習)</button>
+            <button type="button" class="btn btn-secondary" data-fa-nav="spec">SPEC (AI提出キットZIP)</button>
+          </div>
+        </section>
+
+
+      <main class="main-grid">
+        <section class="panel controls-panel" aria-label="実行コントロール">
+          <div class="panel-header">
+            <h2 class="panel-title">Web Worker 実行制御</h2>
+            <span id="run-id-label" class="mono-muted">runId: —</span>
+          </div>
+
+          <div class="action-row">
+            <button id="btn-run-p0" type="button" class="btn btn-primary" disabled>
+              P0 全ゲート実行
+            </button>
+            <button id="btn-abort-p0" type="button" class="btn btn-secondary" disabled>
+              中断
+            </button>
+            <button id="btn-download-json" type="button" class="btn btn-secondary" disabled>
+              結果JSONダウンロード
+            </button>
+            <button id="btn-restart-worker" type="button" class="btn btn-ghost">
+              Worker 再起動
+            </button>
+          </div>
+
+          <div class="progress-block">
+            <div class="progress-meta">
+              <span id="progress-label">WASM 初期化中…</span>
+              <span id="progress-counter" class="mono-num">0 / 15</span>
+            </div>
+            <div
+              class="progress-track"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="15"
+              aria-valuenow="0"
+              id="progress-track"
+            >
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+          </div>
+
+          <div id="error-banner" class="error-banner" hidden role="alert"></div>
+        </section>
+
+        <section class="panel env-panel" aria-label="実行環境">
+          <div class="panel-header">
+            <h2 class="panel-title">実行環境・固定ソルバー設定</h2>
+            <span class="mono-muted">Rapier WASM</span>
+          </div>
+          <dl class="kv-grid">
+            <div class="kv-item">
+              <dt>物理エンジン</dt>
+              <dd id="env-rapier" class="mono-num">—</dd>
+            </div>
+            <div class="kv-item">
+              <dt>WASM 初期化時間</dt>
+              <dd id="env-wasm-init" class="mono-num">—</dd>
+            </div>
+            <div class="kv-item">
+              <dt>実行基盤</dt>
+              <dd class="mono-num">Browser Web Worker (No WebGL)</dd>
+            </div>
+            <div class="kv-item">
+              <dt>論理コア数</dt>
+              <dd id="env-cores" class="mono-num">—</dd>
+            </div>
+            <div class="kv-item">
+              <dt>固定刻み / 反復</dt>
+              <dd class="mono-num">120Hz (2×240Hz) / iter=8 / CCD=2</dd>
+            </div>
+            <div class="kv-item">
+              <dt>Worker Epoch</dt>
+              <dd id="env-epoch" class="mono-num">1</dd>
+            </div>
+          </dl>
+          <p id="env-ua" class="ua-line mono-muted">—</p>
+        </section>
+
+        <section class="panel kpi-panel" aria-label="集計メトリクス">
+          <div class="panel-header">
+            <h2 class="panel-title">P0 ゲート集計・主要性能</h2>
+            <span id="overall-status-badge" class="badge badge-neutral">NOT_RUN</span>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="kpi-label">必須ゲート合格</span>
+              <strong id="kpi-gates" class="kpi-value mono-num">—</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">小規模 tick p95</span>
+              <strong id="kpi-small-p95" class="kpi-value mono-num">—</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">最大48剛体 tick p95</span>
+              <strong id="kpi-max-p95" class="kpi-value mono-num">—</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Snapshot / Restore p95</span>
+              <strong id="kpi-snap-p95" class="kpi-value mono-num">—</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel gates-panel" aria-label="P0ゲート結果一覧">
+          <div class="panel-header">
+            <h2 class="panel-title">ゲート別検証結果</h2>
+            <span id="total-duration-label" class="mono-muted">所要時間: —</span>
+          </div>
+          <div class="table-wrap">
+            <table class="gates-table">
+              <thead>
+                <tr>
+                  <th scope="col">ID</th>
+                  <th scope="col">試験項目</th>
+                  <th scope="col">状態</th>
+                  <th scope="col">時間</th>
+                  <th scope="col">実測サマリー</th>
+                </tr>
+              </thead>
+              <tbody id="gates-tbody">
+                <tr>
+                  <td colspan="5" class="empty-row">
+                    「P0 全ゲート実行」を押すと Web Worker 内で独立検証を開始します。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel json-panel" aria-label="出力JSON">
+          <details id="json-details">
+            <summary class="json-summary">構造化レポート JSON (Section 12 準拠) を表示</summary>
+            <pre id="json-preview" class="json-preview">{}</pre>
+          </details>
+        </section>
+      </main>
+      </div>
+
+      <div id="route-outlet" class="fa-route-outlet" hidden></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
