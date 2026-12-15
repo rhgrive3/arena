@@ -41,8 +41,9 @@ export function mountV14RunPanel(container:HTMLElement,ctx:Context){
   const card=node('section');card.className='card';card.id='forge-v14-run-panel';
   const title=node('h2','v1.4 リアルタイム試走（校正候補）');title.className='section-title';
   const physics=physicsId?resolveV14PhysicsProfile(physicsId):null;
-  const note=node('p',(physics?.id==='v14-refined'?'v1.4 エネルギー保存サブステップ細分化（240Hz基準・最大1920Hz）':'120Hz単一ステップ（ロールバック経路）')+
-    '・Float64制御。正式ランキングには登録せず、実測による校正が終わるまで試走として扱います。');
+  const physicsText=physics===null?'物理プロファイル未確定（指定エラーのため走行不可）':
+    physics.id==='v14-refined'?'v1.4 エネルギー保存サブステップ細分化（240Hz基準・最大1920Hz）':'120Hz単一ステップ（ロールバック経路）';
+  const note=node('p',physicsText+'・Float64制御。正式ランキングには登録せず、実測による校正が終わるまで試走として扱います。');
   const physicsLabel=node('p',physics?'物理: '+physics.id+' / '+physics.physicsVersion:'物理プロファイル指定エラー: '+physicsError);
   physicsLabel.id='forge-v14-physics';
   const row=node('div');row.style.display='flex';row.style.gap='8px';row.style.flexWrap='wrap';
