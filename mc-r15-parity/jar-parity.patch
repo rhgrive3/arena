@@ -1,5 +1,5 @@
 diff --git a/src/entities/behaviors.ts b/src/entities/behaviors.ts
-index bcda9b1..ef72b82 100644
+index bcda9b1..a9c01a8 100644
 --- a/src/entities/behaviors.ts
 +++ b/src/entities/behaviors.ts
 @@ -2030,9 +2030,10 @@ export class MobBehaviors {
@@ -15,7 +15,43 @@ index bcda9b1..ef72b82 100644
  } from '../systems/combat121';
  
  const idSet = (names: string[]) => new Set(names.map(n => (ID as Record<string, number | undefined>)[n]).filter((v): v is number => v !== undefined));
-@@ -3378,9 +3379,10 @@ export class Behaviors {
+@@ -2051,7 +2052,7 @@ export const ENDERMAN_PICK_CHANCE = 0.05;
+ export const ENDERMAN_PLACE_CHANCE = 0.08;
+ export const TURTLE_DIG_TIME = 4;
+ export const TURTLE_HOME_RANGE = 24;
+-export const EGG_NIGHT_CHANCE = 1; // [141-09] Vanilla 1.21.1 TurtleEggBlock.shouldUpdateHatchLevel: 100% in 21600..22550 tick window
++export const EGG_NIGHT_CHANCE = 1; // [141-09] Vanilla 1.21.1 TurtleEggBlock.shouldUpdateHatchLevel: 100% in 21061..21904 tick window
+ export const EGG_DAY_CHANCE = 1 / 500; // [141-09] Vanilla 1.21.1 TurtleEggBlock.shouldUpdateHatchLevel: 1/500 (0.2%) outside night window
+ export const BEE_SPEED = 2.6;
+ export const BEE_POLLINATE_TIME = 20;
+@@ -2060,8 +2061,9 @@ export const BEE_HIVE_NO_NECTAR_TIME = 30;
+ export const BEE_MAX_CROPS = 10;
+ export const HIVE_MAX_HONEY = 5;
+ export const HIVE_MAX_BEES = 3;
+-export const TURTLE_EGG_NIGHT_MIN = 21600;
+-export const TURTLE_EGG_NIGHT_MAX = 22550;
++// JE 1.21.1 TurtleEggBlock.shouldUpdateHatchLevel: 0.65 < DimensionType.timeOfDay(dayTime) < 0.69 <=> dayTime 21061..21904
++export const TURTLE_EGG_NIGHT_MIN = 21061;
++export const TURTLE_EGG_NIGHT_MAX = 21904;
+ export const ALLAY_RANGE = 32;
+ export const ALLAY_NOTE_RANGE = 16; // [80-18] Vanilla 1.21.1 note block listening range is 16 blocks
+ export const ALLAY_FOLLOW_MAX_RANGE = 64; // [318-15] Vanilla 1.21.1 AllayAi max liked-player follow distance
+@@ -2080,12 +2082,12 @@ export function wolfArmorCrackStage(durability: number): 0 | 1 | 2 | 3 {
+ }
+ const SAVED = ['playerCreated', 'charged', 'carried', 'fx', 'bonusArmor', 'bonusTough', 'weaponDamage', 'trial', 'ominous', 'hive', 'nectar', 'inHive', 'honeyReady', 'home', 'pregnant', 'wanted', 'wantedStack', 'heldCount', 'wolfArmor', 'maps', 'dug', 'structure', 'barter', 'anger', 'state', 'warmupTicks', 'witherArmor', 'destroyBlocksTick', 'horns', 'screaming', 'hornVariant', 'jumpCd', 'strafeTimer', 'strafeDir', 'digCooldown', /* [169-19] */ /* [138-19] */ 'rolledUp', 'scuteTimer', 'camelSitTimer', 'sitTimer', 'striderCold', 'boostTicks', 'playDead', 'dryTicks', 'playDeadCd', 'huntCd', 'stunTimer', 'raidWave', 'ridingMob', 'invulnerable', /* [455-06] */ 'curing', 'foodPoints', 'gossipShareT', 'giftCd', 'digging', 'digTimer', 'sniffCd', 'drinkTimer', 'drinkPotion', 'stewFlower', 'egg', 'dragonDeath', 'poisonAcc', 'witherAcc', 'bedT', 'bedBan', 'climbT', 'stungTimer', 'darkTimer', 'batRest', 'inked', 'fatigueTimer', 'decayAcc', 'jbScanT', 'lootT', 'sayT', 'foxEatTimer', 'jukeboxPos', 'danceTimer', 'portalCooldown', '_boneMeal', '_farmCd', 'wolfArmorCrack', 'wolfArmorColor', 'wolfWet', 'wolfShaking', 'wolfShakeTime', 'dimension'] as const; // [148-11][148-19] // [97-19][118-19][115-S5][116-S5]
+ 
+-/** Vanilla 1.21.1 TurtleEggBlock fast-crack window: day time 21600..22550 ticks. */
++/** Vanilla 1.21.1 TurtleEggBlock fast-crack window: day time 21061..21904 ticks. */
+ export function isTurtleEggNightWindow(dayTime: number): boolean {
+   const t = ((dayTime % 24000) + 24000) % 24000;
+   return t >= TURTLE_EGG_NIGHT_MIN && t <= TURTLE_EGG_NIGHT_MAX;
+ }
+-/** A random tick of a turtle egg block (cell state: bits 0-1 = eggs-1, bits 2-3 = crack stage). Eggs crack far faster in the 21600..22550 night window. */
++/** A random tick of a turtle egg block (cell state: bits 0-1 = eggs-1, bits 2-3 = crack stage). Eggs crack far faster in the 21061..21904 night window. */
+ export function tickTurtleEgg(state: number, night: boolean | number, rng: () => number, dayTime?: number): { state: number; hatch: number } {
+   const inNightWindow = typeof night === 'number'
+     ? isTurtleEggNightWindow(night)
+@@ -3378,9 +3380,10 @@ export class Behaviors {
    windBurst(x: number, y: number, z: number, radius: number, source: 'mace' | 'wind_charged' | 'wind_charge', exclude?: Mob | null, pushPlayer = false, power?: number, level?: number): number {
      const h = this.host;
      const isBreeze = exclude?.species === 'breeze' || (source === 'wind_charge' && radius >= 2.5);
@@ -29,7 +65,7 @@ index bcda9b1..ef72b82 100644
      let n = 0;
      const expGetBlock = (bx: number, by: number, bz: number) => h.getBlock(bx, by, bz); // [544-20]
      const expGetState = h.getState ? (bx: number, by: number, bz: number) => h.getState!(bx, by, bz) : h.getCell ? (bx: number, by: number, bz: number) => ((h.getCell!(bx, by, bz) >>> 12) & 15) : undefined; // [544-20]
-@@ -3402,25 +3404,33 @@ export class Behaviors {
+@@ -3402,25 +3405,33 @@ export class Behaviors {
      } // [600-17][600-18]
      for (const o of this.mgr.mobs) {
        if (o === exclude || o.species === 'dragon' || o.species === 'ender_dragon' || o.species === 'shulker') continue; // [S121-133] Vanilla EnderDragon alias immune to wind knockback
@@ -76,7 +112,7 @@ index bcda9b1..ef72b82 100644
            if (source === 'wind_charge' && !isBreeze) (h as unknown as { onWindChargeLaunch?: (y: number) => void }).onWindChargeLaunch?.(h.position.y);
          } // [544-20]
        }
-@@ -3546,7 +3556,8 @@ export class Behaviors {
+@@ -3546,7 +3557,8 @@ export class Behaviors {
        m.fx = undefined;
        if (fx.oozing && m.species !== 'slime') this.ooze(p, m.id); // [151-18]
        if (fx.wind_charged) {
@@ -86,6 +122,37 @@ index bcda9b1..ef72b82 100644
          h.emit?.('effect_trigger', { effect: 'wind_charged', entity: m.id, x: p.x, y: p.y, z: p.z, count: 1 });
        }
        if (fx.weaving) this.weave(p, m.id);
+@@ -3584,14 +3596,14 @@ export class Behaviors {
+           seen.add(eff);
+           // [S123-167]
+           const effAmp = eff === 'speed' ? (m.speedAmp ?? 0) : eff === 'slowness' ? (m.slowAmp ?? 0) : eff === 'regeneration' ? (m.regenAmp ?? 0) : eff === 'resistance' ? (m.resistAmp ?? 0) : eff === 'poison' ? (m.poisonAmp ?? 0) : eff === 'wither' ? (m.witherAmp ?? 0) : eff === 'strength' ? (m.strengthAmp ?? 0) : eff === 'weakness' ? (m.weaknessAmp ?? 0) : 0; // [S123-106][184-18][S123-167]
+-          activeFx.push([eff, Math.max(0.5, dur * 0.5), effAmp]); // [S123-106][184-18][S123-167]
++          activeFx.push([eff, dur, effAmp]); // JE 1.21.1 Creeper.spawnLingeringCloud: addEffect(new MobEffectInstance(e)) copies the full remaining duration (custom effects are not quartered)
+         }
+       }
+     }
+-    if ((m.poisonT ?? 0) > 0 && !seen.has('poison')) activeFx.push(['poison', Math.max(0.5, m.poisonT! * 0.5), m.poisonAmp ?? 0]);
+-    if ((m.witherT ?? 0) > 0 && !seen.has('wither')) activeFx.push(['wither', Math.max(0.5, m.witherT! * 0.5), m.witherAmp ?? 0]);
+-    if ((m.slowT ?? 0) > 0 && !seen.has('slowness')) activeFx.push(['slowness', Math.max(0.5, m.slowT! * 0.5), m.slowAmp ?? 0]);
+-    if ((m.speedT ?? 0) > 0 && !seen.has('speed')) activeFx.push(['speed', Math.max(0.5, m.speedT! * 0.5), m.speedAmp ?? 0]); // [184-18]
++    if ((m.poisonT ?? 0) > 0 && !seen.has('poison')) activeFx.push(['poison', m.poisonT!, m.poisonAmp ?? 0]);
++    if ((m.witherT ?? 0) > 0 && !seen.has('wither')) activeFx.push(['wither', m.witherT!, m.witherAmp ?? 0]);
++    if ((m.slowT ?? 0) > 0 && !seen.has('slowness')) activeFx.push(['slowness', m.slowT!, m.slowAmp ?? 0]);
++    if ((m.speedT ?? 0) > 0 && !seen.has('speed')) activeFx.push(['speed', m.speedT!, m.speedAmp ?? 0]); // [184-18]
+     if (activeFx.length > 0) this.host.addLingeringCloud?.(pos, activeFx, undefined, 2.5, 15); // [123-06] Vanilla Creeper.spawnLingeringCloud: duration = 600/2 = 300gt (15s)
+   }
+   /** Explosion damage to mobs. Returns the head dropped by a charged-creeper blast (at most one), if any. */
+@@ -3685,7 +3697,9 @@ export class Behaviors {
+     }
+     // [54-12][71-B-5][216-3] Vanilla LightningBolt: players within the strike AABB (±3 horizontal, -3..+6 vertical) take 5 lightning damage and ignite for 8s.
+     if (!h.isCreative?.() && !h.isSpectator?.() && !h.dead && inStrikeBox(h.position)) {
+-      if (h.ignitePlayer) h.ignitePlayer(8); else h.ignite?.(8);
++      // JE 1.21.1 Entity.thunderHit: remainingFireTicks + 1, igniteForSeconds(8) only if that lands on 0 — an idle player sits at
++      // -20 (Player.getFireImmuneTicks), so the strike itself does not ignite; the fire blocks it spawns do.
++      if (h.thunderHitPlayer) h.thunderHitPlayer(); else if (h.ignitePlayer) h.ignitePlayer(8); else h.ignite?.(8);
+       h.damage(5, 'lightning');
+     }
+     // [71-B-1][216-4] Vanilla Entity.thunderHit: lightning destroys non-fireproof item entities in the strike volume even when doFireTick=false
 diff --git a/src/entities/mobLoot.ts b/src/entities/mobLoot.ts
 index f2476ac..033cf26 100644
 --- a/src/entities/mobLoot.ts
@@ -165,7 +232,7 @@ index f2476ac..033cf26 100644
    }
    return [...out];
 diff --git a/src/entities/mobs.ts b/src/entities/mobs.ts
-index 848f585..d4c01f9 100644
+index 848f585..0a66f2b 100644
 --- a/src/entities/mobs.ts
 +++ b/src/entities/mobs.ts
 @@ -1,5 +1,4 @@
@@ -174,7 +241,33 @@ index 848f585..d4c01f9 100644
  import { attachHorseArmor3D, detachHorseArmor3D, parseHorseArmorTier, isHorseArmor, horseArmorPoints, horseArmorToughness, applyDinnerboneFlip, animateEquippedMobHead, syncGlowOutline, syncEntityFireOverlay, disposeEntityFireInstances, teamColorToHex, attachMobArmor3D, type HorseArmorAttachment } from "../render/entities3d"; // [499-13] // [329-11][396-07][396-15][537-16]
  import { rollPiglinBarter, ominousBottleStack, SUSPICIOUS_STEW_FLOWERS, craftSuspiciousStew, COMPOST_CHANCE } from '../systems/vanillaPlus';
  import { createOminousBannerStack } from '../systems/banners';
-@@ -1538,7 +1537,7 @@ const AQUATIC_PATH_MOBS = new Set(['drowned', 'guardian', 'elder_guardian', 'axo
+@@ -28,7 +27,7 @@ import { blockDrops } from '../systems/mining'; // [98-11]
+ import { random } from '../input/math';
+ import { Raid, RAID, asDifficulty, canStartRaid, type RaidEvent, type RaidSave, type RaidWorld } from '../systems/raid';
+ import {
+-  NaturalSpawner, CatSpawner, PhantomSpawner, PatrolSpawner, CELL, MOB_CAP, mobCap, categoryOf, despawnTick, removesWhenFar, skyDarkenOf, spawnBox, DESPAWN_DISTANCE, mobSpawnCost, PotentialCalculator, // [進行-R17-T1-7][149-5]
++  NaturalSpawner, CatSpawner, PhantomSpawner, PatrolSpawner, CELL, MOB_CAP, mobCap, categoryOf, despawnTick, removesWhenFar, skyDarkenOf, isDarkEnoughToSpawn, spawnBox, DESPAWN_DISTANCE, mobSpawnCost, PotentialCalculator, // [進行-R17-T1-7][149-5]
+   resolveMobVariant, breedMobVariant, pickPandaGene, resolvePandaPhenotype, breedPandaGenes, isValidMobVariant, wolfTextureKey, rollSalmonVariant, SALMON_VARIANT_SCALE, // [146-S9][W-345]
+   type DespawnState, type MobCategory, type SpawnWorld, structureSpawnList,
+ } from './spawning';
+@@ -96,6 +95,7 @@ import {
+ } from './mobdata';
+ import { findPath, floorLike, groundAt, type PathPoint } from './pathfinding';
+ import { rollMobLoot } from './mobLoot';
++import { rollEnchants } from '../systems/magic';
+ import { ringSearch } from '../systems/explorerMap';
+ import { DYE_IDS, SHEEP_COLORS, sheepBiomeGroup, rollSheepColor, lambColor, isDyeId, jebColorHex, type DyeId } from './sheep'; // [537-07]
+ import { collisionBoxes, collisionBoxesAt, intersectsBox, isThinFloorBlock } from '../world/shapes';
+@@ -630,6 +630,8 @@ export interface MobHost {
+   chunkLoaded?(cx: number, cz: number): boolean;
+   worldBorder?(): { centerX: number; centerZ: number; size: number; damageBuffer: number; damageAmount: number }; // [EO-19]
+   ignitePlayer?(seconds: number): void;
++  /** JE 1.21.1 Entity.thunderHit on the player: remainingFireTicks += 1, ignite 8 s only when that reaches exactly 0. */
++  thunderHitPlayer?(): void;
+   difficulty?(): string;
+   isCreative?(): boolean;
+   isSpectator?(): boolean;
+@@ -1538,7 +1540,7 @@ const AQUATIC_PATH_MOBS = new Set(['drowned', 'guardian', 'elder_guardian', 'axo
  const FLYING_PATH_MOBS = new Set(['bee', 'blaze', 'ghast', 'phantom', 'allay']); // [510-19]
  
  const PERSISTENT_SPECIES = new Set<string>(['villager', 'iron_golem', 'wither', 'dragon', 'ender_dragon', 'warden', 'piglin_brute', 'elder_guardian', 'shulker']);
@@ -183,7 +276,7 @@ index 848f585..d4c01f9 100644
  
  /** Scoped to one use gesture; distinct items still get their own hand attempt. */
  export interface MobUseFeedback {
-@@ -1657,7 +1656,7 @@ export class MobManager {
+@@ -1657,7 +1659,7 @@ export class MobManager {
    /** The mob (or projectile) whose attack is currently being resolved — lets the host work out the shield arc / axe / piercing. */
    attacker: Mob | null = null;
    /** 作業B: set around host.explode() calls so the engine knows the explosion kind (drop decay rule) and whether mob damage is handled here. */
@@ -192,7 +285,167 @@ index 848f585..d4c01f9 100644
    private _witchAppliedFx: Record<string, number> = {};
    attackProj: Projectile | null = null;
    beh!: MobBehaviors;
-@@ -5064,8 +5063,8 @@ export class MobManager {
+@@ -4558,6 +4560,10 @@ export class MobManager {
+     if (species === 'vex') {
+       this.beh.equip(m, 'iron_sword', undefined, true);
+     }
++    // JE 1.21.1 Piglin / Vindicator / Pillager / Vex.finalizeSpawn: populateDefaultEquipmentEnchantments after their gear
++    if ((species === 'piglin' && !baby) || species === 'vindicator' || species === 'pillager' || species === 'vex') {
++      this.enchantSpawnedGear(m, this.spawnSpecialMultiplier(x, z));
++    }
+     if (species === 'fox' && this.rnd() < 0.2) { // [224-12] Vanilla JE 1.21.1 Fox.populateDefaultEquipmentSlots: 20% mouth item (5% emerald, 15% egg, 10% rabbit_foot, 10% rabbit_hide, 20% wheat, 20% leather, 20% feather)
+       const f = this.rnd();
+       m.heldItem = f < 0.05 ? 'emerald'
+@@ -4602,6 +4608,18 @@ export class MobManager {
+       } else if (species === 'drowned') { // [327-18]
+         (m as unknown as { canBreakDoors?: boolean }).canBreakDoors = false; // [327-18]
+       } // [327-18]
++      // JE 1.21.1 Zombie.handleAttributes (all Zombie subclasses): spawn_reinforcements base = nextDouble() * 0.1
++      // (ZombifiedPiglin.randomizeReinforcementsChance: 0); leader zombie with chance 0.05 * special multiplier:
++      // reinforcements +0.5..0.75 and max health x(2..5) (ADD_MULTIPLIED_TOTAL 1..4; current health is not raised), can break doors.
++      if (species === 'zombie' || species === 'husk' || species === 'zombie_villager' || species === 'drowned' || species === 'zombified_piglin') {
++        const zr = m as unknown as { reinforceChance?: number; canBreakDoors?: boolean };
++        zr.reinforceChance = species === 'zombified_piglin' ? 0 : this.rnd() * 0.1;
++        if (this.rnd() < clamped * 0.05) {
++          zr.reinforceChance = Math.min(1, zr.reinforceChance + this.rnd() * 0.25 + 0.5);
++          m.maxHp = m.maxHp * (1 + this.rnd() * 3.0 + 1.0);
++          if (species === 'zombie' || species === 'husk' || species === 'zombie_villager') zr.canBreakDoors = true;
++        }
++      }
+       if (clamped > 0) {
+         if (species === 'spider') {
+           if (diff === 'hard' && this.rnd() < 0.1 * clamped) {
+@@ -4610,9 +4628,11 @@ export class MobManager {
+             (m.fx ??= {})[eff] = 999999;
+             if (eff === 'speed') { m.speedT = 999999; m.speedAmp = 0; } // [184-18]
+           }
+-        } else if (species !== 'wither_skeleton') {
++        } else {
+           // [S123-186] Vanilla Drowned.populateDefaultEquipmentSlots: naturally-spawned drowned never spawn with armor
+-          if (species !== 'zombified_piglin' && species !== 'drowned' && this.rnd() < 0.15 * clamped) {
++          // JE 1.21.1 WitherSkeleton/ZombifiedPiglin/Drowned override populateDefaultEquipmentSlots without the armor roll, but
++          // AbstractSkeleton/Zombie.finalizeSpawn still call populateDefaultEquipmentEnchantments for their weapon.
++          if (species !== 'wither_skeleton' && species !== 'zombified_piglin' && species !== 'drowned' && this.rnd() < 0.15 * clamped) {
+             let tierIdx = Math.floor(this.rnd() * 2); // 0=leather, 1=golden
+             const stopChance = diff === 'hard' ? 0.1 : 0.25;
+             for (let u = 0; u < 3; u++) if (this.rnd() < 0.095) tierIdx = Math.min(4, tierIdx + 1);
+@@ -4624,58 +4644,8 @@ export class MobManager {
+               this.beh.equip(m, `${tier}_${slots[si]}`, undefined, true);
+             }
+           }
+-          // [EO-8][172-8] Vanilla 1.21.1 mob spawn enchantment pool scaled by clampedRegionalDifficulty
+-          const rollSpawnEnch = (pool: [string, number, string?][]): Record<string, number> => {
+-            const res: Record<string, number> = {};
+-            const usedGroups = new Set<string>();
+-            const pickOne = () => {
+-              const avail = pool.filter(([id, , grp]) => !(id in res) && (!grp || !usedGroups.has(grp)));
+-              if (!avail.length) return;
+-              const [id, maxLv, grp] = avail[Math.floor(this.rnd() * avail.length)];
+-              const lv = 1 + Math.floor(this.rnd() * maxLv);
+-              res[id] = lv;
+-              if (grp) usedGroups.add(grp);
+-            };
+-            pickOne();
+-            if (this.rnd() < 0.25 + 0.2 * clamped) pickOne();
+-            return res;
+-          };
+-          const gx = (m as MobX).gear;
+-          if (gx) {
+-            if (gx.weapon && this.rnd() < 0.25 * clamped) {
+-              const wPool: [string, number, string?][] = gx.weapon === 'bow'
+-                ? [['power', 3], ['punch', 2], ['flame', 1], ['unbreaking', 3]]
+-                : gx.weapon === 'crossbow'
+-                  ? [['quick_charge', 2], ['piercing', 3, 'xbow'], ['multishot', 1, 'xbow'], ['unbreaking', 3]]
+-                  : gx.weapon === 'trident'
+-                    ? [['impaling', 3], ['loyalty', 2], ['unbreaking', 3]]
+-                    : gx.weapon.endsWith('_sword')
+-                      ? [['sharpness', 3, 'dmg'], ['smite', 3, 'dmg'], ['bane_of_arthropods', 3, 'dmg'], ['knockback', 2], ['fire_aspect', 2], ['looting', 2], ['unbreaking', 3]]
+-                      : [['sharpness', 3, 'dmg'], ['smite', 3, 'dmg'], ['efficiency', 3], ['unbreaking', 3]];
+-              const we = rollSpawnEnch(wPool);
+-              gx.weaponEnch = we;
+-              gx.weaponEnchants = { ...we };
+-            }
+-            for (let si = 0; si < gx.armor.length; si++) {
+-              if (gx.armor[si] && this.rnd() < 0.5 * clamped) {
+-                gx.armorEnch ??= [null, null, null, null];
+-                gx.armorEnchants ??= [null, null, null, null];
+-                const aPool: [string, number, string?][] = [
+-                  ['protection', 3, 'prot'],
+-                  ['fire_protection', 3, 'prot'],
+-                  ['blast_protection', 3, 'prot'],
+-                  ['projectile_protection', 3, 'prot'],
+-                  ['unbreaking', 3],
+-                  ['thorns', 2],
+-                  ...(si === 0 ? [['respiration', 3] as [string, number], ['aqua_affinity', 1] as [string, number]] : []),
+-                  ...(si === 3 ? [['feather_falling', 3] as [string, number], ['depth_strider', 2] as [string, number]] : []),
+-                ];
+-                const ae = rollSpawnEnch(aPool);
+-                gx.armorEnch[si] = ae;
+-                gx.armorEnchants[si] = { ...ae };
+-              }
+-            }
+-          }
++          // JE 1.21.1 Mob.populateDefaultEquipmentEnchantments (AbstractSkeleton / Zombie finalizeSpawn)
++          this.enchantSpawnedGear(m, clamped);
+         }
+       }
+       // [172-18] Vanilla 1.21.1 Halloween headgear (Oct 31): 22.5% carved_pumpkin, 2.5% jack_o_lantern when head slot empty (0% drop)
+@@ -4702,6 +4672,54 @@ export class MobManager {
+     return m;
+   }
+ 
++  /** Clamped regional difficulty (DifficultyInstance.getSpecialMultiplier) at a spawn position. */
++  private spawnSpecialMultiplier(x: number, z: number): number {
++    const day = this.host.day ? this.host.day() : Math.floor((this.timeline + (this.host.time ?? 0) * 1200) / 240);
++    const playSec = this.host.playTime ? this.host.playTime() : this.timeline;
++    const fracTime = (((this.host.time ?? 0) % 1) + 1) % 1;
++    const dayTimeTicks = Math.max(day * 24000 + Math.floor(fracTime * 24000), Math.floor(playSec * 20));
++    const inhabitedTicks = this.host.chunkInhabitedTicks ? this.host.chunkInhabitedTicks(x, z) : Math.floor(playSec * 20);
++    return regionalDifficulty(this.host.difficulty?.(), dayTimeTicks, inhabitedTicks, moonBrightness(day)).clamped;
++  }
++
++  /**
++   * JE 1.21.1 Mob.populateDefaultEquipmentEnchantments: main hand 0.25 x special multiplier, each armor slot 0.5 x special
++   * multiplier; an item that passes is enchanted by VanillaEnchantmentProviders.MOB_SPAWN_EQUIPMENT
++   * (EnchantmentsByCostWithDifficulty(#non_treasure, 5, 17): cost = randomBetweenInclusive(5, 5 + (int)(special * 17)),
++   * then EnchantmentHelper.selectEnchantment — the enchanting-table algorithm).
++   */
++  private enchantSpawnedGear(m: Mob, special: number): void {
++    const gx = (m as MobX).gear;
++    if (!gx) return;
++    const enchant = (item: string): Record<string, number> | null => {
++      const cost = 5 + Math.floor(this.rnd() * (1 + Math.floor(Math.fround(special * 17))));
++      const res: Record<string, number> = {};
++      for (const [id, lv] of rollEnchants(item, cost, () => this.rnd())) res[id] = Math.max(res[id] ?? 0, lv);
++      return Object.keys(res).length ? res : null;
++    };
++    if (gx.weapon && this.rnd() < 0.25 * special) {
++      const we = enchant(gx.weapon);
++      if (we) { gx.weaponEnch = we; gx.weaponEnchants = { ...we }; }
++    }
++    // JE 1.21.1 Pillager.enchantSpawnedWeapon: additionally 1/300 Piercing I on its crossbow (PILLAGER_SPAWN_CROSSBOW)
++    if (m.species === 'pillager' && gx.weapon === 'crossbow' && Math.floor(this.rnd() * 300) === 0) {
++      const we = { ...(gx.weaponEnch ?? {}) };
++      we.piercing = Math.max(we.piercing ?? 0, 1);
++      gx.weaponEnch = we; gx.weaponEnchants = { ...we };
++    }
++    for (let si = gx.armor.length - 1; si >= 0; si--) { // EquipmentSlot order FEET, LEGS, CHEST, HEAD
++      const item = gx.armor[si];
++      if (item && this.rnd() < 0.5 * special) {
++        const ae = enchant(item);
++        if (!ae) continue;
++        gx.armorEnch ??= [null, null, null, null];
++        gx.armorEnchants ??= [null, null, null, null];
++        gx.armorEnch[si] = ae;
++        gx.armorEnchants[si] = { ...ae };
++      }
++    }
++  }
++
+   /** CG-9: Updates Iron Golem crackStage (0..3) and toggles visual crack overlays on its mesh group. */
+   updateIronGolemCracks(m: Mob, playSound = false): 0 | 1 | 2 | 3 { // [160-15][160-S1][160-19]
+     const prevStage = m.crackStage ?? 0; // [160-15]
+@@ -5064,8 +5082,8 @@ export class MobManager {
      if (sp === 'camel') return 1.55;
      if (
        sp === 'horse' || sp === 'donkey' || sp === 'mule' || sp === 'skeleton_horse' || sp === 'zombie_horse'
@@ -203,7 +456,7 @@ index 848f585..d4c01f9 100644
      ) return 1.05;
      return 0.6;
    }
-@@ -7018,12 +7017,12 @@ export class MobManager {
+@@ -7018,12 +7036,12 @@ export class MobManager {
    }
  
    /** [39-5 / 39-6] Applies a Riptide trident impact to a mob using Java Edition Impaling rules (aquatic only, excludes drowned/iron_golem). */
@@ -219,7 +472,7 @@ index 848f585..d4c01f9 100644
    reflectThorns(attacker: Mob | null | undefined, armorSlots?: ({ name?: string; ench?: Record<string, number>; durability?: number } | null)[]): number {
      if (!attacker || attacker.hp <= 0 || !this.mobs.includes(attacker)) return 0;
      if (this._thornsReflectedHitId === this._thornsHitId) return 0;
-@@ -7036,46 +7035,37 @@ export class MobManager {
+@@ -7036,46 +7054,37 @@ export class MobManager {
        if (lv > 0) pieces.push({ idx: i, lvl: lv });
      }
      if (pieces.length === 0) return 0;
@@ -289,7 +542,7 @@ index 848f585..d4c01f9 100644
    private reflectMobArmorThorns(m: Mob): number { // [172-S8]
      const g = (m as MobX).gear;
      const enchArr = g?.armorEnch ?? g?.armorEnchants;
-@@ -7086,28 +7076,21 @@ export class MobManager {
+@@ -7086,28 +7095,21 @@ export class MobManager {
        if (lv > 0 && g.armor[i]) pieces.push({ idx: i, lvl: lv });
      }
      if (pieces.length === 0) return 0;
@@ -330,7 +583,7 @@ index 848f585..d4c01f9 100644
        this.host.damage(capped, 'thorns', { species: m.species, mob: m }); // [403-03]
        this.host.sound('enchant.thorns.hit', m.group.position); // [403-03]
        return capped; // [403-03]
-@@ -7659,10 +7642,14 @@ export class MobManager {
+@@ -7659,10 +7661,14 @@ export class MobManager {
        }
        return h;
      };
@@ -348,7 +601,7 @@ index 848f585..d4c01f9 100644
        m.poisonT! -= dt;
        if (m.poisonT! <= 0) {
          const h = popHidden('poison'); // [184-18]
-@@ -7672,9 +7659,9 @@ export class MobManager {
+@@ -7672,9 +7678,9 @@ export class MobManager {
        if (this.rnd() < dt * 4) this.host.particles.burst(m.group.position.clone().add(new THREE.Vector3(0, 1, 0)), '#87a363', 1, 0.6);
      }
      if ((m.witherT ?? 0) > 0) {
@@ -361,7 +614,7 @@ index 848f585..d4c01f9 100644
        m.witherT! -= dt;
        if (m.witherT! <= 0) {
          const h = popHidden('wither'); // [184-18]
-@@ -7734,12 +7721,10 @@ export class MobManager {
+@@ -7734,12 +7740,10 @@ export class MobManager {
      if (!((m.fx?.absorption ?? 0) > 0) && ((m.absorptionHp ?? 0) > 0 || (m.absorptionAmp ?? 0) > 0)) { m.absorptionHp = 0; m.absorptionAmp = 0; } // [154-5]
      if ((m.fx?.regeneration ?? 0) > 0 && !UNDEAD.has(m.species) && m.hp > 0 && m.hp < m.maxHp) {
        // [DF-14] Vanilla 1.21.1 RegenerationMobEffect: max(1, 50 >> amp) ticks (2.5s / 1.25s / 0.6s / ...)
@@ -378,7 +631,7 @@ index 848f585..d4c01f9 100644
      }
    }
    private tickFire(m: Mob, dt: number) {
-@@ -8089,16 +8074,17 @@ export class MobManager {
+@@ -8089,16 +8093,17 @@ export class MobManager {
      const dragonFirstKill = (m.species === 'dragon' || m.species === 'ender_dragon') && !this.host.dragonDefeated;
      // [119-5][120-17] Vanilla LivingEntity.dropExperience: only drop XP when killed by player/tamed wolf (or dragon)
      const xpEligible = killedByPlayer || m.species === 'dragon' || m.species === 'ender_dragon';
@@ -401,7 +654,69 @@ index 848f585..d4c01f9 100644
        }
      }
      const rawBaseXp = m.dragonDeath ? 0 : dragonFirstKill ? 12000 : (m.species === 'slime' || m.species === 'magma_cube') ? (m.size ?? 1) : mobXpDrop(m.species, m.baby, () => this.rnd()); // [626-03]
-@@ -12519,7 +12505,7 @@ export class MobManager {
+@@ -8998,19 +9003,22 @@ export class MobManager {
+       }
+     }
+     // [123-15] Vanilla 1.21.1 Zombie.hurt(): on Hard difficulty, damaged zombies can summon reinforcement zombies
+-    if ((m.species === 'zombie' || m.species === 'zombie_villager' || m.species === 'husk' || m.species === 'drowned')
++    if ((m.species === 'zombie' || m.species === 'zombie_villager' || m.species === 'husk' || m.species === 'drowned' || m.species === 'zombified_piglin')
+       && (this.host.difficulty?.() ?? 'normal') === 'hard'
+       && this.host.gamerules?.doMobSpawning !== false
+       && (attackerMob || source === 'player' || source === 'melee' || source === 'projectile')
+       && this.mobs.length < 64) {
+       const zm = m as unknown as { reinforceChance?: number };
+-      if (zm.reinforceChance === undefined) zm.reinforceChance = 0.05 + this.rnd() * 0.05;
++      // JE 1.21.1 Zombie.randomizeReinforcementsChance: nextDouble() * 0.1 (ZombifiedPiglin 0) when not set at spawn
++      if (zm.reinforceChance === undefined) zm.reinforceChance = m.species === 'zombified_piglin' ? 0 : this.rnd() * 0.1;
+       if (this.rnd() < zm.reinforceChance) {
+         const bx0 = Math.floor(m.group.position.x), by0 = Math.floor(m.group.position.y), bz0 = Math.floor(m.group.position.z);
++        // JE 1.21.1 Zombie.hurt: each axis offset = Mth.nextInt(7, 40) * Mth.nextInt(-1, 1) (x, y and z alike; 0 allowed)
++        const reinfOff = () => (7 + Math.floor(this.rnd() * 34)) * (Math.floor(this.rnd() * 3) - 1);
+         for (let attempt = 0; attempt < 50; attempt++) {
+-          const rx = bx0 + (Math.floor(this.rnd() * 34) + 7) * (this.rnd() < 0.5 ? 1 : -1);
+-          const rz = bz0 + (Math.floor(this.rnd() * 34) + 7) * (this.rnd() < 0.5 ? 1 : -1);
+-          const ry = by0 + Math.floor(this.rnd() * 9) - 4;
++          const rx = bx0 + reinfOff();
++          const ry = by0 + reinfOff();
++          const rz = bz0 + reinfOff();
+           const below = this.host.getBlock(rx, ry - 1, rz);
+           const atFeet = this.host.getBlock(rx, ry, rz);
+           const atHead = this.host.getBlock(rx, ry + 1, rz);
+@@ -9018,17 +9026,20 @@ export class MobManager {
+           const rDay = (this.host as unknown as { daylight?: () => number }).daylight?.() ?? this.lastDaylight ?? (this.host.skyLight ? 1 : 0);
+           const rBlkL = this.host.blockLight ? this.host.blockLight(rx, ry, rz) : 0;
+           const rSkyL = this.host.skyLight ? this.host.skyLight(rx, ry, rz) : (this.host.dimension === 'overworld' && this.isSkyExposed(rx + 0.5, ry, rz + 0.5) ? 15 : 0);
+-          const rLight = Math.max(rSkyL * rDay, rBlkL);
++          // JE 1.21.1: checkSpawnRules(REINFORCEMENT) -> Monster.checkMonsterSpawnRules -> isDarkEnoughToSpawn (random sky/raw light tests)
++          const rDark = isDarkEnoughToSpawn(rSkyL, rBlkL, this.host.dimension === 'overworld' ? skyDarkenOf(rDay) : 0, this.isThundering(), this.host.dimension, () => this.rnd());
+           // [S123-142] Vanilla Zombie.hurt: reinforcement cannot spawn within 7 blocks of player (!hasNearbyAlivePlayer(..., 7.0)) and targets attacker
+           const pPos = this.host.position;
+           const distToPlayerSq = (rx + 0.5 - pPos.x) ** 2 + (ry - pPos.y) ** 2 + (rz + 0.5 - pPos.z) ** 2; // [S123-142]
+-          if (below > 0 && blockById(below)?.solid && atFeet === 0 && atHead === 0 && rLight < 10 && distToPlayerSq >= 49) { // [S123-120][S123-142]
++          if (below > 0 && blockById(below)?.solid && atFeet === 0 && atHead === 0 && rDark && distToPlayerSq >= 49) { // [S123-120][S123-142]
+             const ally = this.spawn('zombie', rx + 0.5, rz + 0.5, false, ry);
+             if (ally) {
+-              (ally as unknown as { reinforceChance?: number }).reinforceChance = 0;
++              // JE 1.21.1: the callee keeps its own randomized chance minus ZOMBIE_REINFORCEMENT_CALLEE_CHARGE (0.05), clamped to [0, 1]
++              const allyR = ally as unknown as { reinforceChance?: number };
++              allyR.reinforceChance = Math.max(0, (allyR.reinforceChance ?? this.rnd() * 0.1) - 0.05);
+               ally.state = 'chase';
+               if (attackerMob && attackerMob !== ally) ally.lastAttackerMob = attackerMob; // [S123-142]
+-              zm.reinforceChance = Math.max(0.01, zm.reinforceChance - 0.05);
++              zm.reinforceChance = Math.max(0, zm.reinforceChance - 0.05); // REINFORCEMENT_CALLER_CHARGE -0.05 (attribute min 0)
+             }
+             break;
+           }
+@@ -12174,7 +12185,7 @@ export class MobManager {
+       brightMonster = cat === 'monster' && Math.max(effSky, blkL) >= 12;
+     }
+     const extra = (raider || brightMonster) ? 2 : 0; // [S122-112][307-11]
+-    const forceDespawn = m.species === 'tadpole' || (m.species === 'cat' && !m.tamed); // [118-18][149-19]
++    const forceDespawn = m.species === 'tadpole' || ((m.species === 'cat' || m.species === 'ocelot') && !m.tamed); // [118-18][149-19] JE 1.21.1 Ocelot.removeWhenFarAway: !isTrusting() (like Cat; tickCount > 2400 not tracked)
+     for (let i = 0; i < this.frameTicks; i++) if (despawnTick(m as DespawnState, cat, distSq, this._rndBound, false, extra, forceDespawn)) return true; // [118-18]
+     return false;
+   }
+@@ -12519,7 +12530,7 @@ export class MobManager {
      }
    }
  
@@ -410,7 +725,7 @@ index 848f585..d4c01f9 100644
      // [80-8] Pillager cannot shoot without an intact crossbow (durability > 0)
      if (m.species === 'pillager') {
        const gx = (m as MobX).gear;
-@@ -12534,16 +12520,30 @@ export class MobManager {
+@@ -12534,23 +12545,34 @@ export class MobManager {
        : m.species === 'shulker' ? 'shulker_bullet'
        : m.species === 'breeze' ? 'breeze_wind_charge'
        : 'mob_arrow';
@@ -444,7 +759,15 @@ index 848f585..d4c01f9 100644
        const diffId = diff === 'easy' ? 1 : diff === 'hard' ? 3 : 2;
        const inaccuracy = 14 - diffId * 4;
        const sigma = 0.0172275 * inaccuracy;
-@@ -12564,11 +12564,30 @@ export class MobManager {
+-      const gauss = () => {
+-        const u1 = Math.max(1e-7, this.rnd()), u2 = this.rnd();
+-        return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+-      };
++      const gauss = () => this.rnd() - this.rnd(); // JE 1.21.1 Projectile.getMovementToShoot: RandomSource.triangle(0, 0.0172275 × inaccuracy)
+       shotDir.x += gauss() * sigma;
+       shotDir.y += gauss() * sigma;
+       shotDir.z += gauss() * sigma;
+@@ -12564,11 +12586,30 @@ export class MobManager {
      const mobPunch = kind === 'mob_arrow' ? Math.max(bowEnch ? Math.max(0, Math.floor(bowEnch.punch ?? 0)) : 0, bowPunchExtra) : 0; // [S123-61]
      const finalMobArrowDmg = mobArrowDmg + (mobPower > 0 ? 0.5 * mobPower + 0.5 : 0); // [S123-61]
      const mobPierce = kind === 'mob_arrow' && gxEnch ? Math.max(0, Math.floor(gxEnch.piercing ?? 0)) : 0;
@@ -462,13 +785,13 @@ index 848f585..d4c01f9 100644
 +      ? 2 + diffIdArrow * 0.11 + 0.57425 * (this.rnd() - this.rnd()) + (arrowPower > 0 ? 0.5 * arrowPower : 0)
 +      : isPillagerXbow ? 2.0 // ArrowItem.createArrow default base damage (no setBaseDamageFromMob for crossbows, not a crit)
 +      : undefined;
-+    const xbowGauss = () => { const u1 = Math.max(1e-7, this.rnd()), u2 = this.rnd(); return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2); };
++    const xbowGauss = () => this.rnd() - this.rnd(); // JE 1.21.1 Projectile.getMovementToShoot: triangle(0, 0.0172275 × inaccuracy)
 +    const xbowSigma = 0.0172275 * (14 - diffIdArrow * 4);
      for (const yawOff of mobSpread) {
 -      const dir = yawOff === 0 ? shotDir : shotDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), yawOff).normalize();
 +      let dir = yawOff === 0 ? shotDir : shotDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), yawOff).normalize();
 +      if (isPillagerXbow) {
-+        // CrossbowItem.getProjectileShotVector: rotate about the shot's own "up" axis, then Projectile.shoot adds per-arrow gaussian spread.
++        // CrossbowItem.getProjectileShotVector: rotate about the shot's own "up" axis, then Projectile.shoot adds per-arrow triangle spread.
 +        let side = shotDir.clone().cross(new THREE.Vector3(0, 1, 0));
 +        if (side.lengthSq() <= 1e-7) side = new THREE.Vector3(1, 0, 0);
 +        const up = shotDir.clone().applyAxisAngle(side.normalize(), Math.PI / 2);
@@ -479,7 +802,7 @@ index 848f585..d4c01f9 100644
        this.launchProjectile(
          kind,
          from,
-@@ -12579,7 +12598,7 @@ export class MobManager {
+@@ -12579,7 +12620,7 @@ export class MobManager {
            effect,
            shooter: m.species,
            shooterMob: m,
@@ -488,7 +811,7 @@ index 848f585..d4c01f9 100644
            ...(kind === 'blaze_fireball' || kind === 'ghast_fireball' ? { fire: true } : {}),
            ...(kind === 'shulker_bullet' ? { leftOwner: false } : {}), // [EX-10]
          },
-@@ -12597,12 +12616,12 @@ export class MobManager {
+@@ -12597,12 +12638,12 @@ export class MobManager {
        : kind === 'blaze_fireball' ? 'entity.blaze.shoot'
        : kind === 'ghast_fireball' ? 'entity.ghast.shoot'
        : kind === 'breeze_wind_charge' ? 'entity.breeze.shoot' // [157-S6][169-20]
@@ -504,7 +827,7 @@ index 848f585..d4c01f9 100644
        m.crossbowDurability = Math.max(0, (m.crossbowDurability ?? 465) - mobSpread.length); // [S122-128] Vanilla CrossbowItem: Multishot volley consumes 3 durability (1 per arrow)
        if (m.crossbowDurability <= 0) {
          const gx = (m as MobX).gear;
-@@ -17893,7 +17912,7 @@ export class MobManager {
+@@ -17893,7 +17934,7 @@ export class MobManager {
        return;
      }
      const isEquineWalk = sp === 'horse' || sp === 'donkey' || sp === 'mule' || sp === 'skeleton_horse' || sp === 'zombie_horse';
@@ -513,7 +836,7 @@ index 848f585..d4c01f9 100644
      const maxFallDrop = getMaxFallDistance(sp); // [510-05]
      const searchFromY = m.vy < 0 ? Math.floor(Math.max(prevY, p.y) + 0.5) : Math.floor(p.y + (stepH > 1.05 ? 1.51 : stepH > 0.65 ? 1.01 : 0.01)); // [138-7]
      const searchDepth = m.vy < 0 ? Math.max(4, Math.ceil(Math.max(0, prevY - p.y)) + 6) : Math.max(3, maxFallDrop) + Math.max(0, searchFromY - Math.floor(p.y)); // [138-8][D307-03][510-05]
-@@ -18227,14 +18246,15 @@ export class MobManager {
+@@ -18227,14 +18268,15 @@ export class MobManager {
          if (effFall > mobSafeFall) { // [319-17]
            const isMount = sp === 'horse' || sp === 'donkey' || sp === 'mule' || sp === 'skeleton_horse' || sp === 'zombie_horse' || sp === 'camel' || sp === 'llama' || sp === 'trader_llama';
            const isSoftLand = !onStalagmiteTip && ((ID.honey_block !== undefined && landId === ID.honey_block) || (ID.hay_block !== undefined && landId === ID.hay_block)); // [S130-52][612-19][D772-20][D825-01] Vanilla HoneyBlock & HayBlock.fallOn: 80% fall damage reduction (0.2x) for all LivingEntities
@@ -535,7 +858,7 @@ index 848f585..d4c01f9 100644
            const dmg = Math.max(0, rawFall); // [S130-52][612-19][D772-20]
            if (dmg > 0) {
              const fallSource = onStalagmiteTip ? 'stalagmite' : 'fall'; // [S132-131] Vanilla PointedDripstoneBlock.fallOn uses stalagmite damage source
-@@ -18357,7 +18377,7 @@ export class MobManager {
+@@ -18357,7 +18399,7 @@ export class MobManager {
              } else {
                m.crossbowCharge! -= dt;
                if (m.crossbowCharge! <= 0) {
@@ -544,7 +867,7 @@ index 848f585..d4c01f9 100644
                  m.crossbowCharge = 0;
                  m.attack = reloadCd;
                }
-@@ -18419,7 +18439,7 @@ export class MobManager {
+@@ -18419,7 +18461,7 @@ export class MobManager {
              observeSkeletonBowTarget((m as MobX).gear?.skeletonBowVisual, atkEye, this.timeline);
              m.dir = Math.atan2(-(atk.group.position.x - p.x), -(atk.group.position.z - p.z));
              if (m.attack <= 1e-6) {
@@ -553,7 +876,7 @@ index 848f585..d4c01f9 100644
                const diff = host.difficulty?.() ?? 'normal';
                m.attack = sp === 'bogged' ? (diff === 'hard' ? 2.5 : 3.5) : ((diff === 'hard' ? 1.0 : 2.0) + Math.min(1, dAtk / 16) * 0.5); // [S123-73] Vanilla Bogged.getHardAttackInterval=2.5s / getAttackInterval=3.5s
              }
-@@ -18608,7 +18628,7 @@ export class MobManager {
+@@ -18608,7 +18650,7 @@ export class MobManager {
                observeSkeletonBowTarget((m as MobX).gear?.skeletonBowVisual, tEye, this.timeline);
                m.dir = Math.atan2(-(skelTarget.group.position.x - p.x), -(skelTarget.group.position.z - p.z));
                if (m.attack <= 1e-6) {
@@ -562,7 +885,7 @@ index 848f585..d4c01f9 100644
                  const diff = host.difficulty?.() ?? 'normal';
                  m.attack = sp === 'bogged' ? (diff === 'hard' ? 2.5 : 3.5) : ((diff === 'hard' ? 1.0 : 2.0) + Math.min(1, td / 16) * 0.5);
                }
-@@ -19445,7 +19465,7 @@ export class MobManager {
+@@ -19445,7 +19487,7 @@ export class MobManager {
          return 0;
        }
        if (tDist <= 15 && m.attack <= 0) { // [S122-173] Vanilla Illusioner RangedBowAttackGoal: 15.0m bow attack radius within 18.0m follow range
@@ -571,7 +894,7 @@ index 848f585..d4c01f9 100644
          else this.shoot(m);
          m.attack = 2.0;
        }
-@@ -19773,10 +19793,7 @@ export class MobManager {
+@@ -19773,10 +19815,7 @@ export class MobManager {
              const d = Math.sqrt(bestD2);
              const hasXbow = (m as MobX).gear?.weapon === 'crossbow';
              if (hasXbow && d > 3.5 && d <= 16 && m.attack <= 0) {
@@ -583,7 +906,7 @@ index 848f585..d4c01f9 100644
                m.attack = 2.0;
                return 0;
              }
-@@ -23863,6 +23880,19 @@ export class MobManager {
+@@ -23863,6 +23902,19 @@ export class MobManager {
          }
        }
        // [39-2 / 69-10] Stuck trident in block: check distance to player body (feet..head) so floor-stuck tridents are retrievable
@@ -603,7 +926,7 @@ index 848f585..d4c01f9 100644
        if (p.kind === 'trident' && p.stuck) {
          const clampedY = Math.max(this.host.position.y, Math.min(this.host.position.y + 1.8, p.mesh.position.y));
          const dxp = p.mesh.position.x - this.host.position.x, dyp = p.mesh.position.y - clampedY, dzp = p.mesh.position.z - this.host.position.z;
-@@ -24028,7 +24058,17 @@ export class MobManager {
+@@ -24028,7 +24080,17 @@ export class MobManager {
            } else {
              p.hoverWait = false;
              p.life = Math.max(p.life, 10); // [112-4] never expire while returning in flight
@@ -622,7 +945,7 @@ index 848f585..d4c01f9 100644
              p.gravity = 0;
            }
          }
-@@ -24246,11 +24286,8 @@ export class MobManager {
+@@ -24246,11 +24308,8 @@ export class MobManager {
                  ? new THREE.Vector3(hitStand.x, hitStand.y, hitStand.z)
                  : p.mesh.position.clone();
                this.host.sound('item.trident.hit', hitPos);
@@ -636,7 +959,7 @@ index 848f585..d4c01f9 100644
              }
              this.scene.remove(p.mesh);
              this.projectiles.splice(i, 1);
-@@ -24349,7 +24386,11 @@ export class MobManager {
+@@ -24349,7 +24408,11 @@ export class MobManager {
            } else {
              // [167-7] Vanilla ThrownTrident: mob-thrown trident scales with difficulty (Easy min(d/2+1,d)=5, Normal 8, Hard 1.5*d=12)
              const projDiff = this.host.difficulty?.() ?? 'normal';
@@ -649,7 +972,7 @@ index 848f585..d4c01f9 100644
                ? (projDiff === 'easy' ? Math.min(p.damage / 2 + 1, p.damage) : projDiff === 'hard' ? p.damage * 1.5 : p.damage)
                : p.damage;
              const res = this.host.damage(hitDmg, p.kind === 'trident' ? 'trident' : 'projectile');
-@@ -24529,7 +24570,7 @@ export class MobManager {
+@@ -24529,7 +24592,7 @@ export class MobManager {
                this.ignite(m, 5); // [84-8][106-7][106-13][135-14]
              }
              const isMobSnowOrEgg = p.kind === 'snowball' || p.kind === 'egg';
@@ -658,7 +981,7 @@ index 848f585..d4c01f9 100644
              const dealtProj = this.damageMob(m, projDmg, p.v.clone().normalize(), p.kind !== 'shulker_bullet' && p.kind !== 'trident' && !isMobSnowOrEgg && !isSmallFireball, p.kind.includes('fireball') ? 'fireball' : 'projectile', p.shooterMob); // [S123-68][160-09][325-13]
              if (isMobSnowOrEgg) { // [607-20]
                if (projDmg <= 0 && m.hp > 0) { // [607-20]
-@@ -24745,27 +24786,19 @@ export class MobManager {
+@@ -24745,27 +24808,19 @@ export class MobManager {
              const snowDmg = p.kind === 'snowball' ? (m.species === 'blaze' ? 3 : 0) : 0; // [87-S4] Java 1.21.1: snowball deals 3 to Blaze, 0 to Ender Dragon
              m.lastHitKind = p.kind;
              if (p.kind === 'player_arrow') { this.host.achievement?.('shoot_arrow'); this.host.sound('entity.arrow.hit', m.group.position); } // [B-20][205-20][413-19]
@@ -691,7 +1014,7 @@ index 848f585..d4c01f9 100644
              } else if (p.kind === 'player_arrow') { // [524-14] Vanilla AbstractArrow.onHitEntity: ceil(|v_bpt| * baseDamage) + crit bonus
                const bpt = p.v.length() / 20; // [524-14]
                const baseD = p.arrowBaseDamage ?? 2.0; // [524-14]
-@@ -24778,9 +24811,17 @@ export class MobManager {
+@@ -24778,9 +24833,17 @@ export class MobManager {
              // [106-13][135-14] Vanilla AbstractArrow.onHitEntity: ignite Flame arrow target before hurt() so one-shot kills drop cooked meat.
              const arrowHitLit = isFlameAtSegT(segProjT(m.group.position.x, m.group.position.y + cyOff, m.group.position.z));
              if (arrowHitLit) { p.flame = true; this.ignite(m, 5, 'player'); } // [393-18]
@@ -711,7 +1034,7 @@ index 848f585..d4c01f9 100644
              if ((p.kind === 'snowball' || p.kind === 'egg') && snowDmg === 0) { // [S131-129][607-20]
                m.hurtTimer = 0.24; // [607-20]
                this.setHurtTint(m, true); // [607-20]
-@@ -24826,14 +24867,14 @@ export class MobManager {
+@@ -24826,14 +24889,14 @@ export class MobManager {
            // [39-20 / 39-3] Trident bounces backward slightly after hitting a mob (or returns with Loyalty)
            if (p.kind === 'trident' && !p.shooterMob) {
              (p.hit ??= new Set()).add(m);
@@ -728,7 +1051,7 @@ index 848f585..d4c01f9 100644
                p.bounced = true;
                p.life = Math.max(p.life, 60);
              }
-@@ -25233,17 +25274,7 @@ export class MobManager {
+@@ -25233,17 +25296,7 @@ export class MobManager {
                }
              }
              this.mobExplode(explodePos, 1, { kind: 'mob', fire: !hadPortalNear, ghastFireball: true }, !hadPortalNear); // [119-9]
@@ -747,7 +1070,7 @@ index 848f585..d4c01f9 100644
            } else if (p.kind === 'blaze_fireball') {
              const bx = fireballHitBlock ? fireballHitBlock[0] : Math.floor(p.mesh.position.x);
              const by = fireballHitBlock ? fireballHitBlock[1] : Math.floor(p.mesh.position.y);
-@@ -25310,10 +25341,11 @@ export class MobManager {
+@@ -25310,10 +25363,11 @@ export class MobManager {
            }
            this.noise(p.mesh.position.x, p.mesh.position.y, p.mesh.position.z, 1, 10, ((p as { shooterMob?: Mob }).shooterMob ? 'mob:' + (p as { shooterMob?: Mob }).shooterMob!.id : 'player'), true); // [140-10][392-07]
            if ((p.loyalty ?? 0) > 0) {
@@ -762,7 +1085,7 @@ index 848f585..d4c01f9 100644
              p.life = Math.max(p.life, 60);
            } else {
              p.stuck = true;
-@@ -25619,6 +25651,17 @@ export class MobManager {
+@@ -25619,6 +25673,17 @@ export class MobManager {
            const sp = spikes[i];
            if (t % 40 === 0) setTargets(new THREE.Vector3(sp.x, sp.h + 1, sp.z));
            else {
@@ -780,7 +1103,7 @@ index 848f585..d4c01f9 100644
              if (this.host.setBlock) {
                const rSq = sp.r * sp.r;
                const baseY = Math.max(0, END_ISLAND_Y - 12);
-@@ -25646,42 +25689,15 @@ export class MobManager {
+@@ -25646,42 +25711,15 @@ export class MobManager {
              if (!this.crystals.some(c => Math.abs(c.pos.x - (sp.x + 0.5)) < 1 && Math.abs(c.pos.z - (sp.z + 0.5)) < 1)) {
                this.spawnCrystal(sp.x, sp.h + 1, sp.z);
              }
@@ -826,7 +1149,7 @@ index 848f585..d4c01f9 100644
            this.scene.remove(c.group);
            const b = r.beams.get(c); if (b) this.disposeCrystalBeam(b);
          }
-@@ -25756,9 +25772,8 @@ export function mobXpDrop(species: string, baby = false, rng: () => number = Mat
+@@ -25756,9 +25794,8 @@ export function mobXpDrop(species: string, baby = false, rng: () => number = Mat
    if (species === 'slime' || species === 'magma_cube') return baby ? 1 : 4;
    if (species === 'endermite') return 3;
    if (species === 'bat' || species === 'villager' || species === 'wandering_trader' || species === 'iron_golem' || species === 'snow_golem' || species === 'allay' || species === 'tadpole') return 0;
@@ -837,6 +1160,63 @@ index 848f585..d4c01f9 100644
    if (baby && (species === 'zombie' || species === 'husk' || (species as string) === 'drowned' || species === 'zombie_villager' || (species as string) === 'zombified_piglin')) return 12; // [502-20] Vanilla JE 1.21.1: baby piglin drops 5 XP (only zombie family gets 2.5x -> 12)
    return 5;
  }
+diff --git a/src/entities/spawning.ts b/src/entities/spawning.ts
+index 3236161..d80d4f0 100644
+--- a/src/entities/spawning.ts
++++ b/src/entities/spawning.ts
+@@ -58,7 +58,7 @@ export function categoryOf(species: string): MobCategory {
+   return 'creature';
+ }
+ /** Mob.removeWhenFarAway: animals stay forever, everything else can despawn. */
+-export function removesWhenFar(category: MobCategory, species?: string, tamed?: boolean): boolean { if (species === 'warden') return false; if (species === 'cat') return !tamed; return (category !== 'creature' && category !== 'misc') || species === 'tadpole'; } // [118-18][140-17][149-19]
++export function removesWhenFar(category: MobCategory, species?: string, tamed?: boolean): boolean { if (species === 'warden') return false; if (species === 'cat' || species === 'ocelot') return !tamed; /* JE 1.21.1 Cat/Ocelot.removeWhenFarAway: !isTame()/!isTrusting() */ return (category !== 'creature' && category !== 'misc') || species === 'tadpole'; } // [118-18][140-17][149-19]
+ 
+ /** Global cap for a category given the number of spawnable chunks around the player (17×17 = 289 at full range). */
+ export function mobCap(category: MobCategory, chunks: number, scale = 1): number {
+@@ -239,12 +239,13 @@ export function spawnBox(species: string): [number, number] {
+   }
+   return b;
+ }
+-/** Mob.getMaxSpawnClusterSize */
++/** Mob.getMaxSpawnClusterSize (JE 1.21.1: Wolf / AbstractFish 8, Salmon 5, every AbstractHorse 6, Ghast / Pillager 1, else 4) */
+ export function maxCluster(species: string): number {
+   if (species === 'wolf' || species === 'tropical_fish' || species === 'cod' || species === 'fish' || species === 'pufferfish') return 8;
+   if (species === 'salmon') return 5;
+-  if (species === 'horse' || species === 'donkey' || species === 'llama') return 6;
+-  if (species === 'ghast') return 1;
++  if (species === 'horse' || species === 'donkey' || species === 'mule' || species === 'llama' || species === 'trader_llama'
++    || species === 'skeleton_horse' || species === 'zombie_horse' || species === 'camel') return 6;
++  if (species === 'ghast' || species === 'pillager') return 1;
+   return 4;
+ }
+ 
+@@ -432,7 +433,7 @@ export class NaturalSpawner {
+         }
+         if (species === 'ghast') return Math.floor(rnd() * 20) === 0; // [84-10] Vanilla Ghast spawns at any light level (0..15) in Nether
+         if (species === 'magma_cube') return true; // [119-15] Vanilla Magma Cube spawns at any light level (0..15)
+-        if (species === 'blaze') return blockAt() <= 11;
++        if (species === 'blaze') return true; // JE 1.21.1 SpawnPlacements: BLAZE -> Monster.checkAnyLightMonsterSpawnRules (no light test)
+         if (species === 'zombified_piglin' || species === 'piglin') {
+           return getFloorName() !== 'nether_wart_block';
+         }
+@@ -506,7 +507,8 @@ export class NaturalSpawner {
+       const group: SpawnGroupData = {};
+       let n = Math.ceil(rnd() * 4);
+       for (let p = 0; p < n; p++) {
+-        if (ctx.counts[category] >= cap) return spawned; // [進行-R17-T1-7]
++        // JE 1.21.1 NaturalSpawner.spawnCategoryForPosition does not re-check the mob cap inside a pack (caps can overshoot);
++        // the cap is only tested per chunk and category before this call (spawnForChunk / canSpawnForCategory).
+         x += Math.floor(rnd() * 6) - Math.floor(rnd() * 6);
+         z += Math.floor(rnd() * 6) - Math.floor(rnd() * 6);
+         const dx = x + 0.5 - ctx.px, dy = y - ctx.py, dz = z + 0.5 - ctx.pz, distSq = dx * dx + dy * dy + dz * dz;
+@@ -534,7 +536,6 @@ export class NaturalSpawner {
+         if (cost) this.potential.addCharge(x + 0.5, y, z + 0.5, cost.charge); // [248-10][248-14]
+         spawned++; inGroup++;
+         ctx.counts[categoryOf(entry.species)]++;
+-        if (ctx.counts[category] >= cap) return spawned; // [進行-R17-T1-7]
+         if (spawned >= maxCluster(entry.species)) return spawned;
+         if (inGroup >= entry.max) break;
+       }
 diff --git a/src/game/content.ts b/src/game/content.ts
 index ee22f10..895c1f1 100644
 --- a/src/game/content.ts
@@ -857,10 +1237,29 @@ index ee22f10..895c1f1 100644
    }
    if (_sb && (_sb.name === 'cobbled_deepslate_stairs' || _sb.name === 'cobbled_deepslate_slab')) { // [428-13]
 diff --git a/src/game/engine.ts b/src/game/engine.ts
-index 10602d0..f31a0ff 100644
+index 10602d0..9f8aba5 100644
 --- a/src/game/engine.ts
 +++ b/src/game/engine.ts
-@@ -3140,7 +3140,7 @@ export class Engine {
+@@ -69,7 +69,7 @@ import { MobManager, SPECIES, hasMobInventory, takesHorseArmor, emitFireworkExpl
+ import { getJobSiteById } from '../entities/villagers';
+ import { NEW_SPECIES, tradePlayerXp } from '../entities/mobdata'; // [420-01]
+ import { Simulation } from '../systems/simulation';
+-import { Redstone, type PlateEntity } from '../systems/redstone';
++import { Redstone, type PlateEntity, dispenserShot, dispenserProjectilePos } from '../systems/redstone';
+ import { RECIPES, SMELTING, FUEL, canCraft, recipeCounts, canSmeltInStation, isSpecialRecipe, shieldDecoration, fireworkFlight, craftingRemainingItem, isFilledMapItem, isWoolItem, isCarpetItem, isBedItem, matchesRecipeIngredient } from '../systems/crafting'; // [S126-18][303-04][303-05][303-17]
+ import { rollLoot as rollFishingLoot } from '../systems/fishing'; // [454-19]
+ import { placeVanillaNonJigsawStructure, type ExtraKind } from '../world/structures'; // [454-15][476-20][459-16]
+@@ -2964,7 +2964,8 @@ export class Engine {
+         const starDmg = stars > 0 ? 5 + 2 * stars : 0; // [124-4][124-5]
+         const spawnPos = new THREE.Vector3(lx, ly, lz);
+         const launchDir = new THREE.Vector3(dir[0], dir[1], dir[2]);
+-        this.mobs.launchProjectile('firework_rocket', spawnPos, launchDir, 10, undefined, {
++        const fwSpeed = 10 * (launchDir.length() || 1); // JE 1.21.1 dispenser: power 0.5 b/t scaled by |normalize(step) + spread|
++        this.mobs.launchProjectile('firework_rocket', spawnPos, launchDir, fwSpeed, undefined, {
+           life: lifeSec,
+           damage: starDmg,
+           gravity: 0,
+@@ -3140,7 +3141,7 @@ export class Engine {
        sound: (k, p, v, pitch) => this.audio?.play(k, p, v, pitch),
        registerFrostedIce: (fx: number, fy: number, fz: number) => { const a = this as unknown as { _frost?: Map<string, number> }; (a._frost ??= new Map()).set(`${this.dimension}:${fx},${fy},${fz}`, this.elapsed + 3 + Math.random() * 3); }, // [S131-108][S131-168]
        afterBreak: (bx, by, bz, def, st) => this.afterBreak(bx, by, bz, def, st), // [S132-117]
@@ -869,7 +1268,7 @@ index 10602d0..f31a0ff 100644
        addLingeringCloud: (at, effects, color, radius, durationSec) => this.w121?.addLingeringCloud(at, effects, color, radius, durationSec), // [123-4][123-06]
        ejectMobFromVehicle: (mobId: number) => this.vehicles?.ejectPassenger(mobId),
        getArmorStands: () => this.armorStandMgr ? this.armorStandMgr.stands : [], // [138-10]
-@@ -3242,9 +3242,16 @@ export class Engine {
+@@ -3242,9 +3243,16 @@ export class Engine {
        effect: (id, sec, amp = 0, potency = 1) => { SV.addEffect(this, id, sec, amp, false, potency); }, // [EN-6]
        knockPlayer: (vx, vy, vz, fromWindCharge?: boolean, ignoreKbr?: boolean) => { // [186-11]
          if (this.meta.mode === 'spectator' || (this.meta.mode === 'creative' && this.flying)) return; // Vanilla JE 1.21.1: flying Creative & Spectator players ignore explosion/wind knockback
@@ -887,18 +1286,105 @@ index 10602d0..f31a0ff 100644
          this.velocity.x += vx * kbScale;
          this.velocity.y += vy; // [186-11] Vanilla LivingEntity.knockback: do not damp vy when kbr < 1.0
          this.velocity.z += vz * kbScale;
-@@ -11062,8 +11069,8 @@ export class Engine {
+@@ -3265,6 +3273,7 @@ export class Engine {
+       },
+       ignite: (sec: number) => { if (this.meta.mode !== 'creative' && this.meta.mode !== 'spectator') SV.ignite(this, sec); },
+       ignitePlayer: (sec: number) => { if (this.meta.mode !== 'creative' && this.meta.mode !== 'spectator') SV.ignite(this, sec); },
++      thunderHitPlayer: () => { if (this.meta.mode === 'creative' || this.meta.mode === 'spectator') return; const hz = PP.hazardsOf(this); hz.fireTicks++; if (hz.fireTicks === 0) SV.ignite(this, 8); }, // JE 1.21.1 Entity.thunderHit
+       playerHealth: () => this.health, // [80-3]
+       difficulty: () => this.meta.difficulty,
+       isCreative: () => this.meta.mode === 'creative',
+@@ -3511,6 +3520,7 @@ export class Engine {
+       difficulty: () => this.meta.difficulty === 'peaceful' ? 0 : this.meta.difficulty === 'easy' ? 1 : this.meta.difficulty === 'hard' ? 3 : 2,
+       dimension: () => this.dimension,
+       doFireTick: () => this.gamerules.doFireTick !== false,
++      doVinesSpread: () => (this.gamerules as { doVinesSpread?: boolean }).doVinesSpread !== false, // JE 1.21.1 VineBlock.randomTick gamerule
+       isWaterlogged: (x, y, z) => !!this.gameplay?.isWaterlogged(x, y, z),
+       setMultiface: (x, y, z, id, mask) => this.setMultiface(x, y, z, id, mask), // [628-17]
+       multifaceFaces: (x, y, z, state) => this.multifaceFaces(x, y, z, state), // [628-17]
+@@ -10877,6 +10887,13 @@ export class Engine {
+         },
+         isWater: (x, y, z) => this.inFluid(x, y + 0.001, z) || this.inFluid(x, y + 0.6, z),
+         isLava: (x, y, z) => this.inFluid(x, y + 0.001, z, ID.lava) || this.inFluid(x, y + 0.6, z, ID.lava), // [504-11]
++        containsAnyLiquid: (x, y, z, h) => { // JE 1.21.1 LevelReader.containsAnyLiquid over the 0.6-wide player box
++          for (let bx = Math.floor(x - 0.3); bx < Math.ceil(x + 0.3); bx++)
++            for (let by = Math.floor(y); by < Math.ceil(y + h); by++)
++              for (let bz = Math.floor(z - 0.3); bz < Math.ceil(z + 0.3); bz++)
++                if (this.fluidTop(bx + 0.5, by + 0.5, bz + 0.5, ID.water) !== -Infinity || this.fluidTop(bx + 0.5, by + 0.5, bz + 0.5, ID.lava) !== -Infinity) return true;
++          return false;
++        },
+         isCobweb: (x, y, z) => this.getBlock(x, y + 0.001, z) === ID.cobweb || this.getBlock(x, y + 0.5, z) === ID.cobweb,
+         isClimbable: (x, y, z) => {
+           const cell = this.getCell(x, y + 0.01, z);
+@@ -11062,12 +11079,18 @@ export class Engine {
      const soulSpeed = this.armor[3]?.ench?.soul_speed ?? 0;
      const onSoulBlock = below === 'soul_sand' || below === 'soul_soil' || feetName === 'soul_sand' || feetName === 'soul_soil';
      const soulSpeedMult = soulSpeed > 0 && onSoulBlock ? 1 + (0.3 + 0.105 * soulSpeed) : 1;
 -    const feetBlockSpeed = PP.blockSpeedFactorOf(feetName, 0, body.vy);
 -    const rawBlockSpeed = feetBlockSpeed !== 1 ? feetBlockSpeed : PP.blockSpeedFactorOf(below, 0, body.vy);
+-    const effectiveBlockSpeed = (soulSpeed > 0 && onSoulBlock && (feetName === 'soul_sand' || (feetBlockSpeed === 1 && below === 'soul_sand'))) ? 1 : rawBlockSpeed;
 +    const feetBlockSpeed = PP.blockSpeedFactorOf(feetName, 0, body.vy, !!input.crouch, this.grounded);
 +    const rawBlockSpeed = feetBlockSpeed !== 1 ? feetBlockSpeed : PP.blockSpeedFactorOf(below, 0, body.vy, !!input.crouch, this.grounded);
-     const effectiveBlockSpeed = (soulSpeed > 0 && onSoulBlock && (feetName === 'soul_sand' || (feetBlockSpeed === 1 && below === 'soul_sand'))) ? 1 : rawBlockSpeed;
++    // JE 1.21.1 Entity.getBlockSpeedFactor: when the feet block is water / bubble_column its own factor (1.0) is used, the block below is not consulted.
++    const feetFluidBlock = feetName === 'water' || feetName === 'bubble_column';
++    const effectiveBlockSpeed = feetFluidBlock ? 1 : (soulSpeed > 0 && onSoulBlock && (feetName === 'soul_sand' || (feetBlockSpeed === 1 && below === 'soul_sand'))) ? 1 : rawBlockSpeed;
      const inBerryPre = feetName === 'sweet_berry_bush' || (blockById(this.getBlock(pos.x, pos.y + 0.5, pos.z))?.name ?? '') === 'sweet_berry_bush';
      const baseStuck = Math.min(1, SV.speedFactor(this, 'stuck'));
-@@ -11233,6 +11240,7 @@ export class Engine {
+-    const effectiveStuck = inBerryPre ? Math.min(baseStuck, 0.8) : baseStuck;
++    // JE 1.21.1 Entity.makeStuckInBlock multipliers (horizontal, vertical): cobweb 0.25/0.05 (Weaving 0.5/0.25), powder snow 0.9/1.5
++    // (PowderSnowBlock.entityInside: only when the feet block is powder snow), sweet berry bush 0.8/0.75.
++    const inPowderSnowFeet = !spectator && feetName === 'powder_snow';
++    const effectiveStuck = baseStuck < 1 ? baseStuck : inPowderSnowFeet ? 0.9 : inBerryPre ? 0.8 : 1;
++    const effectiveStuckY = baseStuck < 1 ? (baseStuck >= 0.5 ? 0.25 : 0.05) : inPowderSnowFeet ? 1.5 : inBerryPre ? 0.75 : undefined;
+     const feetJumpFactor = PP.blockJumpFactorOf(feetName);
+     const jumpFactor = feetJumpFactor !== 1 ? feetJumpFactor : PP.blockJumpFactorOf(below);
+     let env = this._physEnv;
+@@ -11119,7 +11142,9 @@ export class Engine {
+     env.depthStrider = this.armor[3]?.ench?.depth_strider ?? 0;
+     env.dolphinsGrace = SV.has(this, 'dolphins_grace');
+     env.stuck = effectiveStuck;
+-    env.stuckY = env.stuck < 1 ? (inBerryPre && baseStuck >= 1 ? 0.75 : (env.stuck >= 0.5 ? 0.25 : 0.05)) : undefined;
++    env.stuckY = env.stuck < 1 ? effectiveStuckY : undefined;
++    env.powderSnowClimb = inPowderSnowFeet && this.gameplay.canWalkOnPowderSnow(); // JE 1.21.1 PowderSnowBlock.canEntityWalkOnPowderSnow
++    env.waterDeep = this.inFluid(pos.x, pos.y + 0.4, pos.z); // JE 1.21.1 getFluidJumpThreshold 0.4 (shallow water allows jumpFromGround)
+     if (!spectator && !this.flying && this.levitationTimer <= 0) {
+       this._physWater = water;
+       this._physClimbable = climbable;
+@@ -11138,7 +11163,7 @@ export class Engine {
+       const pitchDown = -Math.asin(clamp(this._dir.y, -1, 1));
+       this.elytra.step(PP.TICK, this.velocity, this._dir, pitchDown, SV.has(this, 'slow_falling') ? SLOW_FALLING_GRAVITY : ELYTRA_GRAVITY);
+       body.vx = this.velocity.x / PP.TPS; body.vy = this.velocity.y / PP.TPS; body.vz = this.velocity.z / PP.TPS;
+-      if (body.vy > -0.5) body.fallDistance = 1; // [243-S4] Vanilla LivingEntity.travel: cap fallDistance=1 before move() when fall-flying with vy > -0.5 b/t
++      if (body.vy > -0.5 && body.fallDistance > 1) body.fallDistance = 1; // [243-S4] JE 1.21.1 Entity.checkSlowFallDistance: vy > -0.5 && fallDistance > 1 -> 1 (never raises it)
+       // [124-8] Vanilla lava fluid drag while gliding: dampens velocity & fallDistance so gliding into lava does not cause fatal floor impact.
+       if (lavaFeet && !spectator && !this.flying) {
+         body.vx *= 0.5;
+@@ -11157,7 +11182,7 @@ export class Engine {
+         }
+       }
+       if (this.elytra.boosting) this.particles.burst(this.position.clone().add(new THREE.Vector3(0, 0.6, 0)), '#ffd28a', 1, 1.5);
+-      if (body.vy > -0.5 && !SV.has(this, 'slow_falling')) body.fallDistance = 1; // [S124-14][S124-32]
++      if (body.vy > -0.5 && body.fallDistance > 1 && !SV.has(this, 'slow_falling')) body.fallDistance = 1; // [S124-14][S124-32] JE 1.21.1 checkSlowFallDistance only lowers it
+       res = this._physRes;
+       res.landed = false; res.impactVy = 0; res.fallDistance = 0; res.jumped = false; res.climbing = false; res.bounced = false; res.honeySlide = false; res.dx = 0; res.dy = 0; res.dz = 0; res.speedLostH = 0;
+       // [124-10] Allow bounce (e.g. slime block) and pass actual crouch state when gliding lands.
+@@ -11180,7 +11205,14 @@ export class Engine {
+       }
+     } else {
+       const inp = this._physInp;
+-      inp.mx = move.x; inp.mz = move.z; inp.jump = input.ascend; inp.descend = input.descend; inp.sneak = input.crouch; inp.sprint = sprint; inp.yaw = input.yaw; inp.pitch = input.pitch;
++      // JE 1.21.1 KeyboardInput.tick does not normalise: a diagonal is (±1, ±1) and only moveRelative clamps |input| > 1, so diagonal
++      // walking keeps length 1 after the 0.98 damping and diagonal sneaking / item-use is √2 faster. The controller returns a unit-circle
++      // vector, so map it back onto the square in the player's local (strafe, forward) frame.
++      const cy = Math.cos(input.yaw), sy = Math.sin(input.yaw);
++      const locS = move.x * cy - move.z * sy, locF = -move.x * sy - move.z * cy;
++      const locInf = Math.max(Math.abs(locS), Math.abs(locF));
++      const sq = locInf > 1e-9 ? Math.hypot(locS, locF) / locInf : 1;
++      inp.mx = move.x * sq; inp.mz = move.z * sq; inp.jump = input.ascend; inp.descend = input.descend; inp.sneak = input.crouch; inp.sprint = sprint; inp.yaw = input.yaw; inp.pitch = input.pitch;
+       res = PP.playerTick(body, inp, env, world, this._physRes);
+       let autoJumped = false;
+       // [228-16] Vanilla LocalPlayer.updateAutoJump: auto-jump up a 1-block step when settings.autoJump is enabled.
+@@ -11233,6 +11265,7 @@ export class Engine {
      }
      this.velocity.set(body.vx * PP.TPS, body.vy * PP.TPS, body.vz * PP.TPS);
      this.grounded = body.onGround;
@@ -906,7 +1392,32 @@ index 10602d0..f31a0ff 100644
      // [180-9] Vanilla movement statistics: grounded crouch_one_cm / sprint_one_cm / walk_one_cm, jump
      if (this.statistics) {
        const horizCm = Math.round(Math.hypot(res.dx, res.dz) * 100);
-@@ -14122,11 +14130,12 @@ export class Engine {
+@@ -11316,12 +11349,10 @@ export class Engine {
+       this.fallTop = pos.y;
+       body.fallDistance = 0;
+       res.fallDistance = 0;
+-      if (berryStage >= 1 && !creative && Math.hypot(res.dx, res.dz) >= 0.003) {
+-        const eng = this as unknown as { _berryDmgUntil?: number };
+-        if (this.elapsed >= (eng._berryDmgUntil ?? 0)) {
+-          eng._berryDmgUntil = this.elapsed + 0.5;
+-          this.damage(1, 'sweet_berry_bush');
+-        }
++      // JE 1.21.1 SweetBerryBushBlock.entityInside: age > 0 and |dx| >= 0.003 or |dz| >= 0.003 this tick → hurt(1) every tick
++      // (the 10-tick invulnerability in SV.hurt is the only throttle).
++      if (berryStage >= 1 && !creative && (Math.abs(res.dx) >= 0.003000000026077032 || Math.abs(res.dz) >= 0.003000000026077032)) {
++        this.damage(1, 'sweet_berry_bush');
+       }
+     }
+     if (res.landed && !spectator) {
+@@ -13878,6 +13909,7 @@ export class Engine {
+       const cx = this.target.x, cy = this.target.y - 1, cz = this.target.z;
+       if (validSup && this.getBlock(cx, cy, cz) === 0) {
+         if (this.setBlock(cx, cy, cz, ID.cave_vines, 0)) {
++          this.farming.setKelpAge(cx, cy, cz, Math.floor(Math.random() * 25)); // JE 1.21.1 GrowingPlantHeadBlock.getStateForPlacement: random age 0..24
+           this.audio?.play('block.cave_vines.place', { x: cx, y: cy, z: cz });
+           this.handDip = 0.16;
+           if (this.meta.mode !== 'creative') this.consumeSelected();
+@@ -14122,11 +14154,12 @@ export class Engine {
          if (SV.cooldownRemaining(extra._pearlCooldownUntil, this.elapsed) > 0) return false; // [398-08]
          extra._pearlCooldownUntil = this.elapsed + 1.0;
        }
@@ -921,7 +1432,7 @@ index 10602d0..f31a0ff 100644
          undefined,
          { gravity: 12, shooter: 'player' },
        );
-@@ -14138,7 +14147,8 @@ export class Engine {
+@@ -14138,7 +14171,8 @@ export class Engine {
      }
  
      if (held?.name === 'egg') {
@@ -931,7 +1442,20 @@ index 10602d0..f31a0ff 100644
          gravity: 12,
          color: resolve('egg')?.color ?? '#e8dcc0',
          shooter: 'player',
-@@ -15908,7 +15918,8 @@ const tdef = blockById(t.id);
+@@ -15586,6 +15620,12 @@ const tdef = blockById(t.id);
+       kelpInitAge = Math.floor(Math.random() * 25); // [365-02]
+       state = Math.min(15, kelpInitAge); // [365-02]
+       if (this.getBlock(x, y - 1, z) === ID.kelp) convertBelowKelpTip = true; // [365-02]
++    } else if ((ID.weeping_vines !== undefined && placeId === ID.weeping_vines) || (ID.twisting_vines !== undefined && placeId === ID.twisting_vines)) {
++      // JE 1.21.1 GrowingPlantHeadBlock.getStateForPlacement: weeping / twisting vines also start at a random age 0..24
++      kelpInitAge = Math.floor(Math.random() * 25);
++      state = Math.min(15, kelpInitAge);
++    } else if (ID.cave_vines !== undefined && placeId === ID.cave_vines) {
++      kelpInitAge = Math.floor(Math.random() * 25); // JE 1.21.1 GrowingPlantHeadBlock.getStateForPlacement (cave vines keep berries=false)
+     }
+     if (placeId === ID.sculk_shrieker) state |= 2;
+     if (ID.light !== undefined && placeId === ID.light) { // [321-12] Vanilla LightBlock default light level = 15 on placement
+@@ -15908,7 +15948,8 @@ const tdef = blockById(t.id);
      if (name === 'wind_charge') {
        if (SV.cooldownRemaining(this._windChargeCooldownUntil, this.elapsed) > 0) return false; // [398-08]
        this._windChargeCooldownUntil = this.elapsed + 0.5;
@@ -941,7 +1465,219 @@ index 10602d0..f31a0ff 100644
        this.audio?.play('entity.wind_charge.throw'); // [DK-17]
        this.handDip = 0.2;
        consume();
-@@ -19023,11 +19034,13 @@ const tdef = blockById(t.id);
+@@ -17651,7 +17692,7 @@ const tdef = blockById(t.id);
+   }
+ 
+   /** Dispensers and droppers: droppers pass the item into a container they face, dispensers use bone meal/arrows/buckets or eject. */
+-  private ejectFrom(x: number, y: number, z: number, dir: number, kind: 'dispenser' | 'dropper'): boolean | 'launch' | 'entity.blaze.shoot' { // [174-S4][358-07]
++  private ejectFrom(x: number, y: number, z: number, dir: number, kind: 'dispenser' | 'dropper'): boolean | 'launch' | (string & {}) { // [174-S4][358-07]
+     const stack = this.stackFrom(x, y, z);
+     if (!stack) return false;
+     const ownKey = `${x},${y},${z}`;
+@@ -17663,15 +17704,16 @@ const tdef = blockById(t.id);
+     const f = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -1, 0]][dir] ?? [1, 0, 0];
+     const tx = x + f[0], ty = y + f[1], tz = z + f[2];
+     if (kind === 'dropper') {
++      // JE 1.21.1 DropperBlock.dispenseFrom: inserting into a container in front (success or not) plays no levelEvent (no click/fail sound, no smoke)
+       const dropTargetId = this.getBlock(tx, ty, tz);
+       // [ET-13] Dropper inserts book items into chiseled_bookshelf
+       if (ID.chiseled_bookshelf !== undefined && dropTargetId === ID.chiseled_bookshelf) {
+         if (this.gameplay?.insertBookshelfBook(tx, ty, tz, stack)) {
+           this.redstone?.blockChanged?.(tx, ty, tz);
+-          return true;
++          return 'silent';
+         }
+         returnToDispenser(stack);
+-        return false;
++        return 'silent';
+       }
+       // [674-20] Vanilla DropperBlock -> ComposterBlock top face (dir=5) inserts compostable items; side/bottom rejected without ejecting
+       if (dropTargetId === ID.composter) { // [674-20]
+@@ -17682,12 +17724,12 @@ const tdef = blockById(t.id);
+             if (compRes !== null) { // [674-20]
+               this.audio?.play(compRes === 'missed' ? 'block.composter.fill' : 'block.composter.fill_success', { x: tx, y: ty, z: tz }); // [674-20]
+               this.redstone?.blockChanged?.(tx, ty, tz); // [674-20]
+-              return true; // [674-20]
++              return 'silent'; // [674-20]
+             } // [674-20]
+           } // [674-20]
+         } // [674-20]
+         returnToDispenser(stack); // [674-20]
+-        return false; // [674-20]
++        return 'silent'; // [674-20]
+       } // [674-20]
+       const slots = this.containerAt(tx, ty, tz);
+       if (slots) {
+@@ -17733,16 +17775,16 @@ const tdef = blockById(t.id);
+         if (inserted) { // [674-20]
+           this.markContainerDirty(`${tx},${ty},${tz}`, true, slots);
+           if (destWasEmptyHopper) this.redstone?.setHopperCooldown?.(tx, ty, tz, 8); // [674-20]
+-          return true; // [674-20]
++          return 'silent'; // [674-20]
+         } // [674-20]
+         returnToDispenser(stack);
+-        return false;
++        return 'silent';
+       }
+       const cart = this.vehicles?.vehicles.find(v => (v.kind === 'chest_minecart' || v.kind === 'hopper_minecart') && v.items && Math.floor(v.pos.x) === tx && Math.floor(v.pos.z) === tz && Math.abs(v.pos.y - ty) < 1.25);
+       if (cart?.items) {
+-        if (insertStack(cart.items, stack, 0)) return true;
++        if (insertStack(cart.items, stack, 0)) return 'silent';
+         returnToDispenser(stack);
+-        return false;
++        return 'silent';
+       }
+     }
+     if (kind === 'dispenser') {
+@@ -17933,7 +17975,9 @@ const tdef = blockById(t.id);
+         if (targetId === 0 && this.tryLightNetherPortal(tx, ty, tz)) {
+           return 'entity.blaze.shoot';
+         }
+-        this.mobs.launchProjectile('blaze_fireball', new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), new THREE.Vector3(...f), 16, undefined, { damage: 5 });
++        // JE 1.21.1 FireChargeItem.asProjectile: direction = normalize(triangle(step, 0.11485) per axis)
++        const tri = (a: number) => a + 0.11485000000000001 * (Math.random() - Math.random());
++        this.mobs.launchProjectile('blaze_fireball', new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), new THREE.Vector3(tri(f[0]), tri(f[1]), tri(f[2])), 16, undefined, { damage: 5 });
+         return 'entity.blaze.shoot';
+       }
+       if (stack.name === 'axolotl_bucket' || stack.name === 'cod_bucket' || stack.name === 'salmon_bucket' || stack.name === 'tropical_fish_bucket' || stack.name === 'pufferfish_bucket' || stack.name === 'tadpole_bucket') { // [195-17] Vanilla DispenseItemBehavior (MobBucketItem): place water/waterlog + release aquatic mob + return empty bucket
+@@ -18098,30 +18142,32 @@ const tdef = blockById(t.id);
+       // [DM-17][135-9] Dispenser fires arrows, spectral arrows (Glowing), and tipped arrows with all potion effects.
+       if (stack.name === 'arrow' || stack.name === 'spectral_arrow' || stack.name === 'tipped_arrow' || stack.name.startsWith('tipped_arrow_')) {
+         const effs = SV.arrowEffects(stack.name, stack); // [135-9]
+-        this.mobs.shootPlayerArrow(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), new THREE.Vector3(...f), 22, 5, { recover: stack.name, stack: stack.tag ? structuredClone({ ...stack, count: 1 }) : undefined, effect: effs[0], effects: effs.length ? effs : undefined, fromDispenser: true }); // [S135-27][616-20][573-04]
++        // JE 1.21.1 ProjectileDispenseBehavior (default config): spawn at center + 0.7*step + (0, 0.1, 0), power 1.1, uncertainty 6.0
++        // (shootPlayerArrow adds the 0.7 forward offset itself, so pass the dispenser center + 0.1 up)
++        const arrowShot = dispenserShot(f as [number, number, number], 1.1, 6.0);
++        this.mobs.shootPlayerArrow(new THREE.Vector3(x + 0.5, y + 0.6, z + 0.5), new THREE.Vector3(...arrowShot.dir), arrowShot.speed, 5, { recover: stack.name, stack: stack.tag ? structuredClone({ ...stack, count: 1 }) : undefined, effect: effs[0], effects: effs.length ? effs : undefined, fromDispenser: true }); // [S135-27][616-20][573-04]
+         return 'launch'; // [187-20]
+       }
+       // [193-20] Vanilla JE 1.21.1 (DispenserBlock): tridents are not fired as projectiles; fall through to default item drop.
+       if (stack.name === 'snowball' || stack.name === 'wind_charge') {
+-        const launchSpd = stack.name === 'snowball' ? 22 : 20; // [441-10][600-20] Vanilla Dispenser: snowball 1.1 b/t (22 b/s), wind_charge 1.0 b/t (20 b/s)
+-        const launchDir = new THREE.Vector3(...f); // [600-20]
+-        if (stack.name === 'wind_charge') { // [600-20] Vanilla WindChargeItem.createDispenseConfig: uncertainty=6.6666665f (Projectile.shoot: gaussian * 0.007499999832361937 * uncertainty)
+-          const gauss = () => { // [600-20]
+-            let u = 0, v = 0; // [600-20]
+-            while (u === 0) u = Math.random(); // [600-20]
+-            while (v === 0) v = Math.random(); // [600-20]
+-            return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); // [600-20]
+-          }; // [600-20]
+-          const spreadScale = 0.007499999832361937 * 6.6666665; // [600-20]
+-          launchDir.x += gauss() * spreadScale; // [600-20]
+-          launchDir.y += gauss() * spreadScale; // [600-20]
+-          launchDir.z += gauss() * spreadScale; // [600-20]
+-          if (launchDir.lengthSq() > 1e-9) launchDir.normalize(); // [600-20]
+-        } // [600-20]
+-        this.mobs.launchProjectile(stack.name, new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), launchDir, launchSpd, undefined, stack.name === 'wind_charge' ? { damage: 1, shooter: 'dispenser' } : { gravity: 12, shooter: 'dispenser' }); // [EW-8][325-16][441-10][600-20]
+-        this.audio?.play(stack.name === 'wind_charge' ? 'entity.wind_charge.throw' : 'entity.snowball.throw', { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 }); // [112-S6]
++        let launchPos: THREE.Vector3, launchDir: THREE.Vector3, launchSpd: number;
++        if (stack.name === 'wind_charge') {
++          // JE 1.21.1 WindChargeItem.asProjectile/createDispenseConfig: spawn at center + 1.0*step; deltaMovement = (triangle(step, 0.11485) per axis), not normalized; shoot() is a no-op
++          const tri = (a: number) => a + 0.11485000000000001 * (Math.random() - Math.random());
++          launchPos = new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5);
++          launchDir = new THREE.Vector3(tri(f[0]), tri(f[1]), tri(f[2]));
++          launchSpd = launchDir.length() * 20;
++        } else {
++          // JE 1.21.1 ProjectileDispenseBehavior (default config): center + 0.7*step + (0, 0.1, 0), power 1.1, uncertainty 6.0
++          const shot = dispenserShot(f as [number, number, number], 1.1, 6.0);
++          launchPos = new THREE.Vector3(...dispenserProjectilePos(x, y, z, f as [number, number, number]));
++          launchDir = new THREE.Vector3(...shot.dir);
++          launchSpd = shot.speed;
++        }
++        this.mobs.launchProjectile(stack.name, launchPos, launchDir, launchSpd, undefined, stack.name === 'wind_charge' ? { damage: 1, shooter: 'dispenser' } : { gravity: 12, shooter: 'dispenser' }); // [EW-8][325-16][441-10][600-20]
+         this.gameplay?.vibrate?.('projectile_shoot', tx + 0.5, ty + 0.5, tz + 0.5); // [S131-133] Vanilla Dispenser projectile launch emits PROJECTILE_SHOOT vibration (freq 3)
+-        return 'launch'; // [B-15][187-20]
++        // JE 1.21.1: ProjectileDispenseBehavior.playSound = levelEvent 1002 (dispenser launch); wind charge overrides with 1051 (entity.wind_charge.throw)
++        return stack.name === 'wind_charge' ? 'entity.wind_charge.throw' : 'launch'; // [B-15][187-20]
+       }
+       // [EG-10] Dispenser launches firework_rocket as a projectile along its facing direction.
+       if (stack.name === 'firework_rocket') {
+@@ -18134,16 +18180,16 @@ const tdef = blockById(t.id);
+             }
+           : undefined; // [S124-27]
+         const fwTag = mergedFw ? { ...(stack.tag ?? {}), Fireworks: mergedFw } : stack.tag; // [S124-27]
+-        if (this.redstone.dispenseFireworkRocket(x, y, z, dir, stack.name, fwTag)) return 'launch'; // [B-15][187-20]
++        if (this.redstone.dispenseFireworkRocket(x, y, z, dir, stack.name, fwTag)) return 'entity.firework_rocket.shoot'; // [B-15][187-20] JE 1.21.1 FireworkRocketItem dispense: overrideDispenseEvent 1004 replaces dispenser launch sound
+       }
+       if (stack.name === 'egg') {
+-        this.mobs.launchProjectile('egg', new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), new THREE.Vector3(...f), 22, undefined, { // [325-02][325-04][325-16][441-10] Vanilla Dispenser egg launch speed 1.1 b/t (22.0 b/s)
++        const eggShot = dispenserShot(f as [number, number, number], 1.1, 6.0); // JE 1.21.1 ProjectileDispenseBehavior default config
++        this.mobs.launchProjectile('egg', new THREE.Vector3(...dispenserProjectilePos(x, y, z, f as [number, number, number])), new THREE.Vector3(...eggShot.dir), eggShot.speed, undefined, { // [325-02][325-04][325-16][441-10] Vanilla Dispenser egg launch speed 1.1 b/t (22.0 b/s)
+           gravity: 12,
+           color: resolve('egg')?.color ?? '#e8dcc0',
+           shooter: 'dispenser',
+         });
+-        this.audio?.play('entity.egg.throw', { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 }); // [112-S6]
+-        return 'launch'; // [B-15][187-20]
++        return 'launch'; // [B-15][187-20] JE 1.21.1: only levelEvent 1002 (dispenser launch), no throw sound
+       }
+       if (stack.name.endsWith('_spawn_egg')) {
+         const species = stack.name.slice(0, -10);
+@@ -18155,7 +18201,8 @@ const tdef = blockById(t.id);
+         }
+       }
+       if (stack.name === 'experience_bottle') { // [187-20] single throw sound (played once below)
+-        this.mobs.launchProjectile('potion', new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), new THREE.Vector3(...f), 14, undefined, { // [653-03]
++        const xpShot = dispenserShot(f as [number, number, number], 1.1 * 1.25, 6.0 * 0.5); // JE 1.21.1 ExperienceBottleItem.createDispenseConfig: power 1.375, uncertainty 3.0
++        this.mobs.launchProjectile('potion', new THREE.Vector3(...dispenserProjectilePos(x, y, z, f as [number, number, number])), new THREE.Vector3(...xpShot.dir), xpShot.speed, undefined, { // [653-03]
+           gravity: 28, // [653-03] Vanilla ThrownExperienceBottle.getDefaultGravity() = 0.07 b/gt^2 = 28 b/s^2
+           color: '#b8f25a',
+           potionKind: 'experience_bottle',
+@@ -18167,8 +18214,7 @@ const tdef = blockById(t.id);
+             this.particles.drop(pos.clone(), 'xp_orb', xpVal, '#b8f25a');
+           },
+         });
+-        this.audio?.play('entity.experience_bottle.throw', { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 }); // [112-S6][B-15][187-20]
+-        return 'launch'; // [B-15][187-20]
++        return 'launch'; // [B-15][187-20] JE 1.21.1: only levelEvent 1002 (dispenser launch), no throw sound
+       }
+       // [269-15][358-16] Vanilla JE 1.21.1 Dispenser: auto-equip saddle, horse armor, wolf armor, llama carpet, and donkey/mule/llama chest onto eligible mobs in front block space.
+       const isLlamaWoolCarpet = stack.name.endsWith('_carpet') && stack.name !== 'moss_carpet' && isCarpetItem(stack.name); // [358-16]
+@@ -18334,7 +18380,8 @@ const tdef = blockById(t.id);
+       const isBaseThrown = stack.name === 'splash_potion' || stack.name === 'splash_water_bottle' || stack.name === 'splash_water' || stack.name === 'splash_awkward_potion' || stack.name === 'splash_awkward' || stack.name === 'splash_mundane_potion' || stack.name === 'splash_mundane' || stack.name === 'splash_thick_potion' || stack.name === 'splash_thick' || stack.name === 'lingering_potion' || stack.name === 'lingering_water' || stack.name === 'lingering_awkward_potion' || stack.name === 'lingering_awkward' || stack.name === 'lingering_mundane_potion' || stack.name === 'lingering_mundane' || stack.name === 'lingering_thick_potion' || stack.name === 'lingering_thick';
+       if (potionFx?.splash || isBaseThrown || (resolvedDispPotion.splash && resolvedDispPotion.effects.length > 0) || customDispFx.length > 0) {
+         const color = resolvedDispPotion.color ?? resolve(stack.name)?.color ?? '#c9c9ff';
+-        this.mobs.launchProjectile('potion', new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), new THREE.Vector3(...f), 27.5, undefined, { // [174-20] Vanilla: 1.1 * 1.25 = 1.375 b/t = 27.5 b/s, gravity 0.05 b/t^2 = 20 b/s^2
++        const potShot = dispenserShot(f as [number, number, number], 1.1 * 1.25, 6.0 * 0.5); // JE 1.21.1 ThrowablePotionItem.createDispenseConfig: power 1.375, uncertainty 3.0, default position
++        this.mobs.launchProjectile('potion', new THREE.Vector3(...dispenserProjectilePos(x, y, z, f as [number, number, number])), new THREE.Vector3(...potShot.dir), potShot.speed, undefined, { // [174-20] Vanilla: 1.1 * 1.25 = 1.375 b/t = 27.5 b/s, gravity 0.05 b/t^2 = 20 b/s^2
+           gravity: 20,
+           color,
+           potionKind: stack.name,
+@@ -18354,8 +18401,7 @@ const tdef = blockById(t.id);
+             else { this.particles.burst(pos, color, 28, 4); this.audio?.play('entity.splash_potion.break', pos); }
+           },
+         });
+-        this.audio?.play(stack.name.startsWith('lingering_') ? 'entity.lingering_potion.throw' : 'entity.splash_potion.throw', { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 });
+-        return 'launch'; // [174-S4]
++        return 'launch'; // [174-S4] JE 1.21.1: only levelEvent 1002 (dispenser launch), no throw sound
+       }
+       if (stack.name === 'tnt') {
+         this.simulation.spawnPrimedTnt(tx + 0.5, ty, tz + 0.5, EX.TNT_FUSE_SECONDS, false, `${tx},${ty},${tz}`, true);
+@@ -18383,14 +18429,17 @@ const tdef = blockById(t.id);
+     }
+     SV.rememberDrop(this, stack); // [DM-16]
+     // [299-18] Vanilla DefaultDispenseItemBehavior.spawnItem: forward velocity along facing (0.2..0.3 b/t = 4..6 m/s) + small spread
+-    const ejectSpeed = (0.2 + Math.random() * 0.1) * 20;
+-    const ejectJitter = () => (Math.random() - Math.random()) * 0.45;
++    // JE 1.21.1 DefaultDispenseItemBehavior.spawnItem: pos = center + 0.7*step, y -= 0.125 (Y axis) / 0.15625 (horizontal);
++    // v = (triangle(stepX*d, 0.0172275*6), triangle(0.2, 0.0172275*6), triangle(stepZ*d, 0.0172275*6)) b/t, d = 0.2 + nextDouble()*0.1
++    const ejectD = 0.2 + Math.random() * 0.1;
++    const ejectTri = (a: number) => (a + 0.0172275 * 6 * (Math.random() - Math.random())) * 20;
+     const ejectVel = {
+-      x: f[0] * ejectSpeed + ejectJitter(),
+-      y: (f[1] !== 0 ? f[1] * ejectSpeed : 4.0) + ejectJitter(),
+-      z: f[2] * ejectSpeed + ejectJitter(),
++      x: ejectTri(f[0] * ejectD),
++      y: ejectTri(0.2),
++      z: ejectTri(f[2] * ejectD),
+     };
+-    this.particles.drop(new THREE.Vector3(tx + 0.5, ty + 0.5, tz + 0.5), stack.name, 1, resolve(stack.name)?.color ?? '#ccc', stack, 0.5, ejectVel);
++    const ejectPos = new THREE.Vector3(x + 0.5 + 0.7 * f[0], y + 0.5 + 0.7 * f[1] - (f[1] !== 0 ? 0.125 : 0.15625), z + 0.5 + 0.7 * f[2]);
++    this.particles.drop(ejectPos, stack.name, 1, resolve(stack.name)?.color ?? '#ccc', stack, 0, ejectVel); // JE 1.21.1: spawnItem's ItemEntity keeps pickupDelay 0
+     return true;
+   }
+ 
+@@ -19023,11 +19072,13 @@ const tdef = blockById(t.id);
      const dir = this.camera.getWorldDirection(new THREE.Vector3());
      const origin = this.camera.position.clone();
      const pw = held.ench?.power ?? 0;
@@ -957,7 +1693,7 @@ index 10602d0..f31a0ff 100644
        arrowBaseDamage, // [524-14]
        flame: (held.ench?.flame ?? 0) > 0,
        punch: held.ench?.punch ?? 0,
-@@ -19041,6 +19054,35 @@ const tdef = blockById(t.id);
+@@ -19041,6 +19092,35 @@ const tdef = blockById(t.id);
      return true;
    }
  
@@ -993,7 +1729,7 @@ index 10602d0..f31a0ff 100644
    private performRiptide(held: Stack, hand: 'main' | 'off', dirArg?: THREE.Vector3): boolean {
      const rip = held.ench?.riptide ?? 0;
      if (rip <= 0) return false;
-@@ -19055,12 +19097,13 @@ const tdef = blockById(t.id);
+@@ -19055,12 +19135,13 @@ const tdef = blockById(t.id);
      this.velocity.y += dir.y * speed;
      this.velocity.z += dir.z * speed;
      const imp = held.ench?.impaling ?? 0;
@@ -1013,7 +1749,7 @@ index 10602d0..f31a0ff 100644
      }
      const rt = this as unknown as { fallTop?: number; _riptideTicks?: number; _riptideImpaling?: number; _riptideDmg?: number; _riptideHit?: Set<unknown>; _riptidePrevPos?: THREE.Vector3 };
      rt.fallTop = this.position.y;
-@@ -19084,7 +19127,7 @@ const tdef = blockById(t.id);
+@@ -19084,7 +19165,7 @@ const tdef = blockById(t.id);
  
      const origShootPlayerArrow = this.mobs.shootPlayerArrow.bind(this.mobs);
      this.mobs.shootPlayerArrow = (origin, dir, speed = 26, damage = 7, extra = {}) => { // [524-14]
@@ -1022,7 +1758,7 @@ index 10602d0..f31a0ff 100644
        if (isCrit) { // [524-14]
          this.particles?.fx?.spawn('crit', origin.x + dir.x * 0.8, origin.y + dir.y * 0.8, origin.z + dir.z * 0.8); // [524-14]
        } // [524-14]
-@@ -29223,7 +29266,7 @@ const tdef = blockById(t.id);
+@@ -29223,7 +29304,7 @@ const tdef = blockById(t.id);
      this.particles.fx?.spawn('flash', p.x, p.y, p.z);
      const get = (x: number, y: number, z: number) => this.getBlock(x, y, z); // [477-07] Preserve waterlogged solid block geometry for exposure shielding (resistance>=100 handled via isWaterlogged arg)
      const getSt = (x: number, y: number, z: number) => blockState(this.getCell(x, y, z)); // [477-07] Pass block state for accurate AABB exposure (e.g. upper/lower slabs, stairs)
@@ -1031,7 +1767,7 @@ index 10602d0..f31a0ff 100644
      // --- entities -------------------------------------------------------------------------------------------------------
      for (let i = this.particles.drops.length - 1; i >= 0; i--) {
        const d = this.particles.drops[i];
-@@ -29233,14 +29276,17 @@ const tdef = blockById(t.id);
+@@ -29233,14 +29314,17 @@ const tdef = blockById(t.id);
        const exp = EX.exposure(get, p.x, p.y, p.z, entityBoxAt(dp.x, dp.y, dp.z, 0.25, 0.25), getSt); // [477-07]
        if (exp <= 0) continue;
        const impact = (1 - dist / (2 * power)) * exp;
@@ -1056,7 +1792,7 @@ index 10602d0..f31a0ff 100644
        if (d.hp <= 0) { // [399-07]
          (this.particles as unknown as { releaseDrop?: (drop: typeof d) => void }).releaseDrop?.(d);
          this.particles.drops.splice(i, 1);
-@@ -29248,10 +29294,7 @@ const tdef = blockById(t.id);
+@@ -29248,10 +29332,7 @@ const tdef = blockById(t.id);
      }
      if (this.meta.mode !== 'spectator') {
        const pos = this.position;
@@ -1068,7 +1804,7 @@ index 10602d0..f31a0ff 100644
        if (d <= 2 * power) {
          const exp = EX.exposure(get, p.x, p.y, p.z, entityBoxAt(pos.x, pos.y, pos.z, 0.6, 1.8), getSt); // [477-07]
          const rawDmg = EX.explosionDamage(power, d, exp); // [477-01][477-02][544-07][544-09] Vanilla formula (power=1 ghast fireball: max raw 15 -> Easy 8.5 / Normal 15 / Hard 22.5)
-@@ -29271,7 +29314,7 @@ const tdef = blockById(t.id);
+@@ -29271,7 +29352,7 @@ const tdef = blockById(t.id);
        if (d > 2 * power || m.hp <= 0) continue;
        const [w, h] = mobHitbox(m.species, m.group.scale.y);
        const exp = EX.exposure(get, p.x, p.y, p.z, entityBoxAt(q.x, q.y, q.z, w, h), getSt), impact = EX.explosionImpact(power, d, exp); // [477-07]
@@ -1077,7 +1813,7 @@ index 10602d0..f31a0ff 100644
        if (!(this.suppressDragonExplosionDamage && (m.species === 'dragon' || m.species === 'ender_dragon')) && impact > 0 && dir.lengthSq() > 1e-9) { dir.normalize().multiplyScalar(impact * 20 * (1 - EX.mobExplosionResistance(m))); if (m.species !== 'shulker') this.mobs.pushMace(m, dir.x, dir.y, dir.z); } // [477-18]
        if (!(this.suppressDragonExplosionDamage && (m.species === 'dragon' || m.species === 'ender_dragon'))) this.mobs.damageMob(m, EX.explosionDamage(power, d, exp), undefined, false, 'explosion'); // [S121-155]
      }
-@@ -29359,7 +29402,6 @@ const tdef = blockById(t.id);
+@@ -29359,7 +29440,6 @@ const tdef = blockById(t.id);
      // --- blocks ---------------------------------------------------------------------------------------------------------
      if (shouldBreakBlocks) {
        const chance = EX.dropChance(kind, power, this.gamerules as unknown as EX.DropRules), pick = resolve('diamond_pickaxe');
@@ -1085,7 +1821,7 @@ index 10602d0..f31a0ff 100644
        for (const [x, y, z] of list) {
          if (this.gameplay?.isWaterlogged(x, y, z)) continue;
          const cell = this.getCell(x, y, z), id = blockId(cell);
-@@ -29368,7 +29410,6 @@ const tdef = blockById(t.id);
+@@ -29368,7 +29448,6 @@ const tdef = blockById(t.id);
          const def = blockById(id), st = blockState(cell); if (!def) continue;
          if (preserveRails && (def.name.endsWith('rail') || (blockById(this.getBlock(x, y + 1, z))?.name.endsWith('rail') ?? false))) continue;
          this.setBlock(x, y, z, 0);
@@ -1093,7 +1829,7 @@ index 10602d0..f31a0ff 100644
          if (id === ID.portal || id === ID.obsidian) this.shatterAdjacentPortal(x, y, z);
          this.afterBreak(x, y, z, def, st, null, def.name === 'decorated_pot' ? undefined : pick); // [477-16] Explosions drop decorated_pot intact (100%, never shattered as tool-mined)
          if (this.gamerules.doTileDrops !== false && INFESTED_BLOCKS.has(def.name)) { // [143-6]
-@@ -29378,26 +29419,20 @@ const tdef = blockById(t.id);
+@@ -29378,26 +29457,20 @@ const tdef = blockById(t.id);
            for (const drop of SV.drops(this, def, pick, null, st)) this.particles.drop(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), drop.name, drop.count, resolve(drop.name)?.color ?? def.color);
          }
        }
@@ -1132,7 +1868,19 @@ index 10602d0..f31a0ff 100644
      }
    }
  
-@@ -32668,27 +32703,6 @@ const tdef = blockById(t.id);
+@@ -30963,7 +31036,10 @@ const tdef = blockById(t.id);
+         }
+         const targetPos = hooked.pos ?? hooked.group?.position;
+         if (targetPos) {
+-          const dx = origin.x - targetPos.x, dy = origin.y - targetPos.y, dz = origin.z - targetPos.z;
++          // JE 1.21.1 FishingHook.pullEntity: (owner − hook) × 0.1, and the hook rides the target at getY(0.8) = y + 0.8 × height.
++          const hsp = (hooked as { species?: string }).species;
++          const hookY = targetPos.y + (hsp ? 0.8 * mobHitbox(hsp, hooked.group?.scale.y ?? 1)[1] : 0);
++          const dx = origin.x - targetPos.x, dy = origin.y - hookY, dz = origin.z - targetPos.z;
+           hooked.kb = { x: (hooked.kb?.x ?? 0) + dx * 2, y: (hooked.kb?.y ?? 0) + dy * 2, z: (hooked.kb?.z ?? 0) + dz * 2 };
+           if (typeof hooked.vy === 'number') hooked.vy += dy * 2;
+         }
+@@ -32668,27 +32744,6 @@ const tdef = blockById(t.id);
            this.performRiptide(heldTr, hand);
          }
        }
@@ -1161,7 +1909,7 @@ index 10602d0..f31a0ff 100644
        this.bannerCheck();
        this.bm.update(this.elapsed);
 diff --git a/src/game/playerPhysics.ts b/src/game/playerPhysics.ts
-index 82d6e0b..4033f8a 100644
+index 82d6e0b..b1583ce 100644
 --- a/src/game/playerPhysics.ts
 +++ b/src/game/playerPhysics.ts
 @@ -77,10 +77,11 @@ export function slipperinessOf(name: string): number {
@@ -1192,7 +1940,120 @@ index 82d6e0b..4033f8a 100644
  const CLIMBABLE = new Set(BLOCK_TAGS.climbable ?? ['ladder', 'vine', 'scaffolding', 'weeping_vines', 'weeping_vines_plant', 'twisting_vines', 'twisting_vines_plant', 'cave_vines', 'cave_vines_plant']); // [610-11]
  /** #minecraft:climbable (scaffolding has its own handling in systems/gameplay.ts). Open trapdoors (bit 8) are climbable when above/at a ladder. */
  export function isClimbable(name: string, state?: number, belowName?: string, belowState?: number): boolean { // [B-49][191-12]
-@@ -766,7 +768,7 @@ export interface FireContext { inFire: boolean; fireDamage: number; inLava: bool
+@@ -227,10 +229,12 @@ export interface MotionWorld {
+   isCobweb?(x: number, y: number, z: number, height: number): boolean;
+   isClimbable?(x: number, y: number, z: number, height: number): boolean;
+   isPowderSnow?(x: number, y: number, z: number, height: number): boolean;
++  /** JE 1.21.1 LevelReader.containsAnyLiquid: any block cell overlapped by the player box (feet at y) holds a fluid. */
++  containsAnyLiquid?(x: number, y: number, z: number, height: number): boolean;
+ }
+ export type MotionMode = 'walk' | 'fly' | 'noclip';
+ export interface TickInput {
+-  /** World-space movement intent, |m| ≤ 1. */
++  /** World-space movement intent; keyboard diagonals reach |m| = √2 like vanilla impulses (moveRelative clamps the damped input to 1). */
+   mx: number; mz: number;
+   jump: boolean; descend: boolean; sneak: boolean; sprint: boolean;
+   /** Engine convention: forward = (−sin yaw, −cos yaw); pitch > 0 looks up. */
+@@ -240,6 +244,10 @@ export interface TickEnv {
+   mode: MotionMode;
+   height: number;
+   water: boolean; lava: boolean; lavaDeep: boolean; climbable: boolean; inScaffold?: boolean; swimming: boolean;
++  /** Water height at the feet above LivingEntity.getFluidJumpThreshold (0.4); undefined = treat as deep. */
++  waterDeep?: boolean;
++  /** JE 1.21.1 handleRelativeFrictionAndCalculateMovement: feet block is powder snow and the player wears leather boots. */
++  powderSnowClimb?: boolean;
+   /** Water at the head (swimming keeps steering vertically while submerged). */
+   waterAbove: boolean;
+   /** movement_speed attribute in blocks / tick: 0.1 × sprint 1.3 × effects × freezing … */
+@@ -409,6 +417,11 @@ function collideBoxOut(w: MotionWorld, h: number, x: number, y: number, z: numbe
+   _cRx = rx; _cRy = ry; _cRz = rz;
+ }
+ 
++/** JE 1.21.1 Entity.isFree(AABB): no collision and LevelReader.containsAnyLiquid is false for the box with its feet at (x, y, z). */
++function isFreeAt(w: MotionWorld, x: number, y: number, z: number, h: number): boolean {
++  return !w.collides(x, y, z, h) && !(w.containsAnyLiquid?.(x, y, z, h) ?? false);
++}
++
+ const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+ const STEP_CANDS_3 = [0.065, 0.13, 0] as [number, number, number];
+ const STEP_CANDS_4 = [0.065, 0.13, 0.2, 0] as [number, number, number, number];
+@@ -551,8 +564,11 @@ function integrateInto(b: MotionBody, dx: number, dy: number, dz: number, env: T
+       }
+       if (w.isPowderSnow?.(cx, cy, cz, env.height)) { // [124-9][131-6] PowderSnowBlock.entityInside resets fallDistance & damps fall
+         resetFall = true;
+-        if (b.vy < -0.06) b.vy = -0.06;
+-        if (dy < -0.06) dy = Math.min(-0.06, Math.max(dy, Math.floor(cy) + 0.5 - yStart));
++        // JE 1.21.1: once stuck (makeStuckInBlock 0.9/1.5/0.9 applied by Entity.move) the sinking speed is left to the multiplier.
++        if (env.stuck >= 1) {
++          if (b.vy < -0.06) b.vy = -0.06;
++          if (dy < -0.06) dy = Math.min(-0.06, Math.max(dy, Math.floor(cy) + 0.5 - yStart));
++        }
+         break;
+       }
+       if (w.isCobweb?.(cx, cy, cz, env.height)) {
+@@ -631,8 +647,11 @@ export function playerTick(b: MotionBody, inp: TickInput, env: TickEnv, w: Motio
+   if (b.jumpDelay > 0) b.jumpDelay--;
+   const fly = env.mode !== 'walk';
+   if (inp.jump && !fly) {
+-    if (env.water || env.lava) b.vy += FLUID_JUMP;                                   // jumpInLiquid
+-    else if (b.onGround && b.jumpDelay === 0) {                                      // jumpFromGround
++    // JE 1.21.1 LivingEntity.aiStep: in a fluid deeper than getFluidJumpThreshold (0.4), or not on the ground, jumpInLiquid (+0.04);
++    // standing on the ground in shallow water / lava (height <= 0.4) does a normal jumpFromGround.
++    const deepFluid = env.water ? (env.waterDeep ?? true) : env.lava ? env.lavaDeep : false;
++    if ((env.water || env.lava) && (!b.onGround || deepFluid)) b.vy += FLUID_JUMP;   // jumpInLiquid
++    else if (b.onGround && b.jumpDelay === 0 && env.jumpPower > 1e-5) {               // jumpFromGround (skipped when getJumpPower <= 1e-5)
+       b.vy = env.jumpPower;
+       if (inp.sprint) { b.vx += -Math.sin(inp.yaw) * SPRINT_JUMP_BOOST; b.vz += -Math.cos(inp.yaw) * SPRINT_JUMP_BOOST; }
+       b.jumpDelay = JUMP_DELAY_TICKS;
+@@ -659,6 +678,8 @@ export function playerTick(b: MotionBody, inp: TickInput, env: TickEnv, w: Motio
+       b.vx += ix * accel; b.vz += iz * accel;
+     }
+     integrateInto(b, b.vx, b.vy, b.vz, env, w, false, res, _mvScratch);
++    // JE 1.21.1 Entity.move: getBlockSpeedFactor (soul sand / honey within 0.5 below) also applies while creative-flying (not spectator noclip).
++    if (env.mode === 'fly' && env.blockSpeed !== 1) { b.vx *= env.blockSpeed; b.vz *= env.blockSpeed; }
+     b.vx *= f; b.vz *= f; b.vy = d * 0.6;
+     b.fallDistance = 0;
+   } else if (env.water) {
+@@ -673,7 +694,6 @@ export function playerTick(b: MotionBody, inp: TickInput, env: TickEnv, w: Motio
+     if (eff > 0) { f += (0.54600006 - f) * eff; g += (env.speed - g) * eff; }
+     if (env.dolphinsGrace) { f = 0.96; if (eff === 0) g = WATER_ACCEL; } // [B-14][B-23][193-13] Vanilla Dolphin's Grace sets drag=0.96 (9.80 m/s solo)
+     b.vx += ix * g; b.vz += iz * g;
+-    const vx0 = b.vx, vz0 = b.vz;
+     const mv = integrateInto(b, b.vx, b.vy, b.vz, env, w, inp.sneak, res, _mvScratch);
+     if ((mv.colX || mv.colZ) && env.climbable) b.vy = CLIMB_SPEED;
+     b.vx *= f; b.vy *= WATER_DRAG_Y; b.vz *= f;
+@@ -681,11 +701,10 @@ export function playerTick(b: MotionBody, inp: TickInput, env: TickEnv, w: Motio
+       const gs = gravity / 16;
+       b.vy = falling && Math.abs(b.vy - 0.005) >= 0.003 && Math.abs(b.vy - gs) < 0.003 ? -0.003 : b.vy - gs;
+     }
+-    if ((mv.colX || mv.colZ) && (!w.collides(b.x + vx0, yStart + b.vy + 0.6, b.z + vz0, env.height) || !w.collides(b.x + vx0, b.y + 0.65, b.z + vz0, env.height))) b.vy = 0.30000001192092896;
++    if ((mv.colX || mv.colZ) && isFreeAt(w, b.x + b.vx, yStart + b.vy + 0.6, b.z + b.vz, env.height)) b.vy = 0.30000001192092896;
+     b.fallDistance = 0;
+   } else if (env.lava) {
+     b.vx += ix * WATER_ACCEL; b.vz += iz * WATER_ACCEL;
+-    const vx0 = b.vx, vz0 = b.vz;
+     const mv = integrateInto(b, b.vx, b.vy, b.vz, env, w, inp.sneak, res, _mvScratch);
+     if (!env.lavaDeep) {
+       b.vx *= 0.5; b.vy *= WATER_DRAG_Y; b.vz *= 0.5;
+@@ -693,7 +712,7 @@ export function playerTick(b: MotionBody, inp: TickInput, env: TickEnv, w: Motio
+       b.vy = falling && Math.abs(b.vy - 0.005) >= 0.003 && Math.abs(b.vy - gs) < 0.003 ? -0.003 : b.vy - gs;
+     } else { b.vx *= 0.5; b.vy *= 0.5; b.vz *= 0.5; }
+     b.vy -= gravity / 4;
+-    if ((mv.colX || mv.colZ) && (!w.collides(b.x + vx0, yStart + b.vy + 0.6, b.z + vz0, env.height) || !w.collides(b.x + vx0, b.y + 0.65, b.z + vz0, env.height))) b.vy = 0.30000001192092896;
++    if ((mv.colX || mv.colZ) && isFreeAt(w, b.x + b.vx, yStart + b.vy + 0.6, b.z + b.vz, env.height)) b.vy = 0.30000001192092896;
+     // [504-11] fallDistance *= 0.5 already applied inside integrateInto before landing check
+   } else {
+     const f = b.onGround ? env.slip * AIR_FRICTION : AIR_FRICTION; // [105-3][183-05]
+@@ -718,6 +737,8 @@ export function playerTick(b: MotionBody, inp: TickInput, env: TickEnv, w: Motio
+     if (!b.onGround && b.vy < -0.05 && w.isHoneyAdjacent?.(b.x, b.y, b.z, env.height)) { b.vy = -0.05; b.fallDistance = 0; res.honeySlide = true; }
+     // [D280-1] Vanilla LivingEntity.handleRelativeFrictionAndCalculateMovement + travel: all #climbable (incl. scaffolding) set vy=0.2 then apply gravity & 0.98 drag (~2.352 b/s)
+     if (env.climbable && (mv.colX || mv.colZ || inp.jump)) { b.vy = CLIMB_SPEED; res.climbing = true; }
++    // JE 1.21.1 handleRelativeFrictionAndCalculateMovement: inside powder snow with leather boots, jumping / pushing a wall also sets vy = 0.2.
++    else if (env.powderSnowClimb && (mv.colX || mv.colZ || inp.jump)) b.vy = CLIMB_SPEED;
+     if (env.levitation > 0) b.vy += (0.05 * env.levitation - b.vy) * 0.2;
+     else b.vy -= gravity;
+     b.vx *= f; b.vy *= DRAG_Y; b.vz *= f;
+@@ -766,7 +787,7 @@ export interface FireContext { inFire: boolean; fireDamage: number; inLava: bool
  /** Reduces burn duration by 15% per max Fire Protection level (Java 1.21.1 BurnTime). */
  export function fireProtectionBurnTicks(ticks: number, maxFireProtection: number): number {
    if (maxFireProtection <= 0) return ticks;
@@ -1202,7 +2063,7 @@ index 82d6e0b..4033f8a 100644
  // [S131-152]
  function ownerFireProtection(owner: object): number {
 diff --git a/src/game/survival.ts b/src/game/survival.ts
-index be913de..e18ae4b 100644
+index be913de..56e4b51 100644
 --- a/src/game/survival.ts
 +++ b/src/game/survival.ts
 @@ -38,7 +38,7 @@ import {
@@ -1214,16 +2075,48 @@ index be913de..e18ae4b 100644
  import * as CR from '../systems/combatRules';
  import * as V from './vanilla';
  import { recordFoodEaten, type AdvancementProgressState } from './advancements';
-@@ -808,7 +808,7 @@ export function hurt(e: Engine, amount: number, source = 'generic', silent = fal
-   if (hasHelmet) dmg *= 0.75;
+@@ -779,10 +779,24 @@ export function hurt(e: Engine, amount: number, source = 'generic', silent = fal
+       else e.statistics.damage_blocked_by_shield = (e.statistics.damage_blocked_by_shield ?? 0) + blockedTenths;
+     }
+     if (source === 'projectile' || source === 'fireball' || source === 'trident') e.achievement?.('deflect_arrow'); // [239-18]
++    // JE 1.21.1 LivingEntity.hurt: a blocked hit continues with amount 0 — outside the hurt cooldown it starts a fresh 20-tick
++    // window (lastHurt = 0, invulnerableTime = 20) and still applies the 0.4 knockback from the source (no_knockback tag aside).
++    const ist = (any(e)._iframes ??= {}) as CR.IFrameState;
++    if (!(ist.hurtAt !== undefined && e.elapsed - ist.hurtAt < CR.INVULNERABLE_SECONDS - 1e-6)) {
++      ist.hurtAt = e.elapsed; ist.lastHurt = 0;
++      if (source === 'mob' || source === 'projectile' || source === 'wither_skull' || source === 'trident') { // same sources as the unblocked path below
++        knockPlayer(e, CR.BASE_KNOCKBACK, e.position.x - atk.from.x, e.position.z - atk.from.z);
++      }
++    }
+     return 'blocked';
+   }
+   // 作業B: invulnerability timer — within 10 ticks of a hit only damage above the previous one applies (excess only).
+   // 'void' bypasses it (未確認: Java DamageTypeTags.BYPASSES_COOLDOWN contents).
++  // JE 1.21.1 LivingEntity.hurt: #damages_helmet sources hurt the helmet with the raw amount (hurtHelmet) and are cut to ×0.75
++  // BEFORE the hurt-cooldown comparison, so lastHurt stores the reduced amount.
++  const isFallingHead = source === 'falling_block' || source === 'falling_anvil' || source === 'falling_stalactite';
++  const hasHelmet = isFallingHead && !!e.armor[0];
++  if (hasHelmet) { wear(e, 0, Math.max(1, Math.floor(amount / 4))); amount *= 0.75; } // [665-17] hurtHelmet → doHurtEquipment: (int) max(1, amount / 4)
+   let fresh = true;
+   if (!bypassIFrames && source !== 'void' && source !== 'out_of_world' && source !== 'generic_kill') { // [135-10][221-17][221-19][79-05][79-11] Vanilla GuardianAttackGoal: indirectMagic sets invulnerableTime so paired guardian_beam applies excess only
+     const r = CR.applyIFrames(any(e)._iframes ??= {}, amount, e.elapsed);
+@@ -803,14 +817,10 @@ export function hurt(e: Engine, amount: number, source = 'generic', silent = fal
+     knockPlayer(e, kb, e.position.x - atk.from.x, e.position.z - atk.from.z);
+   }
+   let dmg = amount;
+-  const isFallingHead = source === 'falling_block' || source === 'falling_anvil' || source === 'falling_stalactite';
+-  const hasHelmet = isFallingHead && !!e.armor[0];
+-  if (hasHelmet) dmg *= 0.75;
    // [S132-112][186-2][456-16][665-02] stalagmite, fly_into_wall, dry_out, and generic are in #minecraft:bypasses_armor
    const armorApplies = !['generic', 'fall', 'fly_into_wall', 'stalagmite', 'drown', 'dry_out', 'starve', 'void', 'out_of_world', 'generic_kill', 'magic', 'indirect_magic', 'evoker_fangs', 'guardian_magic', 'wither', 'poison', 'dragon_breath', 'cramming', 'sonic_boom', 'freeze', 'inWall', 'in_wall', 'on_fire', 'outside_border'].includes(source); // [186-2][456-16][665-02]
 -  if (hasHelmet) wear(e, 0, Math.max(1, Math.floor(amount * (0.75 + Math.random() * 0.5)))); // [665-17]
-+  if (hasHelmet && amount > 0) wear(e, 0, Math.max(1, Math.floor(amount / 4))); // [665-17] LivingEntity.hurt → hurtHelmet → doHurtEquipment: (int) max(1, amount / 4)
    if (armorApplies) {
-     const wearBase = hasHelmet ? amount * 0.75 : amount; // [665-17]
+-    const wearBase = hasHelmet ? amount * 0.75 : amount; // [665-17]
++    const wearBase = amount; // [665-17] already ×0.75 for #damages_helmet sources
      // [S123-159][D288-3][665-17]
-@@ -828,31 +828,23 @@ export function hurt(e: Engine, amount: number, source = 'generic', silent = fal
+     for (let i = 0; i < 4; i++) if (e.armor[i] && e.armor[i]!.name !== 'elytra' && !(isFireSource && e.armor[i]!.name.startsWith('netherite_'))) wear(e, i, Math.max(1, Math.floor(wearBase / 4))); // [S123-159][D288-3][665-17]
+     const a = armorPoints(e);
+@@ -828,42 +838,36 @@ export function hurt(e: Engine, amount: number, source = 'generic', silent = fal
      }
    }
    if (source !== 'thorns' && source !== 'void' && source !== 'out_of_world' && source !== 'generic_kill' && source !== 'starve') { // [524-17][799-16] Vanilla Thorns triggers on any landed hit with an attacker entity, even if Resistance V reduces final dmg to 0
@@ -1266,7 +2159,57 @@ index be913de..e18ae4b 100644
      } // [799-16]
    } // [799-16]
    if (!(dmg > 0)) return 'none'; // [665-20][799-16]
-@@ -1150,7 +1142,7 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
+   if (source === 'mob') mobEffect(e, atk?.species, atk); // [387-03][799-16]
+   const damageExhaustion = (source === 'starve' || source === 'void' || source === 'out_of_world' || source === 'generic_kill' || source === 'generic' || source === 'outside_border' || source === 'indirect_magic' || source === 'stalagmite' || source === 'magic' || source === 'freeze' || source === 'fall' || source === 'drown' || source === 'wither' || source === 'in_wall' || source === 'inWall' || source === 'cramming' || source === 'on_fire' || source === 'fly_into_wall' || source === 'sonic_boom') ? 0 : 0.1; // [526-02][638-12][672-06][317-09] Vanilla JE 1.21.1 DamageType.exhaustion (0.0 exceptions)
+-  if (dmg > 0 && damageExhaustion > 0) exhaust(e, damageExhaustion);  // [260-S4][526-02] Java Player.actuallyHurt: exhaustion applies before absorption subtraction
+   if (source === 'generic_kill') { // [P62][Rev-5] Java 1.21 /kill always kills via normal death path even if absorption/health >= 3.4e38
++    if (damageExhaustion > 0) exhaust(e, damageExhaustion);
+     e.absorption = 0;
+     e.health = 0;
+   } else {
+     if (e.absorption > 0) { const a = Math.min(e.absorption, dmg); e.absorption -= a; dmg -= a; }
++    // JE 1.21.1 Player.actuallyHurt: causeFoodExhaustion only when damage is left after absorption (var7 != 0).
++    if (dmg > 0 && damageExhaustion > 0) exhaust(e, damageExhaustion); // [260-S4][526-02]
+     e.health = Math.max(0, e.health - dmg);
+   }
+   if (dmg > 0 && dmg < 3.4e37 && source !== 'generic_kill') { // [D288-3][P62][Rev-1] Vanilla Player.actuallyHurt: f2 < 3.4028235E37F
+@@ -1068,7 +1072,7 @@ export function knockPlayer(e: Engine, strength: number, px: number, pz: number)
+   if (after.y > before.y) e.velocity.y += after.y - before.y;
+ }
+ const CLIMBABLE = /^(ladder|vine|weeping_vines|twisting_vines|cave_vines|scaffolding)/;
+-const UNDEAD = new Set(['zombie', 'skeleton', 'wither', 'wither_skeleton', 'zombie_villager', 'stray', 'bogged', 'phantom', 'drowned', 'husk', 'zoglin', 'zombified_piglin', 'skeleton_horse', 'zombie_horse', 'giant']); // [503-10]
++const UNDEAD = new Set(['zombie', 'skeleton', 'wither', 'wither_skeleton', 'zombie_villager', 'stray', 'bogged', 'phantom', 'drowned', 'husk', 'zoglin', 'zombified_piglin', 'skeleton_horse', 'zombie_horse']); // [503-10] JE 1.21.1 #minecraft:undead (skeletons + zombies tags, wither, phantom) — giant is not in it
+ const ARTHROPOD = new Set(['spider', 'bee', 'cave_spider', 'silverfish', 'endermite']);
+ export const AQUATIC = new Set(['cod', 'fish', 'salmon', 'tropical_fish', 'pufferfish', 'tadpole', 'dolphin', 'squid', 'glow_squid', 'turtle', 'guardian', 'elder_guardian', 'axolotl']);
+ /**
+@@ -1081,6 +1085,8 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
+   if (e.blocking) return false;                                              // Java: no attacking while a shield is raised
+   const fresh = !e.swingHeld, a = any(e);
+   e.swingHeld = true;
++  // JE 1.21.1 Minecraft.startAttack: after swinging at nothing (MISS) outside Creative, missTime = 10 ticks blocks new attacks.
++  if (fresh && e.elapsed < (a._missUntil ?? -Infinity)) return false;
+   const charge = attackCharge(e);
+   if (!fresh && (charge < 1 || e.elapsed - (a._hitCheck ?? 0) < 0.1)) return false;   // holding the button re-swings at full strength only
+   // [159-1] Vanilla JE 1.21.1 has no 0.1s input rejection guard on fresh swings; 0gt swings deal 0.2x charge damage.
+@@ -1104,7 +1110,7 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
+       : Infinity;
+   const mobs = e.mobs as typeof e.mobs & { rayPick?: typeof e.mobs.rayPick };
+   const pick = typeof mobs.rayPick === 'function' ? mobs.rayPick(o, dir, Math.min(reach, blockT)) : undefined;
+-  const missReset = () => { if (fresh && blockT === Infinity) { e.attackAt = e.elapsed; e.handDip = 0.12; } };   // swinging at air
++  const missReset = (entityTargeted = false) => { if (fresh && blockT === Infinity) { e.attackAt = e.elapsed; e.handDip = 0.12; if (!entityTargeted && mode !== 'creative') a._missUntil = e.elapsed + 10 / CR.TPS; } };   // swinging at air (+ missTime 10)
+   if (pick === null) { missReset(); return false; }
+   const target = pick?.mob;
+   const attrAtk = typeof e.getAttributeValue === 'function' ? e.getAttributeValue('generic.attack_damage') : 1; // [453-04]
+@@ -1132,7 +1138,7 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
+   } finally { // [547-19]
+     if (e.mobs.behaviors) e.mobs.behaviors.breach = 0; // [547-19]
+   } // [547-19]
+-  if (!hitOk) { missReset(); return false; } // [547-19]
++  if (!hitOk) { missReset(!!target); return false; } // [547-19]
+   e.attackAt = e.elapsed;
+   e.handDip = 0.12;
+   const m = any(e.mobs).lastHit as (ReturnType<typeof e.mobs.nearestHostile>), flat = dir.clone().setY(0).normalize();
+@@ -1150,7 +1156,7 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
      }
      const bane = lvl(held, 'bane_of_arthropods');
      if (bane > 0 && ARTHROPOD.has(m.species) && typeof e.mobs.addMobEffect === 'function') {
@@ -1275,7 +2218,20 @@ index be913de..e18ae4b 100644
      }
      const sk = CR.sprintKnock(charge, sprinting), kb = lvl(held, 'knockback') + (sk ? 1 : 0);
      if (kb > 0 && typeof e.mobs.knock === 'function') e.mobs.knock(m, kb * 0.5, flat.x, flat.z);       // Java: knockback(k × 0.5, yaw)
-@@ -1196,12 +1188,14 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
+@@ -1188,6 +1194,12 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
+           if (typeof e.mobs.knock === 'function') e.mobs.knock(o2, CR.BASE_KNOCKBACK, flat.x, flat.z);
+           const o2Ench = sweepSharp + (UNDEAD.has(o2.species) ? 2.5 * sweepSmiteLvl : 0) + (ARTHROPOD.has(o2.species) ? 2.5 * sweepBaneLvl : 0); // [400-08]
+           e.mobs.damageMob(o2, CR.sweepTargetDamage(scaledBase, sw, o2Ench, charge), undefined, false, 'melee'); n++; // [294-12][400-08][A260]
++          // JE 1.21.1 Player.attack: EnchantmentHelper.doPostAttackEffects runs for every swept target too (Fire Aspect ignite,
++          // Bane of Arthropods slowness).
++          if (o2.hp > 0 && fire && typeof e.mobs.ignite === 'function' && (o2.fireT ?? 0) < fireSec) e.mobs.ignite(o2, fireSec, 'player');
++          if (o2.hp > 0 && bane > 0 && ARTHROPOD.has(o2.species) && typeof e.mobs.addMobEffect === 'function') {
++            e.mobs.addMobEffect(o2, 'slowness', Math.round((1.5 + Math.random() * 0.5 * (bane - 1)) * 20) / 20, 3);
++          }
+         }
+       } else n = e.mobs.hurtNear(m.group.position, 1.9, CR.sweepTargetDamage(scaledBase, sw, sweepSharp, charge), m); // [400-08][A260]
+       if (n) any(e.particles).spark?.(m.group.position.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ffffff', 12);
+@@ -1196,12 +1208,14 @@ export function tryAttack(e: Engine, held: Stack | null, tool: ReturnType<typeof
        a.fallTop = e.position.y;                                                    // a landed smash cancels the fall damage
        const wb = lvl(held, 'wind_burst'), at = m.group.position;
        const wbMult = wb ? windBurstMultiplier(wb) : 0;
@@ -1293,7 +2249,7 @@ index be913de..e18ae4b 100644
        }
        const dealt = typeof e.mobs.lastHitDamage === 'number' ? e.mobs.lastHitDamage : dmg;
        if (dealt >= 100) e.achievement?.('overoverkill'); // [99-9][B-6][208-18] Java 1.21.1: 50 hearts = 100 HP
-@@ -1478,8 +1472,9 @@ export function completeEat(e: Engine, held: Stack, def: ReturnType<typeof resol
+@@ -1478,8 +1492,9 @@ export function completeEat(e: Engine, held: Stack, def: ReturnType<typeof resol
    }
    if (name === 'ominous_bottle') {
      const ampVal = ominousBottleAmplifier(held);
@@ -1305,7 +2261,7 @@ index be913de..e18ae4b 100644
      recordUsed(e, name, 1); // [241-18]
      e.audio?.play('item.ominous_bottle.dispose');
      e.audio?.play('event.mob_effect.bad_omen');
-@@ -1729,7 +1724,8 @@ function fireCrossbow(e: Engine, held: Stack, hand: Hand) { // [W-497]
+@@ -1729,7 +1744,8 @@ function fireCrossbow(e: Engine, held: Stack, hand: Hand) { // [W-497]
    // Piercing arrows pass through pierce + 1 mobs; only the centre arrow of a Multishot volley can be picked up again.
    [-MULTI_ANGLE, 0, MULTI_ANGLE].forEach((off, i) => {
      if (!multi && off !== 0) return;
@@ -1315,7 +2271,7 @@ index be913de..e18ae4b 100644
      if (ammo === 'firework_rocket') {
        // [124-6] Scale crossbow firework lifetime/range by Flight (1..3) and avoid duplicate blast sound (handled once in mobs.ts).
        const shotExps = fwExps ? fwExps.map(x => ({ ...x })) : undefined; // [S124-18]
-@@ -1749,7 +1745,7 @@ function fireCrossbow(e: Engine, held: Stack, hand: Hand) { // [W-497]
+@@ -1749,7 +1765,7 @@ function fireCrossbow(e: Engine, held: Stack, hand: Hand) { // [W-497]
          }, // [124-6][124-20][S124-18]
        });
      } else {
@@ -1324,7 +2280,7 @@ index be913de..e18ae4b 100644
        const xbowDmg = 6 + Math.floor(Math.random() * 6);
        const xbowRecoverStack = !creative(e) && off === 0 ? (h as Stack & { loadedAmmoStack?: Stack }).loadedAmmoStack : undefined; // [616-20]
        e.mobs.shootPlayerArrow(e.camera.position, shotDir, 63, xbowDmg, { pierce, recover: !creative(e) && off === 0 ? ammo : undefined, stack: xbowRecoverStack ? structuredClone(xbowRecoverStack) : undefined, effect: fx, extraEffects: extraFx, effects: allFx.length ? allFx : undefined, fromCrossbow: true }); // [135-9][616-20]
-@@ -1784,13 +1780,14 @@ function release(e: Engine, held: Stack, time: number, hand: Hand) {
+@@ -1784,13 +1800,14 @@ function release(e: Engine, held: Stack, time: number, hand: Hand) {
      const extraEffects = allFx.length > 1 ? allFx.slice(1) : undefined;
      const infinite = lvl(held, 'infinity') > 0 && ammo.name === 'arrow';
      if (!infinite && !creative(e) && ammo.slot >= 0) takeFrom(e, ammo.slot, 1);
@@ -1342,7 +2298,7 @@ index be913de..e18ae4b 100644
      e.handDip = 0.2;
      wear(e, hand, 1);
    } else if (held.name === 'trident') {
-@@ -1847,7 +1844,8 @@ function release(e: Engine, held: Stack, time: number, hand: Hand) {
+@@ -1847,7 +1864,8 @@ function release(e: Engine, held: Stack, time: number, hand: Hand) {
      e.audio?.play('item.trident.throw');
      recordUsed(e, 'trident', 1); // [243-18]
      // [216-11] Channeling on mobs (mobs.ts) and lightning rods (mobs.ts -> engine.onChannelingRod) runs once via the projectile system.
@@ -1352,7 +2308,7 @@ index be913de..e18ae4b 100644
        damage: 8, gravity: 20, color: '#4fa69a', impaling: lvl(held, 'impaling'), channeling: channel, loyalty, creative: isCreat, stack,
        onEnd: (pos, hitMob) => {
          if (!hitMob && typeof e.getBlock === 'function' && ID.pointed_dripstone !== undefined) { // [S132-98] Vanilla PointedDripstoneBlock.onProjectileHit: thrown trident breaks pointed_dripstone
-@@ -2170,15 +2168,34 @@ export function mapOf(e: Engine, s: Stack | null | undefined): MapData | null {
+@@ -2170,15 +2188,34 @@ export function mapOf(e: Engine, s: Stack | null | undefined): MapData | null {
  }
  /** Runs before the engine's own right-click logic. Returns true when the click was fully handled. */
  function potionThrowDir(dir: THREE.Vector3): THREE.Vector3 {
@@ -1375,12 +2331,12 @@ index be913de..e18ae4b 100644
 +  return v.normalize();
 +}
 +/**
-+ * Projectile.shoot + shootFromRotation for player-launched projectiles: the normalised aim gets a gaussian of
-+ * 0.0172275 × inaccuracy per axis, is scaled by the power, and (shootFromRotation only) the shooter's movement is added
++ * Projectile.shoot + shootFromRotation for player-launched projectiles: the normalised aim gets
++ * RandomSource.triangle(0, 0.0172275 × inaccuracy) per axis (JE 1.21.1 Projectile.getMovementToShoot), is scaled by the power, and (shootFromRotation only) the shooter's movement is added
 + * (its Y only while airborne). Returns the resulting direction and speed (blocks/s).
 + */
 +export function playerShot(e: Engine, dir: THREE.Vector3, speed: number, inaccuracy = 1, inherit = true): { dir: THREE.Vector3; speed: number } {
-+  const g = () => { const u1 = Math.max(1e-7, Math.random()), u2 = Math.random(); return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2); };
++  const g = () => Math.random() - Math.random(); // triangle(0, 1): mode + max × (nextDouble − nextDouble)
 +  const s = 0.0172275 * inaccuracy;
 +  const v = dir.clone().normalize();
 +  v.x += g() * s; v.y += g() * s; v.z += g() * s;
@@ -1394,7 +2350,7 @@ index be913de..e18ae4b 100644
  }
  export function useItem(e: Engine, held: Stack | null, def: ReturnType<typeof resolve>, hand: Hand = useHandOf(e)): boolean {
    if (e.meta.mode === 'spectator') return false; // [618-19][621-13]
-@@ -2607,7 +2624,8 @@ export function useItem(e: Engine, held: Stack | null, def: ReturnType<typeof re
+@@ -2607,7 +2644,8 @@ export function useItem(e: Engine, held: Stack | null, def: ReturnType<typeof re
    const customThrowFx = customStackEffects(held);
    if (!potion && (name === 'splash_potion' || name === 'splash_water_bottle' || name === 'splash_water' || name === 'splash_awkward_potion' || name === 'splash_awkward' || name === 'splash_mundane_potion' || name === 'splash_mundane' || name === 'splash_thick_potion' || name === 'splash_thick' || name === 'lingering_potion' || name === 'lingering_water' || name === 'lingering_awkward_potion' || name === 'lingering_awkward' || name === 'lingering_mundane_potion' || name === 'lingering_mundane' || name === 'lingering_thick_potion' || name === 'lingering_thick')) {
      const isLing = name.startsWith('lingering_');
@@ -1404,7 +2360,7 @@ index be913de..e18ae4b 100644
        gravity: 20,
        color: def?.color ?? '#3f76e4',
        potionKind: name, // [174-19]
-@@ -2643,7 +2661,8 @@ export function useItem(e: Engine, held: Stack | null, def: ReturnType<typeof re
+@@ -2643,7 +2681,8 @@ export function useItem(e: Engine, held: Stack | null, def: ReturnType<typeof re
          ...customFx.map(([id, sec, a]): [string, number, number] => [id, sec > 0 ? Math.floor(Math.round(sec * 20) / 4) / 20 : 0, a]), // [242-S4]
        ];
        ensureLingeringCloudRules(e);
@@ -1414,7 +2370,7 @@ index be913de..e18ae4b 100644
          gravity: 20,
          color: def?.color ?? '#c9c9ff',
          potionKind: name, // [174-19]
-@@ -2693,7 +2712,8 @@ export function useItem(e: Engine, held: Stack | null, def: ReturnType<typeof re
+@@ -2693,7 +2732,8 @@ export function useItem(e: Engine, held: Stack | null, def: ReturnType<typeof re
    }
    if (name === 'experience_bottle' || name === 'bottle_o_enchanting') {
      // [614-15] spectator already guarded at useItem entry
@@ -1424,7 +2380,7 @@ index be913de..e18ae4b 100644
        gravity: 28, // [653-03] Vanilla ThrownExperienceBottle.getDefaultGravity() = 0.07 b/gt^2 = 28 b/s^2
        color: '#b8f25a',
        potionKind: 'experience_bottle',
-@@ -3113,7 +3133,9 @@ export function hungerTick(e: Engine, dt: number) {
+@@ -3113,7 +3153,9 @@ export function hungerTick(e: Engine, dt: number) {
      const dHoriz = Math.hypot(p.x - last.x, p.z - last.z);
      const d3 = Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z); // [317-08] Vanilla swimming exhaustion uses 3D distance * 0.01/m
      if (d3 < 3 && !e.gliding && !e.vehicles?.riding && !e.mobs?.riding) {
@@ -1434,6 +2390,16 @@ index be913de..e18ae4b 100644
 +      if (inWater(e)) exhaust(e, 0.01 * (e.gameplay?.pose === 'swimming' || eyeWet ? d3 : dHoriz)); // [317-08]
        else if (e.grounded && e.input.run && !e.blocking && V.canSprintWith(e.hunger) && !has(e, 'blindness') && !e.input.crouch) exhaust(e, 0.1 * dHoriz);
      }
+   }
+@@ -4119,6 +4161,9 @@ export function brewTick(e: Engine, state: { burn: number; progress: number; _ti
+     state._ingName = ing.name;
+     state._ticks = 0;
+     state._tickRem = 0;
++    // JE 1.21.1 BrewingStandBlockEntity.serverTick: the start tick only sets brewTime = 400; countdown begins next tick (doBrew 400 ticks after start)
++    state.progress = 0;
++    return;
+   } else if (!state._ingName) {
+     state._ingName = ing.name;
    }
 diff --git a/src/game/vanilla.ts b/src/game/vanilla.ts
 index 2448cf8..9b537f3 100644
@@ -1467,19 +2433,94 @@ index 2448cf8..9b537f3 100644
      if (++f.timer >= 10) { const s = Math.min(f.sat, 6); env.heal(s / 6); addExhaustion(f, s); f.timer = 0; } // [D110-5]
    } else if (regen && f.food >= 18 && hurt) {                   // normal regeneration: 1 HP every 80 ticks for 6 exhaustion
 diff --git a/src/game/world121.ts b/src/game/world121.ts
-index c086fd7..8bf28ff 100644
+index c086fd7..f9fe5ba 100644
 --- a/src/game/world121.ts
 +++ b/src/game/world121.ts
-@@ -29,7 +29,7 @@ import { DEFAULT_SHERDS } from '../systems/pots';
+@@ -29,8 +29,8 @@ import { DEFAULT_SHERDS } from '../systems/pots';
  import { BeaconSystem, beaconRange, BEACON_PAYMENT, isBeaconSkyBlocking, type BeaconSave } from '../systems/beacon'; // [546-08]
  import { BrushSession, BRUSH_STROKES, resolveBrushLootStack, positionSeed, potInsert } from '../systems/archaeology';
  import { EXPLORER_MAPS, searchStructure, type SearchJob } from '../systems/explorerMap';
 -import { ominousEquipment, INFESTED_CHANCE, WIND_CHARGED_RADIUS } from '../systems/combat121';
+-import { tickTurtleEgg, campfireBelow, HIVE_MAX_HONEY } from '../entities/behaviors';
 +import { ominousEquipment, INFESTED_CHANCE, windChargedRadius } from '../systems/combat121';
- import { tickTurtleEgg, campfireBelow, HIVE_MAX_HONEY } from '../entities/behaviors';
++import { tickTurtleEgg, campfireBelow, HIVE_MAX_HONEY, isTurtleEggNightWindow } from '../entities/behaviors';
  import { CROPS, maxStage } from '../systems/farming';
  import type { Mob, Species } from '../entities/mobs';
-@@ -1404,7 +1404,7 @@ export class World121 {
+ import type { Offer } from '../entities/mobdata';
+@@ -40,7 +40,7 @@ import { traceVoxelRay } from '../world/raycast';
+ import { collisionBoxesAt } from '../world/shapes';
+ import { cartographerLv3Selection } from '../entities/villagers';
+ 
+-interface SavedCloud { at: [number, number, number]; effect: string; sec: number; amp?: number; t: number; tick: number; radius?: number; effects?: [string, number, number?][]; color?: string; fxAcc?: number; ageTicks?: number; waitTicks?: number; tickAcc?: number; victims?: [string, number][] } // [174-S9]
++interface SavedCloud { at: [number, number, number]; effect: string; sec: number; amp?: number; t: number; tick: number; radius?: number; rpt?: number; effects?: [string, number, number?][]; color?: string; fxAcc?: number; ageTicks?: number; waitTicks?: number; tickAcc?: number; victims?: [string, number][] } // [174-S9]
+ interface SavedItemSpawner { at: [number, number, number]; item: string; t: number; warned?: boolean }
+ interface DimStore { trials?: TrialSave; beacons?: BeaconSave; released?: string[]; monsterSpawners?: [string, { x: number; y: number; z: number; delay: number; _gtInit?: boolean }][]; clouds?: SavedCloud[]; itemSpawners?: SavedItemSpawner[] }
+ export interface W121Save { uuid: string; dims: Record<string, DimStore> }
+@@ -157,7 +157,7 @@ export class World121 {
+   private prevMobVy = new WeakMap<Mob, number>();
+   /** Pending ominous item spawners and lingering clouds (game-time driven, so they pause with the game). */
+   private itemSpawners: { at: THREE.Vector3; item: string; t: number; warned?: boolean }[] = [];
+-  clouds: { at: THREE.Vector3; effect: string; sec: number; amp?: number; t: number; tick: number; radius?: number; effects?: [string, number, number?][]; color?: string; mesh?: THREE.Mesh; fxAcc?: number; ageTicks?: number; waitTicks?: number; victims?: Map<object | string, number>; tickAcc?: number }[] = []; // [174-S9]
++  clouds: { at: THREE.Vector3; effect: string; sec: number; amp?: number; t: number; tick: number; radius?: number; rpt?: number; effects?: [string, number, number?][]; color?: string; mesh?: THREE.Mesh; fxAcc?: number; ageTicks?: number; waitTicks?: number; victims?: Map<object | string, number>; tickAcc?: number }[] = []; // [174-S9]
+ 
+   /**
+    * ThrownPotion.makeAreaOfEffectCloud: ONE AreaEffectCloud carries every effect of the lingering potion (radius 3, 30 s,
+@@ -166,7 +166,9 @@ export class World121 {
+   addLingeringCloud(at: THREE.Vector3, effects: [string, number, number?][], color?: string, radius = 3.0, durationSec = 30) {
+     if (!effects.length || radius < 0.5) return; // [226-10] Vanilla AreaEffectCloud discards when radius < 0.5
+     const [eff, sec, amp] = effects[0];
+-    this.clouds.push({ at: at.clone(), effect: eff, sec: sec > 0 ? sec : 0, amp, t: durationSec, tick: 0.5, radius, effects: effects.map(([e, s, a]) => [e, s > 0 ? s : 0, a]), color, ageTicks: 0, waitTicks: 10, victims: new Map(), tickAcc: 0 });
++    // JE 1.21.1 AreaEffectCloud: radiusPerTick = -radius / duration (lingering potion 3/600; creeper cloud 2.5/300)
++    const rpt = durationSec > 0 ? radius / (durationSec * 20) : 3.0 / 600;
++    this.clouds.push({ at: at.clone(), effect: eff, sec: sec > 0 ? sec : 0, amp, t: durationSec, tick: 0.5, radius, rpt, effects: effects.map(([e, s, a]) => [e, s > 0 ? s : 0, a]), color, ageTicks: 0, waitTicks: 10, victims: new Map(), tickAcc: 0 });
+   }
+ 
+   constructor(private e: Engine) {
+@@ -1051,7 +1053,7 @@ export class World121 {
+       for (let gt = 0; gt < wholeTicks && c.radius >= 0.5; gt++) { // [174-11][174-12]
+         c.ageTicks = (c.ageTicks ?? 0) + 1;
+         if (c.ageTicks >= waitT) {
+-          c.radius = Math.max(0, c.radius - 3.0 / 600); // [174-11] Vanilla radiusPerTick = -0.005/gt
++          c.radius = Math.max(0, c.radius - (c.rpt ?? 3.0 / 600)); // [174-11] Vanilla radiusPerTick = -radius/duration (-0.005/gt for lingering potions)
+           if (c.radius < 0.5) break; // [174-11] Vanilla AreaEffectCloud discards when radius < 0.5
+         }
+         if (c.ageTicks < waitT) continue; // [226-11] Check entity contact on every active tick (re-application gated by victims 20gt cooldown)
+@@ -1308,10 +1310,10 @@ export class World121 {
+       if (--h.bees === 0) this.released.add(key);
+     }
+     const dayTicks = (((e.time * 24000) % 24000) + 24000) % 24000; // [141-09] Avoid +1 mod-1 precision loss at exact 21600 tick boundary
+-    const eggNightWindow = dayTicks >= 21600 && dayTicks <= 22550;
++    const eggNightWindow = isTurtleEggNightWindow(Math.floor(dayTicks)); // JE 1.21.1 TurtleEggBlock.shouldUpdateHatchLevel: 0.65 < timeOfDay < 0.69
+     const eggRts = Math.max(0, Number(e.farming?.speed ?? 3)); // [609-16]
+     const eggRandTickProb = eggRts > 0 ? 1 - Math.pow(1 - Math.min(1, eggRts / 4096), stepSec * 20) : 0; // [609-16]
+-    for (const [key, [x, y, z]] of this.eggs) {                           // turtle eggs crack on sand (fastest at 21600..22550) and hatch
++    for (const [key, [x, y, z]] of this.eggs) {                           // turtle eggs crack on sand (fastest at 21061..21904) and hatch
+       const cell = e.getCell(x, y, z), id = cell & 0x0fff;
+       if (id !== B.turtle_egg) { if (this.loaded(x, z)) { this.eggs.delete(key); this.untrackChunkEntry(x, z, key); } continue; }
+       const below = e.getBlock(x, y - 1, z);
+@@ -1339,19 +1341,8 @@ export class World121 {
+       const { x, y, z } = egg;
+       const cell = e.getCell(x, y, z), id = cell & 0x0fff;
+       if (id !== B.sniffer_egg) { if (this.loaded(x, z)) { this.snifferEggs.delete(key); this.untrackChunkEntry(x, z, key); } continue; }
+-      const onMoss = e.getBlock(x, y - 1, z) === B.moss_block;
+-      const totalSec = onMoss ? 600 : 1200;
+-      egg.elapsed += stepSec;
+-      const stage = Math.min(3, Math.floor((egg.elapsed / totalSec) * 3));
+-      if (stage >= 3) {
+-        e.setBlock(x, y, z, 0);
+-        this.snifferEggs.delete(key); this.untrackChunkEntry(x, z, key);
+-        e.mobs.spawn('sniffer', x + 0.5, z + 0.5, true, y);
+-        e.audio?.play('block.sniffer_egg.hatch', { x, y, z });
+-      } else if (stage !== blockState(cell)) {
+-        e.setBlock(x, y, z, id, stage);
+-        e.audio?.play('block.sniffer_egg.crack', { x, y, z });
+-      }
++      // JE 1.21.1 SnifferEggBlock hatching runs on Farming's scheduled ticks (hatchTime / 3 + nextInt(300) per stage); the old
++      // elapsed-time copy here raced it with fixed thirds, so this loop only maintains the egg index.
+     }
+   }
+   /** Natural lightning selects an exposed surface or a nearby exposed living entity. */
+@@ -1404,7 +1395,7 @@ export class World121 {
      const e = this.e, p = e.position.clone(), b = e.mobs.behaviors;
      if (SV.has(e, 'oozing')) b.ooze(p, 'player');
      if (SV.has(e, 'wind_charged')) {
@@ -1488,6 +2529,22 @@ index c086fd7..8bf28ff 100644
        this.events.emit('effect_trigger', { effect: 'wind_charged', entity: 'player', x: p.x, y: p.y, z: p.z, count: 1 });
      }
      if (SV.has(e, 'weaving')) b.weave(p, 'player');
+@@ -1694,6 +1685,7 @@ export class World121 {
+         t: c.t,
+         tick: c.tick,
+         ...(c.radius !== undefined ? { radius: c.radius } : {}),
++        ...(c.rpt !== undefined ? { rpt: c.rpt } : {}),
+         ...(c.effects ? { effects: c.effects.map(([e, s, a]) => [e, s, a] as [string, number, number?]) } : {}),
+         ...(c.color !== undefined ? { color: c.color } : {}),
+         ...(c.fxAcc !== undefined ? { fxAcc: c.fxAcc } : {}),
+@@ -1745,6 +1737,7 @@ export class World121 {
+       t: c.t,
+       tick: c.tick,
+       ...(c.radius !== undefined ? { radius: c.radius } : {}),
++      ...(c.rpt !== undefined ? { rpt: c.rpt } : {}),
+       ...(c.effects ? { effects: c.effects.map(([e, sec, a]) => [e, sec, a] as [string, number, number?]) } : {}),
+       ...(c.color !== undefined ? { color: c.color } : {}),
+       ...(c.fxAcc !== undefined ? { fxAcc: c.fxAcc } : {}),
 diff --git a/src/systems/combat121.ts b/src/systems/combat121.ts
 index 6d9b0e4..885f501 100644
 --- a/src/systems/combat121.ts
@@ -1713,8 +2770,544 @@ index d64a98a..c84a4f9 100644
  }
  /** Player damage per difficulty (Wiki Explosion › Damage). */
  export function scaleForDifficulty(dmg: number, difficulty: string): number {
+diff --git a/src/systems/farming.ts b/src/systems/farming.ts
+index cdbf798..78ce947 100644
+--- a/src/systems/farming.ts
++++ b/src/systems/farming.ts
+@@ -59,9 +59,11 @@ export interface FarmHost {
+   raining?(): boolean;
+   canRainAt?(x: number, y: number, z: number): boolean;
+   dimension?(): string;
+-  biomeAt?(x: number, z: number): string;
++  biomeAt?(x: number, z: number, y?: number): string;
+   difficulty?(): number;
+   doFireTick?(): boolean;
++  /** Gamerule doVinesSpread (JE 1.21.1 VineBlock.randomTick). */
++  doVinesSpread?(): boolean;
+   onPortalRandomTick?(x: number, y: number, z: number): void;
+   skyVisible?(x: number, y: number, z: number): boolean;
+   isWaterlogged?(x: number, y: number, z: number): boolean;
+@@ -689,16 +691,13 @@ export class Farming {
+     const dim = this.curDim();
+     const k = this.dimKey(x, y, z, dim);
+     if (idOf(c) === ID.sniffer_egg) {
+-      const boosted = this.isSnifferEggBoosted(x, y, z);
+-      const delay = boosted ? SNIFFER_EGG_MOSS_STAGE_TICKS : SNIFFER_EGG_STAGE_TICKS;
++      // JE 1.21.1 SnifferEggBlock.onPlace: scheduleTick(hatchTime / 3 + nextInt(300)); the boost is only read when the egg's state
++      // is set, so moss placed / removed later does not reschedule the pending tick.
+       const prev = this.snifferEggTimers.get(k);
+       if (!prev) {
++        const boosted = this.isSnifferEggBoosted(x, y, z);
++        const delay = (boosted ? SNIFFER_EGG_MOSS_STAGE_TICKS : SNIFFER_EGG_STAGE_TICKS) + Math.floor(this.rng() * 300);
+         this.snifferEggTimers.set(k, { dim, x, y, z, dueTick: this.ticks + delay, boosted, nextStage: (stOf(c) & 3) + 1 }); // [118-11]
+-      } else if (prev.boosted !== boosted) {
+-        const rem = Math.max(1, prev.dueTick - this.ticks);
+-        const scaled = boosted ? Math.max(1, Math.floor(rem / 2)) : rem * 2;
+-        prev.dueTick = this.ticks + scaled;
+-        prev.boosted = boosted;
+       }
+     } else {
+       this.snifferEggTimers.delete(k);
+@@ -874,8 +873,8 @@ export class Farming {
+       Farming.lutFlammable[i] = ign > 0 ? 1 : 0;
+       let kind = 0;
+       if (n === 'farmland' || n === 'farmland_moist') kind = 1;
+-      else if (n === 'attached_melon_stem' || n === 'attached_pumpkin_stem' || n === 'torchflower' || n === 'pitcher_plant') {
+-        Farming.lutCrop[i] = 1; // [FB-1][255-S1] #maintains_farmland
++      else if (n === 'attached_melon_stem' || n === 'attached_pumpkin_stem' || n === 'torchflower') {
++        Farming.lutCrop[i] = 1; // [FB-1][255-S1] #maintains_farmland (JE 1.21.1 tag has no pitcher_plant: dry farmland under it turns to dirt)
+       }
+       else if (CROPS.has(n)) {
+         kind = 2;
+@@ -883,7 +882,7 @@ export class Farming {
+         Farming.lutMaxStage[i] = MAX_STAGE[n] ?? 7;
+         Farming.lutCropSub[i] =
+           n === 'nether_wart' ? 1 :
+-          (n === 'beetroots' || n === 'beetroot_crop') ? 2 :
++          (n === 'beetroots' || n === 'beetroot_crop' || n === 'torchflower_crop') ? 2 : // JE 1.21.1 TorchflowerCropBlock.randomTick: nextInt(3) != 0 like BeetrootBlock
+           n === 'melon_stem' ? 3 :
+           n === 'pumpkin_stem' ? 4 : 0;
+       }
+@@ -904,7 +903,8 @@ export class Farming {
+       else if (n === 'kelp') kind = 18;
+       else if (n === 'weeping_vines') kind = 19;
+       else if (n === 'twisting_vines') kind = 20;
+-      else if (n === 'mud') kind = 21;
++      // JE 1.21.1: MudBlock has no random tick; mud dries only via PointedDripstoneBlock.maybeTransferFluid (kind 15), so it is not
++      // registered here (the old kind 21 self-tick doubled the drying rate).
+       else if (n === 'lava') kind = 22;
+       else if (n === 'portal' || n === 'nether_portal') kind = 23;
+       else if (n === 'cave_vines') kind = 24; // [EU-6]
+@@ -1113,6 +1113,9 @@ export class Farming {
+    */
+   lit(x: number, y: number, z: number, _daylight = this.host.daylight?.() ?? 1): boolean { // [525-05]
+     const host = this.host;
++    // JE 1.21.1 LevelReader.getRawBrightness(pos, 0) >= 9: propagated sky light (no skyDarken), so crops under glass / leaves get
++    // sky light through the roof instead of needing block light.
++    if (host.skyLight) return this.rawLightAtLeast(x, y, z, 9);
+     if (this.isSkyVisible(x, y, z)) return true; // [525-05] Vanilla getRawBrightness(pos, 0) >= 9 ignores skyDarken (open sky has raw skyLight=15 even at midnight)
+     if (host.blockLight) return host.blockLightAtLeast ? host.blockLightAtLeast(x, y, z, 9) : host.blockLight(x, y, z) >= 9;
+     const offs = Farming.litOffsets;
+@@ -1143,13 +1146,27 @@ export class Farming {
+     if (id === ID.snow_layer) return (st & 7) === 0;
+     if (id === ID.water || id === ID.lava) return st !== 0 && st < 8;
+     if (isCellWaterlogged(cell) || this.host.isWaterlogged?.(x, y + 1, z)) return false;
++    return !this.occludesBottomFace(id, st);
++  }
++
++  /** LightEngine.getLightBlockInto(..., Direction.UP) == 15 for the block (id, st) sitting on top: full opaque cube or a bottom-covering slab / stair. */
++  private occludesBottomFace(id: number, st: number): boolean {
+     const def = blockById(id);
+-    if (!def) return true;
++    if (!def) return false;
+     if (def.shape === 'slab' || def.shape === 'stairs') {
+-      for (const b of collisionBoxes(def, st)) if (b[1] <= 1e-6 && b[0] <= 1e-6 && b[2] <= 1e-6 && b[3] >= 1 - 1e-6 && b[5] >= 1 - 1e-6) return false;
+-      return true;
++      for (const b of collisionBoxes(def, st)) if (b[1] <= 1e-6 && b[0] <= 1e-6 && b[2] <= 1e-6 && b[3] >= 1 - 1e-6 && b[5] >= 1 - 1e-6) return true;
++      return false;
+     }
+-    return !(def.shape === 'cube' && def.solid && !def.transparent);
++    return def.shape === 'cube' && def.solid && !def.transparent;
++  }
++
++  /** JE 1.21.1 NyliumBlock.canBeNylium: getLightBlockInto(UP) < 15 (any snow layer covers the face, MC-174639; fluids do not). */
++  private canBeNylium(x: number, y: number, z: number): boolean {
++    const cell = this.host.getCell(x, y + 1, z);
++    const id = idOf(cell);
++    if (id <= 0) return true;
++    if ((ID.snow !== undefined && id === ID.snow) || (ID.snow_layer !== undefined && id === ID.snow_layer)) return false;
++    return !this.occludesBottomFace(id, stOf(cell));
+   }
+ 
+   /** Java Level.getMaxLocalRawBrightness: max(sky light − skyDarken, block light), with propagated sky light when the host has it. */
+@@ -1190,6 +1207,11 @@ export class Farming {
+     return !host.blockLightAtLeast(x, y, z, max + 1);
+   }
+ 
++  /** JE 1.21.1 LevelReader.getRawBrightness(pos, 0) >= min: max(sky light, block light) without skyDarken. */
++  rawLightAtLeast(x: number, y: number, z: number, min: number): boolean {
++    return !this.rawBrightnessUnshadedAtMost(x, y, z, min - 1);
++  }
++
+   /** rawBrightnessUnshaded(x, y, z) <= max, without the block light search when it cannot exceed max (perf3 problem 1). */
+   rawBrightnessUnshadedAtMost(x: number, y: number, z: number, max: number): boolean {
+     const host = this.host;
+@@ -2190,14 +2212,18 @@ export class Farming {
+           const stage = stOf(c) & 3;
+           const targetStage = t.nextStage ?? (stage + 1); // [118-11]
+           if (targetStage <= 2) {
+-            if (stage < targetStage) this.host.setBlock(t.x, t.y, t.z, ID.sniffer_egg, targetStage);
++            if (stage < targetStage) {
++              this.host.setBlock(t.x, t.y, t.z, ID.sniffer_egg, targetStage);
++              this.host.sound?.('block.sniffer_egg.crack', { x: t.x, y: t.y, z: t.z });
++            }
+             const boosted = this.isSnifferEggBoosted(t.x, t.y, t.z);
+-            const delay = boosted ? SNIFFER_EGG_MOSS_STAGE_TICKS : SNIFFER_EGG_STAGE_TICKS;
++            const delay = (boosted ? SNIFFER_EGG_MOSS_STAGE_TICKS : SNIFFER_EGG_STAGE_TICKS) + Math.floor(this.rng() * 300); // JE 1.21.1 SnifferEggBlock.onPlace: + nextInt(300)
+             this.snifferEggTimers.set(k, { dim: t.dim, x: t.x, y: t.y, z: t.z, dueTick: this.ticks + delay, boosted, nextStage: targetStage + 1 });
+           } else {
+             this.host.setBlock(t.x, t.y, t.z, 0, 0);
+             this.host.particles?.(t.x + 0.5, t.y + 0.5, t.z + 0.5, '#c44b3b', 12);
+             this.host.spawnMob?.('sniffer', t.x + 0.5, t.y, t.z + 0.5, { baby: true });
++            this.host.sound?.('block.sniffer_egg.hatch', { x: t.x, y: t.y, z: t.z });
+           }
+         }
+       }
+@@ -2383,12 +2409,14 @@ export class Farming {
+           if (stage < max && rng() < 0.1) this.grow(x, y, z, id, stage + 1);
+           return;
+         }
+-        if ((sub === 0 || sub === 2) && !this.isSkyVisible(x, y, z) && this.lightLevelAtMost(x, y, z, 7, daylight)) {
++        // JE 1.21.1 CropBlock.canSurvive / hasSufficientLight: getRawBrightness(pos, 0) >= 8 (sky light without skyDarken).
++        if ((sub === 0 || sub === 2) && (this.host.skyLight ? !this.rawLightAtLeast(x, y, z, 8) : (!this.isSkyVisible(x, y, z) && this.lightLevelAtMost(x, y, z, 7, daylight)))) {
+           this.popCrop(x, y, z, blockById(id)!.name, st);
+           return;
+         }
+-        if (sub === 2 && Math.floor(rng() * 3) === 0) return;           // BeetrootBlock skips one random tick in three
+-        if (!this.lit(x, y, z, 1)) return; // [220-S2] Vanilla JE 1.21.1 CropBlock/StemBlock: raw brightness >= 9 (open-sky crops grow at night)
++        if (sub === 2 && Math.floor(rng() * 3) === 0) return;           // BeetrootBlock / TorchflowerCropBlock skip one random tick in three
++        // JE 1.21.1 PitcherCropBlock.randomTick has no light >= 9 gate; canGrow needs hasSufficientLight (raw brightness >= 8).
++        if (id === ID.pitcher_crop ? !(this.host.skyLight ? this.rawLightAtLeast(x, y, z, 8) : this.lit(x, y, z, 1)) : !this.lit(x, y, z, 1)) return; // [220-S2] Vanilla JE 1.21.1 CropBlock/StemBlock: raw brightness >= 9 (open-sky crops grow at night)
+         if (rng() >= this.growthChance(x, y, z, id)) return;            // CropBlock / StemBlock: 1 / (floor(25 / points) + 1)
+         if (stage < max) {
+           if (id === ID.pitcher_crop) {
+@@ -2407,11 +2435,14 @@ export class Farming {
+       }
+       case 3: {                                                         // SaplingBlock: light ≥ 9 above, 1 in 7 per stage, 2 stages
+         if (id === ID.mangrove_propagule && (st & 8) !== 0) { // [168-S9][201-S5] Hanging mangrove_propagule ages 0..4 (state 8..12) without growing a tree
++          // JE 1.21.1 MangrovePropaguleBlock.randomTick: a hanging propagule ages on every random tick (no light check, no 1/7).
+           const age = st & 7;
+-          if (age < 4 && this.lit(x, y + 1, z, daylight) && rng() < 1 / 7) this.host.setBlock(x, y, z, id, (st & ~7) | (age + 1));
++          if (age < 4) this.host.setBlock(x, y, z, id, (st & ~7) | (age + 1));
+           return;
+         }
+-        if (this.lit(x, y + 1, z, daylight) && rng() < 1 / 7) {
++        // JE 1.21.1 SaplingBlock.randomTick: getMaxLocalRawBrightness(pos.above()) >= 9 (sky light minus skyDarken, so no growth
++        // in darkness at night) && nextInt(7) == 0. MangrovePropaguleBlock (standing) skips the light check.
++        if ((id === ID.mangrove_propagule || this.rawBrightnessAtLeast(x, y + 1, z, 9, daylight)) && rng() < 1 / 7) {
+           if ((st & 1) === 0) this.host.setBlock(x, y, z, id, st | 1);
+           else this.growTree(x, y, z, id);
+         }
+@@ -2437,6 +2468,7 @@ export class Farming {
+         return;
+       }
+       case 8: { // [D836-20] Vanilla JE 1.21.1 VineBlock.randomTick: down, up, and horizontal spread (with 4-vine density cap in 9x3x9)
++        if (this.host.doVinesSpread && !this.host.doVinesSpread()) return; // JE 1.21.1 VineBlock.randomTick: gamerule doVinesSpread
+         if (rng() >= 0.25) return; // [D836-20]
+         const dir = Math.floor(rng() * 6); // [D836-20] 0=down, 1=up, 2=south(+Z,bit1), 3=west(-X,bit2), 4=north(-Z,bit4), 5=east(+X,bit8)
+         const isSolidSupport = (bx: number, by: number, bz: number): boolean => { // [D836-20]
+@@ -2452,7 +2484,7 @@ export class Farming {
+           { dx: 1, dz: 0, bit: 8, opp: 2, cw: 0, ccw: 2 },  // east (+X) [D836-20]
+         ]; // [D836-20]
+         const canSpreadDensity = (): boolean => { // [D836-20] Vanilla VineBlock max 4 vines in 9x3x9 box
+-          let rem = 4; // [D836-20]
++          let rem = 5; // JE 1.21.1 VineBlock.canSpread: counter starts at 5, so the 5th vine (self included) blocks spreading
+           for (let dx = -4; dx <= 4; dx++) { // [D836-20]
+             for (let dz = -4; dz <= 4; dz++) { // [D836-20]
+               for (let dy = -1; dy <= 1; dy++) { // [D836-20]
+@@ -2464,22 +2496,28 @@ export class Farming {
+           } // [D836-20]
+           return true; // [D836-20]
+         }; // [D836-20]
+-        if (dir === 1) { // [D836-20] Upward spread
+-          if (idOf(this.host.getCell(x, y + 1, z)) !== 0 || !canSpreadDensity()) return; // [D836-20]
+-          let upMask = 0; // [D836-20]
+-          for (let i = 0; i < 4; i++) { // [D836-20]
+-            const f = H_FACES[i]; // [D836-20]
+-            if (rng() < 0.5 && isSolidSupport(x + f.dx, y + 1, z + f.dz)) upMask |= f.bit; // [D836-20]
+-          } // [D836-20]
+-          if (upMask !== 0) { // [D836-20]
+-            this.host.setBlock(x, y + 1, z, id, upMask); // [D836-20]
+-            this.growing.addCoord(x, y + 1, z); // [D836-20]
+-          } // [D836-20]
+-          return; // [D836-20]
++        // JE 1.21.1 VineBlock.randomTick: UP with a sturdy ceiling only adds the UP face (not representable here: stop); UP into air
++        // keeps each face the vine already has with 50 % if it can attach above; UP into anything else, and a horizontal direction
++        // whose face the vine already has, fall through to the downward spread.
++        if (dir === 1 && y < 319) { // [D836-20] Upward spread
++          if (isSolidSupport(x, y + 1, z)) return;
++          if (idOf(this.host.getCell(x, y + 1, z)) === 0) {
++            if (!canSpreadDensity()) return; // [D836-20]
++            let upMask = 0; // [D836-20]
++            for (let i = 0; i < 4; i++) { // [D836-20]
++              const f = H_FACES[i]; // [D836-20]
++              if ((st & f.bit) !== 0 && rng() < 0.5 && isSolidSupport(x + f.dx, y + 1, z + f.dz)) upMask |= f.bit; // [D836-20]
++            } // [D836-20]
++            if (upMask !== 0) { // [D836-20]
++              this.host.setBlock(x, y + 1, z, id, upMask); // [D836-20]
++              this.growing.addCoord(x, y + 1, z); // [D836-20]
++            } // [D836-20]
++            return; // [D836-20]
++          }
+         } // [D836-20]
+-        if (dir >= 2) { // [D836-20] Horizontal spread
++        if (dir >= 2 && (st & H_FACES[dir - 2].bit) === 0) { // [D836-20] Horizontal spread
+           const f = H_FACES[dir - 2]; // [D836-20]
+-          if ((st & f.bit) !== 0 || !canSpreadDensity()) return; // [D836-20]
++          if (!canSpreadDensity()) return; // [D836-20]
+           const nx = x + f.dx, nz = z + f.dz; // [D836-20]
+           const nid = idOf(this.host.getCell(nx, y, nz)); // [D836-20]
+           if (nid === 0) { // [D836-20]
+@@ -2497,7 +2535,7 @@ export class Farming {
+             } else if (hasCcw && idOf(this.host.getCell(nx + ccw.dx, y, nz + ccw.dz)) === 0 && isSolidSupport(x + ccw.dx, y, z + ccw.dz)) { // [D836-20]
+               this.host.setBlock(nx + ccw.dx, y, nz + ccw.dz, id, f.opp); // [D836-20]
+               this.growing.addCoord(nx + ccw.dx, y, nz + ccw.dz); // [D836-20]
+-            } else if (isSolidSupport(nx, y + 1, nz)) { // [D836-20]
++            } else if (rng() < 0.05 && isSolidSupport(nx, y + 1, nz)) { // [D836-20] JE 1.21.1: nextFloat() < 0.05 for the ceiling-only vine
+               this.host.setBlock(nx, y, nz, id, 0); // [D836-20]
+               this.growing.addCoord(nx, y, nz); // [D836-20]
+             } // [D836-20]
+@@ -2506,7 +2544,7 @@ export class Farming {
+           } // [D836-20]
+           return; // [D836-20]
+         } // [D836-20]
+-        // dir === 0: Downward spread (vanilla copies each horizontal face with 50% chance) [D836-20]
++        // Downward spread (vanilla copies each horizontal face with 50% chance) [D836-20]
+         const belowCell = this.host.getCell(x, y - 1, z); // [D836-20]
+         const belowId = idOf(belowCell); // [D836-20]
+         const hBits = st & 15; // [D836-20]
+@@ -2580,13 +2618,15 @@ export class Farming {
+           const validSoil = lightExempt || (below > 0 && below < 2048 && Farming.lutOpaque[below] === 1); // [525-17]
+           return validSoil && (lightExempt || this.rawBrightnessUnshadedAtMost(mx, my, mz, 12)); // [W-552][525-17]
+         }; // [525-17]
++        // JE 1.21.1 MushroomBlock.randomTick: one target drawn before the loop, 4 move-or-stay steps each drawing a new target,
++        // then the 5th target is checked for placement.
+         let cx = x, cy = y, cz = z; // [525-17]
+-        let tx = x, ty = y, tz = z; // [525-17]
++        let tx = x + Math.floor(rng() * 3) - 1, ty = y + Math.floor(rng() * 2) - Math.floor(rng() * 2), tz = z + Math.floor(rng() * 3) - 1;
+         for (let step = 0; step < 4; step++) { // [525-17]
++          if (canSpreadTo(tx, ty, tz)) { cx = tx; cy = ty; cz = tz; } // [525-17]
+           tx = cx + Math.floor(rng() * 3) - 1; // [525-17]
+           ty = cy + Math.floor(rng() * 2) - Math.floor(rng() * 2); // [525-17]
+           tz = cz + Math.floor(rng() * 3) - 1; // [525-17]
+-          if (canSpreadTo(tx, ty, tz)) { cx = tx; cy = ty; cz = tz; } // [525-17]
+         } // [525-17]
+         if (canSpreadTo(tx, ty, tz)) { // [525-17]
+           this.host.setBlock(tx, ty, tz, id, 0); // [525-17]
+@@ -2602,9 +2642,7 @@ export class Farming {
+         // requirement at the target.
+         const isNylium = id === ID.crimson_nylium || id === ID.warped_nylium;
+         if (isNylium) {
+-          const selfAbove = idOf(this.host.getCell(x, y + 1, z));
+-          const isSnowAbove = (ID.snow !== undefined && selfAbove === ID.snow) || (ID.snow_layer !== undefined && selfAbove === ID.snow_layer); // [368-15] MC-174639
+-          if (selfAbove > 0 && (isSnowAbove || (selfAbove < 2048 && Farming.lutOpaque[selfAbove] === 1))) { this.host.setBlock(x, y, z, ID.netherrack, 0); this.growing.deleteCoord(x, y, z); } // [368-15]
++          if (!this.canBeNylium(x, y, z)) { this.host.setBlock(x, y, z, ID.netherrack, 0); this.growing.deleteCoord(x, y, z); } // [368-15] JE 1.21.1 NyliumBlock.canBeNylium
+           return;
+         }
+         if (!this.canBeGrass(x, y, z)) {
+@@ -2641,9 +2679,8 @@ export class Farming {
+         this.host.onPortalRandomTick?.(x, y, z);
+         return;
+       case 25: { // [117-15][368-15] NyliumBlock.randomTick: decays to netherrack when covered by an opaque block or any snow layer 1..8 (MC-174639)
+-        const selfAbove = idOf(this.host.getCell(x, y + 1, z));
+-        const isSnowAbove = (ID.snow !== undefined && selfAbove === ID.snow) || (ID.snow_layer !== undefined && selfAbove === ID.snow_layer); // [368-15]
+-        if (selfAbove > 0 && (isSnowAbove || (selfAbove < 2048 && Farming.lutOpaque[selfAbove] === 1)) && ID.netherrack !== undefined) { // [368-15]
++        // JE 1.21.1 NyliumBlock.canBeNylium: getLightBlockInto(UP) < 15 — bottom slabs / upright stairs also kill nylium.
++        if (!this.canBeNylium(x, y, z) && ID.netherrack !== undefined) { // [368-15]
+           this.host.setBlock(x, y, z, ID.netherrack, 0);
+           this.growing.deleteCoord(x, y, z);
+         }
+@@ -2826,8 +2863,9 @@ export class Farming {
+     this.dripleafTimers.delete(this.dimKey(x, y, z));
+   }
+ 
++  /** JE 1.21.1 #minecraft:increased_fire_burnout biome tag (no sparse_jungle; includes the snowy peaks). */
+   private static readonly HUMID_BURNOUT_BIOMES = new Set([
+-    'bamboo_jungle', 'jungle', 'sparse_jungle', 'mushroom_fields', 'swamp', 'mangrove_swamp',
++    'bamboo_jungle', 'mushroom_fields', 'mangrove_swamp', 'snowy_slopes', 'frozen_peaks', 'jagged_peaks', 'swamp', 'jungle',
+   ]);
+   private static readonly FIRE_DIRS6: readonly (readonly [number, number, number])[] = [
+     [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+@@ -2997,7 +3035,7 @@ export class Farming {
+         return;
+       }
+     }
+-    const biome = host.biomeAt?.(x, z) ?? '';
++    const biome = host.biomeAt?.(x, z, y) ?? ''; // JE 1.21.1 FireBlock.tick: getBiome(pos) at the fire's own y
+     const humid = Farming.HUMID_BURNOUT_BIOMES.has(biome);
+     const humidMod = humid ? -50 : 0;
+     this.checkBurnOut(x + 1, y, z, 300 + humidMod, age);
+@@ -3066,7 +3104,8 @@ export class Farming {
+     const pd = ID.pointed_dripstone;
+     if (pd === undefined) return;
+     const selfCell = this.host.getCell(x, y, z);
+-    if ((stOf(selfCell) & 1) === 0 && ID.mud !== undefined && ID.clay !== undefined && this.host.dimension?.() !== 'nether') { // [W-8][S132-42] Vanilla PointedDripstoneBlock.maybeTransferFluid: no mud drying in ultrawarm
++    // JE 1.21.1 PointedDripstoneBlock.maybeTransferFluid: only isStalactiteStartPos (down-pointing, no pointed_dripstone above) transfers.
++    if ((stOf(selfCell) & 1) === 0 && idOf(this.host.getCell(x, y + 1, z)) !== pd && ID.mud !== undefined && ID.clay !== undefined && this.host.dimension?.() !== 'nether') { // [W-8][S132-42] Vanilla PointedDripstoneBlock.maybeTransferFluid: no mud drying in ultrawarm
+       let tipY = y;
+       for (let i = 0; i < 11; i++) {
+         const belowCell = this.host.getCell(x, tipY - 1, z);
+diff --git a/src/systems/fishing.ts b/src/systems/fishing.ts
+index 1036d91..1eecebd 100644
+--- a/src/systems/fishing.ts
++++ b/src/systems/fishing.ts
+@@ -107,10 +107,12 @@ export function rollLoot(
+   const name = weighted(kind === 'fish' ? FISH : kind === 'junk' ? junkTable : TREASURE, rng);
+   const stack: Stack = { name, count: kind === 'junk' && name === 'ink_sac' ? 10 : 1 };
+   const max = resolve(name)?.durability;
+-  if (kind === 'junk' && max) stack.durability = Math.max(1, Math.floor(max * rng() * 0.9)); // [250-S4] Java 1.21.1 fishing/junk set_damage [0.0, 0.9]
++  // JE 1.21.1 SetItemDamageFunction: damageValue = floor((1 − f) × max), so remaining durability = max − floor((1 − f) × max).
++  const setDamage = (f: number) => Math.max(1, max! - Math.floor((1 - f) * max!));
++  if (kind === 'junk' && max) stack.durability = setDamage(rng() * 0.9); // [250-S4] Java 1.21.1 fishing/junk set_damage [0.0, 0.9]
+   if (kind === 'treasure' && (name === 'bow' || name === 'fishing_rod' || name === 'enchanted_book')) {
+     if (max && (name === 'bow' || name === 'fishing_rod')) {
+-      stack.durability = Math.max(1, Math.floor(max * rng() * 0.25));
++      stack.durability = setDamage(rng() * 0.25);
+     }
+     const rawEnch = enchant ? enchant(name, rng) : rollFishingTreasureEnchants(name, rng);
+     if (rawEnch) {
+@@ -364,8 +366,9 @@ export class Fishing {
+     const horiz = Math.hypot(dir.x, dir.z) || 1e-6;
+     const vx = dir.x / horiz, vy = Math.max(-5, Math.min(5, dir.y / horiz)), vz = dir.z / horiz;
+     const len = Math.hypot(vx, vy, vz);
+-    const k = 0.6 / len + 0.5 + (this.rng() - 0.5) * 2 * 0.0045;
+-    this.vel.set(vx * k, vy * k, vz * k);
++    // JE 1.21.1 FishingHook(Player): each axis is scaled by 0.6 / len + random.triangle(0.5, 0.0103365) independently.
++    const k = () => 0.6 / len + 0.5 + 0.0103365 * (this.rng() - this.rng());
++    this.vel.set(vx * k(), vy * k(), vz * k());
+     this.hookState = 'flying';
+     this.onGround = false; this.hitWall = false;
+     this.open = true;
+@@ -588,7 +591,7 @@ export class Fishing {
+         }
+       } else {
+         this.host.sound('entity.fishing_bobber.splash', p);
+-        this.vel.y -= 0.4 * (0.6 + rnd() * 0.4);
++        this.vel.y = -0.4 * (0.6 + rnd() * 0.4); // JE 1.21.1 FishingHook.onSyncedDataUpdated(DATA_BITING): vy is SET to −0.4·[0.6, 1)
+         this.spawnFx('bubble', p.x, p.y, p.z, 4);
+         this.spawnFx('fishing', p.x, p.y, p.z, 6);
+         this.spawnFx('splash', p.x, p.y, p.z, 4); // [177-20]
+diff --git a/src/systems/gameplay.ts b/src/systems/gameplay.ts
+index 3801d2b..512f35b 100644
+--- a/src/systems/gameplay.ts
++++ b/src/systems/gameplay.ts
+@@ -143,8 +143,10 @@ export const SCAFFOLD_MAX_DISTANCE = 7;
+ export const CAMPFIRE_COOK_TICKS = 600;
+ export const CAMPFIRE_SMOKE_HEIGHT = 10;
+ export const SIGNAL_SMOKE_HEIGHT = 24;
+-/** A column gets a precipitation tick with 1/16 chance per chunk per tick, at one of 256 columns. */
++/** A column gets a precipitation tick with 1/16 chance per chunk per tick, at one of 256 columns (at randomTickSpeed 3). */
+ export const PRECIPITATION_TICK_CHANCE = 1 / 4096;
++/** JE 1.21.1 ServerLevel.tickChunk: per column, randomTickSpeed / (48 * 256) precipitation ticks per game tick. */
++export const PRECIPITATION_COLUMN_DIVISOR = 48 * 256;
+ export const RAIN_FILL_CHANCE = 0.05;
+ export const SNOW_FILL_CHANCE = 0.1;
+ export const DRIP_WATER_CHANCE = 45 / 256;
+@@ -496,7 +498,7 @@ export class Gameplay {
+   adjustSpeed(speed: number, _water: boolean): number {
+     // Legacy callers pass m/s: sneaking / crawling never exceeds 1.65. The engine passes the multiplier 1, which this leaves alone.
+     if (this.pose === 'crawling' || this.pose === 'sneaking') speed = Math.min(speed, 1.65);
+-    if (this.inPowderSnow) speed *= 0.45;
++    // JE 1.21.1: powder snow slows through Entity.makeStuckInBlock(0.9, 1.5, 0.9) (engine physics env.stuck), not a speed multiplier.
+     if (this.ticksFrozen > 0) speed *= 1 - 0.5 * Math.min(1, this.ticksFrozen / FREEZE_TICKS);
+     return speed;
+   }
+@@ -544,10 +546,9 @@ export class Gameplay {
+       }
+     }
+     if (this.inPowderSnow) {
++      // JE 1.21.1: sinking / climbing in powder snow comes from makeStuckInBlock (vertical ×1.5, velocity reset) and the leather-boots
++      // vy = 0.2 climb in LivingEntity.handleRelativeFrictionAndCalculateMovement (both in game/playerPhysics.ts), not from clamps here.
+       this.noFall = true;
+-      const boots = this.canWalkOnPowderSnow();
+-      if (inp.ascend && (boots || h.grounded)) return boots ? 1.6 : 3.2;
+-      return Math.min(3.2, Math.max(vy, -1.2));
+     }
+     return vy;
+   }
+@@ -1428,10 +1429,19 @@ export class Gameplay {
+     const px = Math.floor(h.position.x), py = Math.floor(h.position.y), pz = Math.floor(h.position.z);
+     const overworld = h.dimension === 'overworld';
+     const raining = overworld && h.weather !== 'clear';
+-    if (overworld && this.io.random() < 0.125) {
+-      const maxLayers = Math.max(0, Math.min(8, this.io.snowAccumulationHeight?.() ?? 1));
+-      const rx = px + Math.floor((this.io.random() - 0.5) * 32);
+-      const rz = pz + Math.floor((this.io.random() - 0.5) * 32);
++    const rts = this.io.randomTickSpeed();
++    const rtRad = Math.min(128, Math.max(16, (this.io.simDistance?.() ?? 4) * 16)); // [B-12][179-9]
++    // JE 1.21.1 ServerLevel.tickChunk: each chunk makes randomTickSpeed tries of nextInt(48) == 0 per tick, each running
++    // tickPrecipitation (freezing + snow) at one random column: rts / (48 * 256) per column per tick, raining or not. Sampled
++    // over the random-tick area around the player (the old 0.125 per tick over 32 x 32 columns was half the rate and did not
++    // scale with randomTickSpeed; freezing ran in a separate, differently scaled loop).
++    let precipHits = overworld && rts > 0 ? Math.min(4096, (2 * rtRad) * (2 * rtRad) * rts / PRECIPITATION_COLUMN_DIVISOR) : 0;
++    const maxLayers = Math.max(0, Math.min(8, this.io.snowAccumulationHeight?.() ?? 1));
++    for (; precipHits > 0; precipHits--) {
++      if (precipHits < 1 && this.io.random() >= precipHits) break;
++      const rx = px + Math.floor((this.io.random() - 0.5) * (rtRad * 2));
++      const rz = pz + Math.floor((this.io.random() - 0.5) * (rtRad * 2));
++      if (this.io.isRandomTickable && !this.io.isRandomTickable(rx, rz)) continue;
+       {
+         for (let yy = Math.min(319, py + 24); yy >= Math.max(-64, py - 24); yy--) {
+           const id = h.getBlock(rx, yy, rz);
+@@ -1460,9 +1470,9 @@ export class Gameplay {
+               if (isSource && hasNonWaterNeighbor) h.setBlock(rx, yy, rz, ID.ice, 0);
+             } else if (raining && id === ID.snow_layer) {
+               const cur = blockState(h.getCell(rx, yy, rz)) & 7;
+-              if (cur === 7) { // [S131-101] Vanilla ServerLevel.tickPrecipitation: 8-layer full snow accumulates a new 1-layer snow above when light < 10
+-                if (snowAbove && maxLayers > 0 && aboveId === 0 && light() < 10) h.setBlock(rx, aboveY, rz, ID.snow_layer, 0); // [S131-106]
+-              } else if (snowAtBlock && maxLayers > 1 && cur + 1 < maxLayers && (this.io.blockLight ? this.io.blockLight(rx, yy, rz) : light()) < 10) { // [S131-84][S131-106] Vanilla Biome.shouldSnow checks block light at snow_layer pos (rx, yy, rz)
++              // JE 1.21.1 ServerLevel.tickPrecipitation: snow is forceSolidOff, so MOTION_BLOCKING passes through it and the column's
++              // snow block itself is ticked: layers < min(snowAccumulationHeight, 8) -> +1; an 8-layer block never stacks a new layer.
++              if (cur !== 7 && snowAtBlock && maxLayers > 1 && cur + 1 < maxLayers && (this.io.blockLight ? this.io.blockLight(rx, yy, rz) : light()) < 10) { // [S131-84][S131-106] Vanilla Biome.shouldSnow checks block light at snow_layer pos (rx, yy, rz)
+                 h.setBlock(rx, yy, rz, ID.snow_layer, Math.min(7, cur + 1));
+               }
+             } else if (raining && snowAbove && maxLayers > 0 && aboveId === 0 && id !== ID.snow_layer && ID.snow_layer !== undefined && light() < 10) { // [S131-106]
+@@ -1476,72 +1486,22 @@ export class Gameplay {
+         }
+       }
+     }
+-    const rts = this.io.randomTickSpeed();
+-    const rtRad = Math.min(128, Math.max(16, (this.io.simDistance?.() ?? 4) * 16)); // [B-12][179-9]
+-    if (h.dimension === 'overworld' && rts > 0 && ID.ice !== undefined) {
+-      // Vanilla Biome.shouldFreeze: exposed water sources in cold biomes freeze on random ticks regardless of weather
+-      const freezeSamples = Math.min(4096, Math.max(1, Math.floor(rts))); // [156-12]
+-      for (let i = 0; i < freezeSamples; i++) {
+-        const rx = px + Math.floor((this.io.random() - 0.5) * (rtRad * 2)); // [B-12][179-9]
+-        const rz = pz + Math.floor((this.io.random() - 0.5) * (rtRad * 2));
+-        if (this.io.isRandomTickable && !this.io.isRandomTickable(rx, rz)) continue;
+-        for (let yy = Math.min(319, py + 24); yy >= Math.max(-64, py - 24); yy--) {
+-          const cell = h.getCell(rx, yy, rz);
+-          const id = blockId(cell);
+-          if (id <= 0) continue;
+-          if (id === ID.water && blockState(cell) === 0 && h.getBlock(rx, yy + 1, rz) === 0) {
+-            const snowHere = this.io.precipitation ? this.io.precipitation(rx, yy, rz) === 'snow' : this.io.snowing(rx, rz); // [S131-106] Vanilla Biome.shouldFreeze uses actual water Y
+-            if (snowHere) {
+-              const light = this.io.blockLight ? this.io.blockLight(rx, yy, rz) : 0; // [S131-68] Vanilla Biome.shouldFreeze checks block light at water pos (x,y,z)
+-              if (light < 10 && this.io.skyVisible(rx, yy + 1, rz)) {
+-                const isWaterFluidAt = (nx: number, ny: number, nz: number) => {
+-                  const nid = h.getBlock(nx, ny, nz);
+-                  return nid === ID.water || (ID.bubble_column !== undefined && nid === ID.bubble_column) || this.isWaterlogged(nx, ny, nz); // [S131-102] Vanilla Biome.shouldFreeze (mustBeAtEdge): waterlogged blocks & bubble_column count as water fluid
+-                };
+-                const hasNonWaterNeighbor =
+-                  !isWaterFluidAt(rx + 1, yy, rz) ||
+-                  !isWaterFluidAt(rx - 1, yy, rz) ||
+-                  !isWaterFluidAt(rx, yy, rz + 1) ||
+-                  !isWaterFluidAt(rx, yy, rz - 1); // [S131-102]
+-                if (hasNonWaterNeighbor) h.setBlock(rx, yy, rz, ID.ice, 0);
+-              }
+-            }
+-          }
+-          break;
+-        }
+-      }
+-    }
+-    if (rts > 0 && this.io.blockLight) {
+-      const samples = Math.min(4096, Math.max(0, Math.floor(rts))); // [156-12] scale with randomTickSpeed without 12-sample cap
+-      for (let i = 0; i < samples; i++) {
+-        const rx = px + Math.floor((this.io.random() - 0.5) * (rtRad * 2)); // [B-12][179-9]
+-        const ry = py + Math.floor((this.io.random() - 0.5) * 16);
+-        const rz = pz + Math.floor((this.io.random() - 0.5) * (rtRad * 2));
+-        if (this.io.isRandomTickable && !this.io.isRandomTickable(rx, rz)) continue;
+-        const cell = h.getCell(rx, ry, rz);
+-        const id = blockId(cell);
+-        // [334-09] Vanilla JE 1.21.1: SnowLayerBlock 1..7 layers melt at blockLight >= 12 (> 11); 8 layers (state 7, full block) do not melt
+-        if ((id === ID.snow_layer && (blockState(cell) & 7) < 7) || id === ID.ice) {
+-          const meltLight = id === ID.ice ? 11 : 12; // [156-12][D286-S1] Vanilla JE 1.21.1: IceBlock melts at blockLight > 11 - lightBlock(1) (>= 11, adjacent >= 12); SnowLayerBlock at >= 12
+-          if (this.io.blockLight(rx, ry, rz) >= meltLight) {
+-            const melted = id === ID.ice ? (h.dimension === 'nether' ? 0 : (ID.water ?? 0)) : 0;
+-            h.setBlock(rx, ry, rz, melted, 0);
+-          }
+-        }
+-      }
+-    }
++    // Ice / snow-layer melting is IceBlock / SnowLayerBlock.randomTick, done by Farming's random ticks (kind 26); the extra sampled
++    // melt pass that used to run here double-counted it.
+   }
+ 
+   private tickCauldrons() {
+     const h = this.host, s = this.store();
+     if (!s.be.size) return;
+-    const raining = h.weather !== 'clear' && h.dimension === 'overworld', randomTick = this.io.randomTickSpeed() / 4096;
++    const rts = this.io.randomTickSpeed();
++    // JE 1.21.1: a cauldron gets handlePrecipitation when tickPrecipitation picks its column: rts / (48 * 256) per tick.
++    const raining = h.weather !== 'clear' && h.dimension === 'overworld', randomTick = rts / 4096, precipChance = rts > 0 ? rts / PRECIPITATION_COLUMN_DIVISOR : 0;
+     for (const [k, be] of s.be) {
+       if (be.id !== 'minecraft:cauldron') continue;
+       const [x, y, z] = parse(k), id = h.getBlock(x, y, z);
+       if (id < 0) continue;
+       if (!this.isCauldronId(id)) { s.be.delete(k); continue; } // [S132-73] Keep cauldron BE for standalone cauldron block IDs
+-      if (raining && this.io.random() < PRECIPITATION_TICK_CHANCE) this.cauldronPrecipitation(x, y, z);
++      if (raining && this.io.random() < precipChance) this.cauldronPrecipitation(x, y, z);
+       if (randomTick > 0 && this.io.random() < randomTick) this.cauldronDrip(x, y, z);
+     }
+   }
+@@ -1778,8 +1738,12 @@ export class Gameplay {
+   /** Lights a target block: strength from how close to the centre of the face the hit was, for 20 (arrows) or 8 ticks. */
+   hitTarget(x: number, y: number, z: number, axis: 'x' | 'y' | 'z', hx: number, hy: number, hz: number, ticks = 8, fromPlayer = false): number { // [423-16]
+     const power = targetSignal(axis, hx, hy, hz);
+-    this.io.rsSet(x, y, z, ID.target, power);
+-    this.targets.set(this.dimKey(x, y, z), this.tickCount + ticks);
++    const tk = this.dimKey(x, y, z);
++    // JE 1.21.1 TargetBlock.updateRedstoneOutput: output/timer only set when no turn-off tick is already scheduled
++    if (!this.targets.has(tk)) {
++      this.io.rsSet(x, y, z, ID.target, power);
++      this.targets.set(tk, this.tickCount + ticks);
++    }
+     if (fromPlayer && power === 15 && Math.hypot(this.host.position.x - (x + 0.5), this.host.position.z - (z + 0.5)) >= 30) this.host.achievement?.('bullseye'); // [423-16]
+     this.events.emit('target_hit', { x, y, z, power, ticks, hit: [hx, hy, hz], axis });
+     return power;
 diff --git a/src/systems/magic.ts b/src/systems/magic.ts
-index a37c354..7339701 100644
+index a37c354..8b88cf9 100644
 --- a/src/systems/magic.ts
 +++ b/src/systems/magic.ts
 @@ -46,7 +46,7 @@ export const ENCHANTS: EnchDef[] = [
@@ -1726,7 +3319,27 @@ index a37c354..7339701 100644
    E('riptide', '激流', 'Riptide', 3, ['trident'], 2, { excl: 'trident' }),
    E('impaling', '水生特効', 'Impaling', 5, ['trident'], 2, { excl: 'dmg' }), // [639-05]
    E('channeling', '召雷', 'Channeling', 1, ['trident'], 1),
-@@ -487,8 +487,8 @@ export function anvilCombine(left: Stack | null, right: Stack | null, rename?: s
+@@ -472,12 +472,17 @@ export function anvilCombine(left: Stack | null, right: Stack | null, rename?: s
+         const cur = left.durability ?? max;
+         if (cur < max) { out.durability = Math.min(max, cur + (right.durability ?? max) + Math.floor(max * 0.12)); cost += 2; changed = true; rightApplied = true; } // [S125-7]
+       }
++      let anyEnchOk = false, anyEnchFail = false; // JE 1.21.1 AnvilMenu.createResult bl2 / bl3
+       for (const [id, l] of Object.entries(right.ench ?? {})) {
+         const e = ENCHANT_BY_ID[id];
+-        if (!e || !canApply(e, left.name)) continue;
++        if (!e) continue;
+         const cid = e.id; // [S125-28]
+         const ench = (out.ench ??= {});
+-        if (Object.keys(ench).some(o => (ENCHANT_BY_ID[o]?.id ?? o) !== cid && incompatibleEnchants(o, cid))) { cost++; continue; } // [S125-11][S125-28]
++        // Vanilla: canEnchant decides applicability, then +1 cost for EVERY enchantment already on the result that conflicts with it
++        let ok = canApply(e, left.name);
++        for (const o of Object.keys(ench)) if ((ENCHANT_BY_ID[o]?.id ?? o) !== cid && incompatibleEnchants(o, cid)) { ok = false; cost++; } // [S125-11][S125-28]
++        if (!ok) { anyEnchFail = true; continue; }
++        anyEnchOk = true;
+         let have = ench[cid] ?? 0; // [S125-28]
+         if (have === 0) {
+           for (const k of Object.keys(ench)) {
+@@ -487,11 +492,12 @@ export function anvilCombine(left: Stack | null, right: Stack | null, rename?: s
          const next = have === l ? Math.min(e.max, l + 1) : Math.max(have, l);
          if (next !== have) { changed = true; rightApplied = true; } // [S125-7][252-S2]
          ench[cid] = next; // [S125-28]
@@ -1737,6 +3350,10 @@ index a37c354..7339701 100644
          const mult = right.name === 'enchanted_book' ? Math.max(1, rarity >> 1) : rarity;
          cost += Math.max(1, next * mult);
        }
++      if (anyEnchFail && !anyEnchOk) return null; // vanilla: every enchantment rejected -> no result (even with a durability merge)
+       if (!rightApplied) return null; // [S125-7]
+     } else return null;
+   }
 diff --git a/src/systems/mining.ts b/src/systems/mining.ts
 index 023fa4e..b2f4653 100644
 --- a/src/systems/mining.ts
@@ -1794,10 +3411,137 @@ index 023fa4e..b2f4653 100644
    if(block.name==='sculk'||block.name==='sculk_block')return 1;
    if(block.name==='sculk_catalyst'||block.name==='sculk_sensor'||block.name==='calibrated_sculk_sensor'||block.name==='sculk_shrieker')return 5;
    return 0;
+diff --git a/src/systems/redstone.ts b/src/systems/redstone.ts
+index 2ca35e3..2127d94 100644
+--- a/src/systems/redstone.ts
++++ b/src/systems/redstone.ts
+@@ -56,7 +56,7 @@ export interface RedstoneHost {
+   bookshelfMask?(x: number, y: number, z: number): number; // [438-11]
+   /** [574-09] Encoded note_block instrument code (depends on block below / mob head above) for observer detection. */
+   noteBlockInstrumentCode?(x: number, y: number, z: number): number; // [574-09]
+-  eject?(x: number, y: number, z: number, dir: number, kind: 'dispenser' | 'dropper'): boolean | 'launch' | 'entity.blaze.shoot' | void; // [103-20][174-S4][358-07]
++  eject?(x: number, y: number, z: number, dir: number, kind: 'dispenser' | 'dropper'): boolean | 'launch' | (string & {}) | void; // [103-20][174-S4][358-07]
+   /** [EG-10] Launches a firework_rocket projectile from a dispenser instead of dropping it as an item. */
+   launchFirework?(x: number, y: number, z: number, dir: readonly [number, number, number], item?: { name: string; tag?: unknown }): boolean | void;
+   transfer?(x: number, y: number, z: number, dir: number): boolean;
+@@ -2332,14 +2332,38 @@ export function getDispenserFireworkLaunch(
+   x: number, y: number, z: number, dir: number,
+ ): { x: number; y: number; z: number; dir: readonly [number, number, number] } {
+   const f = FACE[dir & 7] ?? FACE[0];
++  // JE 1.21.1 FireworkRocketItem.getEntityPokingOutOfBlockPos: center + step*(0.50001 - 0.25/2), y additionally - 0.25/2
++  const k = 0.5000099999997474 - 0.125;
+   return {
+-    x: x + 0.5 + f[0] * 0.7,
+-    y: y + 0.5 + f[1] * 0.7,
+-    z: z + 0.5 + f[2] * 0.7,
++    x: x + 0.5 + f[0] * k,
++    y: y + 0.5 + f[1] * k - 0.125,
++    z: z + 0.5 + f[2] * k,
+     dir: f,
+   };
+ }
+ 
++/**
++ * JE 1.21.1 ProjectileDispenseBehavior -> Projectile.shoot(step, power, uncertainty) / getMovementToShoot:
++ * normalize(step) + triangle(0, 0.0172275 * uncertainty) per axis, scaled by power (blocks/tick).
++ * Returns the unit direction and the speed in blocks/second.
++ */
++export function dispenserShot(
++  step: readonly [number, number, number], power: number, uncertainty: number, rnd: () => number = Math.random,
++): { dir: [number, number, number]; speed: number } {
++  const s = 0.0172275 * uncertainty;
++  const len = Math.hypot(step[0], step[1], step[2]) || 1;
++  const vx = step[0] / len + s * (rnd() - rnd());
++  const vy = step[1] / len + s * (rnd() - rnd());
++  const vz = step[2] / len + s * (rnd() - rnd());
++  const m = Math.hypot(vx, vy, vz) || 1;
++  return { dir: [vx / m, vy / m, vz / m], speed: m * power * 20 };
++}
++
++/** JE 1.21.1 ProjectileItem.DispenseConfig default position: DispenserBlock.getDispensePosition(source, 0.7, (0, 0.1, 0)). */
++export function dispenserProjectilePos(x: number, y: number, z: number, step: readonly [number, number, number]): [number, number, number] {
++  return [x + 0.5 + 0.7 * step[0], y + 0.5 + 0.7 * step[1] + 0.1, z + 0.5 + 0.7 * step[2]];
++}
++
+ /** [EG-10] Java 1.21.1 dispenser behavior: launches firework_rocket as a projectile instead of dropping as an item. */
+ export function dispenseFireworkRocket(
+   host: Pick<RedstoneHost, 'launchFirework' | 'sound' | 'particle'>,
+@@ -2350,9 +2374,12 @@ export function dispenseFireworkRocket(
+ ): boolean {
+   if (itemName !== 'firework_rocket' || !host.launchFirework) return false;
+   const launch = getDispenserFireworkLaunch(x, y, z, dir);
+-  const res = host.launchFirework(launch.x, launch.y, launch.z, launch.dir, { name: 'firework_rocket', tag: itemTag });
++  // JE 1.21.1 FireworkRocketItem.createDispenseConfig: power 0.5, uncertainty 1.0 (dir carries |v|/power for the host)
++  const shot = dispenserShot(launch.dir, 0.5, 1.0);
++  const sc = shot.speed / 10;
++  const res = host.launchFirework(launch.x, launch.y, launch.z, [shot.dir[0] * sc, shot.dir[1] * sc, shot.dir[2] * sc], { name: 'firework_rocket', tag: itemTag });
+   if (res === false) return false;
+-  host.sound?.('entity.firework_rocket.launch', launch.x, launch.y, launch.z);
++  // JE 1.21.1: dispenser plays levelEvent 1004 (entity.firework_rocket.shoot) only; the caller returns that sound key to the dispenser tick
+   host.particle?.('smoke', launch.x, launch.y, launch.z);
+   return true;
+ }
+@@ -4747,7 +4774,9 @@ export class Redstone {
+           const id = idOf(cell), state = stOf(cell);
+           if (isEmitter(id)) {
+             const ejected = this.host.eject?.(x, y, z, state & 7, id === ID_DISPENSER ? 'dispenser' : 'dropper'); // [103-20]
+-            if (ejected === false) {
++            if (ejected === 'silent') {
++              // JE 1.21.1 DropperBlock.dispenseFrom: container insertion emits no levelEvent (sound/smoke)
++            } else if (ejected === false) {
+               this.host.sound?.('dispenser_fail', x, y, z); // [103-20]
+             } else {
+               this.host.sound?.(ejected === 'launch' ? 'dispenser_launch' : typeof ejected === 'string' ? ejected : 'dispenser_dispense', x, y, z); // [103-20][174-S4][358-07]
+diff --git a/src/systems/simulation.ts b/src/systems/simulation.ts
+index a13ec23..907c2d2 100644
+--- a/src/systems/simulation.ts
++++ b/src/systems/simulation.ts
+@@ -542,7 +542,7 @@ export class Simulation {
+         const landId = this.host.getBlock(Math.floor(pt.x), Math.floor(gTop - 0.1), Math.floor(pt.z));
+         groundBlockId = landId; // [S130-85]
+         if (ID.slime_block !== undefined && landId === ID.slime_block && pt.vy < -0.05) { // [S130-74] Vanilla SlimeBlock.updateEntityAfterFallOn: 0.8x bounce for non-living PrimedTnt
+-          pt.y = gTop; pt.vy = -pt.vy * 0.8; onGround = false;
++          pt.y = gTop; pt.vy = -pt.vy * 0.8; onGround = true; // JE 1.21.1 Entity.move: onGround stays true on the bounce tick (PrimedTnt.tick then applies multiply(0.7, -0.5, 0.7))
+         } else {
+           pt.y = gTop; pt.vy = 0; onGround = true;
+         }
+@@ -550,8 +550,13 @@ export class Simulation {
+       else if (pt.vy > 0 && isSolid(pt.x, ny + 0.98, pt.z)) { pt.vy = 0; }
+       else pt.y = ny;
+       const onSlowTntGround = (ID.honey_block !== undefined && groundBlockId === ID.honey_block) || (ID.slime_block !== undefined && groundBlockId === ID.slime_block); // [S130-85][S130-88] Vanilla HoneyBlock speedFactor=0.4 & SlimeBlock.stepOn 0.4x for PrimedTnt
+-      const hDrag = onGround ? (onSlowTntGround ? 0.7 * 0.4 : 0.7) : 0.98; // [S130-85][S130-88]
+-      pt.vx *= hDrag; pt.vy *= 0.98; pt.vz *= hDrag;
++      // JE 1.21.1 PrimedTnt.tick: deltaMovement *= 0.98 always, then *(0.7, -0.5, 0.7) when onGround.
++      // Honey: block speedFactor 0.4; slime: SlimeBlock.stepOn 0.4 + |vy| * 0.2 only while |vy| < 0.1 (post-bounce vy).
++      const slowF = !onSlowTntGround ? 1
++        : (ID.honey_block !== undefined && groundBlockId === ID.honey_block) ? 0.4
++        : (Math.abs(pt.vy) < 0.1 ? 0.4 + Math.abs(pt.vy) * 0.2 : 1); // [S130-85][S130-88]
++      const hDrag = onGround ? 0.98 * 0.7 * slowF : 0.98;
++      pt.vx *= hDrag; pt.vy *= onGround ? 0.98 * -0.5 : 0.98; pt.vz *= hDrag;
+       pt.time -= 0.05;
+       if (pt.time <= 1e-9) { this.primedTnt.splice(i, 1); this.host.onPrimedTntSync?.(this.primedTnt, pt); this.explodingTnt = true; try { this.host.explode(vector(pt.x, pt.y + 0.98 * 0.0625, pt.z), 4); } finally { this.explodingTnt = false; } } // [477-12] Vanilla PrimedTnt.explode(): getY(0.0625) = y + 0.98 * 0.0625
+     }
 diff --git a/src/systems/vanillaPlus.ts b/src/systems/vanillaPlus.ts
-index 6b6ffde..78542d3 100644
+index 6b6ffde..a21d272 100644
 --- a/src/systems/vanillaPlus.ts
 +++ b/src/systems/vanillaPlus.ts
+@@ -122,14 +122,14 @@ export function tickCopperOxidation(
+   if (BLOCKS[id]?.shape === 'door' && (st & 4) !== 0) return false; // [S132-76] Vanilla WeatheringCopperDoorBlock: only lower half randomly ticks
+   if (!skipPrecheck && rng() >= COPPER_OXIDATION_PRECHECK) return false;
+ 
+-  const isDoor = BLOCKS[id]?.shape === 'door';
+   let b = 0, c = 0;
+   const offsets = MANHATTAN4_OFFSETS;
+   for (let oi = 0; oi < offsets.length; oi += 3) {
+     const dx = offsets[oi], dy = offsets[oi + 1], dz = offsets[oi + 2];
+     const nc = getCell(x + dx, y + dy, z + dz), nid = blockId(nc);
+     if (nid <= 0) continue;
+-    if (isDoor && dx === 0 && dz === 0 && dy === 1 && nid === id && (blockState(nc) & 4) !== 0) continue; // [S132-76] Exclude upper half of same copper door from neighbor count
++    // JE 1.21.1 ChangeOverTimeBlock.getNextState: the door's own upper half is a same-age WeatheringCopperDoorBlock within
++    // Manhattan 4, so it is counted (a lone copper door oxidizes at 1/4 the rate of a lone copper block).
+     const nName = BLOCKS[nid]?.name;
+     if (!nName) continue;
+     const ninfo = COPPER_INFO_MAP.get(nName);
 @@ -1367,7 +1367,7 @@ export const COMPOST_CHANCE: Record<string, number> = {
    glow_berries: 0.3, pink_petals: 0.3, pitcher_pod: 0.3, torchflower_seeds: 0.3, small_dripleaf: 0.3, // [483-03] Removed non-JE 1.21.1 pale_oak_leaves & pale_oak_sapling
    azalea: 0.65, big_dripleaf: 0.65, spore_blossom: 0.65, carved_pumpkin: 0.65, sea_pickle: 0.65, crimson_fungus: 0.65, warped_fungus: 0.65, crimson_roots: 0.65, warped_roots: 0.65, nether_sprouts: 0.5, weeping_vines: 0.5, twisting_vines: 0.5,
